@@ -118,7 +118,14 @@ from .radio_control import (
 )
 from .rayhunter import RayhunterMonitor, RayhunterUnavailable
 from .rds import RDSDecoder, RDSUnavailable
-from .receiver_lifecycle import OwnedRun, owned_run_scope, register_owned_run
+from .receiver_lifecycle import (
+    OwnedRun,
+    RunRef,
+    SupervisedReceiver,
+    bound_receiver_run,
+    owned_run_scope,
+    register_owned_run,
+)
 from .receiver_socket import PortOccupied
 from .replay import (
     RECORDINGS_DIR,
@@ -133,6 +140,18 @@ from .replay import (
 from .retrieval import MAX_CARDS
 from .retrieval import due as recall_due
 from .safety import notice_for, rack_lora_send
+from .solos import (
+    SOLO_AUDITS,
+    SOLO_KIND,
+    SOLOS,
+    format_solo_payload,
+    score_legal_call,
+    solo_is_audited,
+    validate_solo_catalog,
+)
+from .solos import (
+    qualifies_slot as solo_qualifies_slot,
+)
 from .spectrum import (
     DEFAULT_BIN,
     DEFAULT_HIGH,
@@ -159,6 +178,14 @@ REPLAY_RUNNING = "a replay is running"
 
 class ReplayBusy(ReplayUnavailable):
     """Another replay is running or acquiring the arbiter."""
+
+
+class SoloStandDownError(RuntimeError):
+    """A running receiver failed to stand down when starting a solo attempt."""
+
+
+class SoloSendBusyError(RuntimeError):
+    """A LoRa send is in flight or awaiting its report, so a solo Start must wait."""
 
 
 def start_replay(state, recording: Recording) -> None:
@@ -563,6 +590,8 @@ def initialize_console_state(
         state.attempt_start_errors = {}
         if not hasattr(state, "attempt_registry"):
             state.attempt_registry = {}
+        state.boot_id = uuid4().hex
+        state.rx_order = 0
         state.stamp_window = None
         state.stamp_retry_at = 0.0
         if not trial and backfill_stamps is not None:
@@ -711,13 +740,17 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                ppm_measure=None, list_devices=list_rtlsdr_devices,
                kiosk_exit=request_exit, battery_gauge=None,
                power_notice_path=DEFAULT_NOTICE_PATH, power_clock=time.monotonic,
-               clock=time.time, managed: bool = False) -> FastAPI:
+               clock=time.time, managed: bool = False,
+               solos=None, solo_audits=None) -> FastAPI:
     """Build the console with its collaborators injectable.
 
     Tests hand in a fixture pack, a temp data dir, their own probe, and a sweeper that truthfully
     reports "no radio" — which is how the suite honours the no-mock-hardware invariant with no
     dongle attached. The module-level `app` below uses the real ones.
     """
+    active_solos = SOLOS if solos is None else tuple(solos)
+    active_solo_audits = SOLO_AUDITS if solo_audits is None else dict(solo_audits)
+    validate_solo_catalog(active_solos, active_solo_audits, require_audit=False)
     # The status bar reads the UPS's INA219. A box without a measurement shows a dash.
     # Tests can supply a gauge at the app boundary.
     battery = BatteryGauge() if battery_gauge is None else battery_gauge
@@ -845,9 +878,32 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
     app = FastAPI(title="SIGINT 101", lifespan=lifespan)
     app.state.attempt_registry = {}
+    app.state.solos = active_solos
+    app.state.solo_audits = active_solo_audits
+    app.state.boot_id = uuid4().hex
+    app.state.rx_order = 0
+    app.state.order_lock = threading.Lock()
     app.add_middleware(_Arrival)
     app.add_middleware(_UncachedPages)
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
+
+    def _audited_solo_by_id(solo_id: str):
+        for item in app.state.solos:
+            if item.id == solo_id and solo_is_audited(item, app.state.solo_audits):
+                return item
+        return None
+
+    def _audited_solo_for_unit(unit_id: int):
+        for item in app.state.solos:
+            if item.unit_id == unit_id and solo_is_audited(item, app.state.solo_audits):
+                return item
+        return None
+
+    def _audited_capstone():
+        for item in app.state.solos:
+            if item.unit_id is None and solo_is_audited(item, app.state.solo_audits):
+                return item
+        return None
 
     @app.exception_handler(StarletteHTTPException)
     async def error_page(request: Request, exc: StarletteHTTPException):
@@ -969,6 +1025,21 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "href": f"/unit/{unit.id}/challenge",
                 "find_state": find["state"],
                 "remaining_s": find["remaining_s"],
+            })
+        solo = _audited_solo_for_unit(unit.id)
+        if tiles and solo is not None:
+            solo_state = _solo_payload(solo)
+            tiles.append({
+                "kind": "solo",
+                "solo_id": solo.id,
+                "unit_id": unit.id,
+                "code": "SOLO",
+                "name": "Solo",
+                "glyph": unit.glyph,
+                "status": "",
+                "href": f"/unit/{unit.id}/solo",
+                "solo_state": solo_state["state"],
+                "remaining_s": solo_state["remaining_s"],
             })
         return templates.TemplateResponse(
             request=request,
@@ -1403,6 +1474,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 return back, f"Unit {back.rsplit('/', 1)[-1]}"
             if re.fullmatch(r"/unit/\d+/challenge", back):
                 return back, "Live find"
+            if re.fullmatch(r"/unit/\d+/solo", back):
+                return back, "Solo"
+            if back == "/capstone":
+                return back, "Capstone"
         return "/", "Home"
 
     @app.get("/capture", response_class=HTMLResponse)
@@ -1904,7 +1979,15 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         "pocsag": PocsagUnavailable, "acars": AcarsUnavailable, "ais": AisUnavailable,
         "dmr": DmrUnavailable, "apt": AptUnavailable, "sstv": SstvUnavailable,
         "meteor": MeteorUnavailable, "capture": CaptureUnavailable,
+        "solo": SoloStandDownError,
     }
+
+    def _next_order() -> int:
+        """Allocate one strictly monotonic process-wide run/attempt order (leaf lock)."""
+        with app.state.order_lock:
+            app.state.rx_order += 1
+            return app.state.rx_order
+
     claim_receipt_lock = threading.Lock()
     claim_receipts: OrderedDict[str, OwnedRun] = OrderedDict()
     request_claim_var: contextvars.ContextVar[list[tuple[str, OwnedRun]] | None] = (
@@ -2007,8 +2090,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                     if reason := calibration.release_failure():
                         raise refusal(reason)
                     protect_capture()
-                    # A replay of a recording holds the ISM panel; the live decoder waits for it.
-                    if target == "decoder" and app.state.replay.running:
+                    # A replay of a recording holds the ISM panel; live decoder and solo wait.
+                    if target in ("decoder", "solo") and app.state.replay.running:
                         raise refusal(REPLAY_RUNNING)
                     if not reclaim and getattr(receiver, "released", False):
                         raise refusal("the radio was released to another program")
@@ -2030,6 +2113,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                                     if failure and (reason := failure(pending=True)):
                                         raise refusal(reason)
                             if prepare is not None:
+                                if intent is not None:
+                                    run_order = _next_order()
+                                    intent.order = run_order
+                                    intent.token = f"{app.state.boot_id}:{run_order}"
                                 launched = receiver.launch_start(intent, claimed=True)
                                 if intent is None or intent.run is None:
                                     return launched, None
@@ -2039,6 +2126,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                                     run_id=exact_run,
                                     stop=lambda rx=receiver, r=exact_run: rx.stop_owned_run(r),
                                     result=launched,
+                                    order=exact_run.order,
+                                    token=exact_run.token,
                                 )
                                 _record_owned_claim(handle)
                                 return launched, handle
@@ -2047,7 +2136,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                             if (
                                 receiver is not None
                                 and hasattr(receiver, "start_owned")
-                                and (start is None or start == getattr(receiver, "start", None))
+                                and start is not None
+                                and start == getattr(receiver, "start", None)
                             ):
                                 handle = receiver.start_owned(name=target)
                                 _record_owned_claim(handle)
@@ -2057,52 +2147,6 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                                 )
                             if start is None:
                                 return None, None
-                            if receiver is not None:
-                                was_running = bool(getattr(receiver, "running", False))
-                                prev_proc = getattr(receiver, "_proc", None)
-                                result = start()
-                                cur_proc = getattr(receiver, "_proc", None)
-                                if (
-                                    not was_running
-                                    and getattr(receiver, "running", False)
-                                    and cur_proc is not None
-                                    and cur_proc is not prev_proc
-                                ):
-                                    def _stop_stub(
-                                        rx=receiver,
-                                        expected_proc=cur_proc,
-                                        label=target,
-                                    ) -> str | None:
-                                        if (
-                                            not getattr(rx, "running", False)
-                                            or getattr(rx, "_proc", None) is not expected_proc
-                                        ):
-                                            return None
-                                        stop_fn = (
-                                            getattr(rx, "stop", None)
-                                            or getattr(rx, "release", None)
-                                        )
-                                        if stop_fn is not None:
-                                            stop_fn()
-                                        failure = getattr(rx, "release_failure", None)
-                                        if failure and (reason := failure(pending=True)):
-                                            return reason
-                                        if (
-                                            getattr(rx, "running", False)
-                                            and getattr(rx, "_proc", None) is expected_proc
-                                        ):
-                                            return f"{label} did not stop after Start failed"
-                                        return None
-
-                                    handle = OwnedRun(
-                                        name=target,
-                                        run_id=cur_proc,
-                                        stop=_stop_stub,
-                                        result=result,
-                                    )
-                                    _record_owned_claim(handle)
-                                    return result, handle
-                                return result, None
                             return start(), None
                         finally:
                             gate.end_claim(target)
@@ -2359,11 +2403,21 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         """
         listener = app.state.lora
         if not listener.running:
+            run_order = _next_order()
+            run_ref = RunRef(order=run_order, token=f"{app.state.boot_id}:{run_order}")
             try:
-                listener.start()
+                if hasattr(listener, "start_run"):
+                    opened = listener.start_run(run_ref)
+                else:
+                    listener._run = run_ref
+                    listener.start()
+                    opened = True
             except LoRaUnavailable as exc:
                 return _refused("lora", exc, {"packets": [], **listener.send_state()})
-            _started("lora", {"host": listener.hostname, "port": listener.port})
+            if opened:
+                _started("lora", {
+                    "host": listener.hostname, "port": listener.port, "run_id": run_ref.token,
+                })
         return {
             "available": True,
             # meshtasticd is a daemon the console reads, not a tool it runs: no command line.
@@ -2914,6 +2968,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     # substrate later badges cite. A replay or sample has no receiver behind it, so it never logs.
 
     reception_lock = threading.Lock()
+    app.state.reception_lock = reception_lock
 
     def _stamp_window():
         try:
@@ -3103,6 +3158,12 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         launch=None,
         cleanup=None,
     ) -> tuple[float, str | None]:
+        """Stage a new attempt and log its start event, stopping any owned runs on failure.
+
+        `launch` runs synchronously in the calling thread inside `owned_run_scope`, so
+        ContextVar registration captures every `OwnedRun` acquired during launch. Callers must
+        not launch receivers from an unpropagated background thread.
+        """
         label = kind.display_label
         start_error = None
         extra_cols = dict(extra or {})
@@ -3115,13 +3176,13 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         if reason := app.state.progress.quarantined_reason:
             started_at = round(clock(), 3)
             start_error = f"the {label} could not be started: {reason}"
-            with reception_lock:
+            with app.state.reception_lock:
                 _set_attempt_start_error(kind, key, start_error)
             return started_at, start_error
         if app.state.progress.closed:
             started_at = round(clock(), 3)
             start_error = f"the {label} store is closed"
-            with reception_lock:
+            with app.state.reception_lock:
                 _set_attempt_start_error(kind, key, start_error)
             return started_at, start_error
 
@@ -3136,7 +3197,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
         def _register_handle(handle: OwnedRun) -> None:
             if not any(
-                existing.name == handle.name and existing.run_id == handle.run_id
+                existing.run_id is handle.run_id
+                or (existing.name == handle.name and existing.run_id == handle.run_id)
                 for existing in owned_handles
             ):
                 owned_handles.append(handle)
@@ -3202,13 +3264,13 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             if launch_failed_msg is not None:
                 start_error = launch_failed_msg
                 started_at = round(clock(), 3)
-                with reception_lock:
+                with app.state.reception_lock:
                     _set_attempt_start_error(kind, key, start_error)
             else:
                 # Hold reception_lock across reading the clock, staging the attempt, and appending
                 # the start event so log order matches what live receptions see, while preserving
                 # lock order (reception_lock -> Progress._lock -> events._WRITE_LOCK).
-                with reception_lock:
+                with app.state.reception_lock:
                     started_at = round(clock(), 3)
 
                     def _log_start(issued_id: str | None = None) -> None:
@@ -3280,22 +3342,30 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         if not succeeded and (extra_cleanups or owned_handles):
             cleanup_err = _run_owned_cleanup()
             if caught_exc is not None:
-                if isinstance(caught_exc, Exception) and cleanup_err:
-                    if caught_exc.args and isinstance(caught_exc.args[0], str):
-                        caught_exc.args = (
-                            f"{caught_exc.args[0]}; {cleanup_err}",
-                            *caught_exc.args[1:],
-                        )
+                if cleanup_err:
+                    if isinstance(caught_exc, Exception):
+                        if caught_exc.args and isinstance(caught_exc.args[0], str):
+                            caught_exc.args = (
+                                f"{caught_exc.args[0]}; {cleanup_err}",
+                                *caught_exc.args[1:],
+                            )
+                        else:
+                            caught_exc.args = (*caught_exc.args, cleanup_err)
+                        if hasattr(caught_exc, "add_note"):
+                            caught_exc.add_note(cleanup_err)
                     else:
-                        caught_exc.args = (*caught_exc.args, cleanup_err)
-                    if hasattr(caught_exc, "add_note"):
-                        caught_exc.add_note(cleanup_err)
+                        logging.getLogger(__name__).error(
+                            "Owned-run cleanup failed while unwinding %s during %s start: %s",
+                            type(caught_exc).__name__,
+                            label,
+                            cleanup_err,
+                        )
             elif cleanup_err:
                 start_error = f"{start_error}; {cleanup_err}"
-                with reception_lock:
+                with app.state.reception_lock:
                     _set_attempt_start_error(kind, key, start_error)
         if caught_exc is not None:
-            with reception_lock:
+            with app.state.reception_lock:
                 _set_attempt_start_error(
                     kind, key, f"the {label} start failed: {caught_exc}",
                 )
@@ -3317,7 +3387,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 f"_record_attempt_pass only accepts replay_answer kinds, got {kind.credit!r}"
             )
         label = kind.display_label
-        with reception_lock:
+        with app.state.reception_lock:
             try:
                 inserted = app.state.progress.record_attempt_pass(
                     kind, key, started_at, slot, pass_row, attempt_id=attempt_id,
@@ -3346,7 +3416,161 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 return True, err
             return True, None
 
+    def _parse_run_token(token) -> tuple[str, int] | None:
+        if not isinstance(token, str) or ":" not in token:
+            return None
+        boot, sep, order_text = token.rpartition(":")
+        if not boot or not sep or not order_text.isdecimal():
+            return None
+        return boot, int(order_text)
+
+    def _lora_send_pending(lora_listener) -> bool:
+        if hasattr(lora_listener, "has_pending_send"):
+            return bool(lora_listener.has_pending_send())
+        if getattr(lora_listener, "running", False) and hasattr(lora_listener, "send_state"):
+            return any(
+                row.get("status") == "handed"
+                for row in lora_listener.send_state().get("sends", ())
+            )
+        return False
+
+    def _stand_down_for_solo() -> int:
+        """Stop every running SDR consumer via _claim_sdr, stop LoRa, and mint attempt order.
+
+        Runs outside reception_lock so joining a receiver's reader thread cannot deadlock an
+        in-flight reception callback, and assigns the attempt's order via leaf order_lock.
+        Refuses with SoloSendBusyError before any stand-down while a LoRa send is pending.
+        """
+        lora_listener = app.state.lora
+        if _lora_send_pending(lora_listener):
+            raise SoloSendBusyError("a LoRa send is in progress, try again in a moment")
+        _claim_sdr("solo", start=None, reclaim=False)
+        if lora_listener.running:
+            try:
+                if hasattr(lora_listener, "stop_if_idle"):
+                    if not lora_listener.stop_if_idle():
+                        raise SoloSendBusyError(
+                            "a LoRa send is in progress, try again in a moment"
+                        )
+                else:
+                    lora_listener.stop()
+            except LoRaUnavailable as exc:
+                raise SoloStandDownError(str(exc)) from exc
+        return _next_order()
+
+    def _solo_qualifies(attempt: dict, stamp: dict) -> int | None:
+        solo = _audited_solo_by_id(attempt["solo_id"])
+        if solo is None:
+            return None
+        slot = solo_qualifies_slot(solo, attempt, stamp)
+        if slot is None:
+            return None
+        # Match the exact receiver run that heard this reception (never the instrument's latest
+        # order). Both attempt_order and run_id are immutable values assigned at admission, so
+        # no lock is acquired here. Fail closed whenever either side lacks a valid run identity.
+        attempt_boot = attempt.get("boot_id") or ""
+        attempt_order = int(attempt.get("attempt_order") or 0)
+        if not attempt_boot or attempt_order <= 0:
+            return None
+        prov = stamp.get("provenance") or {}
+        parsed = _parse_run_token(prov.get("run_id"))
+        if parsed is None:
+            return None
+        rx_boot, rx_order = parsed
+        # A reception token from a different boot qualifies because each console lifespan mints a
+        # fresh boot_id and starts fresh receivers after restart (and on backfill _backfill_stamps
+        # enforces log_pos > start_pos so earlier-boot receptions before solo_start cannot match).
+        if rx_boot == attempt_boot and not (rx_order > attempt_order):
+            return None
+        return slot
+
+    def _solo_backfill_gate(
+        attempt: dict,
+        stamp: dict,
+        events_list: list[dict],
+        start_pos: dict,
+    ) -> bool:
+        # Fail closed unless both the attempt and the reception carry exact run identities;
+        # _solo_qualifies already verified same-boot order and _backfill_stamps verified
+        # log_pos > start_pos by attempt_id.
+        if not (attempt.get("boot_id") or "") or int(attempt.get("attempt_order") or 0) <= 0:
+            return False
+        prov = stamp.get("provenance") or {}
+        return _parse_run_token(prov.get("run_id")) is not None
+
+    def _solo_payload(solo) -> dict:
+        read_error = None
+        saved = None
+        calls: list[dict] = []
+        passed_before_ts = None
+        if (reason := app.state.progress.quarantined_reason) is not None:
+            read_error = f"the solo state could not be read: {reason}"
+        elif app.state.progress.closed:
+            read_error = "the solo state could not be read: progress store is closed"
+        else:
+            try:
+                saved = app.state.progress.attempt(SOLO_KIND, solo.id)
+                attempt = saved["attempt"]
+                calls = (
+                    app.state.progress.solo_calls(solo.id, attempt["attempt_id"])
+                    if attempt is not None
+                    else []
+                )
+                passed_before_ts = app.state.progress.latest_solo_complete_pass_ts(
+                    solo.id, len(solo.legs)
+                )
+            except (OSError, sqlite3.Error) as exc:
+                saved = None
+                calls = []
+                passed_before_ts = None
+                read_error = f"the solo state could not be read: {exc}"
+        error = (
+            read_error
+            or app.state.attempt_start_errors.get((SOLO_KIND.kind, solo.id))
+            or app.state.attempt_errors.get(SOLO_KIND.kind)
+        )
+        if saved is None:
+            return {
+                "id": solo.id,
+                "unit_id": solo.unit_id,
+                "title": solo.title,
+                "window_s": solo.window_s,
+                "state": "unreadable",
+                "attempt_id": None,
+                "started_at": None,
+                "remaining_s": 0,
+                "reason": "store_unreadable",
+                "error": error,
+                "passed_before_date": None,
+                "legs": [
+                    {
+                        "slot": leg.slot,
+                        "band_label": leg.band_label,
+                        "clue": leg.clue,
+                        "hardware_note": leg.hardware_note,
+                        "passed": False,
+                        "called": False,
+                    }
+                    for leg in solo.legs
+                ],
+            }
+        now = round(clock(), 3)
+        return format_solo_payload(
+            solo,
+            saved["attempt"],
+            saved.get("attempt_passes", []),
+            calls,
+            passed_before_ts,
+            now,
+            error=error,
+        )
+
     _register_attempt_kind(CHALLENGE_KIND, qualifies=_challenge_qualifies)
+    _register_attempt_kind(
+        SOLO_KIND,
+        qualifies=_solo_qualifies,
+        backfill_gate=_solo_backfill_gate,
+    )
     app.state.register_attempt_kind = _register_attempt_kind
     app.state.start_attempt = _start_attempt
     app.state.record_attempt_pass = _record_attempt_pass
@@ -3428,7 +3652,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         for entry in live_entries:
             start_events.setdefault(entry.kind.start_event, []).append(entry.kind)
         events_list = read_events(app.state.events_path)
-        start_pos: dict[tuple[str, int | str, float], int] = {}
+        start_pos: dict[tuple[str, int | str, float | str], int] = {}
         legacy: Counter[str] = Counter()
         stamps_list = []
         live_stamps = []
@@ -3441,7 +3665,12 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                         for kind in start_events[ev_kind]:
                             key_val = pl.get(kind.payload_key)
                             if isinstance(key_val, (int, str)) and type(key_val) is not bool:
-                                start_pos[(kind.kind, key_val, float(pl["started_at"]))] = idx
+                                if kind.identity_column is not None:
+                                    ev_id = pl.get(kind.identity_column)
+                                    if isinstance(ev_id, str) and ev_id:
+                                        start_pos[(kind.kind, key_val, ev_id)] = idx
+                                else:
+                                    start_pos[(kind.kind, key_val, float(pl["started_at"]))] = idx
             if (stamp := mint(event)) is None:
                 continue
             if "event_id" not in event:
@@ -3478,9 +3707,12 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                     # during backfill, so a backward clock step cannot credit a pre-Start
                     # reception. If the start line has rotated out of the retained log, every
                     # retained event arrived after it and stays eligible.
-                    pos = start_pos.get(
-                        (k.kind, attempt[k.key_column], float(attempt["started_at"]))
+                    pos_key = (
+                        (k.kind, attempt[k.key_column], attempt[k.identity_column])
+                        if k.identity_column is not None
+                        else (k.kind, attempt[k.key_column], float(attempt["started_at"]))
                     )
+                    pos = start_pos.get(pos_key)
                     log_pos = stamp.get("_log_pos")
                     if pos is not None and log_pos is not None and not (log_pos > pos):
                         return reject
@@ -3529,6 +3761,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             if command is None:
                 live_command = getattr(receiver, "live_command", None)
                 command = live_command() if live_command else None
+            is_bound, active_run = bound_receiver_run()
+            if not is_bound and not isinstance(receiver, (SupervisedReceiver, LoRaListener)):
+                active_run = getattr(receiver, "_run", None)
+            run_token = getattr(active_run, "token", None)
             record = reception_record(
                 inst, item, freq_hz=freq,
                 command=command,
@@ -3539,9 +3775,11 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 # the last measurement this run rides along for whoever reads the record.
                 ppm={"correction": "raw", "measured_ppm": app.state.last_ppm},
                 radio=radio if radio is not None else _radio(inst, receiver))
+            if isinstance(run_token, str) and run_token:
+                record["run_id"] = run_token
             # Keep the log order through badge credit. The lock order is reception_lock
             # before Progress's lock. Progress.close() only needs the latter.
-            with reception_lock:
+            with app.state.reception_lock:
                 if app.state.progress is not progress or not sink.allows_log():
                     return
                 try:
@@ -3583,7 +3821,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         with a line built from the framing for the response and the rack's LOG. Other item fields
         and receptions from other instruments pass through as stored, and the file is left alone.
         """
-        with reception_lock:
+        with app.state.reception_lock:
             if app.state.receptions is None:
                 logged = (without_page_words(e) for e in read_events(app.state.events_path)
                           if e.get("kind") == "reception")
@@ -3710,12 +3948,227 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             },
         )
 
+    @app.get("/api/solos/{solo_id}")
+    def solo_get(solo_id: str):
+        """Return one audited solo's leak-free state, legs, and call result."""
+        solo = _audited_solo_by_id(solo_id)
+        if solo is None:
+            raise HTTPException(status_code=404, detail=f"solo {solo_id!r} not found")
+        payload = _solo_payload(solo)
+        if payload["state"] == "unreadable":
+            return JSONResponse(status_code=503, content=payload)
+        return payload
+
+    @app.post("/api/solos/{solo_id}/start")
+    def solo_start(solo_id: str):
+        """Start or restart an audited solo after standing down running receivers."""
+        solo = _audited_solo_by_id(solo_id)
+        if solo is None:
+            raise HTTPException(status_code=404, detail=f"solo {solo_id!r} not found")
+        try:
+            attempt_order = _stand_down_for_solo()
+        except SoloSendBusyError as exc:
+            err = str(exc)
+            payload = _solo_payload(solo)
+            payload["error"] = err
+            payload["reason"] = err
+            return JSONResponse(status_code=409, content=payload)
+        except SoloStandDownError as exc:
+            err = f"the solo could not stand down a running receiver: {exc}"
+            _set_attempt_start_error(SOLO_KIND, solo.id, err)
+            payload = _solo_payload(solo)
+            payload["error"] = err
+            return JSONResponse(status_code=503, content=payload)
+        _, start_error = _start_attempt(
+            SOLO_KIND,
+            solo.id,
+            solo.window_s,
+            extra={"boot_id": app.state.boot_id, "attempt_order": attempt_order},
+        )
+        payload = _solo_payload(solo)
+        if start_error is not None:
+            payload["error"] = start_error
+            return JSONResponse(status_code=500, content=payload)
+        return payload
+
+    @app.post("/api/solos/{solo_id}/call")
+    def solo_call(solo_id: str, body: dict = Body(default={})):
+        """Score and record one learner legal call for a heard leg of the active attempt."""
+        solo = _audited_solo_by_id(solo_id)
+        if solo is None:
+            raise HTTPException(status_code=404, detail=f"solo {solo_id!r} not found")
+        if not isinstance(body, dict):
+            return JSONResponse(status_code=400, content={"recorded": False, "reason": "bad body"})
+        band_slot = body.get("band_slot")
+        if type(band_slot) is not int:
+            return JSONResponse(
+                status_code=400, content={"recorded": False, "reason": "band_slot must be an int"}
+            )
+        leg = next((item for item in solo.legs if item.slot == band_slot), None)
+        if leg is None:
+            return JSONResponse(
+                status_code=400,
+                content={"recorded": False, "reason": f"unknown band_slot {band_slot}"},
+            )
+        attempt_id = body.get("attempt_id")
+        if not isinstance(attempt_id, str) or not attempt_id.strip():
+            return JSONResponse(
+                status_code=400,
+                content={"recorded": False, "reason": "attempt_id is required"},
+            )
+        call_val = body.get("call")
+        why_key = body.get("why_key")
+        try:
+            scored = score_legal_call(leg, call_val, why_key)
+        except ValueError as exc:
+            return JSONResponse(status_code=400, content={"recorded": False, "reason": str(exc)})
+
+        with app.state.reception_lock:
+            if (reason := app.state.progress.quarantined_reason) is not None:
+                return JSONResponse(
+                    status_code=500,
+                    content={"recorded": False, "reason": f"the solo store is unusable: {reason}"},
+                )
+            if app.state.progress.closed:
+                return JSONResponse(
+                    status_code=500,
+                    content={"recorded": False, "reason": "the solo store is closed"},
+                )
+            try:
+                saved = app.state.progress.attempt(SOLO_KIND, solo.id)
+            except (OSError, sqlite3.Error) as exc:
+                return JSONResponse(
+                    status_code=500,
+                    content={
+                        "recorded": False,
+                        "reason": f"the solo state could not be read: {exc}",
+                    },
+                )
+            attempt = saved["attempt"]
+            if attempt is None or attempt["attempt_id"] != attempt_id:
+                return JSONResponse(
+                    status_code=409,
+                    content={
+                        "recorded": False,
+                        "reason": "stale solo attempt — reload before submitting",
+                    },
+                )
+            passed_slots = {p["band_slot"] for p in saved.get("attempt_passes", [])}
+            if band_slot not in passed_slots:
+                return JSONResponse(
+                    status_code=409,
+                    content={
+                        "recorded": False,
+                        "reason": "hear a qualifying live reception before submitting the call",
+                    },
+                )
+            answered_at = round(clock(), 3)
+            try:
+                inserted = app.state.progress.record_solo_call(
+                    solo.id,
+                    attempt_id,
+                    float(attempt["started_at"]),
+                    band_slot,
+                    call=scored["call"],
+                    why_key=scored["why_key"],
+                    call_correct=scored["call_correct"],
+                    why_correct=scored["why_correct"],
+                    answered_at=answered_at,
+                    item_revision=scored["item_revision"],
+                )
+            except (OSError, sqlite3.Error) as exc:
+                return JSONResponse(
+                    status_code=500,
+                    content={
+                        "recorded": False,
+                        "reason": f"the solo call could not be saved: {exc}",
+                    },
+                )
+            if not inserted:
+                return JSONResponse(
+                    status_code=409,
+                    content={"recorded": False, "reason": "legal call already submitted"},
+                )
+            call_warning = None
+            try:
+                log_event(
+                    app.state.events_path,
+                    "solo_call",
+                    {
+                        "solo_id": solo.id,
+                        "attempt_id": attempt_id,
+                        "started_at": float(attempt["started_at"]),
+                        "band_slot": band_slot,
+                        "answered_at": answered_at,
+                        "call": scored["call"],
+                        "why_key": scored["why_key"],
+                        "call_correct": scored["call_correct"],
+                        "why_correct": scored["why_correct"],
+                        "legal_passed": scored["legal_passed"],
+                        "item_revision": scored["item_revision"],
+                        **SOLO_KIND.replay_flags(),
+                    },
+                    sync=managed,
+                )
+            except OSError as exc:
+                call_warning = f"legal call saved, but its journal entry failed: {exc}"
+                _set_attempt_error(SOLO_KIND, call_warning)
+            else:
+                _set_attempt_error(SOLO_KIND, None)
+        payload = _solo_payload(solo)
+        if call_warning is not None:
+            payload["warning"] = call_warning
+        return payload
+
+    @app.get("/unit/{unit_id}/solo", response_class=HTMLResponse)
+    def unit_solo_view(request: Request, unit_id: int):
+        """Interactive Tier C solo screen for an audited unit solo."""
+        unit = get_unit(unit_id)
+        solo = _audited_solo_for_unit(unit_id)
+        if unit is None or solo is None:
+            raise HTTPException(status_code=404, detail=f"unit {unit_id} has no solo")
+        payload = _solo_payload(solo)
+        return templates.TemplateResponse(
+            request=request,
+            name="solo.html",
+            status_code=503 if payload["state"] == "unreadable" else 200,
+            context={
+                "title": f"Unit {unit.id} · Solo",
+                "back_href": f"/unit/{unit.id}",
+                "back_label": f"Unit {unit.id}",
+                "solo": payload,
+                "back_self": f"/unit/{unit.id}/solo",
+            },
+        )
+
+    @app.get("/capstone", response_class=HTMLResponse)
+    def capstone_view(request: Request):
+        """Interactive Tier C multi-band capstone solo screen."""
+        solo = _audited_capstone()
+        if solo is None:
+            raise HTTPException(status_code=404, detail="capstone solo not available")
+        payload = _solo_payload(solo)
+        return templates.TemplateResponse(
+            request=request,
+            name="solo.html",
+            status_code=503 if payload["state"] == "unreadable" else 200,
+            context={
+                "title": "Capstone · Solo",
+                "back_href": "/",
+                "back_label": "Home",
+                "solo": payload,
+                "back_self": "/capstone",
+            },
+        )
+
     @app.get("/operate")
-    def operate_home():
+    def operate_home(back: str | None = None):
         """The rack opens on the instrument last used, or the waterfall the first time."""
         last = app.state.progress.get_place(RACK_PLACE)
         key = last if rack_instrument(last or "") else DEFAULT_INSTRUMENT
-        return RedirectResponse(f"/operate/{key}", status_code=303)
+        back_href, _ = _safe_back(back)
+        query = f"?back={back_href}" if back_href != "/" else ""
+        return RedirectResponse(f"/operate/{key}{query}", status_code=303)
 
     @app.post("/api/rack/place")
     def rack_place(payload: dict = Body(default={})):
@@ -3753,10 +4206,12 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         if freq_hz is None and len(inst.fixed_hz) == 1:
             freq_hz = inst.fixed_hz[0]
         back_href, back_label = _safe_back(back)
+        back_query = f"?back={back_href}" if back_href != "/" else ""
         return templates.TemplateResponse(
             request=request,
             name="operate.html",
             context={"title": "Operator mode", "back_href": back_href, "back_label": back_label,
+                     "back_query": back_query,
                      "instruments": INSTRUMENTS, "inst": inst, "freq_hz": freq_hz,
                      # The pager shows framing only wherever it is tuned; its dial says so.
                      "text_withheld": inst.key == "pager",

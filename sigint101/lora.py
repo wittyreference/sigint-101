@@ -9,6 +9,7 @@ from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+from .receiver_lifecycle import bind_receiver_run
 from .safety import ANTENNA_NOTICE, LoRaQueueFull, connect_lora, require_rack_send, send_lora_text
 
 # meshtasticd's default TCP API. The Nomad's own LoRa radio (a MeshAdv sx1262) is driven by the
@@ -176,6 +177,7 @@ class LoRaListener:
         self._operating = False
         self._lock = threading.Lock()
         self._interface = None
+        self._run = None
         self._subscribed = False
         self._lost = False
         self._sends = deque(maxlen=SEND_HISTORY)
@@ -213,9 +215,14 @@ class LoRaListener:
         with self._operation():
             self._start()
 
-    def _start(self):
+    def start_run(self, run_ref) -> bool:
+        """Connect to meshtasticd and bind `run_ref` iff this call opened a fresh connection."""
+        with self._operation():
+            return self._start(run_ref=run_ref)
+
+    def _start(self, *, run_ref=None) -> bool:
         if self.running:
-            return
+            return False
         if self._interface is not None:
             self._stop()
         try:
@@ -231,6 +238,8 @@ class LoRaListener:
         with self._lock:
             self._lost = False
             self._interface = iface
+            self._run = run_ref
+        return True
 
     def _on_lost(self, interface=None) -> None:
         """pubsub callback when meshtastic gives up on the daemon; the next poll reconnects."""
@@ -243,14 +252,15 @@ class LoRaListener:
         with self._lock:
             if interface is None or interface is not self._interface:
                 return
+            run_ref = self._run
             decoded = packet.get("decoded") if isinstance(packet, dict) else None
             handled, outcome = False, None
             if isinstance(decoded, dict) and decoded.get("portnum") == "ROUTING_APP":
-                handled, outcome = self._route_outcome(interface, packet, decoded)
+                handled, outcome = self._route_outcome(interface, packet, decoded, run_ref)
             parsed = None if handled else self._buffer_reception(packet)
         if outcome is not None:
             self._report("transmission_outcome", outcome)
-        self._heard(parsed)
+        self._heard(parsed, run_ref)
 
     def _buffer_reception(self, packet):
         parsed = parse_lora_packet(packet)
@@ -258,11 +268,12 @@ class LoRaListener:
             self._packets.append(parsed)
         return parsed
 
-    def _heard(self, parsed):
+    def _heard(self, parsed, run_ref=None):
         if parsed is not None and self.on_reception is not None:
-            self.on_reception(parsed.as_dict())
+            with bind_receiver_run(run_ref):
+                self.on_reception(parsed.as_dict())
 
-    def _route_outcome(self, interface, packet, decoded):
+    def _route_outcome(self, interface, packet, decoded, run_ref=None):
         """Resolve a matched reply, or defer classification until the current send has an ID."""
         routing, packet_id = decoded.get("routing"), decoded.get("requestId")
         sender = packet.get("from")
@@ -285,7 +296,7 @@ class LoRaListener:
             if owner is interface and record["packet_id"] == packet_id:
                 return True, self._settle(record, notice)
         if self._early is not None:
-            self._early.append((notice, packet))
+            self._early.append((notice, packet, run_ref))
             return True, None
         return False, None
 
@@ -347,18 +358,59 @@ class LoRaListener:
                 self._sends.append((interface, record))
             receptions = []
             outcome = None
-            for notice, packet in early or ():
+            for notice, packet, run_ref in early or ():
                 if record is not None and notice["packet_id"] == record["packet_id"]:
                     settled = self._settle(record, notice)
                     outcome = settled or outcome
                 else:
-                    receptions.append(self._buffer_reception(packet))
+                    receptions.append((self._buffer_reception(packet), run_ref))
             result = dict(record) if record is not None else None
         if outcome is not None:
             self._report("transmission_outcome", outcome)
-        for parsed in receptions:
-            self._heard(parsed)
+        for parsed, run_ref in receptions:
+            self._heard(parsed, run_ref)
         return result
+
+    def has_pending_send(self) -> bool:
+        """True while a send operation is in flight or a handed send awaits its radio report."""
+        with self._life:
+            operating = self._operating
+        with self._lock:
+            if self._early is not None:
+                return True
+            iface = self._interface
+            if iface is not None and self.running:
+                if any(
+                    owner is iface and row.get("status") == "handed"
+                    for owner, row in self._sends
+                ):
+                    return True
+        return operating
+
+    def stop_if_idle(self) -> bool:
+        """Disconnect only when no send is in flight or awaiting its report; else return False."""
+        with self._life:
+            if self._operating:
+                return False
+            self._operating = True
+        try:
+            with self._lock:
+                iface = self._interface
+                if self._early is not None or (
+                    iface is not None
+                    and self.running
+                    and any(
+                        owner is iface and row.get("status") == "handed"
+                        for owner, row in self._sends
+                    )
+                ):
+                    return False
+            self._stop()
+            return True
+        finally:
+            with self._life:
+                self._operating = False
+                self._life.notify_all()
 
     def stop(self) -> None:
         """Disconnect from meshtasticd and stop buffering."""
@@ -367,7 +419,7 @@ class LoRaListener:
 
     def _stop(self):
         with self._lock:
-            iface, self._interface = self._interface, None
+            iface, self._interface, self._run = self._interface, None, None
         if self._subscribed:
             from pubsub import pub
             for listener, topic in ((self._on_receive, "meshtastic.receive"),
