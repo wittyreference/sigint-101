@@ -84,6 +84,7 @@ warn()  { printf '  WARN   %s\n' "$*"; WARNINGS=$((WARNINGS + 1)); }
 die()   { printf 'provision: %s\n' "$*" >&2; exit 1; }
 
 # apply "what" command... — in --check say what would happen; otherwise do it and say so.
+# Closes fd 7 on spawned commands so no child inherits the shared admission lock.
 apply() {
   local what="$1"
   shift
@@ -91,8 +92,125 @@ apply() {
     would "$what"
     return 0
   fi
-  "$@"
+  "$@" 7>&-
   did "$what"
+}
+
+# Shared legacy admission gate (~/.cache/sigint101/install.lock on fd 7) matching deploy/install.sh.
+# Taken before any mutating step in standalone provision.sh; once held, refuses if enrolled.
+acquire_legacy_admission_lock() {
+  local lock_dir="$HOME/.cache/sigint101"
+  local lock_file="$lock_dir/install.lock"
+  local cache_dir="${lock_dir%/*}"
+  local wait_s=300
+  local lock_dir_p start_dir lock_dir_mode
+  if [ "${SIGINT101_TESTING:-}" = 1 ] && [[ "${SIGINT101_TEST_INSTALL_WAIT_S:-}" =~ ^[1-9][0-9]*$ ]]
+  then
+    wait_s="$SIGINT101_TEST_INSTALL_WAIT_S"
+  fi
+  if [ -L "$cache_dir" ] || { [ -e "$cache_dir" ] && [ ! -d "$cache_dir" ]; }; then
+    die "stopped: $lock_file must be a plain file of yours in a 0700 directory ($cache_dir invalid); nothing was changed"
+  fi
+  mkdir -p "$cache_dir"
+  mkdir -m 0700 "$lock_dir" 2>/dev/null || true
+  if [ -L "$cache_dir" ] || [ -L "$lock_dir" ] || [ ! -d "$lock_dir" ] || [ ! -O "$lock_dir" ]; then
+    die "stopped: $lock_dir is a symlink, not a directory, or not yours; nothing was changed"
+  fi
+  if ! command -v flock >/dev/null 2>&1; then
+    die "stopped: flock (from util-linux) is missing; nothing was changed"
+  fi
+  lock_dir_p="$(cd -P -- "$HOME" 2>/dev/null && pwd -P)/.cache/sigint101" ||
+    die "stopped: cannot read where your home directory is; nothing was changed"
+  start_dir="$PWD"
+  cd -P -- "$lock_dir" 2>/dev/null || die "stopped: cannot enter $lock_dir; nothing was changed"
+  if [ "$(pwd -P)" != "$lock_dir_p" ] || [ ! -O . ]; then
+    die "stopped: $lock_dir changed while it was being checked; nothing was changed"
+  fi
+  chmod 00700 . 2>/dev/null || die "stopped: cannot set $lock_dir to 0700; nothing was changed"
+  lock_dir_mode="$(ls -ld . 2>/dev/null)" || die "stopped: cannot read mode of $lock_dir; nothing was changed"
+  case "${lock_dir_mode%% *}" in
+    drwx------ | drwx------.) ;;
+    *) die "stopped: $lock_dir is not 0700 (${lock_dir_mode%% *}); nothing was changed" ;;
+  esac
+  if [ -L ./install.lock ] || { [ -e ./install.lock ] && { [ ! -f ./install.lock ] ||
+    [ ! -O ./install.lock ]; }; }; then
+    die "stopped: $lock_file is a symlink, not a plain file, or not yours; nothing was changed"
+  fi
+  exec 7>>./install.lock
+  if [ "$(pwd -P)" != "$lock_dir_p" ] || [ ! /dev/fd/7 -ef "$lock_file" ]; then
+    exec 7>&-
+    die "stopped: $lock_dir was replaced while the lock was being opened; nothing was changed"
+  fi
+  cd -- "$start_dir" 2>/dev/null || cd /
+  if ! flock -n 7; then
+    echo "provision: another installer or provision run holds $lock_file; waiting (up to ${wait_s} s)" >&2
+    if ! flock -w "$wait_s" 7; then
+      exec 7>&-
+      die "stopped: $lock_file is still held after ${wait_s} s; nothing was changed"
+    fi
+  fi
+  if [ ! -x /usr/bin/python3 ]; then
+    exec 7>&-
+    die "stopped: /usr/bin/python3 is missing to verify enrollment state; nothing was changed"
+  fi
+  if ! /usr/bin/python3 -I -S -B - "$HOME" 7>&- <<'PY'
+import os, stat, sys
+
+home_raw = sys.argv[1] if len(sys.argv) > 1 else ""
+if not home_raw:
+    print("HOME is unset", file=sys.stderr)
+    sys.exit(2)
+try:
+    home_real = os.path.realpath(home_raw)
+    cur_fd = os.open(home_real, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+except OSError as exc:
+    print(f"cannot open home directory: {exc}", file=sys.stderr)
+    sys.exit(2)
+euid = os.geteuid()
+try:
+    for part in (".local", "state", "sigint101-updater"):
+        try:
+            nxt = os.open(
+                part,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                dir_fd=cur_fd,
+            )
+        except FileNotFoundError:
+            sys.exit(0)
+        except OSError as exc:
+            print(f"cannot verify updater root ({part}): {exc}", file=sys.stderr)
+            sys.exit(2)
+        os.close(cur_fd)
+        cur_fd = nxt
+        st = os.fstat(cur_fd)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != euid:
+            print(f"untrusted updater path ({part})", file=sys.stderr)
+            sys.exit(2)
+        if part == "sigint101-updater" and (st.st_mode & 0o002):
+            print("untrusted updater root permissions", file=sys.stderr)
+            sys.exit(2)
+    try:
+        sel_fd = os.open(
+            "current.json",
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
+            dir_fd=cur_fd,
+        )
+    except FileNotFoundError:
+        sys.exit(0)
+    except OSError as exc:
+        print(f"cannot verify updater selector (current.json): {exc}", file=sys.stderr)
+        sys.exit(2)
+    else:
+        os.close(sel_fd)
+        print("root is enrolled (current.json present)", file=sys.stderr)
+        sys.exit(1)
+finally:
+    os.close(cur_fd)
+PY
+  then
+    exec 7>&-
+    die "stopped: this kit is enrolled in the managed updater (or selector unreadable); nothing was changed"
+  fi
 }
 
 # put_file PATH MODE CONTENT — a root-owned config file, rewritten only when its content differs.
@@ -648,7 +766,12 @@ step_kiosk() {
     ok "server unit, course launcher, desktop entries, linger and journal match the checkout"
     return 0
   fi
-  apply "run deploy/install.sh (differs: ${stale[*]})" "$d/install.sh"
+  if [ "$CHECK" = 1 ]; then
+    would "run deploy/install.sh (differs: ${stale[*]})"
+    return 0
+  fi
+  SIGINT101_INSTALL_LOCK_INHERITED=7 "$d/install.sh"
+  did "run deploy/install.sh (differs: ${stale[*]})"
 }
 
 ensure_power_user() {
@@ -1226,6 +1349,10 @@ main() {
     if (( mesh_target > mesh_ceiling )); then
       die "requested Meshtastic tx_power $mesh_target dBm exceeds the $mesh_ceiling dBm ceiling"
     fi
+  fi
+
+  if [ "$CHECK" != 1 ]; then
+    acquire_legacy_admission_lock
   fi
 
   step_preflight

@@ -78,20 +78,151 @@ if [ -L ./install.lock ] || { [ -e ./install.lock ] && { [ ! -f ./install.lock ]
   [ ! -O ./install.lock ]; }; }; then
   lock_path_refused "the lock is a symlink, not a plain file, or not yours"
 fi
-exec 7>>./install.lock
-if [ "$(pwd -P)" != "$INSTALL_LOCK_DIR_P" ] || [ ! /dev/fd/7 -ef "$INSTALL_LOCK" ]; then
-  exec 7>&-
-  lock_path_refused "$INSTALL_LOCK_DIR was replaced while the lock was being opened"
-fi
-# Nothing below depends on the working directory (HERE is absolute), but it goes back anyway.
-cd -- "$INSTALL_START_DIR" 2>/dev/null || cd /
-if ! flock -n 7; then
-  echo "install: another install.sh is running; waiting for it (up to ${INSTALL_WAIT_S} s)" >&2
-  if ! flock -w "$INSTALL_WAIT_S" 7; then
-    echo "install: stopped: another install.sh still holds $INSTALL_LOCK after" \
-      "${INSTALL_WAIT_S} s; nothing was changed. Run it again once that one has finished." >&2
-    exit 1
+if [ -n "${SIGINT101_INSTALL_LOCK_INHERITED:-}" ]; then
+  INHERITED_LOCK_FD="$SIGINT101_INSTALL_LOCK_INHERITED"
+  unset SIGINT101_INSTALL_LOCK_INHERITED
+  if [ "$INHERITED_LOCK_FD" != "7" ]; then
+    exec 7>&- 2>/dev/null || true
+    lock_path_refused "invalid inherited lock descriptor ($INHERITED_LOCK_FD)"
   fi
+  if [ ! -x /usr/bin/python3 ]; then
+    exec 7>&- 2>/dev/null || true
+    lock_path_refused "/usr/bin/python3 is missing to verify inherited lock"
+  fi
+  if ! /usr/bin/python3 -I -S -B - "$INSTALL_LOCK_DIR_P/install.lock" <<'PY'
+import errno, fcntl, os, stat, sys
+
+lock_path = sys.argv[1]
+euid = os.geteuid()
+try:
+    st = os.fstat(7)
+    exp = os.lstat(lock_path)
+except OSError as exc:
+    print(f"cannot stat inherited lock: {exc}", file=sys.stderr)
+    sys.exit(1)
+if not stat.S_ISREG(st.st_mode) or st.st_uid != euid:
+    print("inherited fd 7 is not a plain file owned by this user", file=sys.stderr)
+    sys.exit(1)
+if not stat.S_ISREG(exp.st_mode) or exp.st_uid != euid:
+    print("install.lock is not a plain file owned by this user", file=sys.stderr)
+    sys.exit(1)
+if (st.st_dev, st.st_ino) != (exp.st_dev, exp.st_ino):
+    print("inherited fd 7 does not match install.lock inode", file=sys.stderr)
+    sys.exit(1)
+try:
+    fdinfo = open("/proc/self/fdinfo/7", encoding="utf-8").read()
+except OSError as exc:
+    print(f"cannot read /proc/self/fdinfo/7: {exc}", file=sys.stderr)
+    sys.exit(1)
+held_exclusive = any(
+    line.startswith("lock:") and "FLOCK" in line and "WRITE" in line
+    for line in fdinfo.splitlines()
+)
+if not held_exclusive:
+    print("inherited fd 7 does not hold an exclusive flock", file=sys.stderr)
+    sys.exit(1)
+try:
+    fcntl.flock(7, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError as exc:
+    if exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN):
+        print("inherited fd 7 exclusive flock reassertion failed (busy)", file=sys.stderr)
+    else:
+        print(f"inherited fd 7 flock failed: {exc}", file=sys.stderr)
+    sys.exit(1)
+PY
+  then
+    exec 7>&- 2>/dev/null || true
+    lock_path_refused "inherited fd 7 failed exclusive lock verification"
+  fi
+  if [ "$(pwd -P)" != "$INSTALL_LOCK_DIR_P" ]; then
+    exec 7>&- 2>/dev/null || true
+    lock_path_refused "$INSTALL_LOCK_DIR was replaced while verifying inherited lock"
+  fi
+  cd -- "$INSTALL_START_DIR" 2>/dev/null || cd /
+else
+  exec 7>>./install.lock
+  if [ "$(pwd -P)" != "$INSTALL_LOCK_DIR_P" ] || [ ! /dev/fd/7 -ef "$INSTALL_LOCK" ]; then
+    exec 7>&-
+    lock_path_refused "$INSTALL_LOCK_DIR was replaced while the lock was being opened"
+  fi
+  # Nothing below depends on the working directory (HERE is absolute), but it goes back anyway.
+  cd -- "$INSTALL_START_DIR" 2>/dev/null || cd /
+  if ! flock -n 7; then
+    echo "install: another install.sh is running; waiting for it (up to ${INSTALL_WAIT_S} s)" >&2
+    if ! flock -w "$INSTALL_WAIT_S" 7; then
+      echo "install: stopped: another install.sh still holds $INSTALL_LOCK after" \
+        "${INSTALL_WAIT_S} s; nothing was changed. Run it again once that one has finished." >&2
+      exit 1
+    fi
+  fi
+fi
+
+# Once holding the shared admission lock, refuse if the canonical learner updater root is enrolled
+# (current.json present or unreadable). An installer that queued before enrollment stops here.
+if [ ! -x /usr/bin/python3 ]; then
+  exec 7>&-
+  echo "install: stopped: /usr/bin/python3 is missing to verify enrollment state; nothing was changed" >&2
+  exit 1
+fi
+if ! /usr/bin/python3 -I -S -B - "$HOME" 7>&- <<'PY'
+import os, stat, sys
+
+home_raw = sys.argv[1] if len(sys.argv) > 1 else ""
+if not home_raw:
+    print("HOME is unset", file=sys.stderr)
+    sys.exit(2)
+try:
+    home_real = os.path.realpath(home_raw)
+    cur_fd = os.open(home_real, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+except OSError as exc:
+    print(f"cannot open home directory: {exc}", file=sys.stderr)
+    sys.exit(2)
+euid = os.geteuid()
+try:
+    for part in (".local", "state", "sigint101-updater"):
+        try:
+            nxt = os.open(
+                part,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                dir_fd=cur_fd,
+            )
+        except FileNotFoundError:
+            sys.exit(0)
+        except OSError as exc:
+            print(f"cannot verify updater root ({part}): {exc}", file=sys.stderr)
+            sys.exit(2)
+        os.close(cur_fd)
+        cur_fd = nxt
+        st = os.fstat(cur_fd)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != euid:
+            print(f"untrusted updater path ({part})", file=sys.stderr)
+            sys.exit(2)
+        if part == "sigint101-updater" and (st.st_mode & 0o002):
+            print("untrusted updater root permissions", file=sys.stderr)
+            sys.exit(2)
+    try:
+        sel_fd = os.open(
+            "current.json",
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
+            dir_fd=cur_fd,
+        )
+    except FileNotFoundError:
+        sys.exit(0)
+    except OSError as exc:
+        print(f"cannot verify updater selector (current.json): {exc}", file=sys.stderr)
+        sys.exit(2)
+    else:
+        os.close(sel_fd)
+        print("root is enrolled (current.json present)", file=sys.stderr)
+        sys.exit(1)
+finally:
+    os.close(cur_fd)
+PY
+then
+  exec 7>&-
+  echo "install: stopped: this kit is enrolled in the managed updater (or selector unreadable);" \
+    "nothing was changed" >&2
+  exit 1
 fi
 
 # The processes holding the watchdog's flock, one PID a line (the helper's HOLDERS scan).

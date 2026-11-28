@@ -18,8 +18,8 @@ BASH = shutil.which("bash")
 CORE_UTILS = (
     "awk", "basename", "cat", "cut", "date", "dirname", "grep", "mkdir", "paste",
     "readlink", "rm", "sha256sum", "sleep", "sort", "timeout",
-    # install.sh, run for real by the fast-forward test, takes its own lock with flock (C83).
-    "flock",
+    # provision.sh and install.sh take the shared admission lock with flock and enforce 0700 (C86).
+    "flock", "chmod", "ls",
 )
 
 
@@ -245,8 +245,7 @@ def ais_install(box):
           '[[ "$*" != *install* ]] || exit 1\n'
           f'printf "%s\\n" "#!{BASH}" "echo ${{CAPABILITY:-sigint101-ais-udp-v1}}" > rtl_ais\n'
           'chmod +x rtl_ais')
-    # ls: install.sh reads its lock directory's mode with `ls -ld .` (C86).
-    for tool in ("bash", "chmod", "cp", "touch", "ls"):
+    for tool in ("bash", "cp", "touch"):
         (box.bin / tool).symlink_to(shutil.which(tool))
     _stub(box.bin / "sudo",
           f'echo "sudo $*" >> "{box.log}"\n'
@@ -1098,7 +1097,8 @@ def test_step_power_skips_older_checkout_and_managed_updater_and_respects_owner_
             assert "enable --now sigint101-power.service" not in b_st.calls()
             assert "restart sigint101-power.service" not in b_st.calls()
 
-    # (c) Managed updater enrollment markers skip with WARN and install nothing.
+    # (c) Managed updater enrollment markers: --check skips step_power with WARN and installs
+    # nothing; a mutating run with current.json is refused upfront by the Slice A admission gate.
     for marker in ("current.json", "control.json"):
         d_m = tmp_path / f"mgr-{marker}"
         d_m.mkdir()
@@ -1109,9 +1109,13 @@ def test_step_power_skips_older_checkout_and_managed_updater_and_respects_owner_
         (updater / marker).write_text("{}\n", encoding="utf-8")
         for args in (("--check",), ()):
             r_m = b_m.run(*args)
-            assert r_m.returncode == 0, r_m.stdout + r_m.stderr
-            sec = _power_section(r_m.stdout)
-            assert "  WARN   " in sec and "managed box" in sec
+            if marker == "current.json" and args == ():
+                assert r_m.returncode == 1, r_m.stdout + r_m.stderr
+                assert "enrolled" in r_m.stderr
+            else:
+                assert r_m.returncode == 0, r_m.stdout + r_m.stderr
+                sec = _power_section(r_m.stdout)
+                assert "  WARN   " in sec and "managed box" in sec
             assert not (s_m / "usr/local/lib/systemd/system/sigint101-power.service").exists()
 
 

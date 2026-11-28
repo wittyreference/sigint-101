@@ -577,10 +577,11 @@ def test_writer_must_be_gone_before_snapshot(tmp_path):
 )
 def test_enrollment_crash_keeps_a_bootable_legacy_pair_until_commit(tmp_path, stop_at):
     # Main-side comparison: deploy/install.sh directly enables/starts the checkout service without
-    # creating a durable legacy selector first.
+    # referencing deploy/managed or creating a durable legacy selector first (Slice A only reads
+    # current.json to refuse an already-enrolled root).
     install_text = (REPO_ROOT / "deploy" / "install.sh").read_text(encoding="utf-8")
     assert "enable --now sigint101.service" in install_text
-    assert "current.json" not in install_text
+    assert "deploy/managed" not in install_text
 
     # Build a disposable legacy checkout with seeded legacy learner rows.
     home = tmp_path / "home"
@@ -1556,26 +1557,24 @@ def test_f6_managed_desktop_wrapper_keeps_start_kiosk_fixes_outside_gate_blocks(
     assert "forget_window_placement()" in managed_text
     assert '--window-size="${size%x*},${size#*x}"' in managed_text
 
-    # Stripping marked managed-gate blocks (and fd 8 closes + header) must match start-kiosk.sh!
-    def strip_managed(text: str) -> list[str]:
+    # Stripping marked gate blocks (and fd 7/8 closes + header) must match outside the gates!
+    def strip_gates(text: str, marker: str, fd_close: str) -> list[str]:
         out: list[str] = []
         skip = False
         for line in text.splitlines():
-            if line.strip() == "# >>> managed-gate >>>":
+            if line.strip() == f"# >>> {marker} >>>":
                 skip = True
                 continue
-            if line.strip() == "# <<< managed-gate <<<":
+            if line.strip() == f"# <<< {marker} <<<":
                 skip = False
                 continue
             if skip or line.startswith("# ABOUTME:"):
                 continue
-            out.append(line.replace(" 8>&- 9>&-", " 9>&-"))
+            out.append(line.replace(fd_close, " 9>&-"))
         return out
 
-    legacy_body = [
-        line for line in legacy_text.splitlines() if not line.startswith("# ABOUTME:")
-    ]
-    assert strip_managed(managed_text) == legacy_body
+    legacy_body = strip_gates(legacy_text, "legacy-admission-gate", " 7>&- 9>&-")
+    assert strip_gates(managed_text, "managed-gate", " 8>&- 9>&-") == legacy_body
 
     # install.sh may SIGKILL a watchdog only on a reviewed launcher (deploy/watchdog_helper.py):
     # the wrapper enrollment installs must be on that frozen list, as its bytes are now.

@@ -38,11 +38,11 @@ LEGACY_INSTALLED_FILES: tuple[tuple[str, str, str, str], ...] = (
         "deploy/kiosk/start-kiosk.sh",
         "sysroot",
         "usr/local/bin/sigint101-course",
-        # Refrozen for C78-C80 (reviewed legacy deploy change): the watch loop runs with the
-        # lock's fd 9 closed so no child inherits it, a watchdog that stands down says why, a
-        # wlr-randr that ignores TERM is killed (timeout -k), and the loop forks no shell that
-        # could keep the lock's backup (the output size is read without $(...); Codex D-111 F4).
-        "446893522cf963e16522f943317db2405e602eb0177b4118e95546bfc0795485",
+        # Refrozen for Slice A legacy admission gate (reviewed legacy deploy change): desktop
+        # Open opens or creates ~/.cache/sigint101/install.lock under 0700 checks, holds a shared
+        # flock on fd 7 through Exit-flag removal and startup (closing fd 7 in Chromium), and
+        # refuses when the canonical learner updater root is enrolled.
+        "a48ac4668a329d0990c0772691ea9ee3bb9f2f165efc01b20a92b5fc15e47a36",
     ),
     (
         "deploy/kiosk/sigint101.svg",
