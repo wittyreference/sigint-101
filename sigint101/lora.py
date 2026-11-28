@@ -371,6 +371,47 @@ class LoRaListener:
             self._heard(parsed, run_ref)
         return result
 
+    def has_pending_send(self) -> bool:
+        """True while a send operation is in flight or a handed send awaits its radio report."""
+        with self._life:
+            operating = self._operating
+        with self._lock:
+            if self._early is not None:
+                return True
+            iface = self._interface
+            if iface is not None and self.running:
+                if any(
+                    owner is iface and row.get("status") == "handed"
+                    for owner, row in self._sends
+                ):
+                    return True
+        return operating
+
+    def stop_if_idle(self) -> bool:
+        """Disconnect only when no send is in flight or awaiting its report; else return False."""
+        with self._life:
+            if self._operating:
+                return False
+            self._operating = True
+        try:
+            with self._lock:
+                iface = self._interface
+                if self._early is not None or (
+                    iface is not None
+                    and self.running
+                    and any(
+                        owner is iface and row.get("status") == "handed"
+                        for owner, row in self._sends
+                    )
+                ):
+                    return False
+            self._stop()
+            return True
+        finally:
+            with self._life:
+                self._operating = False
+                self._life.notify_all()
+
     def stop(self) -> None:
         """Disconnect from meshtasticd and stop buffering."""
         with self._operation():

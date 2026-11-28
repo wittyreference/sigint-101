@@ -184,6 +184,10 @@ class SoloStandDownError(RuntimeError):
     """A running receiver failed to stand down when starting a solo attempt."""
 
 
+class SoloSendBusyError(RuntimeError):
+    """A LoRa send is in flight or awaiting its report, so a solo Start must wait."""
+
+
 def start_replay(state, recording: Recording) -> None:
     """Start a validated recording under the same reservation as the live decoder."""
     replay = state.replay
@@ -584,9 +588,8 @@ def initialize_console_state(
         state.attempt_start_errors = {}
         if not hasattr(state, "attempt_registry"):
             state.attempt_registry = {}
+        state.boot_id = uuid4().hex
         state.rx_order = 0
-        state.rx_start_order = {}
-        state.attempt_start_order = {}
         state.stamp_window = None
         state.stamp_retry_at = 0.0
         if not trial and backfill_stamps is not None:
@@ -3398,16 +3401,38 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             return None
         return boot, int(order_text)
 
+    def _lora_send_pending(lora_listener) -> bool:
+        if hasattr(lora_listener, "has_pending_send"):
+            return bool(lora_listener.has_pending_send())
+        if getattr(lora_listener, "running", False) and hasattr(lora_listener, "send_state"):
+            return any(
+                row.get("status") == "handed"
+                for row in lora_listener.send_state().get("sends", ())
+            )
+        return False
+
     def _stand_down_for_solo() -> int:
         """Stop every running SDR consumer via _claim_sdr, stop LoRa, and mint attempt order.
 
         Runs outside reception_lock so joining a receiver's reader thread cannot deadlock an
         in-flight reception callback, and assigns the attempt's order via leaf order_lock.
+        Refuses with SoloSendBusyError before any stand-down while a LoRa send is pending.
         """
-        _claim_sdr("solo", start=None, reclaim=False)
         lora_listener = app.state.lora
+        if _lora_send_pending(lora_listener):
+            raise SoloSendBusyError("a LoRa send is in progress, try again in a moment")
+        _claim_sdr("solo", start=None, reclaim=False)
         if lora_listener.running:
-            lora_listener.stop()
+            try:
+                if hasattr(lora_listener, "stop_if_idle"):
+                    if not lora_listener.stop_if_idle():
+                        raise SoloSendBusyError(
+                            "a LoRa send is in progress, try again in a moment"
+                        )
+                else:
+                    lora_listener.stop()
+            except LoRaUnavailable as exc:
+                raise SoloStandDownError(str(exc)) from exc
         return _next_order()
 
     def _solo_qualifies(attempt: dict, stamp: dict) -> int | None:
@@ -3419,22 +3444,20 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             return None
         # Match the exact receiver run that heard this reception (never the instrument's latest
         # order). Both attempt_order and run_id are immutable values assigned at admission, so
-        # no lock is acquired here.
+        # no lock is acquired here. Fail closed whenever either side lacks a valid run identity.
+        attempt_boot = attempt.get("boot_id") or ""
+        attempt_order = int(attempt.get("attempt_order") or 0)
+        if not attempt_boot or attempt_order <= 0:
+            return None
         prov = stamp.get("provenance") or {}
         parsed = _parse_run_token(prov.get("run_id"))
-        if parsed is not None:
-            rx_boot, rx_order = parsed
-            attempt_boot = attempt.get("boot_id") or ""
-            attempt_order = int(attempt.get("attempt_order") or 0)
-            if attempt_boot and rx_boot == attempt_boot and not (rx_order > attempt_order):
-                return None
-            return slot
-        # A live reception without an admitted run identity cannot credit a solo.
-        if "_log_pos" not in stamp:
+        if parsed is None:
             return None
-        # Newly issued attempts require exact run evidence on backfill too; only legacy attempts
-        # with no recorded boot_id/attempt_order fall back to _solo_backfill_gate.
-        if attempt.get("boot_id") or int(attempt.get("attempt_order") or 0) > 0:
+        rx_boot, rx_order = parsed
+        # A reception token from a different boot qualifies because each console lifespan mints a
+        # fresh boot_id and starts fresh receivers after restart (and on backfill _backfill_stamps
+        # enforces log_pos > start_pos so earlier-boot receptions before solo_start cannot match).
+        if rx_boot == attempt_boot and not (rx_order > attempt_order):
             return None
         return slot
 
@@ -3444,30 +3467,13 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         events_list: list[dict],
         start_pos: dict,
     ) -> bool:
-        # When the reception carries its admitted run_id, _solo_qualifies already verified that
-        # exact run's order against this attempt (and _backfill_stamps verified log_pos > start_pos
-        # by attempt_id). Never let an unrelated reopen's <api>_start lend order to an older run.
+        # Fail closed unless both the attempt and the reception carry exact run identities;
+        # _solo_qualifies already verified same-boot order and _backfill_stamps verified
+        # log_pos > start_pos by attempt_id.
+        if not (attempt.get("boot_id") or "") or int(attempt.get("attempt_order") or 0) <= 0:
+            return False
         prov = stamp.get("provenance") or {}
-        if _parse_run_token(prov.get("run_id")) is not None:
-            return True
-        inst = rack_instrument(stamp.get("instrument", ""))
-        if inst is None:
-            return False
-        s_pos = start_pos.get(
-            (SOLO_KIND.kind, attempt["solo_id"], attempt["attempt_id"])
-        )
-        if s_pos is None:
-            return True
-        r_pos = stamp.get("_log_pos")
-        if r_pos is None:
-            return False
-        start_kind = f"{inst.api}_start"
-        return any(
-            s_pos < idx < r_pos
-            and isinstance(events_list[idx], dict)
-            and events_list[idx].get("kind") == start_kind
-            for idx in range(s_pos + 1, min(r_pos, len(events_list)))
-        )
+        return _parse_run_token(prov.get("run_id")) is not None
 
     def _solo_payload(solo) -> dict:
         read_error = None
@@ -3938,6 +3944,12 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             raise HTTPException(status_code=404, detail=f"solo {solo_id!r} not found")
         try:
             attempt_order = _stand_down_for_solo()
+        except SoloSendBusyError as exc:
+            err = str(exc)
+            payload = _solo_payload(solo)
+            payload["error"] = err
+            payload["reason"] = err
+            return JSONResponse(status_code=409, content=payload)
         except SoloStandDownError as exc:
             err = f"the solo could not stand down a running receiver: {exc}"
             _set_attempt_start_error(SOLO_KIND, solo.id, err)

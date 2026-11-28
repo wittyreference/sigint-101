@@ -1886,6 +1886,291 @@ def test_f1_r5_parked_lora_send_callback_earns_nothing_while_listening_reopen_cr
         assert client3.get("/api/solos/u9-solo").json()["state"] == "active"
 
 
+# --- Round 7 tests: Sonnet safety review Fix 1 and Nits 2-4 ---------------------------------
+
+
+def test_r7_fix1_busy_lora_send_refuses_solo_start_409_and_stop_unavailable_returns_503(
+    tmp_path, monkeypatch
+):
+    """Fix 1: pending LoRa send returns 409 before stand-down; stop LoRaUnavailable -> 503."""
+    import re
+    import threading
+    from types import SimpleNamespace
+
+    from google.protobuf.json_format import MessageToDict
+    from meshtastic.protobuf import config_pb2, localonly_pb2, mesh_pb2
+    from pubsub import pub
+
+    from sigint101.lora import LoRaListener, LoRaUnavailable
+
+    now = [1_764_350_000.0]
+    _pin_log_clock(monkeypatch, now)
+    LoRaConfig = config_pb2.Config.LoRaConfig
+    LOCAL_NODE = 321
+
+    send_entered = threading.Event()
+    release_send = threading.Event()
+    park_next_send = [True]
+
+    class BlockingSendRadio:
+        def __init__(self):
+            self.myInfo = mesh_pb2.MyNodeInfo(my_node_num=LOCAL_NODE)
+            cfg = localonly_pb2.LocalConfig()
+            cfg.lora.CopyFrom(
+                LoRaConfig(
+                    region=LoRaConfig.US,
+                    modem_preset=LoRaConfig.LONG_TURBO,
+                    use_preset=True,
+                    tx_enabled=True,
+                    tx_power=8,
+                )
+            )
+            self.localNode = SimpleNamespace(localConfig=cfg)
+            self.isConnected = threading.Event()
+            self.isConnected.set()
+            self.calls = []
+            self.closed = False
+
+        def sendText(self, text, **kwargs):
+            self.calls.append((text, kwargs))
+            if park_next_send[0]:
+                park_next_send[0] = False
+                send_entered.set()
+                assert release_send.wait(timeout=5.0), "timed out waiting to release sendText"
+            return mesh_pb2.MeshPacket(id=len(self.calls))
+
+        def close(self):
+            self.closed = True
+            self.isConnected.clear()
+
+        def routing(self, packet_id, reason="NONE", source=LOCAL_NODE):
+            routing = mesh_pb2.Routing(error_reason=mesh_pb2.Routing.Error.Value(reason))
+            decoded = MessageToDict(mesh_pb2.Routing.FromString(routing.SerializeToString()))
+            packet = {
+                "from": source,
+                "rxSnr": 2.0,
+                "decoded": {"portnum": "ROUTING_APP", "requestId": packet_id, "routing": decoded},
+            }
+            pub.sendMessage("meshtastic.receive", packet=packet, interface=self)
+
+    radios: list[BlockingSendRadio] = []
+
+    def connect(host, port):
+        r = BlockingSendRadio()
+        radios.append(r)
+        return r
+
+    children: list = []
+
+    def make_decoder():
+        def spawn(cmd):
+            ch = Child(cmd, said="")
+            children.append(ch)
+            return ch
+
+        return Decoder(spawn=spawn, **_tools())
+
+    listener = LoRaListener(connect=connect)
+    monkeypatch.setattr("sigint101.lora.OPERATION_WAIT_S", 0.2)
+
+    with _solo_client(
+        tmp_path / "busy",
+        clock=lambda: now[0],
+        probe=_present,
+        decoder_factory=make_decoder,
+        lora_factory=lambda: listener,
+    ) as client:
+        page = client.get("/operate/lora").text
+        match = re.search(r'data-lora-send-permit="([^"]+)"', page)
+        assert match
+        headers = {"X-LoRa-Send": match[1]}
+
+        # Start an SDR decoder so we can prove NOTHING is stood down on 409!
+        assert client.get("/api/decode").status_code == 200
+        assert len(children) == 1 and children[0].poll() is None
+
+        # (A) In-flight send holding _operation: solo_start returns 409 BEFORE stand-down!
+        send_resp: list = []
+        t = threading.Thread(
+            target=lambda: send_resp.append(client.post("/api/lora/send", headers=headers)),
+            daemon=True,
+        )
+        t.start()
+        assert send_entered.wait(timeout=5.0), "sendText never entered"
+
+        try:
+            r_busy = client.post("/api/solos/u4-solo/start")
+        finally:
+            release_send.set()
+            t.join(timeout=5.0)
+        assert not t.is_alive()
+
+        assert r_busy.status_code == 409, r_busy.text
+        assert "LoRa send" in (r_busy.json().get("error") or "")
+        assert children[0].poll() is None, "SDR decoder was stood down despite busy LoRa send"
+        assert client.app.state.decoder.running is True
+        assert radios[0].closed is False
+        assert client.app.state.progress.attempt(console.SOLO_KIND, "u4-solo")["attempt"] is None
+
+        # The in-flight send completed its handoff and is now awaiting its radio ACK ("handed").
+        assert len(send_resp) == 1 and send_resp[0].status_code == 200
+        assert listener.send_state()["sends"][-1]["status"] == "handed"
+
+        # (B) Handed send still awaiting ACK on the live connection -> also 409 before stand-down!
+        r_pending = client.post("/api/solos/u4-solo/start")
+        assert r_pending.status_code == 409, r_pending.text
+        assert "LoRa send" in (r_pending.json().get("error") or "")
+        assert children[0].poll() is None
+        assert radios[0].closed is False
+        assert client.app.state.progress.attempt(console.SOLO_KIND, "u4-solo")["attempt"] is None
+
+        # Once the send settles normally, solo_start succeeds cleanly.
+        radios[0].routing(1, "NONE")
+        assert listener.send_state()["sends"][-1]["status"] == "repeated"
+        r_ok = client.post("/api/solos/u4-solo/start")
+        assert r_ok.status_code == 200
+        assert children[0].poll() is not None
+        assert radios[0].closed is True
+
+    # (C) LoRaUnavailable raised by stop() turns into SoloStandDownError (503, never bare 500).
+    class _FailingStopLora(_StubLora):
+        def stop(self):
+            raise LoRaUnavailable("meshtasticd stop timed out")
+
+    bad_lora = _FailingStopLora()
+    bad_lora.running = True
+    with _solo_client(
+        tmp_path / "stop_err",
+        clock=lambda: now[0],
+        probe=_present,
+        lora_factory=lambda: bad_lora,
+    ) as client_err:
+        r_err = client_err.post("/api/solos/u4-solo/start")
+        assert r_err.status_code == 503, r_err.text
+        assert "meshtasticd stop timed out" in (r_err.json().get("error") or "")
+        assert client_err.app.state.progress.attempt(
+            console.SOLO_KIND, "u4-solo"
+        )["attempt"] is None
+
+
+def test_r7_nit2_second_lifespan_mints_fresh_boot_id_and_drops_unused_order_dicts(
+    tmp_path, monkeypatch
+):
+    """Nit 2: initialize_console_state mints fresh boot_id on rx_order reset; drops dead dicts."""
+    now = [1_764_351_000.0]
+    _pin_log_clock(monkeypatch, now)
+    solos, audits = _sample_solos_and_audits()
+    app = create_app(
+        pack_dir=FIXTURE_PACKS,
+        data_dir=tmp_path,
+        probe=_present,
+        clock=lambda: now[0],
+        solos=solos,
+        solo_audits=audits,
+    )
+    with TestClient(app) as c1:
+        boot_1 = app.state.boot_id
+        assert not hasattr(app.state, "rx_start_order")
+        assert not hasattr(app.state, "attempt_start_order")
+        assert c1.post("/api/solos/u4-solo/start").status_code == 200
+        assert app.state.rx_order > 0
+
+    with TestClient(app):
+        boot_2 = app.state.boot_id
+        assert boot_2 != boot_1, "second lifespan reset rx_order without minting a fresh boot_id"
+        assert app.state.rx_order == 0
+        assert not hasattr(app.state, "rx_start_order")
+        assert not hasattr(app.state, "attempt_start_order")
+
+
+def test_r7_nit3_cross_boot_reception_token_qualifies_live_and_backfill(tmp_path, monkeypatch):
+    """Nit 3: a reception token from a different boot qualifies (even with smaller rx_order)."""
+    now = [1_764_352_000.0]
+    _pin_log_clock(monkeypatch, now)
+    solos, audits = _sample_solos_and_audits()
+
+    def make_decoder():
+        return Decoder(spawn=lambda cmd: Child(cmd, said=RTL433_ASK), **_tools())
+
+    app = create_app(
+        pack_dir=FIXTURE_PACKS,
+        data_dir=tmp_path,
+        probe=_present,
+        clock=lambda: now[0],
+        decoder_factory=make_decoder,
+        solos=solos,
+        solo_audits=audits,
+    )
+    # Boot 1: advance rx_order via two starts so attempt_order > 1.
+    with TestClient(app) as c1:
+        boot_1 = app.state.boot_id
+        assert c1.post("/api/solos/u4-solo/start").status_code == 200
+        now[0] += 2.0
+        assert c1.post("/api/solos/u4-solo/start").status_code == 200
+        att = app.state.progress.attempt(console.SOLO_KIND, "u4-solo")["attempt"]
+        assert att["boot_id"] == boot_1
+        assert att["attempt_order"] >= 2
+
+    # Boot 2 (second lifespan on the same app): fresh boot_id, rx_order=1 (< attempt_order),
+    # and a reception token from boot_2 qualifies live!
+    now[0] += 5.0
+    with TestClient(app) as c2:
+        boot_2 = app.state.boot_id
+        assert boot_2 != boot_1
+        assert c2.get("/api/decode").status_code == 200
+        app.state.decoder.drain()
+        assert app.state.decoder._run.order == 1
+        assert c2.get("/api/solos/u4-solo").json()["state"] == "reception_passed"
+
+
+def test_r7_nit4_legacy_no_identity_solo_attempt_fails_closed_on_backfill(tmp_path, monkeypatch):
+    """Nit 4: an attempt row with empty boot_id and attempt_order=0 fails closed on backfill."""
+    now = [1_764_353_000.0]
+    _pin_log_clock(monkeypatch, now)
+
+    with _solo_client(tmp_path, clock=lambda: now[0], probe=_present) as client:
+        assert client.post("/api/solos/u4-solo/start").status_code == 200
+        att = client.app.state.progress.attempt(console.SOLO_KIND, "u4-solo")["attempt"]
+        aid = att["attempt_id"]
+        started = att["started_at"]
+
+    # Rewrite solo_attempts row to simulate the legacy no-identity shape (boot_id='', order=0),
+    # and append decode_start + an unbound reception (no run_id) after solo_start.
+    with closing(sqlite3.connect(tmp_path / "progress.db")) as db, db:
+        db.execute(
+            "UPDATE solo_attempts SET boot_id='', attempt_order=0 WHERE solo_id='u4-solo'"
+        )
+    events_mod.log_event(
+        tmp_path / "events.jsonl",
+        "decode_start",
+        {"freq_hz": 433_920_000, "tool": "rtl_433"},
+        clock=lambda: started + 2.0,
+    )
+    events_mod.log_event(
+        tmp_path / "events.jsonl",
+        "reception",
+        {
+            "instrument": "ism",
+            "tool": "rtl_433",
+            "freq_hz": 433_920_000,
+            "command": "rtl_433 -f 433920000 -F json -d 0",
+            "radio": {"kind": "rtl-sdr", "index": 0, "serial": None},
+            "item": {"model": "Acurite-Tower", "mod": "ASK", "readings": {"temperature_C": 18.0}},
+            "summary": "Acurite-Tower ASK",
+        },
+        clock=lambda: started + 5.0,
+    )
+
+    now[0] = started + 10.0
+    with _solo_client(tmp_path, clock=lambda: now[0], probe=_present) as client2:
+        state = client2.get("/api/solos/u4-solo").json()
+        assert state["attempt_id"] == aid
+        assert state["state"] == "active", (
+            "legacy no-identity solo attempt (boot_id='', attempt_order=0) was credited on backfill"
+        )
+
+
+
 def test_f1_r6_early_routing_buffer_preserves_run_ref_and_absence(tmp_path, monkeypatch):
     """F1 r6: early routing buffer keeps callback RunRef on settle/failure and None on send."""
     import re
