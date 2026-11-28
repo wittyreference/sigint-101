@@ -4,12 +4,16 @@
 set -u
 # >>> legacy-admission-gate >>>
 # Shared admission lock (~/.cache/sigint101/install.lock on fd 7) used by legacy desktop Open.
-# Always opens or creates the validated lock file, refuses busy (75), and refuses enrolled roots.
+# Always opens or creates the validated lock file, queues exclusively (bounded), and refuses enrolled.
 acquire_legacy_open_gate() {
   local lock_dir="$HOME/.cache/sigint101"
   local lock_file="$lock_dir/install.lock"
   local cache_dir="${lock_dir%/*}"
   local lock_dir_p start_dir lock_dir_mode
+  local wait_s=15
+  if [ "${SIGINT101_TESTING:-}" = 1 ] && [[ "${SIGINT101_TEST_INSTALL_WAIT_S:-}" =~ ^[1-9][0-9]*$ ]]; then
+    wait_s="$SIGINT101_TEST_INSTALL_WAIT_S"
+  fi
   if [ -L "$cache_dir" ] || { [ -e "$cache_dir" ] && [ ! -d "$cache_dir" ]; }; then
     echo "sigint101-course: stopped: $cache_dir is a symlink or not a directory" >&2
     return 1
@@ -77,10 +81,13 @@ acquire_legacy_open_gate() {
     return 1
   fi
   cd -- "$start_dir" 2>/dev/null || cd /
-  if ! flock -s -n 7; then
-    exec 7>&-
-    echo "sigint101-course: install or maintenance in progress ($lock_file busy); retry shortly" >&2
-    return 75
+  if ! flock -x -n 7; then
+    echo "sigint101-course: waiting for $lock_file (up to ${wait_s} s)" >&2
+    if ! flock -x -w "$wait_s" 7; then
+      exec 7>&-
+      echo "sigint101-course: install or maintenance in progress ($lock_file busy after ${wait_s} s); retry shortly" >&2
+      return 75
+    fi
   fi
   if [ ! -x /usr/bin/python3 ]; then
     exec 7>&-
@@ -124,20 +131,17 @@ try:
             print("untrusted updater root permissions", file=sys.stderr)
             sys.exit(2)
     try:
-        sel_fd = os.open(
-            "current.json",
-            os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
-            dir_fd=cur_fd,
-        )
+        sel_st = os.stat("current.json", dir_fd=cur_fd, follow_symlinks=False)
     except FileNotFoundError:
         sys.exit(0)
     except OSError as exc:
         print(f"cannot verify updater selector (current.json): {exc}", file=sys.stderr)
         sys.exit(2)
-    else:
-        os.close(sel_fd)
-        print("root is enrolled (current.json present)", file=sys.stderr)
-        sys.exit(1)
+    if not stat.S_ISREG(sel_st.st_mode) or sel_st.st_uid != euid:
+        print("untrusted or nonregular updater selector (current.json)", file=sys.stderr)
+        sys.exit(2)
+    print("root is enrolled (current.json present)", file=sys.stderr)
+    sys.exit(1)
 finally:
     os.close(cur_fd)
 PY

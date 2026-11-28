@@ -82,11 +82,11 @@ if [ -n "${SIGINT101_INSTALL_LOCK_INHERITED:-}" ]; then
   INHERITED_LOCK_FD="$SIGINT101_INSTALL_LOCK_INHERITED"
   unset SIGINT101_INSTALL_LOCK_INHERITED
   if [ "$INHERITED_LOCK_FD" != "7" ]; then
-    exec 7>&- 2>/dev/null || true
+    { exec 7>&-; } 2>/dev/null || true
     lock_path_refused "invalid inherited lock descriptor ($INHERITED_LOCK_FD)"
   fi
   if [ ! -x /usr/bin/python3 ]; then
-    exec 7>&- 2>/dev/null || true
+    { exec 7>&-; } 2>/dev/null || true
     lock_path_refused "/usr/bin/python3 is missing to verify inherited lock"
   fi
   if ! /usr/bin/python3 -I -S -B - "$INSTALL_LOCK_DIR_P/install.lock" <<'PY'
@@ -131,11 +131,11 @@ except OSError as exc:
     sys.exit(1)
 PY
   then
-    exec 7>&- 2>/dev/null || true
+    { exec 7>&-; } 2>/dev/null || true
     lock_path_refused "inherited fd 7 failed exclusive lock verification"
   fi
   if [ "$(pwd -P)" != "$INSTALL_LOCK_DIR_P" ]; then
-    exec 7>&- 2>/dev/null || true
+    { exec 7>&-; } 2>/dev/null || true
     lock_path_refused "$INSTALL_LOCK_DIR was replaced while verifying inherited lock"
   fi
   cd -- "$INSTALL_START_DIR" 2>/dev/null || cd /
@@ -201,20 +201,17 @@ try:
             print("untrusted updater root permissions", file=sys.stderr)
             sys.exit(2)
     try:
-        sel_fd = os.open(
-            "current.json",
-            os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
-            dir_fd=cur_fd,
-        )
+        sel_st = os.stat("current.json", dir_fd=cur_fd, follow_symlinks=False)
     except FileNotFoundError:
         sys.exit(0)
     except OSError as exc:
         print(f"cannot verify updater selector (current.json): {exc}", file=sys.stderr)
         sys.exit(2)
-    else:
-        os.close(sel_fd)
-        print("root is enrolled (current.json present)", file=sys.stderr)
-        sys.exit(1)
+    if not stat.S_ISREG(sel_st.st_mode) or sel_st.st_uid != euid:
+        print("untrusted or nonregular updater selector (current.json)", file=sys.stderr)
+        sys.exit(2)
+    print("root is enrolled (current.json present)", file=sys.stderr)
+    sys.exit(1)
 finally:
     os.close(cur_fd)
 PY

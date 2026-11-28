@@ -70,7 +70,10 @@ class ProvisionBox:
         _stub(venv_bin / "python", f'echo "venv-python $*" >> "{self.log}"\nexit 0')
         _stub(course / "bootstrap.sh", f'echo "bootstrap $*" >> "{self.log}"\nexit 0')
         (course / "deploy").mkdir()
-        _stub(course / "deploy" / "install.sh", f'echo "install.sh $*" >> "{self.log}"\nexit 0')
+        _stub(
+            course / "deploy" / "install.sh",
+            f'# SIGINT101_INSTALL_LOCK_INHERITED\necho "install.sh $*" >> "{self.log}"\nexit 0',
+        )
 
         # System boundary stubs.
         _stub(self.bin / "id",
