@@ -288,6 +288,8 @@ def _restore_marker(clip, stem, mount, files, errors):
         errors.append(("restore its marker", exc))
         try:
             if PUBLISHING in os.listdir(clip):
+                # A marker left by a failed file sync has unconfirmed durability.
+                # Syncing the directory alone cannot make that file durable.
                 with _entries(clip, [PUBLISHING], mount) as marker:
                     fsync_fd(marker[PUBLISHING][0])
             else:
@@ -333,6 +335,9 @@ def _commit_pair(root, stem, owner, payload, mount, files):
                     _restore_marker(payload, stem, mount, files, errors)
                 except OSError as exc:
                     errors.append(("restore its marker", exc))
+            # If unlink succeeded but the payload sync, rollback rename and marker
+            # restoration all failed, catalog() can see the complete pair after save()
+            # reports failure. Whether it remains after a reboot depends on the unlink.
             full = any(_is_full(error) for _, error in errors)
             label = "Capture storage is full" if full else "Capture storage error"
             details = " or ".join(f"{action} ({error})" for action, error in errors)

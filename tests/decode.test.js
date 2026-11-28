@@ -164,6 +164,47 @@ test("a live replaying refusal follows the run started elsewhere", async () => {
   assert.equal(p.key.textContent, "Back to live");
 });
 
+for (const state of ["finished", "idle"]) {
+  test("a Replay start already " + state + " keeps checking replay status", async () => {
+    const p = page();
+    await p.ready();
+    p.take("/api/decode");
+    p.key.click();
+    await p.answer("/api/replay/recordings", LIST);
+    await p.answer("/api/replay/ism/start", { ...REPLAYING, state }, "POST");
+
+    assert.equal(p.key.textContent, "Back to live");
+    assert.equal(p.timers.length, 1, "the start reply needs a replay status timer");
+    p.timers.shift()();
+    await p.answer("/api/replay/ism", { ...REPLAYING, state });
+    assert.equal(p.timers.length, 1, "the status reply needs another timer");
+    p.timers.shift()();
+    await p.answer("/api/replay/ism", REPLAYING);
+    assert.equal(p.badge.textContent, "REPLAY");
+  });
+}
+
+test("a refused Back to live keeps checking replay status", async () => {
+  const p = page();
+  await p.ready();
+  p.take("/api/decode");
+  await p.start();
+  p.timers.shift()();
+  const old = p.take("/api/replay/ism");
+  p.key.click();
+  const reason = "The replay could not be stopped.";
+  await p.answer("/api/replay/ism/stop", { ...REPLAYING, state: "error", reason }, "POST", false);
+
+  assert.equal(p.key.textContent, "Back to live");
+  assert.equal(p.empty.textContent, reason);
+  assert.equal(p.timers.length, 1, "the refused stop needs a replay status timer");
+  p.timers.shift()();
+  await p.answer("/api/replay/ism", { ...REPLAYING, state: "idle" });
+  old.resolve({ ok: true, json: async () => REPLAYING });
+  await turn();
+  assert.equal(p.timers.length, 1, "only the current poll schedules the next check");
+});
+
 for (const stateFirst of [false, true]) {
   test("Back to live keeps the recording with " + (stateFirst ? "state first" : "list first"),
     async () => {
@@ -216,12 +257,35 @@ for (const competing of [false, true]) {
       assert.equal(p.badge.textContent, "LIVE");
       assert.equal(p.list.children.length, 1);
       assert.ok(!p.list.children[0].className.includes("decoder__item--replay"));
-      assert.ok(!p.empty.hidden && p.empty.textContent.includes(reason));
+      assert.ok(p.empty.hidden);
       await p.start();
       assert.equal(p.badge.textContent, "REPLAY");
       assert.ok(!p.empty.textContent.includes(reason));
     });
 }
+
+test("a successful empty live poll clears the refusal and lets Replay follow another run", async () => {
+  const p = page();
+  await p.ready();
+  p.take("/api/decode");
+  p.key.click();
+  await p.answer("/api/replay/recordings", LIST);
+  const reason = "The recording changed.";
+  await p.answer("/api/replay/ism/start", { reason }, "POST", false);
+  assert.match(p.empty.textContent, /The recording changed/);
+
+  await p.answer("/api/decode", { available: false, reason: "Radio busy" }, "GET", false);
+  assert.match(p.empty.textContent, /The recording changed/);
+  p.timers.shift()();
+  await p.answer("/api/decode", LIVE);
+  assert.equal(p.empty.textContent, "Listening · nothing decoded yet");
+
+  p.timers.shift()();
+  await p.answer("/api/decode", { cause: "replaying", available: false }, "GET", false);
+  await p.answer("/api/replay/ism", REPLAYING);
+  assert.equal(p.badge.textContent, "REPLAY");
+  assert.equal(p.key.textContent, "Back to live");
+});
 
 for (const recordingList of [false, true]) {
   for (const nonJson of [false, true]) {
