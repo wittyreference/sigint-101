@@ -256,7 +256,7 @@ class LoRaListener:
             decoded = packet.get("decoded") if isinstance(packet, dict) else None
             handled, outcome = False, None
             if isinstance(decoded, dict) and decoded.get("portnum") == "ROUTING_APP":
-                handled, outcome = self._route_outcome(interface, packet, decoded)
+                handled, outcome = self._route_outcome(interface, packet, decoded, run_ref)
             parsed = None if handled else self._buffer_reception(packet)
         if outcome is not None:
             self._report("transmission_outcome", outcome)
@@ -273,7 +273,7 @@ class LoRaListener:
             with bind_receiver_run(run_ref):
                 self.on_reception(parsed.as_dict())
 
-    def _route_outcome(self, interface, packet, decoded):
+    def _route_outcome(self, interface, packet, decoded, run_ref=None):
         """Resolve a matched reply, or defer classification until the current send has an ID."""
         routing, packet_id = decoded.get("routing"), decoded.get("requestId")
         sender = packet.get("from")
@@ -296,7 +296,7 @@ class LoRaListener:
             if owner is interface and record["packet_id"] == packet_id:
                 return True, self._settle(record, notice)
         if self._early is not None:
-            self._early.append((notice, packet))
+            self._early.append((notice, packet, run_ref))
             return True, None
         return False, None
 
@@ -358,17 +358,17 @@ class LoRaListener:
                 self._sends.append((interface, record))
             receptions = []
             outcome = None
-            for notice, packet in early or ():
+            for notice, packet, run_ref in early or ():
                 if record is not None and notice["packet_id"] == record["packet_id"]:
                     settled = self._settle(record, notice)
                     outcome = settled or outcome
                 else:
-                    receptions.append(self._buffer_reception(packet))
+                    receptions.append((self._buffer_reception(packet), run_ref))
             result = dict(record) if record is not None else None
         if outcome is not None:
             self._report("transmission_outcome", outcome)
-        for parsed in receptions:
-            self._heard(parsed)
+        for parsed, run_ref in receptions:
+            self._heard(parsed, run_ref)
         return result
 
     def stop(self) -> None:

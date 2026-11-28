@@ -1885,3 +1885,165 @@ def test_f1_r5_parked_lora_send_callback_earns_nothing_while_listening_reopen_cr
     ) as client3:
         assert client3.get("/api/solos/u9-solo").json()["state"] == "active"
 
+
+def test_f1_r6_early_routing_buffer_preserves_run_ref_and_absence(tmp_path, monkeypatch):
+    """F1 r6: early routing buffer keeps callback RunRef on settle/failure and None on send."""
+    import re
+    import threading
+    from types import SimpleNamespace
+
+    from google.protobuf.json_format import MessageToDict
+    from meshtastic.protobuf import config_pb2, localonly_pb2, mesh_pb2
+    from pubsub import pub
+
+    from sigint101.lora import LoRaListener, LoRaQueueFull
+
+    now = [1_764_350_000.0]
+    _pin_log_clock(monkeypatch, now)
+    LoRaConfig = config_pb2.Config.LoRaConfig
+    LOCAL_NODE = 123
+
+    class EarlyRoutingRadio:
+        def __init__(self, *, early_packets=(), error=None):
+            self.myInfo = mesh_pb2.MyNodeInfo(my_node_num=LOCAL_NODE)
+            cfg = localonly_pb2.LocalConfig()
+            cfg.lora.CopyFrom(
+                LoRaConfig(region=LoRaConfig.US, modem_preset=LoRaConfig.LONG_TURBO,
+                           use_preset=True, tx_enabled=True, tx_power=8)
+            )
+            self.localNode = SimpleNamespace(localConfig=cfg)
+            self.isConnected = threading.Event()
+            self.isConnected.set()
+            self.calls = []
+            self.closed = False
+            self._early_packets = list(early_packets)
+            self._error = error
+
+        def routing(self, packet_id, reason="NO_ROUTE", source=LOCAL_NODE + 1, snr=2.0):
+            routing = mesh_pb2.Routing(error_reason=mesh_pb2.Routing.Error.Value(reason))
+            decoded = MessageToDict(mesh_pb2.Routing.FromString(routing.SerializeToString()))
+            packet = {
+                "from": source, "rxSnr": snr,
+                "decoded": {"portnum": "ROUTING_APP", "requestId": packet_id, "routing": decoded},
+            }
+            pub.sendMessage("meshtastic.receive", packet=packet, interface=self)
+
+        def sendText(self, text, **kwargs):
+            self.calls.append((text, kwargs))
+            packet_id = len(self.calls)
+            for req_id, reason, source, snr in self._early_packets:
+                self.routing(req_id, reason=reason, source=source, snr=snr)
+            if self._error is not None:
+                raise self._error
+            return mesh_pb2.MeshPacket(id=packet_id)
+
+        def close(self):
+            self.closed = True
+            self.isConnected.clear()
+
+    # 0: bound listening + successful send (unrelated peer NO_ROUTE + matched ACK)
+    # 1: bound listening + queue-full failure drain (finally: _resolve_early())
+    # 2: bound listening + lost-connection failure drain (_finish_send + _stop())
+    # 3: send-opened control (no GET /api/lora -> explicit absence -> no run_id, no credit)
+    plans = [
+        ([(99, "NO_ROUTE", LOCAL_NODE + 1, 2.0), (1, "NONE", LOCAL_NODE, 2.0)], None),
+        ([(77, "NO_ROUTE", LOCAL_NODE + 2, 1.5)], LoRaQueueFull("queue full")),
+        ([(88, "NO_ROUTE", LOCAL_NODE + 3, 1.0)], OSError("broken pipe")),
+        ([(55, "NO_ROUTE", LOCAL_NODE + 4, 2.0)], None),
+    ]
+    radios: list[EarlyRoutingRadio] = []
+
+    def connect(host, port):
+        early_packets, error = plans[len(radios)]
+        radio = EarlyRoutingRadio(early_packets=early_packets, error=error)
+        radios.append(radio)
+        return radio
+
+    listener = LoRaListener(connect=connect)
+
+    def _permit(client):
+        page = client.get("/operate/lora").text
+        match = re.search(r'data-lora-send-permit="([^"]+)"', page)
+        assert match
+        return {"X-LoRa-Send": match[1]}
+
+    with _solo_client(
+        tmp_path,
+        clock=lambda: now[0],
+        probe=_present,
+        lora_factory=lambda: listener,
+    ) as client:
+        headers = _permit(client)
+
+        # 1. Bound listening connection: unrelated early routing reception keeps run_id & credits.
+        assert client.post("/api/solos/u9-solo/start").status_code == 200
+        assert client.get("/api/lora").status_code == 200
+        run_id_1 = listener._run.token
+        assert run_id_1
+        now[0] += 5.0
+        sent = client.post("/api/lora/send", headers=headers)
+        assert sent.status_code == 200
+        assert sent.json()["send"]["status"] == "repeated"
+        receptions = [
+            e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "reception"
+        ]
+        assert len(receptions) == 1
+        assert receptions[0]["payload"].get("run_id") == run_id_1
+        assert client.get("/api/solos/u9-solo").json()["state"] == "reception_passed"
+
+        # 2a. Bound listening connection + LoRaQueueFull: finally drain keeps run_id & credits.
+        now[0] += 10.0
+        assert client.post("/api/solos/u9-solo/start").status_code == 200
+        assert client.get("/api/lora").status_code == 200
+        run_id_2 = listener._run.token
+        assert run_id_2 and run_id_2 != run_id_1
+        now[0] += 5.0
+        queued = client.post("/api/lora/send", headers=headers)
+        assert queued.status_code == 503
+        receptions = [
+            e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "reception"
+        ]
+        assert len(receptions) == 2
+        assert receptions[1]["payload"].get("run_id") == run_id_2
+        assert client.get("/api/solos/u9-solo").json()["state"] == "reception_passed"
+
+        # 2b. Bound listening connection + OSError lost send: drained reception keeps run_id.
+        now[0] += 10.0
+        assert client.post("/api/solos/u9-solo/start").status_code == 200
+        assert client.get("/api/lora").status_code == 200
+        run_id_3 = listener._run.token
+        assert run_id_3 and run_id_3 != run_id_2
+        now[0] += 5.0
+        lost = client.post("/api/lora/send", headers=headers)
+        assert lost.status_code == 503
+        assert lost.json()["send"]["status"] == "lost"
+        assert radios[2].closed is True
+        receptions = [
+            e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "reception"
+        ]
+        assert len(receptions) == 3
+        assert receptions[2]["payload"].get("run_id") == run_id_3
+        assert client.get("/api/solos/u9-solo").json()["state"] == "reception_passed"
+
+        # 3. Send-opened control: explicit absence -> no run_id and no live or backfill credit.
+        now[0] += 10.0
+        assert client.post("/api/solos/u9-solo/start").status_code == 200
+        now[0] += 5.0
+        sent_ctrl = client.post("/api/lora/send", headers=headers)
+        assert sent_ctrl.status_code == 200
+        assert listener._run is None
+        receptions = [
+            e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "reception"
+        ]
+        assert len(receptions) == 4
+        assert "run_id" not in receptions[3]["payload"]
+        assert client.get("/api/solos/u9-solo").json()["state"] == "active"
+
+    # Restart backfill check for the send-opened control: still active (no credit).
+    with _solo_client(
+        tmp_path,
+        clock=lambda: now[0],
+        probe=_present,
+        lora_factory=lambda: LoRaListener(connect=connect),
+    ) as client2:
+        assert client2.get("/api/solos/u9-solo").json()["state"] == "active"

@@ -3097,4 +3097,3 @@ def test_f6_r5_unconfirmed_emergency_reap_fails_closed_until_restart(tmp_path, m
         assert len(restarted_children) == 1
         assert rtl2.running
         assert rtl2.release_failure() is None
-
