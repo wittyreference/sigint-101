@@ -78,6 +78,13 @@
   var generation = 0;
   var busy = false;
   var recording = null;
+  var startRefusal = "";
+
+  class ConsoleHTTPError extends Error {
+    constructor(status) {
+      super("Console returned HTTP " + status + ".");
+    }
+  }
 
   function updateKeys(body) {
     keys.forEach(function (key) {
@@ -105,21 +112,25 @@
       init.body = JSON.stringify(payload);
     }
     return fetch(path, init).then(async function (reply) {
-      var body = await reply.json();
-      return gen === generation ? { ok: reply.ok, body: body } : null;
+      try {
+        var body = await reply.json();
+        return gen === generation ? { ok: reply.ok, body: body } : null;
+      } catch (error) {
+        if (!reply.ok) throw new ConsoleHTTPError(reply.status);
+        throw error;
+      }
     });
   }
 
   async function listRecordings() {
     // The kit's recordings belong to the page, regardless of which mode is on screen.
     var reply = await fetch("/api/replay/recordings", { cache: "no-store" });
-    if (reply.ok) {
-      var body = await reply.json();
-      recording = (body.recordings || []).find(function (item) {
-        return item.instrument === "ism";
-      });
-      updateKeys();
-    }
+    if (!reply.ok) throw new ConsoleHTTPError(reply.status);
+    var body = await reply.json();
+    recording = (body.recordings || []).find(function (item) {
+      return item.instrument === "ism";
+    });
+    updateKeys();
   }
 
   function replayNote(body) {
@@ -139,6 +150,7 @@
       list.replaceChildren();
       if (!replaying && !ok) {
         DecoderPanel.showDown(panel, badge, empty, body);
+        if (startRefusal) empty.prepend(startRefusal + " · ");
         return;
       }
       var mark = replaying ? panel.querySelector("[data-replay-mark]") : null;
@@ -147,14 +159,15 @@
       DecoderPanel.showLive(badge, replaying ? { mode: "replay" } : body);
       DecoderPanel.showCommand(panel, replaying && body.command && body.input
         ? body.command + " < " + body.input : body.command);
-      empty.hidden = rows.length > 0 && !(replaying && body.reason);
+      empty.hidden = rows.length > 0 && !(replaying ? body.reason : startRefusal);
       if (!empty.hidden) empty.textContent = replaying
-        ? replayNote(body) : DecoderPanel.quietText(body, "nothing decoded yet");
+        ? replayNote(body) : startRefusal || DecoderPanel.quietText(body, "nothing decoded yet");
     });
   }
 
-  function switchMode(next) {
+  function switchMode(next, refusal = "") {
     mode = next;
+    startRefusal = refusal;
     var gen = ++generation;
     updateKeys();
     paint(next === "replay" ? {} : { state: "starting" }, true);
@@ -172,7 +185,8 @@
     try {
       var result = await read(gen, replaying ? "/api/replay/ism" : "/api/decode?limit=12");
       if (!result) return;
-      if (!replaying && result.body.cause === "replaying") {
+      // A refused start leaves this panel live even if another replay is blocking reception.
+      if (!replaying && !startRefusal && result.body.cause === "replaying") {
         poll(switchMode("replay"));
         return;
       }
@@ -206,10 +220,24 @@
         poll(switchMode("live"));
         return;
       }
+      if (!back && !result.ok) {
+        var reason = result.body.reason;
+        poll(switchMode("live", reason ? "Replay could not start · " + reason
+          : "Replay could not start."));
+        return;
+      }
       paint(result.body, result.ok);
       if (result.body.state === "replaying") later(gen, 500);
-    } catch (_) {
-      if (gen === generation) paint({ reason: "Lost contact with the console." }, false);
+    } catch (error) {
+      if (gen !== generation) return;
+      var reason = error instanceof ConsoleHTTPError ? error.message : "Lost contact with the console.";
+      if (back) {
+        paint({ reason: reason }, false);
+        later(gen, 500);
+      } else {
+        // A lost reply cannot tell us whether the replay actually started.
+        poll(switchMode("live", "Replay start unconfirmed · " + reason));
+      }
     } finally {
       busy = false;
       updateKeys();

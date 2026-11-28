@@ -48,6 +48,7 @@ function page() {
   const node = () => ({
     children: [], hidden: false, textContent: "",
     appendChild(child) { this.children.push(child); },
+    prepend(text) { this.textContent = text + this.textContent; },
     replaceChildren() { this.children = []; },
     addEventListener(type, fn) { this[type] = fn; },
     setAttribute() {},
@@ -84,7 +85,9 @@ function page() {
       showCommand() {},
     },
     fetch(url, init = {}) {
-      return new Promise(resolve => requests.push({ url, method: init.method || "GET", resolve }));
+      return new Promise((resolve, reject) => {
+        requests.push({ url, method: init.method || "GET", resolve, reject });
+      });
     },
     setTimeout(fn) { timers.push(fn); },
     clearTimeout() {},
@@ -107,7 +110,7 @@ function page() {
     await answer("/api/replay/recordings", LIST);
     await answer("/api/replay/ism/start", REPLAYING, "POST");
   }
-  return { ready, start, answer, take, key, badge, list, classes, timers, requests };
+  return { ready, start, answer, take, key, badge, list, empty, classes, timers, requests };
 }
 
 test("a live answer released after Replay cannot paint", async () => {
@@ -177,3 +180,101 @@ for (const stateFirst of [false, true]) {
       assert.equal(p.key.disabled, false);
     });
 }
+
+
+for (const competing of [false, true]) {
+  test("a refused replay start resumes live polling" + (competing ? " during another replay" : ""),
+    async () => {
+      const p = page();
+      await p.ready();
+      const old = p.take("/api/decode");
+      p.key.click();
+      await p.answer("/api/replay/recordings", LIST);
+      const reason = competing ? "a replay is running" : "the recording changed since it was listed";
+      const row = { model: "Sensor", mod: "ASK", freq_hz: 433920000, readings: {} };
+      await p.answer("/api/replay/ism/start", {
+        ...REPLAYING, state: competing ? "replaying" : "error", reason, decodes: [row],
+      }, "POST", false);
+      assert.ok(!p.classes.has("tune--replay"));
+      assert.equal(p.key.textContent, "Replay");
+      assert.equal(p.list.children.length, 0);
+      assert.ok(p.empty.textContent.includes(reason));
+
+      if (competing) {
+        await p.answer("/api/decode", { cause: "replaying", available: false,
+          reason: "The radio is busy" }, "GET", false);
+        assert.ok(!p.classes.has("tune--replay"));
+        assert.equal(p.badge.textContent, "UNAVAILABLE");
+        assert.ok(p.empty.textContent.includes(reason));
+        assert.ok(p.empty.textContent.includes("The radio is busy"));
+        p.timers.shift()();
+      }
+      assert.ok(!p.requests.some(q => q.url.startsWith("/api/replay/ism")));
+      await p.answer("/api/decode", { ...LIVE, decodes: [row] });
+      old.resolve({ ok: false, json: async () => ({ cause: "replaying" }) });
+      await turn();
+      assert.equal(p.badge.textContent, "LIVE");
+      assert.equal(p.list.children.length, 1);
+      assert.ok(!p.list.children[0].className.includes("decoder__item--replay"));
+      assert.ok(!p.empty.hidden && p.empty.textContent.includes(reason));
+      await p.start();
+      assert.equal(p.badge.textContent, "REPLAY");
+      assert.ok(!p.empty.textContent.includes(reason));
+    });
+}
+
+for (const recordingList of [false, true]) {
+  for (const nonJson of [false, true]) {
+    const step = recordingList ? "recording list" : "start POST";
+    const failure = nonJson ? "plain-text 502" : "rejected fetch";
+    test("Replay returns to live after a " + failure + " on the " + step, async () => {
+      const p = page();
+      await p.ready();
+      p.take("/api/decode");
+      p.key.click();
+      const list = "/api/replay/recordings";
+      if (!recordingList) await p.answer(list, LIST);
+      const request = recordingList ? p.take(list) : p.take("/api/replay/ism/start", "POST");
+      if (nonJson) {
+        request.resolve({ ok: false, status: 502, json: async () => {
+          throw new SyntaxError("Bad Gateway");
+        } });
+      } else {
+        request.reject(new TypeError("Failed to fetch"));
+      }
+      await turn();
+
+      assert.ok(!p.classes.has("tune--replay"));
+      assert.equal(p.key.textContent, "Replay");
+      assert.equal(p.key.disabled, false);
+      assert.match(p.empty.textContent, /Replay start unconfirmed/);
+      assert.ok(p.empty.textContent.includes(nonJson ? "HTTP 502" : "Lost contact with the console."));
+      assert.ok(!p.requests.some(q => q.method === "POST"));
+      await p.answer("/api/decode", LIVE);
+      assert.equal(p.badge.textContent, "LIVE");
+      p.timers.shift()();
+      await p.answer("/api/decode", LIVE);
+    });
+  }
+}
+
+test("a lost Back to live reply resumes checking the replay", async () => {
+  const p = page();
+  await p.ready();
+  p.take("/api/decode");
+  await p.start();
+  p.timers.shift()(); // Put the old replay status request in flight.
+  const old = p.take("/api/replay/ism");
+  p.key.click();
+  p.take("/api/replay/ism/stop", "POST").reject(new TypeError("Failed to fetch"));
+  await turn();
+
+  assert.match(p.empty.textContent, /Lost contact with the console/);
+  assert.equal(p.key.textContent, "Back to live");
+  assert.equal(p.timers.length, 1);
+  p.timers.shift()();
+  await p.answer("/api/replay/ism", REPLAYING);
+  old.resolve({ ok: true, json: async () => ({ ...REPLAYING, state: "stopped" }) });
+  await turn();
+  assert.equal(p.badge.textContent, "REPLAY");
+});

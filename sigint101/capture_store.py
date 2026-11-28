@@ -37,6 +37,7 @@ ROOT = "captures"
 STAGING = ".staging"
 LOCK = ".store.lock"
 PAYLOAD = "payload"
+PUBLISHING = ".publishing"
 SUFFIXES = (".sigmf-data", ".sigmf-meta")
 _LOG = logging.getLogger(__name__)
 
@@ -135,10 +136,11 @@ def _empty_stage(staging, name, owner, owner_info):
     if PAYLOAD in entries:
         with _directory(owner, PAYLOAD, mount) as payload:
             names = os.listdir(payload)
-            stems = {entry.removesuffix(suffix) for entry in names for suffix in SUFFIXES
+            pair_names = set(names) - {PUBLISHING}
+            stems = {entry.removesuffix(suffix) for entry in pair_names for suffix in SUFFIXES
                      if entry.endswith(suffix)}
-            if names and (len(stems) != 1 or not STEM.fullmatch(stem := next(iter(stems)))
-                          or not set(names) <= set(_names(stem))):
+            if pair_names and (len(stems) != 1 or not STEM.fullmatch(stem := next(iter(stems)))
+                               or not pair_names <= set(_names(stem))):
                 raise _invalid("capture staging payload names")
             with _entries(payload, names, mount) as files:
                 if (not _still_named(staging, name, owner)
@@ -175,6 +177,56 @@ def _write(parent, name, data, mount):
         fsync_fd(fd)
     finally:
         os.close(fd)
+
+
+def _sync_marker(clip, mount):
+    _write(clip, PUBLISHING, b"", mount)
+    fsync_fd(clip)
+
+
+def _reclaim_marked(root, stem, clip, mount):
+    names = set(os.listdir(clip))
+    if PUBLISHING not in names:
+        return False
+    pair = _names(stem)
+    if names - {PUBLISHING, *pair}:
+        raise _invalid("marked capture contents")
+    with _entries(clip, names, mount) as files:
+        for name in pair:
+            if name in files:
+                if (not _still_named(root, stem, clip)
+                        or not _still_named(clip, PUBLISHING, files[PUBLISHING][0])
+                        or not _still_named(clip, name, files[name][0])):
+                    raise _invalid("marked capture identity")
+                os.unlink(name, dir_fd=clip)
+        # Make the absence of the pair durable before removing what hides it.
+        fsync_fd(clip)
+        if (not _still_named(root, stem, clip) or set(os.listdir(clip)) != {PUBLISHING}
+                or not _still_named(clip, PUBLISHING, files[PUBLISHING][0])):
+            raise _invalid("marked capture marker identity")
+        os.unlink(PUBLISHING, dir_fd=clip)
+        try:
+            os.rmdir(stem, dir_fd=root)
+        except OSError:
+            if _still_named(root, stem, clip):
+                _sync_marker(clip, mount)
+            raise
+    return True
+
+
+def _sweep_marked(root, mount):
+    for stem in os.listdir(root):
+        if not STEM.fullmatch(stem):
+            continue
+        try:
+            info = os.stat(stem, dir_fd=root, follow_symlinks=False)
+            if not stat.S_ISDIR(info.st_mode):
+                continue
+            with _directory(root, stem, mount) as clip:
+                if _reclaim_marked(root, stem, clip, mount):
+                    fsync_fd(root)
+        except (OSError, SnapshotError) as exc:
+            _LOG.warning("Capture could not reclaim marked pair %s: %s", stem, exc)
 
 
 def _measure_files(parent):
@@ -229,10 +281,70 @@ def _storage_error(exc):
     return CaptureStorageError(f"Capture storage error: {exc}")
 
 
+def _restore_marker(clip, stem, mount, files, errors):
+    try:
+        _sync_marker(clip, mount)
+    except (OSError, SnapshotError) as exc:
+        errors.append(("restore its marker", exc))
+        try:
+            if PUBLISHING in os.listdir(clip):
+                with _entries(clip, [PUBLISHING], mount) as marker:
+                    fsync_fd(marker[PUBLISHING][0])
+            else:
+                # A full disk can refuse a new marker file. Use the failed pair's
+                # own metadata as the marker, so this can never be a complete pair.
+                meta = _names(stem)[1]
+                if not _still_named(clip, meta, files[meta][0]):
+                    raise _invalid("capture rollback metadata identity")
+                _rename_new(clip, meta, clip, PUBLISHING)
+                fsync_fd(files[meta][0])
+            fsync_fd(clip)
+        except (OSError, SnapshotError) as recovery_error:
+            errors.append(("hide the failed pair", recovery_error))
+
+
+def _commit_pair(root, stem, owner, payload, mount, files):
+    marker_removed = False
+    try:
+        # Keep the synced marker until both parents are durable.
+        fsync_fd(owner)
+        fsync_fd(root)
+        if (not _still_named(root, stem, payload)
+                or not _still_named(payload, PUBLISHING, files[PUBLISHING][0])):
+            raise _invalid("capture publication marker identity")
+        os.unlink(PUBLISHING, dir_fd=payload)
+        marker_removed = True
+        fsync_fd(payload)
+    except OSError as publication_error:
+        parent, name = root, stem
+        try:
+            if not _still_named(root, stem, payload):
+                raise _invalid("capture rollback identity")
+            _rename_new(root, stem, owner, PAYLOAD)
+            parent, name = owner, PAYLOAD
+            fsync_fd(root)
+            fsync_fd(owner)
+        except OSError as rollback_error:
+            errors = [("sync saved pair", publication_error), ("roll it back", rollback_error)]
+            if marker_removed:
+                try:
+                    if not _still_named(parent, name, payload):
+                        raise _invalid("capture marker restoration identity")
+                    _restore_marker(payload, stem, mount, files, errors)
+                except OSError as exc:
+                    errors.append(("restore its marker", exc))
+            full = any(_is_full(error) for _, error in errors)
+            label = "Capture storage is full" if full else "Capture storage error"
+            details = " or ".join(f"{action} ({error})" for action, error in errors)
+            raise CaptureStorageError(
+                f"{label}: could not {details}", full=full,
+            ) from rollback_error
+        raise
+
+
 class CaptureStore:
     def __init__(self, data_dir):
         self.data_dir = Path(data_dir)
-        self._hidden = set()
 
     @contextmanager
     def _root(self, *, create):
@@ -265,6 +377,7 @@ class CaptureStore:
                         raise _invalid("capture store lock or root")
                     with _directory(root, STAGING, mount, create=True) as staging:
                         sweep_owners(staging, _empty_stage, _warn_stage)
+                        _sweep_marked(root, mount)
                         _space(root, staging, mount)
                         yield parent, root, staging, mount
                 finally:
@@ -282,10 +395,12 @@ class CaptureStore:
         try:
             with self._root(create=False) as (parent, root, mount):
                 for stem in sorted(os.listdir(root)):
-                    if not STEM.fullmatch(stem) or stem in self._hidden:
+                    if not STEM.fullmatch(stem):
                         continue
                     try:
                         with _directory(root, stem, mount) as clip:
+                            # Skip only the pair whose final sync or recovery is in progress.
+                            fcntl.flock(clip, fcntl.LOCK_SH | fcntl.LOCK_NB)
                             if set(os.listdir(clip)) != set(names := _names(stem)):
                                 continue
                             with _entries(clip, names, mount) as files:
@@ -316,43 +431,27 @@ class CaptureStore:
                 _private_file(lock)
                 with _directory(owner, PAYLOAD, mount, create=True) as payload:
                     names = _names(stem)
+                    _write(payload, PUBLISHING, b"", mount)
                     for entry, contents in zip(names, (data, meta), strict=True):
                         _write(payload, entry, contents, mount)
                     fsync_fd(payload)
                     if not admit():
                         return None
-                    with _entries(payload, names, mount) as files:
+                    entries = [PUBLISHING, *names]
+                    with _entries(payload, entries, mount) as files:
                         data_parent = os.stat(self.data_dir, follow_symlinks=False)
                         if (not os.path.samestat(data_parent, os.fstat(parent))
                                 or not _still_named(parent, ROOT, root)
                                 or not _still_named(root, STAGING, staging)
                                 or not _still_named(staging, name, owner)
                                 or not _still_named(owner, PAYLOAD, payload)
-                                or set(os.listdir(payload)) != set(names)
+                                or set(os.listdir(payload)) != set(entries)
                                 or not all(_still_named(payload, n, fd)
                                            for n, (fd, _) in files.items())):
                             raise _invalid("capture publish identity")
+                        fcntl.flock(payload, fcntl.LOCK_EX | fcntl.LOCK_NB)
                         _rename_new(owner, PAYLOAD, root, stem)
-                        try:
-                            fsync_fd(owner)
-                            fsync_fd(root)
-                        except OSError as publication_error:
-                            self._hidden.add(stem)
-                            try:
-                                if not _still_named(root, stem, payload):
-                                    raise _invalid("capture rollback identity")
-                                _rename_new(root, stem, owner, PAYLOAD)
-                                fsync_fd(root)
-                                fsync_fd(owner)
-                            except OSError as rollback_error:
-                                full = _is_full(publication_error) or _is_full(rollback_error)
-                                label = ("Capture storage is full" if full
-                                         else "Capture storage error")
-                                raise CaptureStorageError(
-                                    f"{label}: could not sync saved pair ({publication_error}) "
-                                    f"or roll it back ({rollback_error})", full=full,
-                                ) from rollback_error
-                            raise
+                        _commit_pair(root, stem, owner, payload, mount, files)
                 return {"id": stem, "bytes": len(data) + len(meta)}
             finally:
                 try:
