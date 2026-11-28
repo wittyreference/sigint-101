@@ -292,7 +292,8 @@ def test_meteor_prune_skips_live_owners_and_never_follows_links(rig, tmp_path):
 
 @pytest.mark.parametrize(
     "fail_at",
-    ["success", "png", "manifest", "pass_dir", "gallery_dir", "gallery_index", "gallery_commit"],
+    ["success", "png", "manifest", "pass_dir", "gallery_dir", "gallery_commit_record",
+     "gallery_commit_fence"],
 )
 def test_meteor_managed_publication_syncs_before_reception(
         tmp_path, monkeypatch, fail_at):
@@ -315,7 +316,7 @@ def test_meteor_managed_publication_syncs_before_reception(
     real_fsync_dir = storage.fsync_dir
     fail_active = [False]
     meteor_dir_syncs = [0]
-    gallery_sync_steps = ("gallery_dir", "gallery_commit", "gallery_commit_fence")
+    gallery_sync_steps = ("gallery_dir", "gallery_commit_fence", "gallery_rollback")
 
     def spy_sync_media(path):
         order.append("png")
@@ -329,12 +330,10 @@ def test_meteor_managed_publication_syncs_before_reception(
             order.append("manifest")
             if fail_active[0] and fail_at == "manifest":
                 raise OSError("injected manifest sync failure")
-        elif name.startswith(".gallery-"):
-            order.append("gallery_index")
-            if fail_active[0] and fail_at == "gallery_index":
-                raise OSError("injected gallery_index sync failure")
         elif name.startswith(".commit-"):
             order.append("gallery_commit_record")
+            if fail_active[0] and fail_at == "gallery_commit_record":
+                raise OSError("injected gallery commit record sync failure")
         return real_fsync_file(path)
 
     def spy_fsync_dir(path):
@@ -407,8 +406,7 @@ def test_meteor_managed_publication_syncs_before_reception(
             if fail_at == "success":
                 assert order == [
                     "png", "manifest", "pass_dir",
-                    "gallery_dir", "gallery_index", "gallery_commit",
-                    "gallery_commit_record", "gallery_commit_fence", "reception",
+                    "gallery_dir", "gallery_commit_record", "gallery_commit_fence", "reception",
                 ]
                 assert len(passes) == 2
                 assert len(receptions) == 2
@@ -417,10 +415,9 @@ def test_meteor_managed_publication_syncs_before_reception(
                 assert "reception" not in order
                 assert [p["id"] for p in passes] == [first_pass["id"]]
                 assert len(receptions) == 1
-                # No leftover .publish-* or .gallery-* temp entries after failure cleanup.
+                # No temporary media or record remains after failure cleanup.
                 leftovers = (
                     list((gen_dir / "meteor").glob(".publish-*"))
-                    + list((gen_dir / "meteor").glob(".gallery-*"))
                     + list((gen_dir / "meteor").glob(".commit-*"))
                 )
                 assert leftovers == []
@@ -626,7 +623,7 @@ def test_f2_first_managed_publication_syncs_gallery_parent_with_existing_event_l
 
 
 @pytest.mark.parametrize("fail_on_sync", [1, 2])
-def test_f3_failed_final_sync_and_failed_rollback_keeps_media_hidden_after_reopen(
+def test_f3_failed_gallery_sync_keeps_media_hidden_even_if_pass_cleanup_fails(
     tmp_path, monkeypatch, fail_on_sync
 ):
     """F3: if final gallery sync and rollback both fail, a fresh decoder still hides the pass."""
@@ -708,11 +705,19 @@ def test_f3_failed_final_sync_and_failed_rollback_keeps_media_hidden_after_reope
         reopened.shutdown()
 
 
-def test_failed_index_sync_with_both_rollbacks_refused_preserves_last_commit(
-    tmp_path, monkeypatch,
+@pytest.mark.parametrize(("fail_at", "at_cap", "fail_rollback"), [
+    ("gallery_commit_record", False, False),
+    ("gallery_commit_record", True, False),
+    ("gallery_commit_fence", False, False),
+    ("gallery_commit_fence", True, False),
+    ("gallery_commit_fence", True, True),
+])
+def test_gallery_commit_failure_preserves_the_previous_view(
+    tmp_path, monkeypatch, fail_at, at_cap, fail_rollback,
 ):
     from tests.test_meteor import MeteorChild
 
+    monkeypatch.setattr(meteor, "MAX_PUBLISHED_PASSES", 1)
     gen_dir = _new_managed_gen(tmp_path)
     gallery = gen_dir / "meteor"
     made = []
@@ -727,55 +732,70 @@ def test_failed_index_sync_with_both_rollbacks_refused_preserves_last_commit(
         list_devices=lambda: [RtlSdrDevice(4, "rx")], spawn=spawn, sync_assets=True,
     )
     with meteor_client(gen_dir, decoder, managed=True) as client:
-        assert client.post(LISTEN).status_code == 200
-        _complete_pass(decoder, made[-1], pictures=("MSU-MR-good.png",))
-        good, = decoder.passes()
-        good_path = good["images"][0]["path"]
+        if at_cap:
+            assert client.post(LISTEN).status_code == 200
+            _complete_pass(decoder, made[-1], pictures=("MSU-MR-good.png",))
+        previous = decoder.passes()
+        paths = [row["images"][0]["path"] for row in previous]
+
         assert client.post(LISTEN).status_code == 200
         bad_id = decoder._run.args[0].id
         bad_path = f"meteor/{bad_id}/MSU-MR-unconfirmed.png"
-        failed_sync = threading.Event()
+        commit = gallery / "gallery.commit.json"
+        failure = threading.Event()
+        rollback = threading.Event()
         real_rename = os.rename
-        real_remove = meteor._remove_dir_descriptor
 
-        def fail_final_sync(path):
-            index = gallery / "gallery.json"
-            if (Path(path) == gallery and index.exists()
-                    and bad_id in json.loads(index.read_text())["passes"]):
-                failed_sync.set()
-                raise OSError("injected final index sync failure")
+        def fail_commit_file(path):
+            if (fail_at == "gallery_commit_record" and Path(path).name.startswith(".commit-")
+                    and not failure.is_set()):
+                failure.set()
+                raise OSError("injected confirmation record file sync failure")
+            storage.fsync_file(path)
+
+        def fail_commit_fence(path):
+            if (fail_at == "gallery_commit_fence" and Path(path) == gallery
+                    and not failure.is_set() and commit.exists()
+                    and bad_id in json.loads(commit.read_text())["passes"]):
+                failure.set()
+                raise OSError("injected confirmation record directory sync failure")
             storage.fsync_dir(path)
 
-        def fail_index_rollback(src, dst, **kwargs):
-            if dst == "gallery.json" and failed_sync.is_set():
-                raise OSError("injected index rollback failure")
+        def fail_commit_rollback(src, dst, **kwargs):
+            if dst == commit.name and failure.is_set():
+                rollback.set()
+                raise OSError("injected confirmation record rollback failure")
             return real_rename(src, dst, **kwargs)
 
-        def fail_pass_rollback(parent_fd, name):
-            if name == bad_id:
-                raise OSError("injected pass cleanup failure")
-            real_remove(parent_fd, name)
-
-        monkeypatch.setattr(meteor, "fsync_dir", fail_final_sync)
-        monkeypatch.setattr(os, "rename", fail_index_rollback)
-        monkeypatch.setattr(meteor, "_remove_dir_descriptor", fail_pass_rollback)
+        monkeypatch.setattr(meteor, "fsync_file", fail_commit_file)
+        monkeypatch.setattr(meteor, "fsync_dir", fail_commit_fence)
+        if fail_rollback:
+            monkeypatch.setattr(os, "rename", fail_commit_rollback)
         _complete_pass(decoder, made[-1], pictures=("MSU-MR-unconfirmed.png",))
-        assert failed_sync.is_set()
-        assert (gen_dir / bad_path).exists()
+        assert failure.is_set()
         assert client.get(STATUS).json()["state"] == "no_picture"
-        assert decoder.passes() == [good]
+        assert decoder.passes() == previous
         assert client.get(f"/media/{bad_path}").status_code == 404
+        receipts = [e["payload"]["item"]["path"] for e in read_events(gen_dir / "events.jsonl")
+                    if e["kind"] == "reception" and e["payload"]["instrument"] == "meteor"]
+        assert receipts == paths
+        stamps = client.get("/api/stamps").json()["stamps"]
+        assert sum(s["count"] for s in stamps if s["instrument"] == "meteor") == len(paths)
+
+    if fail_rollback:
+        # The selector cannot be trusted after both operations fail. Keep both views' files.
+        assert rollback.is_set(), "the renamed commit record was never rolled back"
+        assert (gen_dir / bad_path).exists()
+        assert all((gen_dir / path).exists() for path in paths)
+        return
 
     reopened = meteor.MeteorDecoder(data_dir=gen_dir, sync_assets=True)
     with meteor_client(gen_dir, reopened, managed=True) as client:
-        assert reopened.passes() == [good]
-        assert client.get(f"/media/{good_path}").status_code == 200
+        assert reopened.passes() == previous
+        assert all(client.get(f"/media/{path}").status_code == 200 for path in paths)
         assert client.get(f"/media/{bad_path}").status_code == 404
-        receptions = [e for e in read_events(gen_dir / "events.jsonl")
-                      if e["kind"] == "reception" and e["payload"]["instrument"] == "meteor"]
-        assert [e["payload"]["item"]["path"] for e in receptions] == [good_path]
-        stamps = client.get("/api/stamps").json()["stamps"]
-        assert next(s for s in stamps if s["instrument"] == "meteor")["count"] == 1
+    assert not (gen_dir / bad_path).exists()
+    assert not (gallery / "gallery.json").exists(), "publication wrote an unread index"
 
 
 def test_overlapping_pass_keeps_media_servable_through_its_receipt(rig, tmp_path, monkeypatch):
@@ -845,6 +865,103 @@ def test_overlapping_pass_keeps_media_servable_through_its_receipt(rig, tmp_path
         assert first_status == 200
         assert client.get(f"/media/{second_path}").status_code == 200
         assert client.get(f"/media/{first_path}").status_code == 404
+
+
+@pytest.mark.parametrize("control", ["expiry", "stop", "shutdown"])
+def test_waiting_publication_aborts_without_releasing_the_active_receipt(
+    rig, tmp_path, monkeypatch, control,
+):
+    decoder, made, _ = rig
+    monkeypatch.setattr(meteor, "MAX_PUBLISHED_PASSES", 1)
+    monkeypatch.setattr(meteor, "RECEIPT_WAIT_S", 0.1 if control == "expiry" else 10,
+                        raising=False)
+    release_first, first_receipt, waiting = (threading.Event() for _ in range(3))
+    control_thread = None
+    failures = []
+
+    def start_pass(client, name):
+        assert client.post(LISTEN).status_code == 200
+        run = decoder._run
+        proc = made[-1][0]
+        proc.feed(progress_line())
+        proc.feed(MARKER)
+        assert run.physical.wait(2)
+        proc.picture(name)
+        proc.die(0)
+        proc.close_pipe()
+        return run
+
+    with meteor_client(tmp_path, decoder) as client:
+        hook = decoder.on_reception
+        publish = decoder._publish_pass
+
+        def held_receipt(item, *, command=None, freq_hz=None, radio=None):
+            if item["product"] == "first":
+                first_receipt.set()
+                assert release_first.wait(8)
+            hook(item, command=command, freq_hz=freq_hz, radio=radio)
+
+        def publishing(run, capture):
+            if capture.pictures[0]["product"] != "first":
+                waiting.set()
+            return publish(run, capture)
+
+        def cancel():
+            try:
+                getattr(decoder, control)()
+            except Exception as exc:
+                failures.append(exc)
+
+        decoder.on_reception = held_receipt
+        monkeypatch.setattr(decoder, "_publish_pass", publishing)
+        first = start_pass(client, "MSU-MR-first.png")
+        try:
+            assert first_receipt.wait(3)
+            first_row, = decoder.passes()
+            first_path = first_row["images"][0]["path"]
+
+            second = start_pass(client, "MSU-MR-second.png")
+            assert waiting.wait(3)
+            capture, = second.args
+            if control != "expiry":
+                assert not second.complete.wait(0.1)
+                control_thread = threading.Thread(target=cancel, daemon=True)
+                control_thread.start()
+            assert second.complete.wait(2), "waiting publication did not abort promptly"
+            assert second.ready.is_set()
+            assert not capture.stage.output.exists()
+            with pytest.raises(OSError):
+                os.fstat(capture.stage.fd)
+            body = client.get(STATUS).json()
+            assert body["state"] == "interrupted"
+            assert body["ended_by"] == "self_exit"
+            quiet = json.loads(
+                (tmp_path / "meteor" / "quiet" / f"{capture.id}.json").read_text()
+            )
+            assert quiet["result"] == "interrupted" and quiet["ended_by"] == "self_exit"
+            assert client.get(f"/media/{first_path}").status_code == 200
+
+            if control == "expiry":
+                # An abandoned waiter must not let a third pass evict the active receipt.
+                monkeypatch.setattr(meteor, "RECEIPT_WAIT_S", 10)
+                waiting.clear()
+                third = start_pass(client, "MSU-MR-third.png")
+                assert waiting.wait(3)
+                assert not third.complete.wait(0.2)
+                assert client.get(f"/media/{first_path}").status_code == 200
+        finally:
+            release_first.set()
+            assert first.complete.wait(3)
+            if control_thread is not None:
+                control_thread.join(3)
+                assert not control_thread.is_alive()
+        assert not failures
+        if control == "expiry":
+            assert third.complete.wait(3)
+        receipts = [e["payload"]["item"]["product"]
+                    for e in read_events(tmp_path / "events.jsonl")
+                    if e["kind"] == "reception" and e["payload"]["instrument"] == "meteor"]
+        assert receipts == (["first", "third"] if control == "expiry" else ["first"])
 
 
 def test_f4_retention_survives_backward_utc_step_and_reconciles_interrupted_eviction(
