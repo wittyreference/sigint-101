@@ -61,7 +61,13 @@ STUB = r"""
       if (++polls === 1) {
         return reply({available: false, cause: 'no_radio', reason: 'No radio'}, 503);
       }
-      return reply({available: true, state: 'running', decodes: rows});
+      const live = {available: true, state: 'running', decodes: rows};
+      if (sessionStorage.getItem('replay-fixture-refused')) {
+        return new Promise(resolve => {
+          window.finishRefusedPoll = () => resolve(reply(live));
+        });
+      }
+      return reply(live);
     }
     if (path.startsWith('/api/') || (options?.method && options.method !== 'GET')) {
       return reply({available: false}, 503);
@@ -229,18 +235,19 @@ def panel_measure(browser, theme, badge, lesson):
     return answer.get("result", {}).get("value") or {}
 
 
-def _panel_fits(no_radio, replayed, live, refused, theme, lesson):
+def _panel_fits(no_radio, replayed, live, refused, recovered, theme, lesson):
     return (
         all(m.get("theme") == theme and m.get("doc") == [800, 480] and m.get("controls")
             and m.get("captionFits")
             and m.get("key", [0, 0])[0] in range(72, 81) and m["key"][1] >= 18
-            for m in (no_radio, replayed, live, refused))
+            for m in (no_radio, replayed, live, refused, recovered))
         and no_radio["border"] == "dashed" and live["border"] == refused["border"] == "solid"
         and replayed["border"] == "double" and replayed["contrast"] >= 4.5
         and len({m["pill"] for m in (no_radio, replayed, live)}) == 3
         and replayed["rows"] == 2 and replayed["marked"] and replayed["rowsFit"]
         and replayed["caption"] == f"REPLAY · {STEM}" and (lesson or replayed["hidden"])
         and START_REFUSAL in refused["note"] and refused["noteFits"]
+        and recovered["rows"] == 2 and not recovered["note"]
     )
 
 
@@ -281,10 +288,14 @@ def main(console):
                 live = panel_measure(browser, theme, "LIVE", lesson)
                 browser.ev("sessionStorage.setItem('replay-fixture-refused', '1')")
                 browser.ev(f'{scope}?.querySelector("[data-replay-toggle]")?.click()')
-                refused = panel_measure(browser, theme, "LIVE", lesson)
+                refused = panel_measure(browser, theme, "STARTING", lesson)
                 browser.ev("sessionStorage.removeItem('replay-fixture-refused')")
-                failed |= verdict(_panel_fits(no_radio, replayed, live, refused, theme, lesson),
-                                  f"replay {label} {theme}", [no_radio, replayed, live, refused])
+                browser.ev("window.finishRefusedPoll()")
+                recovered = panel_measure(browser, theme, "LIVE", lesson)
+                failed |= verdict(
+                    _panel_fits(no_radio, replayed, live, refused, recovered, theme, lesson),
+                    f"replay {label} {theme}", [no_radio, replayed, live, refused, recovered],
+                )
             measured = []
             for html in books:
                 load_page(browser, f"{console}/logbook")

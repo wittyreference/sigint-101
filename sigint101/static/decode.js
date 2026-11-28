@@ -185,15 +185,16 @@
     try {
       var result = await read(gen, replaying ? "/api/replay/ism" : "/api/decode?limit=12");
       if (!result) return;
-      // A refused start leaves this panel live even if another replay is blocking reception.
+      // Keep a refused start visible until live polling recovers, even if another replay blocks it.
       if (!replaying && !startRefusal && result.body.cause === "replaying") {
         poll(switchMode("replay"));
         return;
       }
       var ok = result.ok && result.body.available !== false;
+      if (!replaying && ok) startRefusal = "";
       paint(result.body, ok);
-      if (replaying && result.body.state === "replaying") later(gen, 500);
-      if (!replaying) later(gen, ok ? 1500 : 5000);
+      if (replaying) later(gen, 500);
+      else later(gen, ok ? 1500 : 5000);
     } catch (_) {
       if (gen !== generation) return;
       paint({ reason: "Lost contact with the console." }, false);
@@ -227,7 +228,7 @@
         return;
       }
       paint(result.body, result.ok);
-      if (result.body.state === "replaying") later(gen, 500);
+      later(gen, 500);
     } catch (error) {
       if (gen !== generation) return;
       var reason = error instanceof ConsoleHTTPError ? error.message : "Lost contact with the console.";
