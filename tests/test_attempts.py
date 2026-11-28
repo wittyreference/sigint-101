@@ -2950,3 +2950,151 @@ def test_f8_base_exception_logs_cleanup_error_and_documents_calling_thread(tmp_p
         assert any("test_rx survived kill during abort" in rec.message for rec in caplog.records), (
             "cleanup_err on non-Exception BaseException was dropped instead of logged"
         )
+
+
+def test_f6_r5_unconfirmed_emergency_reap_fails_closed_until_restart(tmp_path, monkeypatch):
+    """F6 r5: unconfirmed emergency reap keeps run unresolved, refuses all claims until restart."""
+    import io
+    import subprocess
+
+    import sigint101.receiver_lifecycle as rl_mod
+    from sigint101.decode import Decoder, DecodeUnavailable
+    from sigint101.hardware import RadioProbe, RtlSdrDevice
+    from sigint101.pocsag import PocsagDecoder, PocsagUnavailable
+    from sigint101.receiver_lifecycle import OwnedRun, owned_run_scope
+
+    children: list = []
+
+    class StubbornChild:
+        def __init__(self, args):
+            self.args = list(args)
+            self.pid = 7950 + len(children)
+            self.returncode = None
+            self.stdout = io.StringIO("")
+            self.stderr = io.StringIO("")
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+        def wait(self, timeout=None):
+            if self.returncode is None:
+                raise subprocess.TimeoutExpired(self.args, timeout or 0)
+            return self.returncode
+
+    def spawn_stubborn(cmd, **_kw):
+        ch = StubbornChild(cmd)
+        children.append(ch)
+        return ch
+
+    devs = [RtlSdrDevice(0, "rx0")]
+    rtl = Decoder(
+        spawn=spawn_stubborn,
+        which=lambda n: n,
+        radio_present=lambda: True,
+        list_devices=lambda: devs,
+    )
+    rtl.STOP_WAIT_S = 0.05
+    pocsag = PocsagDecoder(
+        spawn=lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("should not spawn")),
+        which=lambda n: n,
+        radio_present=lambda: True,
+        list_devices=lambda: devs,
+    )
+
+    real_daemon = rl_mod.daemon
+
+    def fail_supervisor(target, *args, name):
+        if name.endswith("-supervisor"):
+            raise RuntimeError("cannot start supervisor thread")
+        return real_daemon(target, *args, name=name)
+
+    app = app_mod.create_app(
+        data_dir=tmp_path,
+        probe=lambda: RadioProbe(True, "lsusb", "test"),
+        decoder_factory=lambda: rtl,
+        pocsag_factory=lambda: pocsag,
+    )
+
+    registered: list[OwnedRun] = []
+    with TestClient(app):
+        monkeypatch.setattr(rl_mod, "daemon", fail_supervisor)
+        try:
+            with owned_run_scope(registered.append):
+                with pytest.raises(RuntimeError, match="cannot start supervisor thread"):
+                    app.state.claim_sdr("decoder", start=rtl.start)
+        finally:
+            monkeypatch.setattr(rl_mod, "daemon", real_daemon)
+
+        assert len(children) == 1
+        assert len(registered) == 1
+        failed_run = rtl._run
+        assert failed_run is not None
+        assert registered[0].run_id is failed_run
+        assert failed_run.reaped is False
+        assert failed_run.reap_failed is True
+        assert not failed_run.ready.is_set(), (
+            "unconfirmed emergency reap must keep run unresolved (ready unset)"
+        )
+        preserved = failed_run.failure
+        assert preserved and "rtl_433" in preserved
+        assert rtl.release_failure() == preserved
+
+        # Owned cleanup reports the unconfirmed reap reason (never None/success).
+        t0 = time.monotonic()
+        cleanup_err = registered[0].stop()
+        assert time.monotonic() - t0 < 1.0, "owned cleanup hung without a supervisor"
+        assert cleanup_err == preserved
+
+        # Every claim is refused with that preserved reason (even if the child later exits).
+        children[0].returncode = -9
+        with pytest.raises(DecodeUnavailable, match=preserved):
+            app.state.claim_sdr("decoder", start=rtl.start)
+        with pytest.raises(PocsagUnavailable, match=preserved):
+            app.state.claim_sdr("pocsag", start=pocsag.start)
+        assert rtl.release_failure() == preserved
+        assert len(children) == 1
+
+        # Shutdown reports the unconfirmed reap immediately without hanging.
+        t1 = time.monotonic()
+        with pytest.raises(DecodeUnavailable, match=preserved):
+            rtl.shutdown()
+        assert time.monotonic() - t1 < 1.0, "shutdown hung on unresolved unsupervised run"
+
+    # After a console restart (fresh receiver instances), claims start cleanly again.
+    restarted_children: list = []
+
+    class NormalChild(StubbornChild):
+        def terminate(self):
+            self.returncode = -15
+
+        def kill(self):
+            self.returncode = -9
+
+    def spawn_clean(cmd, **_kw):
+        ch = NormalChild(cmd)
+        restarted_children.append(ch)
+        return ch
+
+    rtl2 = Decoder(
+        spawn=spawn_clean,
+        which=lambda n: n,
+        radio_present=lambda: True,
+        list_devices=lambda: devs,
+    )
+    app2 = app_mod.create_app(
+        data_dir=tmp_path,
+        probe=lambda: RadioProbe(True, "lsusb", "test"),
+        decoder_factory=lambda: rtl2,
+    )
+    with TestClient(app2):
+        app2.state.claim_sdr("decoder", start=rtl2.start)
+        assert len(restarted_children) == 1
+        assert rtl2.running
+        assert rtl2.release_failure() is None
+

@@ -1240,7 +1240,7 @@ class Progress:
             ).fetchone()
         return float(row["done_at"]) if row and row["done_at"] is not None else None
 
-    def stage_solo_call(
+    def record_solo_call(
         self,
         solo_id: str,
         attempt_id: str,
@@ -1253,12 +1253,11 @@ class Progress:
         why_correct: bool,
         answered_at: float,
         item_revision: str,
-        on_staged=None,
     ) -> bool:
-        """Stage one solo legal call in an uncommitted transaction; commit iff `on_staged` succeeds.
+        """Commit one solo legal call in SQLite before any event-log append.
 
         Guards on the active attempt_id and its heard solo_pass row so a stale or duplicate call
-        inserts nothing. If `on_staged` or commit fails, rolls back cleanly or quarantines the
+        inserts nothing. If the insert or COMMIT fails, rolls back cleanly or quarantines the
         store when rollback cannot be confirmed.
         """
         with self._lock:
@@ -1299,8 +1298,6 @@ class Progress:
                 if not cur.rowcount:
                     self._conn.rollback()
                     return False
-                if on_staged is not None:
-                    on_staged()
                 self._conn.commit()
             except BaseException as exc:
                 self._rollback_or_quarantine_unlocked(exc)

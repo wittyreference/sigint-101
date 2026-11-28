@@ -575,7 +575,7 @@ def test_solo_shared_live_path_separation_containment_rollback_and_multileg(
         conn.commit()
 
     def make_decoder():
-        return Decoder(spawn=lambda cmd: Child(cmd, said=""), **_tools())
+        return Decoder(spawn=lambda cmd: Child(cmd, said=RTL433_ASK), **_tools())
 
     with _solo_client(
         tmp_path,
@@ -588,7 +588,6 @@ def test_solo_shared_live_path_separation_containment_rollback_and_multileg(
 
         # Start 2-leg capstone AND verify Tier B tables stay untouched while solo tables populate.
         assert client.post("/api/solos/capstone-4-9/start").status_code == 200
-        assert client.get("/api/decode").status_code == 200
 
         # Credit-failure containment: if solo credit fails in SQLite inside _heard, reception event
         # and badge (stamps) still save, and startup backfill recovers on restart!
@@ -598,12 +597,8 @@ def test_solo_shared_live_path_separation_containment_rollback_and_multileg(
                 "BEGIN SELECT RAISE(ABORT, 'solo disk full'); END"
             )
         now[0] += 5.0
-        client.app.state.decoder.on_reception(
-            {"model": "Acurite-Tower", "mod": "ASK", "readings": {"temperature_C": 18.0}},
-            command="rtl_433 -f 433920000 -F json -d 0",
-            freq_hz=433_920_000,
-            radio={"kind": "rtl-sdr", "index": 0, "serial": None},
-        )
+        assert client.get("/api/decode").status_code == 200
+        client.app.state.decoder.drain()
         assert client.get("/api/solos/capstone-4-9").json()["state"] == "active"
         assert "solo disk full" in (client.get("/api/solos/capstone-4-9").json()["error"] or "")
         stamps = {s["instrument"]: s for s in client.get("/api/stamps").json()["stamps"]}
@@ -788,17 +783,20 @@ def test_legal_call_scoring_per_leg_stale_page_409_log_rollback_and_d16(tmp_path
         )
         assert r_stale.status_code == 409
 
-        # 500 on solo_call log failure rolls back solo_calls row so learner can resubmit!
-        with monkeypatch.context() as mp:
-            def fail_call_log(path, kind, payload, **kw):
-                if kind == "solo_call":
-                    raise OSError("call log write failed")
-                return spy_log_event(path, kind, payload, **kw)
-            mp.setattr(console, "log_event", fail_call_log)
+        # 500 on solo_calls DB write failure appends nothing so learner can resubmit!
+        with closing(sqlite3.connect(gen_dir / "progress.db")) as db, db:
+            db.execute(
+                "CREATE TRIGGER fail_solo_call_write BEFORE INSERT ON solo_calls "
+                "BEGIN SELECT RAISE(ABORT, 'call db locked'); END"
+            )
+        try:
             r_err = client.post("/api/solos/u4-solo/call", json=good_call)
             assert r_err.status_code == 500
+        finally:
+            with closing(sqlite3.connect(gen_dir / "progress.db")) as db, db:
+                db.execute("DROP TRIGGER fail_solo_call_write")
 
-        # Resubmit succeeds cleanly after rollback!
+        # Resubmit succeeds cleanly after DB error!
         r_ok = client.post("/api/solos/u4-solo/call", json=good_call)
         assert r_ok.status_code == 200
         assert r_ok.json()["state"] == "passed"
@@ -1323,116 +1321,16 @@ def test_f2_try_again_at_same_clock_reading_does_not_reuse_pass_or_call_and_refu
 
 
 @pytest.mark.parametrize("managed", [False, True])
-def test_f3_legal_call_denied_delete_rollback_quarantine_and_sync_error_after_append(
+def test_f3_legal_call_unconfirmed_rollback_quarantines_store(
     tmp_path, monkeypatch, managed
 ):
-    """F3: legal-call 500 leaves no row or visible solo_call event; bad rollback quarantines."""
+    """F3: if SQLite COMMIT and rollback both fail, the store quarantines and appends nothing."""
     now = [1_764_344_000.0]
     _pin_log_clock(monkeypatch, now)
-    run_dir = tmp_path / ("managed" if managed else "legacy")
-    run_dir.mkdir()
-    if managed:
-        migrate_store_copy(
-            tmp_path / "f3_p.db", run_dir / "progress.db",
-            store="progress", allow_missing_source=True,
-            scratch_dir=tmp_path / "f3_sp",
-        )
-        migrate_store_copy(
-            tmp_path / "f3_e.db", run_dir / "exam.db",
-            store="exam", allow_missing_source=True,
-            scratch_dir=tmp_path / "f3_se",
-        )
 
     def make_decoder():
         return Decoder(spawn=lambda cmd: Child(cmd, said=RTL433_ASK), **_tools())
 
-    with _solo_client(
-        run_dir,
-        clock=lambda: now[0],
-        probe=_present,
-        decoder_factory=make_decoder,
-        managed=managed,
-    ) as client:
-        r_start = client.post("/api/solos/u4-solo/start")
-        assert r_start.status_code == 200
-        assert client.get("/api/decode").status_code == 200
-        client.app.state.decoder.drain()
-        heard = client.get("/api/solos/u4-solo").json()
-        assert heard["state"] == "reception_passed"
-        aid = heard["attempt_id"]
-        call_payload = {
-            "attempt_id": aid,
-            "started_at": heard["started_at"],
-            "band_slot": 0,
-            "call": "legal",
-            "why_key": "readily-accessible",
-        }
-
-        # (A) Fail journal write while SQLite authorizer denies DELETE on solo_calls:
-        # staged transaction rolls back without DELETE -> 500, GET stays reception_passed,
-        # retry succeeds!
-        def deny_delete(action, arg1, arg2, db_name, trigger_name):
-            if action == sqlite3.SQLITE_DELETE and arg1 == "solo_calls":
-                return sqlite3.SQLITE_DENY
-            return sqlite3.SQLITE_OK
-
-        client.app.state.progress._conn.set_authorizer(deny_delete)
-        try:
-            real_log = console.log_event
-            with monkeypatch.context() as mp:
-                mp.setattr(
-                    console,
-                    "log_event",
-                    lambda path, kind, payload, **kw: (
-                        (_ for _ in ()).throw(OSError("journal unavailable"))
-                        if kind == "solo_call"
-                        else real_log(path, kind, payload, **kw)
-                    ),
-                )
-                r_fail = client.post("/api/solos/u4-solo/call", json=call_payload)
-                assert r_fail.status_code == 500
-            after_fail = client.get("/api/solos/u4-solo").json()
-            assert after_fail["state"] == "reception_passed", (
-                "denied DELETE left solo_calls committed after 500"
-            )
-            assert after_fail["legs"][0]["called"] is False
-            assert [
-                e for e in read_events(run_dir / "events.jsonl") if e["kind"] == "solo_call"
-            ] == []
-        finally:
-            client.app.state.progress._conn.set_authorizer(None)
-
-        # (B) Event sync error AFTER append flushes bytes: 500 leaves NO committed row and NO
-        # visible solo_call event in events.jsonl, and retry still succeeds!
-        if managed:
-            real_fsync = events_mod.fsync_handle
-            sync_calls = [0]
-
-            def fail_after_flush(handle):
-                handle.flush()
-                sync_calls[0] += 1
-                raise OSError("injected sync error after append")
-
-            with monkeypatch.context() as mp:
-                mp.setattr(events_mod, "fsync_handle", fail_after_flush)
-                r_sync = client.post("/api/solos/u4-solo/call", json=call_payload)
-                assert r_sync.status_code == 500
-            assert sync_calls[0] >= 1
-            monkeypatch.setattr(events_mod, "fsync_handle", real_fsync)
-            assert client.get("/api/solos/u4-solo").json()["state"] == "reception_passed"
-            assert [
-                e for e in read_events(run_dir / "events.jsonl") if e["kind"] == "solo_call"
-            ] == [], "500 after sync failure left a visible solo_call event in events.jsonl"
-
-        # Retry succeeds cleanly!
-        r_ok = client.post("/api/solos/u4-solo/call", json=call_payload)
-        assert r_ok.status_code == 200
-        assert r_ok.json()["state"] == "passed"
-        assert len(
-            [e for e in read_events(run_dir / "events.jsonl") if e["kind"] == "solo_call"]
-        ) == 1
-
-    # (C) Unconfirmed rollback quarantines the store and GET never reports passed.
     q_dir = tmp_path / f"quarantine_{managed}"
     q_dir.mkdir()
     if managed:
@@ -1461,40 +1359,35 @@ def test_f3_legal_call_denied_delete_rollback_quarantine_and_sync_error_after_ap
 
         orig_conn = client_q.app.state.progress._conn
 
-        class _BadRollbackConn:
+        class _BadCommitAndRollbackConn:
             def __getattr__(self, name):
                 return getattr(orig_conn, name)
+
+            def commit(self):
+                raise sqlite3.OperationalError("commit refused")
 
             def rollback(self):
                 raise sqlite3.OperationalError("rollback refused")
 
-        client_q.app.state.progress._conn = _BadRollbackConn()
-        real_log = console.log_event
-        with monkeypatch.context() as mp:
-            mp.setattr(
-                console,
-                "log_event",
-                lambda path, kind, payload, **kw: (
-                    (_ for _ in ()).throw(OSError("disk full"))
-                    if kind == "solo_call"
-                    else real_log(path, kind, payload, **kw)
-                ),
-            )
-            r_q = client_q.post(
-                "/api/solos/u4-solo/call",
-                json={
-                    "attempt_id": aid_q,
-                    "started_at": heard_q["started_at"],
-                    "band_slot": 0,
-                    "call": "legal",
-                    "why_key": "readily-accessible",
-                },
-            )
-            assert r_q.status_code == 500
+        client_q.app.state.progress._conn = _BadCommitAndRollbackConn()
+        r_q = client_q.post(
+            "/api/solos/u4-solo/call",
+            json={
+                "attempt_id": aid_q,
+                "started_at": heard_q["started_at"],
+                "band_slot": 0,
+                "call": "legal",
+                "why_key": "readily-accessible",
+            },
+        )
+        assert r_q.status_code == 500
         assert client_q.app.state.progress.quarantined_reason is not None
         r_get = client_q.get("/api/solos/u4-solo")
         assert r_get.status_code == 503
         assert r_get.json()["state"] == "unreadable"
+        assert [
+            e for e in read_events(q_dir / "events.jsonl") if e["kind"] == "solo_call"
+        ] == []
         with closing(sqlite3.connect(q_dir / "progress.db")) as db:
             assert db.execute("SELECT count(*) FROM solo_calls").fetchone() == (0,)
 
@@ -1566,3 +1459,429 @@ def test_f4_leaf_order_lock_never_nests_and_stand_down_uses_claim_sdr(tmp_path, 
         client.app.state.decoder.drain()
         assert client.get("/api/solos/u4-solo").json()["state"] == "reception_passed"
         assert overlap_detected == [], f"order_lock nested with reception_lock: {overlap_detected}"
+
+
+# --- Round 5 tests: F3 (DB authority + main events.py) and F1 (unbound LoRa callback) --------
+
+
+@pytest.mark.parametrize("managed", [False, True])
+def test_f3_r5_commit_refusal_appends_nothing_and_returns_500(tmp_path, monkeypatch, managed):
+    """F3 r5: SQLite COMMIT refusal returns 500, appends no solo_call event, and leaves no row."""
+    now = [1_764_346_000.0]
+    _pin_log_clock(monkeypatch, now)
+    run_dir = tmp_path / ("managed" if managed else "legacy")
+    run_dir.mkdir()
+    if managed:
+        migrate_store_copy(
+            tmp_path / "f3r5c_p.db", run_dir / "progress.db",
+            store="progress", allow_missing_source=True,
+            scratch_dir=tmp_path / "f3r5c_sp",
+        )
+        migrate_store_copy(
+            tmp_path / "f3r5c_e.db", run_dir / "exam.db",
+            store="exam", allow_missing_source=True,
+            scratch_dir=tmp_path / "f3r5c_se",
+        )
+
+    def make_decoder():
+        return Decoder(spawn=lambda cmd: Child(cmd, said=RTL433_ASK), **_tools())
+
+    with _solo_client(
+        run_dir,
+        clock=lambda: now[0],
+        probe=_present,
+        decoder_factory=make_decoder,
+        managed=managed,
+    ) as client:
+        assert client.post("/api/solos/u4-solo/start").status_code == 200
+        assert client.get("/api/decode").status_code == 200
+        client.app.state.decoder.drain()
+        heard = client.get("/api/solos/u4-solo").json()
+        assert heard["state"] == "reception_passed"
+        call_payload = {
+            "attempt_id": heard["attempt_id"],
+            "started_at": heard["started_at"],
+            "band_slot": 0,
+            "call": "legal",
+            "why_key": "readily-accessible",
+        }
+
+        orig_conn = client.app.state.progress._conn
+
+        class _FailCommitConn:
+            def __getattr__(self, name):
+                return getattr(orig_conn, name)
+
+            def commit(self):
+                raise sqlite3.OperationalError("commit refused")
+
+        client.app.state.progress._conn = _FailCommitConn()
+        try:
+            r_err = client.post("/api/solos/u4-solo/call", json=call_payload)
+        finally:
+            client.app.state.progress._conn = orig_conn
+
+        assert r_err.status_code == 500
+        assert [
+            e for e in read_events(run_dir / "events.jsonl") if e["kind"] == "solo_call"
+        ] == [], "COMMIT refusal still appended a solo_call event"
+        assert client.get("/api/solos/u4-solo").json()["state"] == "reception_passed"
+        with closing(sqlite3.connect(run_dir / "progress.db")) as db:
+            assert db.execute("SELECT count(*) FROM solo_calls").fetchone() == (0,)
+
+        # Retry succeeds cleanly once COMMIT works again.
+        r_ok = client.post("/api/solos/u4-solo/call", json=call_payload)
+        assert r_ok.status_code == 200
+        assert r_ok.json()["state"] == "passed"
+
+
+@pytest.mark.parametrize("managed", [False, True])
+def test_f3_r5_append_failure_after_commit_keeps_call_warns_and_reopens_from_db(
+    tmp_path, monkeypatch, managed
+):
+    """F3 r5: append failure after COMMIT keeps the call, warns, and DB is the sole authority."""
+    now = [1_764_347_000.0]
+    _pin_log_clock(monkeypatch, now)
+    run_dir = tmp_path / ("managed" if managed else "legacy")
+    run_dir.mkdir()
+    if managed:
+        migrate_store_copy(
+            tmp_path / "f3r5a_p.db", run_dir / "progress.db",
+            store="progress", allow_missing_source=True,
+            scratch_dir=tmp_path / "f3r5a_sp",
+        )
+        migrate_store_copy(
+            tmp_path / "f3r5a_e.db", run_dir / "exam.db",
+            store="exam", allow_missing_source=True,
+            scratch_dir=tmp_path / "f3r5a_se",
+        )
+
+    def make_decoder():
+        return Decoder(spawn=lambda cmd: Child(cmd, said=RTL433_ASK), **_tools())
+
+    with _solo_client(
+        run_dir,
+        clock=lambda: now[0],
+        probe=_present,
+        decoder_factory=make_decoder,
+        managed=managed,
+    ) as client:
+        assert client.post("/api/solos/u4-solo/start").status_code == 200
+        assert client.get("/api/decode").status_code == 200
+        client.app.state.decoder.drain()
+        heard = client.get("/api/solos/u4-solo").json()
+        assert heard["state"] == "reception_passed"
+        call_payload = {
+            "attempt_id": heard["attempt_id"],
+            "started_at": heard["started_at"],
+            "band_slot": 0,
+            "call": "legal",
+            "why_key": "readily-accessible",
+        }
+
+        real_log = console.log_event
+        with monkeypatch.context() as mp:
+            mp.setattr(
+                console,
+                "log_event",
+                lambda path, kind, payload, **kw: (
+                    (_ for _ in ()).throw(OSError("journal disk full"))
+                    if kind == "solo_call"
+                    else real_log(path, kind, payload, **kw)
+                ),
+            )
+            r_call = client.post("/api/solos/u4-solo/call", json=call_payload)
+
+        assert r_call.status_code == 200, r_call.text
+        body = r_call.json()
+        assert body["state"] == "passed"
+        assert body["legs"][0]["called"] is True
+        assert "saved, but its journal entry failed" in (body.get("warning") or "")
+        assert [
+            e for e in read_events(run_dir / "events.jsonl") if e["kind"] == "solo_call"
+        ] == []
+        # Duplicate submit is refused because the call is already committed in SQLite.
+        assert client.post("/api/solos/u4-solo/call", json=call_payload).status_code == 409
+
+    # Reopen console: call is still visible once from SQLite despite zero solo_call log lines.
+    with _solo_client(
+        run_dir,
+        clock=lambda: now[0],
+        probe=_present,
+        decoder_factory=make_decoder,
+        managed=managed,
+    ) as client2:
+        reopened = client2.get("/api/solos/u4-solo").json()
+        assert reopened["state"] == "passed"
+        assert reopened["legs"][0]["called"] is True
+        with closing(sqlite3.connect(run_dir / "progress.db")) as db:
+            assert db.execute("SELECT count(*) FROM solo_calls").fetchone() == (1,)
+
+        # Orphan solo_call event in events.jsonl with no DB row is ignored by reads/scoring.
+        now[0] += 30.0
+        assert client2.post("/api/solos/u4-solo/start").status_code == 200
+        assert client2.get("/api/decode").status_code == 200
+        client2.app.state.decoder.drain()
+        heard2 = client2.get("/api/solos/u4-solo").json()
+        assert heard2["state"] == "reception_passed"
+        events_mod.log_event(
+            run_dir / "events.jsonl",
+            "solo_call",
+            {
+                "solo_id": "u4-solo",
+                "attempt_id": heard2["attempt_id"],
+                "started_at": heard2["started_at"],
+                "band_slot": 0,
+                "answered_at": now[0],
+                "call": "legal",
+                "why_key": "readily-accessible",
+                "call_correct": True,
+                "why_correct": True,
+                "legal_passed": True,
+                "item_revision": "rev-u4-1",
+            },
+            clock=lambda: now[0],
+            sync=managed,
+        )
+        assert client2.get("/api/solos/u4-solo").json()["state"] == "reception_passed"
+
+    with _solo_client(
+        run_dir,
+        clock=lambda: now[0],
+        probe=_present,
+        decoder_factory=make_decoder,
+        managed=managed,
+    ) as client3:
+        after_orphan = client3.get("/api/solos/u4-solo").json()
+        assert after_orphan["state"] == "reception_passed"
+        assert after_orphan["legs"][0]["called"] is False
+
+
+def test_f3_r5_events_py_reverted_and_baseline_follower_unchanged(tmp_path, monkeypatch):
+    """F3 r5: events.py uses main's buffered text log_event (no ftruncate) and follower is clean."""
+    events_src = Path(events_mod.__file__).read_text(encoding="utf-8")
+    assert "ftruncate" not in events_src, "events.py still truncates on append failure"
+    assert 'open(path, "a", encoding="utf-8")' in events_src
+
+    log_path = tmp_path / "events.jsonl"
+    follower = events_mod.EventFollower(log_path, kind="baseline_sample")
+    events_mod.log_event(log_path, "baseline_sample", {"db": -40.0}, clock=lambda: 10.0)
+    assert [e["payload"]["db"] for e in follower.events()] == [-40.0]
+
+    # Even if fsync fails on a solo_call append, no truncation occurs so the follower never
+    # double-counts or skips the next baseline sample.
+    def fail_sync(_handle):
+        raise OSError("sync failed")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(events_mod, "fsync_handle", fail_sync)
+        with pytest.raises(OSError, match="sync failed"):
+            events_mod.log_event(
+                log_path, "solo_call", {"solo_id": "u4-solo"}, clock=lambda: 11.0, sync=True
+            )
+    assert [e["payload"]["db"] for e in follower.events()] == [-40.0]
+    events_mod.log_event(log_path, "baseline_sample", {"db": -39.5}, clock=lambda: 12.0)
+    assert [e["payload"]["db"] for e in follower.events()] == [-40.0, -39.5]
+
+
+def test_f1_r5_parked_lora_send_callback_earns_nothing_while_listening_reopen_credits(
+    tmp_path, monkeypatch
+):
+    """F1 r5: parked LoRa callback from send-opened connection earns nothing; listen reopen does."""
+    import re
+    import threading
+    from types import SimpleNamespace
+
+    from google.protobuf.json_format import MessageToDict
+    from meshtastic.protobuf import config_pb2, localonly_pb2, mesh_pb2
+    from pubsub import pub
+
+    from sigint101.lora import LoRaListener
+
+    now = [1_764_348_000.0]
+    _pin_log_clock(monkeypatch, now)
+    LoRaConfig = config_pb2.Config.LoRaConfig
+    LOCAL_NODE = 123
+
+    class FakeLoRaRadio:
+        def __init__(self, *, tx_enabled=True):
+            self.myInfo = mesh_pb2.MyNodeInfo(my_node_num=LOCAL_NODE)
+            cfg = localonly_pb2.LocalConfig()
+            cfg.lora.CopyFrom(
+                LoRaConfig(region=LoRaConfig.US, modem_preset=LoRaConfig.LONG_TURBO,
+                           use_preset=True, tx_enabled=tx_enabled, tx_power=8)
+            )
+            self.localNode = SimpleNamespace(localConfig=cfg)
+            self.isConnected = threading.Event()
+            self.isConnected.set()
+            self.calls = []
+            self.closed = False
+
+        def sendText(self, text, **kwargs):
+            self.calls.append((text, kwargs))
+            return mesh_pb2.MeshPacket(id=len(self.calls))
+
+        def close(self):
+            self.closed = True
+            self.isConnected.clear()
+
+        def routing(self, packet_id, reason="NONE", source=LOCAL_NODE):
+            routing = mesh_pb2.Routing(error_reason=mesh_pb2.Routing.Error.Value(reason))
+            decoded = MessageToDict(mesh_pb2.Routing.FromString(routing.SerializeToString()))
+            packet = {
+                "from": source, "rxSnr": 2.0,
+                "decoded": {"portnum": "ROUTING_APP", "requestId": packet_id, "routing": decoded},
+            }
+            pub.sendMessage("meshtastic.receive", packet=packet, interface=self)
+
+        def emit_air_text(self, sender_num, text="ping", snr=-4.5):
+            packet = {
+                "from": sender_num,
+                "fromId": f"!{sender_num:08x}",
+                "rxSnr": snr,
+                "rxRssi": -108,
+                "rxTime": int(now[0]),
+                "decoded": {"portnum": "TEXT_MESSAGE_APP", "text": text},
+            }
+            pub.sendMessage("meshtastic.receive", packet=packet, interface=self)
+
+    radios: list[FakeLoRaRadio] = []
+
+    def connect(host, port):
+        r = FakeLoRaRadio(tx_enabled=(len(radios) != 2))
+        radios.append(r)
+        return r
+
+    listener = LoRaListener(connect=connect)
+    hook_entered = threading.Event()
+    release_hook = threading.Event()
+    hook_done = threading.Event()
+
+    with _solo_client(
+        tmp_path,
+        clock=lambda: now[0],
+        probe=_present,
+        lora_factory=lambda: listener,
+    ) as client:
+        # 1. Pin outbound send behavior unchanged: permit required, fixed text, broadcast ACK.
+        page = client.get("/operate/lora").text
+        match = re.search(r'data-lora-send-permit="([^"]+)"', page)
+        assert match, "rack LoRa page missing send permit"
+        headers = {"X-LoRa-Send": match[1]}
+        assert client.post("/api/lora/send").status_code == 403
+        sent = client.post("/api/lora/send", headers=headers)
+        assert sent.status_code == 200
+        assert len(radios) == 1
+        assert len(radios[0].calls) == 1
+        sent_text, sent_kw = radios[0].calls[0]
+        assert re.fullmatch(r"SIGINT 101 test [0-9a-f]{4}", sent_text)
+        assert sent_kw == {"destinationId": "^all", "wantAck": True, "channelIndex": 0}
+        assert listener._run is None, "send-opened LoRa connection must not bind a solo run"
+        radios[0].routing(1, "NONE")
+        assert listener.send_state()["sends"][-1]["status"] == "repeated"
+
+        # 2. Park a receive callback from send-opened radio[0] AFTER _on_receive's interface check.
+        real_hook = listener.on_reception
+        park_first = [True]
+
+        def parked_hook(*args, **kwargs):
+            if park_first[0]:
+                park_first[0] = False
+                hook_entered.set()
+                assert release_hook.wait(timeout=5.0), "timed out waiting to release LoRa hook"
+                try:
+                    return real_hook(*args, **kwargs)
+                finally:
+                    hook_done.set()
+            return real_hook(*args, **kwargs)
+
+        listener.on_reception = parked_hook
+        rx_thread = threading.Thread(
+            target=lambda: radios[0].emit_air_text(0x11223344, "from-send-conn"),
+            daemon=True,
+        )
+        rx_thread.start()
+        assert hook_entered.wait(timeout=5.0), "LoRa callback never reached parked hook"
+
+        # 3. Solo Start stops radio[0], then GET /api/lora reopens radio[1] with a new RunRef.
+        now[0] += 5.0
+        assert client.post("/api/solos/u9-solo/start").status_code == 200
+        assert radios[0].closed is True
+        assert client.get("/api/lora").status_code == 200
+        assert len(radios) == 2
+        assert listener._run is not None
+
+        # 4. Release parked radio[0] callback: recorded as reception without run_id, NO live credit.
+        now[0] += 5.0
+        release_hook.set()
+        assert hook_done.wait(timeout=5.0), "parked LoRa hook did not finish"
+        rx_thread.join(timeout=5.0)
+        assert not rx_thread.is_alive()
+
+        receptions = [
+            e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "reception"
+        ]
+        assert len(receptions) == 1
+        assert "run_id" not in receptions[0]["payload"], (
+            "unbound LoRa callback borrowed newer connection's run_id"
+        )
+        assert client.get("/api/solos/u9-solo").json()["state"] == "active", (
+            "parked callback from send-opened LoRa connection credited u9-solo live"
+        )
+
+    # 5. Restart console (backfill): newly issued attempt requires exact run_id, so still active!
+    with _solo_client(
+        tmp_path,
+        clock=lambda: now[0],
+        probe=_present,
+        lora_factory=lambda: LoRaListener(connect=connect),
+    ) as client2:
+        assert client2.get("/api/solos/u9-solo").json()["state"] == "active", (
+            "backfill credited unbound LoRa reception without exact run_id"
+        )
+
+        # 6. Current-connection control: GET /api/lora opens radio[2] (with RunRef) -> credits!
+        assert client2.get("/api/lora").status_code == 200
+        assert len(radios) == 3
+        now[0] += 5.0
+        radios[2].emit_air_text(0x55667788, "from-listening-conn")
+        receptions2 = [
+            e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "reception"
+        ]
+        assert len(receptions2) == 2
+        assert receptions2[1]["payload"].get("run_id")
+        assert client2.get("/api/solos/u9-solo").json()["state"] == "reception_passed"
+
+        # Pin outbound tx_enabled=False refusal unchanged on radio[2].
+        page2 = client2.get("/operate/lora").text
+        match2 = re.search(r'data-lora-send-permit="([^"]+)"', page2)
+        assert match2
+        assert client2.post(
+            "/api/lora/send", headers={"X-LoRa-Send": match2[1]}
+        ).status_code == 409
+
+        # 7. Unparked reception on a current send-opened connection (no GET /api/lora reopen)
+        # still logs as a reception without run_id and earns no live or backfill solo credit.
+        now[0] += 10.0
+        assert client2.post("/api/solos/u9-solo/start").status_code == 200
+        assert client2.post(
+            "/api/lora/send", headers={"X-LoRa-Send": match2[1]}
+        ).status_code == 200
+        assert len(radios) == 4
+        now[0] += 5.0
+        radios[3].emit_air_text(0x99aabbcc, "unparked-send-conn")
+        receptions3 = [
+            e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "reception"
+        ]
+        assert len(receptions3) == 3
+        assert "run_id" not in receptions3[2]["payload"]
+        assert client2.get("/api/solos/u9-solo").json()["state"] == "active"
+
+    with _solo_client(
+        tmp_path,
+        clock=lambda: now[0],
+        probe=_present,
+        lora_factory=lambda: LoRaListener(connect=connect),
+    ) as client3:
+        assert client3.get("/api/solos/u9-solo").json()["state"] == "active"
+

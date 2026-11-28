@@ -270,10 +270,7 @@ class LoRaListener:
 
     def _heard(self, parsed, run_ref=None):
         if parsed is not None and self.on_reception is not None:
-            if run_ref is not None:
-                with bind_receiver_run(run_ref):
-                    self.on_reception(parsed.as_dict())
-            else:
+            with bind_receiver_run(run_ref):
                 self.on_reception(parsed.as_dict())
 
     def _route_outcome(self, interface, packet, decoded):
@@ -381,7 +378,7 @@ class LoRaListener:
 
     def _stop(self):
         with self._lock:
-            iface, self._interface = self._interface, None
+            iface, self._interface, self._run = self._interface, None, None
         if self._subscribed:
             from pubsub import pub
             for listener, topic in ((self._on_receive, "meshtastic.receive"),

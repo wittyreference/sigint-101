@@ -13,8 +13,10 @@ from . import childproc
 _ACTIVE_RUN_REGISTRAR: contextvars.ContextVar = contextvars.ContextVar(
     "sigint101_owned_run_registrar", default=None
 )
+_UNBOUND_RECEIVER_RUN = object()
+_NO_RECEIVER_RUN = object()
 _CURRENT_RECEIVER_RUN: contextvars.ContextVar = contextvars.ContextVar(
-    "sigint101_current_receiver_run", default=None
+    "sigint101_current_receiver_run", default=_UNBOUND_RECEIVER_RUN
 )
 
 
@@ -40,13 +42,26 @@ class OwnedRun:
 
 def current_receiver_run():
     """Return the exact Run/RunRef bound to the calling reader or supervisor thread, if any."""
-    return _CURRENT_RECEIVER_RUN.get()
+    run = _CURRENT_RECEIVER_RUN.get()
+    if run is _UNBOUND_RECEIVER_RUN or run is _NO_RECEIVER_RUN:
+        return None
+    return run
+
+
+def bound_receiver_run() -> tuple[bool, object]:
+    """Return `(is_bound, run)` distinguishing an explicit absence (`bind_receiver_run(None)`)."""
+    run = _CURRENT_RECEIVER_RUN.get()
+    if run is _UNBOUND_RECEIVER_RUN:
+        return False, None
+    if run is _NO_RECEIVER_RUN:
+        return True, None
+    return True, run
 
 
 @contextmanager
 def bind_receiver_run(run):
-    """Bind an immutable receiver run to the current thread for reception provenance."""
-    tok = _CURRENT_RECEIVER_RUN.set(run)
+    """Bind an immutable receiver run (or its explicit absence) to the current thread."""
+    tok = _CURRENT_RECEIVER_RUN.set(_NO_RECEIVER_RUN if run is None else run)
     try:
         yield
     finally:
@@ -126,6 +141,7 @@ class Run:
     reader: threading.Thread | None = None
     reaped: bool = False
     reap_failed: bool = False
+    unsupervised: bool = False
     failure: str | None = None
     diagnostic_fault: str | None = None
     unreported_death: bool = False
@@ -330,7 +346,13 @@ class SupervisedReceiver:
     def _request_retry(self, run):
         # Called under _life. Keep the ticket sticky even if the supervisor has not
         # entered its retry loop, and coalesce controls while its attempt is in flight.
-        if run and run.reap_failed and not run.reaped and not run.ready.is_set():
+        if (
+            run
+            and run.reap_failed
+            and not run.reaped
+            and not run.ready.is_set()
+            and not run.unsupervised
+        ):
             if run.retry_done is None:
                 run.retry_done = threading.Event()
             run.retry_wake.set()
@@ -500,6 +522,7 @@ class SupervisedReceiver:
                     daemon(self._supervise, run, name=f"sigint101-{self.watch.tool}-supervisor")
                 except BaseException as exc:
                     thread_failure = exc
+                    run.unsupervised = True
                     run.cancel.set()
                     self._fence(run)
             if thread_failure is not None:
@@ -515,7 +538,11 @@ class SupervisedReceiver:
             self.discard_start(intent)
 
     def _settle_unsupervised_run(self, run):
-        """Kill and settle a newly spawned child when its reader or supervisor failed to start."""
+        """Kill and settle a newly spawned child when its reader or supervisor failed to start.
+
+        When the emergency reap cannot confirm exit, fail closed: leave `run.ready` unset with the
+        preserved failure reason so every claim is refused until the console restarts.
+        """
         try:
             self._close_transport(run.proc)
         except Exception as exc:
@@ -533,16 +560,20 @@ class SupervisedReceiver:
             except Exception as exc:
                 reaped = False
                 run.failure = f"{run.watch.tool} transport could not close: {exc}"
-            if run.reader is not None:
+            if reaped and run.reader is not None:
                 run.reader.join(timeout=self.STOP_WAIT_S)
-            run.reaped = reaped
-            run.reap_failed = not reaped
-            if reaped:
-                run.failure = None
-            run.diagnosed.set()
-            self._notify_physical(run)
-            run.ready.set()
-            run.complete.set()
+            with self._life:
+                run.reaped = reaped
+                run.reap_failed = not reaped
+                if reaped:
+                    run.failure = None
+                elif not run.failure:
+                    run.failure = f"{run.watch.tool} cleanup did not confirm exit"
+                run.diagnosed.set()
+                self._notify_physical(run)
+                if reaped:
+                    run.ready.set()
+                run.complete.set()
             with self._reports_lock:
                 self._reports.discard(run)
 
@@ -558,12 +589,20 @@ class SupervisedReceiver:
                 return None
             if expected_run.ready.is_set() or expected_run.reaped:
                 return None
-            run, intent, retry = self._cancel()
+            if expected_run.unsupervised:
+                unsupervised = True
+                run, intent, retry = expected_run, None, None
+            else:
+                unsupervised = False
+                run, intent, retry = self._cancel()
         self._wait_physical(run, intent, retry)
-        if run.failure:
-            return run.failure
-        if not run.reaped and not run.ready.is_set():
-            return f"{run.watch.tool} did not stop after Start failed"
+        with self._life:
+            if run.reaped:
+                return None
+            if run.failure:
+                return run.failure
+            if unsupervised or not run.ready.is_set():
+                return f"{run.watch.tool} did not stop after Start failed"
         return None
 
     def start_owned(self, *, name: str | None = None) -> OwnedRun | None:

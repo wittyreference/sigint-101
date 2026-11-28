@@ -121,7 +121,8 @@ from .rds import RDSDecoder, RDSUnavailable
 from .receiver_lifecycle import (
     OwnedRun,
     RunRef,
-    current_receiver_run,
+    SupervisedReceiver,
+    bound_receiver_run,
     owned_run_scope,
     register_owned_run,
 )
@@ -3431,6 +3432,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         # A live reception without an admitted run identity cannot credit a solo.
         if "_log_pos" not in stamp:
             return None
+        # Newly issued attempts require exact run evidence on backfill too; only legacy attempts
+        # with no recorded boot_id/attempt_order fall back to _solo_backfill_gate.
+        if attempt.get("boot_id") or int(attempt.get("attempt_order") or 0) > 0:
+            return None
         return slot
 
     def _solo_backfill_gate(
@@ -3727,8 +3732,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             if command is None:
                 live_command = getattr(receiver, "live_command", None)
                 command = live_command() if live_command else None
-            active_run = current_receiver_run()
-            if active_run is None:
+            is_bound, active_run = bound_receiver_run()
+            if not is_bound and not isinstance(receiver, (SupervisedReceiver, LoRaListener)):
                 active_run = getattr(receiver, "_run", None)
             run_token = getattr(active_run, "token", None)
             record = reception_record(
@@ -4023,8 +4028,34 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                     },
                 )
             answered_at = round(clock(), 3)
-
-            def _log_call() -> None:
+            try:
+                inserted = app.state.progress.record_solo_call(
+                    solo.id,
+                    attempt_id,
+                    float(attempt["started_at"]),
+                    band_slot,
+                    call=scored["call"],
+                    why_key=scored["why_key"],
+                    call_correct=scored["call_correct"],
+                    why_correct=scored["why_correct"],
+                    answered_at=answered_at,
+                    item_revision=scored["item_revision"],
+                )
+            except (OSError, sqlite3.Error) as exc:
+                return JSONResponse(
+                    status_code=500,
+                    content={
+                        "recorded": False,
+                        "reason": f"the solo call could not be saved: {exc}",
+                    },
+                )
+            if not inserted:
+                return JSONResponse(
+                    status_code=409,
+                    content={"recorded": False, "reason": "legal call already submitted"},
+                )
+            call_warning = None
+            try:
                 log_event(
                     app.state.events_path,
                     "solo_call",
@@ -4044,43 +4075,15 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                     },
                     sync=managed,
                 )
-
-            try:
-                inserted = app.state.progress.stage_solo_call(
-                    solo.id,
-                    attempt_id,
-                    float(attempt["started_at"]),
-                    band_slot,
-                    call=scored["call"],
-                    why_key=scored["why_key"],
-                    call_correct=scored["call_correct"],
-                    why_correct=scored["why_correct"],
-                    answered_at=answered_at,
-                    item_revision=scored["item_revision"],
-                    on_staged=_log_call,
-                )
             except OSError as exc:
-                return JSONResponse(
-                    status_code=500,
-                    content={
-                        "recorded": False,
-                        "reason": f"the solo call could not be logged: {exc}",
-                    },
-                )
-            except sqlite3.Error as exc:
-                return JSONResponse(
-                    status_code=500,
-                    content={
-                        "recorded": False,
-                        "reason": f"the solo call could not be saved: {exc}",
-                    },
-                )
-            if not inserted:
-                return JSONResponse(
-                    status_code=409,
-                    content={"recorded": False, "reason": "legal call already submitted"},
-                )
-        return _solo_payload(solo)
+                call_warning = f"legal call saved, but its journal entry failed: {exc}"
+                _set_attempt_error(SOLO_KIND, call_warning)
+            else:
+                _set_attempt_error(SOLO_KIND, None)
+        payload = _solo_payload(solo)
+        if call_warning is not None:
+            payload["warning"] = call_warning
+        return payload
 
     @app.get("/unit/{unit_id}/solo", response_class=HTMLResponse)
     def unit_solo_view(request: Request, unit_id: int):
