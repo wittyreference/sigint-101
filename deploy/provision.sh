@@ -433,7 +433,14 @@ step_course() {
     return 0
   fi
   # --no-optional-locks: a status check must not rewrite the index, even under --check.
-  if [ -n "$(git --no-optional-locks -C "$COURSE_DIR" status --porcelain --untracked-files=no)" ]; then
+  local checkout_status status_rc=0
+  checkout_status="$(git --no-optional-locks -C "$COURSE_DIR" status --porcelain --untracked-files=no)" ||
+    status_rc=$?
+  if [ "$status_rc" -ne 0 ]; then
+    warn "checkout status could not be read (git status exited $status_rc); not updating it"
+    return 0
+  fi
+  if [ -n "$checkout_status" ]; then
     warn "checkout has local edits; not updating it"
     return 0
   fi

@@ -369,6 +369,44 @@ def test_existing_provision_run_installs_companion_after_fast_forward(box, ais_i
     assert companion.is_file() and stamp.is_file()
 
 
+@pytest.mark.parametrize(
+    ("status_output", "status_rc", "pull", "message"),
+    [
+        pytest.param("", 0, True, "fast-forward only", id="clean"),
+        pytest.param(" M requirements.txt", 0, False,
+                     "checkout has local edits; not updating it", id="dirty"),
+        pytest.param("", 128, False,
+                     "checkout status could not be read (git status exited 128)",
+                     id="failed-empty"),
+        pytest.param(" M requirements.txt", 73, False,
+                     "checkout status could not be read (git status exited 73)",
+                     id="failed-partial"),
+    ],
+)
+def test_course_update_uses_checkout_status_result(box, status_output, status_rc, pull, message):
+    # Advertise a newer revision so a clean read would trigger a pull.
+    box.env.update(FIXTURE_STATUS_OUTPUT=status_output, FIXTURE_STATUS_RC=str(status_rc))
+    git = box.bin / "git"
+    git.write_text(git.read_text(encoding="utf-8").replace(
+        'case "$*" in\n',
+        'case "$*" in\n'
+        '  *"status --porcelain"*) printf "%s" "$FIXTURE_STATUS_OUTPUT"; '
+        'exit "$FIXTURE_STATUS_RC" ;;\n'
+        '  *"ls-remote"*) printf "fedcba0987654321\\trefs/heads/main\\n" ;;\n',
+        1,
+    ), encoding="utf-8")
+
+    result = box.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = box.calls()
+    assert f'git --no-optional-locks -C {box.home / "sigint-101"} status ' in calls
+    assert ("pull --ff-only" in calls) == pull
+    assert ("git ls-remote" in calls) == pull
+    assert message in result.stdout
+    if status_rc:
+        assert "checkout has local edits" not in result.stdout
+
+
 def _node_section(stdout: str) -> list[str]:
     """Return the output lines emitted inside step_node."""
     found = re.search(r"^==> Node\.js[^\n]*\n(.*?)(?=^==> |\Z)", stdout, re.MULTILINE | re.DOTALL)
