@@ -1906,25 +1906,29 @@ def test_shipped_solo_catalog_validates_with_audits_required():
     validate_solo_catalog(SOLOS, SOLO_AUDITS, require_audit=False)
     audited_ids = {rec.solo_id for rec in SOLO_AUDITS.values()}
     audited = tuple(solo for solo in SOLOS if solo.id in audited_ids)
-    assert [solo.id for solo in audited] == ["u4-solo"]
+    assert [solo.id for solo in audited] == ["u4-solo", "u5-solo"]
     validate_solo_catalog(audited, SOLO_AUDITS, require_audit=True)
 
 
-def test_shipped_u4_solo_is_visible_on_default_routes(tmp_path):
+@pytest.mark.parametrize("unit_id", [4, 5])
+def test_shipped_solo_is_visible_on_default_routes(tmp_path, unit_id):
+    solo_id = f"u{unit_id}-solo"
+    unit_path = f"/unit/{unit_id}"
+    hunt_path = f"{unit_path}/solo"
     app = create_app(pack_dir=console.PACK_DIR, data_dir=tmp_path, probe=_absent)
     with TestClient(app) as client:
-        unit = client.get("/unit/4")
+        unit = client.get(unit_path)
         assert unit.status_code == 200
         assert "data-solo-tile" in unit.text
-        assert 'href="/unit/4/solo"' in unit.text
+        assert f'href="{hunt_path}"' in unit.text
 
-        hunt = client.get("/unit/4/solo")
+        hunt = client.get(hunt_path)
         assert hunt.status_code == 200
         assert "data-solo-start" in hunt.text
 
-        state = client.get("/api/solos/u4-solo")
+        state = client.get(f"/api/solos/{solo_id}")
         assert state.status_code == 200
-        assert state.json()["id"] == "u4-solo"
+        assert state.json()["id"] == solo_id
         assert state.json()["state"] == "idle"
 
 
@@ -2190,7 +2194,6 @@ def test_u5_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
     from sigint101.law import LAW_SECTIONS
     from sigint101.solos import (
         FORBIDDEN_INSTRUMENTS,
-        SOLO_AUDITS,
         SOLOS,
         SoloAuditRecord,
         find_leaked_words,
@@ -2224,10 +2227,9 @@ def test_u5_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
     for field_text in (u5.title, leg.band_label, leg.clue, leg.hardware_note):
         assert find_leaked_words(field_text) == [], field_text
 
-    # Structural validation passes with no audit record; audit gate hides u5-solo by default.
-    validate_solo_catalog(SOLOS, SOLO_AUDITS, require_audit=False)
-    assert "u5-solo" not in {rec.solo_id for rec in SOLO_AUDITS.values()}
-    assert solo_is_audited(u5, SOLO_AUDITS) is False
+    # The catalog validates structurally without audits, and Unit 5 requires its own audit.
+    validate_solo_catalog(SOLOS, {}, require_audit=False)
+    assert solo_is_audited(u5, {}) is False
 
     # Every why option cites direct official primary source(s) and a valid /law section:
     # one supporting "legal", one supporting "not_sure", and one true-law distractor.
@@ -2274,9 +2276,14 @@ def test_u5_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
     assert qualifies_leg(leg, attempt, out_of_band_stamp) is False
     assert qualifies_leg(leg, attempt, wrong_inst_stamp) is False
 
-    # Unaudited shipped catalog stays hidden on default console routes.
+    # Unit 5 stays hidden when its audit record is absent.
     with TestClient(
-        create_app(pack_dir=console.PACK_DIR, data_dir=tmp_path / "hidden-u5", probe=_absent)
+        create_app(
+            pack_dir=console.PACK_DIR,
+            data_dir=tmp_path / "hidden-u5",
+            probe=_absent,
+            solo_audits={},
+        )
     ) as hidden_client:
         assert "data-solo-tile" not in hidden_client.get("/unit/5").text
         assert hidden_client.get("/unit/5/solo").status_code == 404
