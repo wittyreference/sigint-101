@@ -8,6 +8,7 @@
   <div class="logbook__legend">
     <p>{{ panels.reception_badge() }} First live reception on each instrument.</p>
     <p>{{ panels.replay_mark() }} Seen in a replay of a recording. Never a reception.</p>
+    <p>{{ panels.practice_mark() }} Passed a bench replay challenge. Never a live stamp.</p>
   </div>
   <div class="scroll-frame logbook__frame">
     <div class="logbook__entries">
@@ -46,6 +47,18 @@
             <time datetime="{{ stamp.first_seen.isoformat() }}">{{ stamp.first_seen.strftime("%Y-%m-%d %H:%M:%S UTC") }}</time>
             · {{ stamp.replayed.count }}×</p>
           {% endif %}
+        </li>
+        {% endfor %}
+        {% for bp in bench_passes|default([]) %}
+        <li class="logbook__entry logbook__entry--bench" data-logbook-bench="{{ bp.unit_id }}">
+          <div class="logbook__heading">
+            <strong>Unit {{ bp.unit_id }} · Bench (replay)</strong>
+            <span class="logbook__marks">{{ panels.practice_mark() }}</span>
+          </div>
+          <p>
+            <time datetime="{{ bp.latest_heard.isoformat() }}">{{ bp.latest_heard.strftime("%Y-%m-%d %H:%M:%S UTC") }}</time>
+            · recordings/{{ bp.recording }} · {{ bp.tries }} {{ "try" if bp.tries == 1 else "tries" }} · {{ bp.passes }}×
+          </p>
         </li>
         {% endfor %}
       </ul>

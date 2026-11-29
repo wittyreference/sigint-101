@@ -32,6 +32,7 @@
 
 {% if tiles %}
   {% set FIND_MARKS = {'idle': 'READY', 'active': 'HUNTING', 'passed': 'FOUND', 'expired': 'TIME UP', 'unreadable': 'UNREADABLE'} %}
+  {% set BENCH_MARKS = {'idle': 'READY', 'no_clip': 'NO CLIP', 'passed': 'PRACTICE', 'unreadable': 'UNREADABLE'} %}
   {% set SOLO_MARKS = {'idle': 'READY', 'active': 'HUNTING', 'reception_passed': 'CALL', 'passed': 'PASSED', 'call_missed': 'MISSED', 'expired': 'TIME UP', 'unreadable': 'UNREADABLE'} %}
   <div class="tiles">
     {% for t in tiles %}
@@ -46,6 +47,19 @@
         <div class="tile__meta tile__meta--find">
           <span class="find-mark find-mark--{{ t.find_state }}" data-find-mark>{{ FIND_MARKS.get(t.find_state, 'UNREADABLE') }}</span>
           <span class="find-tile__clock" data-find-clock{% if t.find_state != 'active' %} hidden{% endif %}>{{ "%02d:%02d"|format(rem // 60, rem % 60) }}</span>
+        </div>
+      </a>
+      {% elif t.kind == 'bench' %}
+      <a class="tile tile--bench" href="{{ t.href }}" data-bench-tile data-unit-id="{{ t.unit_id }}">
+        <div class="tile__head">
+          <span class="tile__code">{{ t.code }}</span>
+        </div>
+        {{ glyph(t.glyph) }}
+        <div class="tile__name">{{ t.name }}</div>
+        <div class="tile__meta tile__meta--bench">
+          {% set clip_badge_hidden = t.clip_available or t.bench_mark in ('no_clip', 'unreadable') %}
+          <span class="bench-mark bench-mark--{{ t.bench_mark }}" data-bench-mark>{{ BENCH_MARKS.get(t.bench_mark, 'READY') }}</span>
+          <span class="bench-mark bench-mark--no_clip" data-bench-clip{% if clip_badge_hidden %} hidden{% endif %}>{{ '' if clip_badge_hidden else 'NO CLIP' }}</span>
         </div>
       </a>
       {% elif t.kind == 'solo' %}

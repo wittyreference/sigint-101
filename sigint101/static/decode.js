@@ -23,19 +23,30 @@
 
   // The sensor's actual message, as a compact line. Temperature and humidity lead when present
   // (the weather-sensor case M10 uses); otherwise whatever fields the device reported, minus the
-  // identity keys that are not a reading. Pure, so it is unit-tested without a DOM.
-  function summarizeReadings(readings) {
+  // identity keys that are not a reading. When opts.showField is passed (Tier A bench mode),
+  // explicitly prepend `<field>: <value>` so the learner sees the exact decoded answer field on
+  // screen before answering. Default (opts omitted) is byte-identical for live ISM.
+  function summarizeReadings(readings, opts) {
     readings = readings || {};
+    var showField = opts && opts.showField ? String(opts.showField) : "";
     var parts = [];
-    if ("temperature_C" in readings) parts.push(Number(readings.temperature_C).toFixed(1) + " °C");
-    if ("humidity" in readings) parts.push(readings.humidity + "% RH");
-    if (!parts.length) {
+    var showed = false;
+    if (showField && Object.prototype.hasOwnProperty.call(readings, showField) &&
+        readings[showField] !== undefined && readings[showField] !== null) {
+      parts.push(showField + ": " + String(readings[showField]));
+      showed = true;
+    }
+    var summaryParts = [];
+    if ("temperature_C" in readings) summaryParts.push(Number(readings.temperature_C).toFixed(1) + " °C");
+    if ("humidity" in readings) summaryParts.push(readings.humidity + "% RH");
+    if (!summaryParts.length) {
       Object.keys(readings).forEach(function (k) {
         if (k === "id" || k === "channel") return;   // identity, not a reading
-        parts.push(k + " " + readings[k]);
+        if (showed && k === showField) return;
+        summaryParts.push(k + " " + readings[k]);
       });
     }
-    return parts.join(" · ");
+    return parts.concat(summaryParts).join(" · ");
   }
 
   // FSK rides two frequencies, so it is shown as a mark/space pair — the shape of the lesson.
@@ -48,7 +59,7 @@
   }
 
   // Also used by other course screens that show a decoded row.
-  function renderRow(doc, decode, replayMark) {
+  function renderRow(doc, decode, replayMark, opts) {
     var row = doc.createElement("li");
     row.className = "decoder__item decoder__item--" + (decode.mod === "FSK" ? "fsk" : "ask");
     if (replayMark) {
@@ -61,14 +72,25 @@
       span.textContent = text == null ? "" : String(text);
       row.appendChild(span);
     }
+    var readings = decode.readings || {};
+    if (opts && opts.showField) {
+      var field = String(opts.showField);
+      if (!Object.prototype.hasOwnProperty.call(readings, field) &&
+          Object.prototype.hasOwnProperty.call(decode, field) &&
+          decode[field] !== undefined && decode[field] !== null) {
+        var copy = Object.assign({}, readings);
+        copy[field] = decode[field];
+        readings = copy;
+      }
+    }
     append("model", decode.model);
     append("mod", decode.mod);
-    append("read", summarizeReadings(decode.readings));
+    append("read", summarizeReadings(readings, opts));
     append("tone", toneLabel(decode));
     return row;
   }
 
-  root.DecodePanel = { renderRow: renderRow };
+  root.DecodePanel = { renderRow: renderRow, summarizeReadings: summarizeReadings };
 
   // All instrument stages on this page share one decoder and one replay.
   var panels = Array.from(document.querySelectorAll("[data-decode-panel]"));

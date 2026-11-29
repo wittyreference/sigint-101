@@ -3117,6 +3117,14 @@ body {
   border-radius: 0;
   color: var(--fg);
 }
+.logbook-mark--practice {
+  border: 2px dashed var(--accent);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 18px;
+}
 .logbook__frame,
 .logbook__entries {
   flex: 1 1 auto;
@@ -3612,6 +3620,118 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ===== Tier A bench (recorded-replay challenge marks, tile, and screen) ==== */
+.bench-mark {
+  display: inline-block;
+  padding: 2px 6px;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+  border-radius: 4px;
+  background: transparent;
+  white-space: nowrap;
+}
+.bench-mark[hidden] {
+  display: none;
+}
+.bench-mark--idle {
+  border: 2px solid var(--accent);
+  background: transparent;
+  color: var(--fg);
+}
+.bench-mark--replaying {
+  border: 4px double var(--accent);
+  background: transparent;
+  color: var(--fg);
+}
+.bench-mark--no_clip {
+  border: 2px dotted var(--border-hi);
+  background: transparent;
+  color: var(--fg-dim);
+}
+.bench-mark--passed {
+  border: 2px dashed var(--accent);
+  background: transparent;
+  color: var(--fg);
+}
+.bench-mark--unreadable {
+  border: 2px dotted var(--accent);
+  background: transparent;
+  color: var(--fg-dim);
+}
+.tile__meta--bench {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+}
+.find-screen--bench {
+  gap: 8px;
+  padding: 8px var(--gutter);
+}
+.bench-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bench-head__marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.bench-head__prompt {
+  font-size: 18px;
+  line-height: 1.25;
+}
+.bench-screen__run {
+  height: 76px;
+  min-height: 76px;
+  width: 100%;
+  font-size: 20px;
+  flex: none;
+}
+.bench-replay__list {
+  height: 94px;
+  flex: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 2px solid var(--border);
+  background: var(--surface);
+}
+.bench-replay__rows {
+  flex: none;
+  overflow: visible;
+}
+.bench-replay__empty {
+  margin: 0;
+  padding: 12px 10px;
+  font-size: 18px;
+  line-height: 1.3;
+  color: var(--fg-dim);
+}
+.bench-replay__empty[hidden] {
+  display: none;
+}
+.bench-choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  flex: none;
+}
+.bench-choice {
+  height: 74px;
+  min-height: 74px;
+  font-family: var(--font-mono);
+  font-size: 20px;
+}
+.bench-screen__evidence {
+  flex: none;
 }
 
 /* ===== Course band map (/bands) =========================================== */

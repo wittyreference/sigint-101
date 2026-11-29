@@ -342,3 +342,49 @@ test("a lost Back to live reply resumes checking the replay", async () => {
   await turn();
   assert.equal(p.badge.textContent, "REPLAY");
 });
+
+test("summarizeReadings and renderRow opt in to showField while default stays byte-identical", () => {
+  const fixtureLine = readFileSync(
+    require.resolve("../tests/fixtures/rtl_433/acurite-tower-repeats.txt"),
+    "utf8",
+  ).trim().split("\n")[0];
+  const raw = JSON.parse(fixtureLine.slice(fixtureLine.indexOf("{")));
+  const readings = {
+    id: raw.id,
+    channel: raw.channel,
+    temperature_C: raw.temperature_C,
+    humidity: raw.humidity,
+  };
+  // Default live ISM summary stays byte-identical (no id/channel).
+  assert.equal(panel.summarizeReadings(readings), "16.0 °C · 42% RH");
+  // Opt-in showField renders the exact field and value from the real fixture.
+  const withId = panel.summarizeReadings(readings, { showField: "id" });
+  assert.equal(withId, "id: 12345 · 16.0 °C · 42% RH");
+
+  const makeEl = (tag) => ({
+    tag,
+    className: "",
+    textContent: "",
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+    },
+  });
+  const doc = { createElement: makeEl };
+  const mark = { content: { cloneNode: () => ({ textContent: "REPLAY", className: "logbook-mark logbook-mark--replay" }) } };
+  const decode = {
+    model: raw.model,
+    mod: raw.mod,
+    freq_hz: Math.round(raw.freq * 1e6),
+    freq2_hz: null,
+    readings,
+  };
+  const liveRow = panel.renderRow(doc, decode, null);
+  const liveRead = liveRow.children.find((c) => c.className === "decoder__read");
+  assert.equal(liveRead.textContent, "16.0 °C · 42% RH");
+
+  const benchRow = panel.renderRow(doc, decode, mark, { showField: "id" });
+  const benchRead = benchRow.children.find((c) => c.className === "decoder__read");
+  assert.equal(benchRead.textContent, "id: 12345 · 16.0 °C · 42% RH");
+  assert.equal(benchRow.children[0].textContent, "REPLAY");
+});
