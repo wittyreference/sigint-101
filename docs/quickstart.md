@@ -209,3 +209,10 @@ stay visible with the retry countdown and tell you to save and shut down manuall
   If `provision.sh` restarts `sigint101-power.service` while a countdown is active, the watcher
   clears `/run/sigint101-power/notice.json` on shutdown and starts a fresh 60 s hold and 60 s notice
   if the pack is still low.
+
+## Meteor LRPT gallery
+An earlier pass's pictures stay servable during its receipts, even if the radio starts another
+pass. A completed pass with pictures waits up to 3 seconds to enter publication; if the earlier
+pass is still publishing or reporting when that wait ends, the next pass is interrupted with no
+publication and no receipt credit. A reception hook that never returns keeps the slot, so later
+publishable passes time out until the console restarts.
