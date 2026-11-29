@@ -266,3 +266,14 @@ test("unreadable state renders UNREADABLE from markFor and 503 poll without rese
     "the live find state could not be read: progress store quarantined"
   );
 });
+
+
+test("an unreadable response presents verified evidence separately from current status", () => {
+  const line = find.evidenceLine({
+    state: "unreadable",
+    error: "the live find state could not be read",
+    latest_pass: { instrument: "ism", tool: "rtl_433", passed_at: 1010 },
+  });
+  assert.match(line, /^Found before: ISM · rtl_433/);
+  assert.equal(find.markFor("unreadable").word, "UNREADABLE");
+});

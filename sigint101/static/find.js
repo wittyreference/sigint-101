@@ -86,6 +86,9 @@
 
   function evidenceLine(body) {
     if (!body || typeof body !== "object") return "";
+    if (body.state === "unreadable" && body.latest_pass) {
+      return "Found before: " + passParts(body.latest_pass);
+    }
     if (body.error) return String(body.error);
     if (body.state === "passed" && body.latest_pass) {
       return "Found: " + passParts(body.latest_pass);
