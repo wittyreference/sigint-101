@@ -225,6 +225,109 @@ SOLOS: tuple[Solo, ...] = (
             ),
         ),
     ),
+    Solo(
+        id="u5-solo",
+        unit_id=5,
+        title="VHF air-band message solo",
+        window_s=900,
+        legs=(
+            SoloBandLeg(
+                slot=0,
+                unit_id=5,
+                band_label="117.975\u2013137 MHz",
+                clue=(
+                    "Short VHF bursts carrying aircraft tail numbers, flight IDs, "
+                    "and operational text."
+                ),
+                instrument="acars",
+                band_hz=((117_975_000, 137_000_000),),
+                hardware_note=(
+                    "Stock kit and extended whip cover VHF air-band; near a window "
+                    "or outdoors helps."
+                ),
+                legal_prompt=(
+                    "An aircraft sends an unencrypted VHF radio message on an "
+                    "aeronautical communications system. You only passively decode "
+                    "it without divulging or using it. Lawful under US federal law?"
+                ),
+                legal_answers=("legal",),
+                ambiguous=False,
+                why_options=(
+                    SoloWhyOption(
+                        key="aeronautical-system",
+                        label=(
+                            "18 USC 2511(2)(g)(ii)(IV) excepts intercepting radio communications "
+                            "sent by any marine or aeronautical communications system."
+                        ),
+                        supports=("legal",),
+                        feedback=(
+                            "18 USC 2511(2)(g)(ii)(IV) excepts intercepting radio communications "
+                            "transmitted by any marine or aeronautical communications system. "
+                            "Passive decoding is lawful here; 47 USC 605(a) still bars divulging, "
+                            "publishing, or unauthorized beneficial use."
+                        ),
+                        cite="18 USC 2511(2)(g)(ii)(IV)",
+                        source_url=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2511.htm"
+                        ),
+                        read_date="2026-11-29",
+                        law_section="service-aviation-marine",
+                    ),
+                    SoloWhyOption(
+                        key="divulge-605",
+                        label=(
+                            "47 USC 605(a) bars divulging or publishing unauthorized radio "
+                            "interceptions, or using them for your own benefit."
+                        ),
+                        supports=(),
+                        feedback=(
+                            "47 USC 605(a) is real law: for non-distress aviation traffic, it bars "
+                            "divulging or publishing unauthorized interceptions, or using them for "
+                            "his own benefit or for the benefit of another not entitled thereto "
+                            "\u2014 not passive decoding alone."
+                        ),
+                        cite="47 USC 605(a)",
+                        source_url=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title47/html/"
+                            "USCODE-2023-title47-chap5-subchapVI-sec605.htm"
+                        ),
+                        read_date="2026-11-29",
+                        law_section="divulge-605",
+                    ),
+                    SoloWhyOption(
+                        key="aviation-station-license",
+                        label=(
+                            "47 CFR 87.18 requires FCC licensing for aviation service stations, "
+                            "except qualifying domestic aircraft licensed by rule."
+                        ),
+                        supports=(),
+                        feedback=(
+                            "47 CFR 87.18 is real law, but it governs FCC station licensing for "
+                            "operating aviation service stations (individually, by fleet, or by "
+                            "rule for qualifying domestic aircraft) \u2014 it does not require a "
+                            "license for passive reception."
+                        ),
+                        cite="47 CFR 87.18",
+                        source_url="https://www.ecfr.gov/current/title-47/section-87.18",
+                        read_date="2026-11-29",
+                        law_section="service-aviation-marine",
+                    ),
+                ),
+                sources=(
+                    "18 USC 2511(2)(g)(ii)(IV)",
+                    "47 USC 605(a)",
+                    "47 CFR 87.18",
+                    "47 CFR 87.261",
+                    "47 CFR 87.263",
+                    "47 CFR 87.287",
+                    "47 CFR 2.106",
+                ),
+                audit_id="audit-u5-0",
+                item_revision="rev-u5-1",
+            ),
+        ),
+    ),
 )
 SOLO_AUDITS: dict[str, SoloAuditRecord] = {}
 
