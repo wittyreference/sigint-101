@@ -536,9 +536,15 @@ def test_f3a_phase_a2_failed_restart_handover_preserves_prior_attempt(tmp_path, 
         events_before_c3 = read_events(data_dir / "events.jsonl")
         unconfirmed_resp = client.post("/api/challenges/4/bench/start")
         assert unconfirmed_resp.status_code == 503
-        _assert_projected_bench_body(unconfirmed_resp.json())
-        assert unconfirmed_resp.json()["error"] == "The bench replay could not start."
-        assert app.state.replay.release_failure(pending=True) is not None
+        unconfirmed_body = unconfirmed_resp.json()
+        _assert_projected_bench_body(unconfirmed_body)
+        assert unconfirmed_body["error"] == "The bench replay could not start."
+        for field in ("error", "evidence", "save_warning"):
+            assert "survived kill" not in (unconfirmed_body[field] or "")
+        assert "survived kill" in (app.state.replay.release_failure(pending=True) or "")
+        assert "survived kill" in (
+            app.state.attempt_start_errors.get((challenges.BENCH_KIND.kind, 4)) or ""
+        )
         assert extra_spawns == []
         assert app.state.progress.attempt(challenges.BENCH_KIND, 4)["attempt"]["attempt_id"] == (
             live_prior_id
@@ -600,7 +606,9 @@ def test_f3a_cancellation_after_spawn_with_unconfirmed_reap_writes_nothing(tmp_p
         body = resp.json()
         _assert_projected_bench_body(body)
         assert body["error"] == "The bench replay could not start."
-        assert app.state.replay.release_failure(pending=True) is not None
+        for field in ("error", "evidence", "save_warning"):
+            assert "survived kill" not in (body[field] or "")
+        assert "survived kill" in (app.state.replay.release_failure(pending=True) or "")
         assert app.state.progress.attempt(challenges.BENCH_KIND, 4)["attempt"] is None
         ev_kinds = [ev["kind"] for ev in read_events(data_dir / "events.jsonl")]
         assert "bench_start" not in ev_kinds
@@ -853,9 +861,12 @@ def test_f4_answer_storage_failure_returns_503_never_409_and_log_failure_keeps_s
         )
         w_err = client.post("/api/challenges/4/bench/answer", json=payload_wrong)
         assert w_err.status_code == 503
-        _assert_projected_bench_body(w_err.json())
-        assert w_err.json()["error"] == "The bench answer could not be saved."
-        assert "db locked" not in (w_err.json()["error"] or "")
+        w_body = w_err.json()
+        _assert_projected_bench_body(w_body)
+        assert w_body["error"] == "The bench answer could not be saved."
+        for field in ("error", "evidence", "save_warning"):
+            assert "db locked" not in (w_body[field] or "")
+        assert "db locked" in (app.state.attempt_errors.get(challenges.BENCH_KIND.kind) or "")
         monkeypatch.setattr(app.state.progress, "increment_attempt_tries", orig_inc)
 
         # 2. Storage failure on right tap -> 503, never 409.
@@ -867,9 +878,14 @@ def test_f4_answer_storage_failure_returns_503_never_409_and_log_failure_keeps_s
         )
         r_err = client.post("/api/challenges/4/bench/answer", json=payload_right)
         assert r_err.status_code == 503
-        _assert_projected_bench_body(r_err.json())
-        assert r_err.json()["error"] == "The bench answer could not be saved."
-        assert "disk I/O error" not in (r_err.json()["error"] or "")
+        r_body = r_err.json()
+        _assert_projected_bench_body(r_body)
+        assert r_body["error"] == "The bench answer could not be saved."
+        for field in ("error", "evidence", "save_warning"):
+            assert "disk I/O error" not in (r_body[field] or "")
+        assert "disk I/O error" in (
+            app.state.attempt_errors.get(challenges.BENCH_KIND.kind) or ""
+        )
         monkeypatch.setattr(app.state.progress, "record_attempt_pass", orig_pass)
 
         # 3. Successful SQLite insert + events.jsonl OSError -> 200 PRACTICE + save_warning.
@@ -888,7 +904,11 @@ def test_f4_answer_storage_failure_returns_503_never_409_and_log_failure_keeps_s
         assert body["state"] == "passed"
         assert body["practice_badge"] == "PRACTICE"
         assert body["save_warning"] == "Practice saved, but the event log could not be written."
-        assert "log disk full" not in body["save_warning"]
+        for field in ("error", "evidence", "save_warning"):
+            assert "log disk full" not in (body[field] or "")
+        assert "log disk full" in (
+            app.state.attempt_errors.get(challenges.BENCH_KIND.kind) or ""
+        )
         assert app.state.progress.attempt(challenges.BENCH_KIND, 4)["passes"] == 1
 
 

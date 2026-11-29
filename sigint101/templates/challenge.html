@@ -8,10 +8,14 @@
 {% block content %}
 {% if mode == "bench" %}
 {% set BENCH_MARKS = {'idle': 'READY', 'replaying': 'REPLAYING', 'no_clip': 'NO CLIP', 'passed': 'PRACTICE', 'unreadable': 'UNREADABLE'} %}
-<section class="find-screen find-screen--bench" data-bench-screen data-unit-id="{{ unit.id }}" data-display-field="{{ bench.display_field }}">
+<section class="find-screen find-screen--bench" data-bench-screen data-unit-id="{{ unit.id }}" data-display-field="{{ bench.display_field }}" data-match-model="{{ bench_match_model }}">
   <div class="bench-head">
     <p class="find-screen__prompt bench-head__prompt" data-bench-prompt>{{ bench.prompt }}</p>
-    <span class="bench-mark bench-mark--{{ bench_mark }}" data-bench-mark>{{ BENCH_MARKS.get(bench_mark, 'READY') }}</span>
+    {% set clip_badge_hidden = bench.clip_available or bench_mark in ('no_clip', 'unreadable') %}
+    <span class="bench-head__marks">
+      <span class="bench-mark bench-mark--{{ bench_mark }}" data-bench-mark>{{ BENCH_MARKS.get(bench_mark, 'READY') }}</span>
+      <span class="bench-mark bench-mark--no_clip" data-bench-clip{% if clip_badge_hidden %} hidden{% endif %}>{{ '' if clip_badge_hidden else 'NO CLIP' }}</span>
+    </span>
   </div>
 
   <button class="btn btn--primary bench-screen__run" type="button" data-bench-run{% if not bench.clip_available or bench.state == 'unreadable' %} disabled{% endif %}>Run clip</button>

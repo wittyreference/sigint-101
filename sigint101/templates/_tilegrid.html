@@ -57,7 +57,9 @@
         {{ glyph(t.glyph) }}
         <div class="tile__name">{{ t.name }}</div>
         <div class="tile__meta tile__meta--bench">
+          {% set clip_badge_hidden = t.clip_available or t.bench_mark in ('no_clip', 'unreadable') %}
           <span class="bench-mark bench-mark--{{ t.bench_mark }}" data-bench-mark>{{ BENCH_MARKS.get(t.bench_mark, 'READY') }}</span>
+          <span class="bench-mark bench-mark--no_clip" data-bench-clip{% if clip_badge_hidden %} hidden{% endif %}>{{ '' if clip_badge_hidden else 'NO CLIP' }}</span>
         </div>
       </a>
       {% elif t.kind == 'solo' %}

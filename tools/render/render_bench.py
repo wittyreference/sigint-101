@@ -148,7 +148,16 @@ STUB = r"""
 """
 
 MEASURE_TILE = r"""
-function measureBenchTile(theme, html) {
+function measureBenchTile(theme, html, passedMissingHtml) {
+  function countClipped(root) {
+    return [...root.querySelectorAll('.tile')].filter(tile => {
+      const tr = tile.getBoundingClientRect();
+      const meta = tile.querySelector('.tile__meta');
+      if (!meta) return false;
+      const mr = meta.getBoundingClientRect();
+      return mr.bottom > tr.bottom + 1 || meta.scrollWidth > meta.clientWidth + 1;
+    }).length;
+  }
   const fragment = new DOMParser().parseFromString(html, 'text/html').querySelector('.tiles');
   const current = document.querySelector('.tiles');
   if (!fragment || !current) return null;
@@ -157,32 +166,51 @@ function measureBenchTile(theme, html) {
   const bench = fragment.querySelector('[data-bench-tile]');
   const mark = bench?.querySelector('[data-bench-mark]');
   const tiles = [...fragment.querySelectorAll('.tile')];
-  const clipped = tiles.filter(tile => {
-    const tr = tile.getBoundingClientRect();
-    const meta = tile.querySelector('.tile__meta');
-    if (!meta) return false;
-    const mr = meta.getBoundingClientRect();
-    return mr.bottom > tr.bottom + 1 || meta.scrollWidth > meta.clientWidth + 1;
-  }).length;
+  let clipped = countClipped(fragment);
   fragment.scrollTop = fragment.scrollHeight;
   const last = tiles[tiles.length - 1]?.getBoundingClientRect();
+  const scrolls = fragment.scrollHeight > fragment.clientHeight &&
+    fragment.scrollTop > 0 &&
+    !!last && last.bottom <= fragment.getBoundingClientRect().bottom + 1;
+  const tileName = bench?.querySelector('.tile__name')?.textContent?.trim() || '';
+  const markText = mark?.textContent?.trim() || '';
+
+  // F5: also verify remove-after-pass tile shows BOTH PRACTICE and NO CLIP without clipping.
+  let passedMissingFits = false;
+  if (passedMissingHtml) {
+    const pmFrag = new DOMParser().parseFromString(passedMissingHtml, 'text/html')
+      .querySelector('.tiles');
+    if (pmFrag) {
+      fragment.replaceWith(pmFrag);
+      const pmTile = pmFrag.querySelector('[data-bench-tile]');
+      const pmMark = pmTile?.querySelector('[data-bench-mark]');
+      const pmClip = pmTile?.querySelector('[data-bench-clip]');
+      const pmClipped = countClipped(pmFrag);
+      clipped += pmClipped;
+      passedMissingFits = !!pmTile &&
+        pmMark?.textContent?.trim() === 'PRACTICE' &&
+        !!pmClip && !pmClip.hidden &&
+        getComputedStyle(pmClip).display !== 'none' &&
+        pmClip.textContent.trim() === 'NO CLIP' &&
+        pmClipped === 0;
+    }
+  }
   return {
     theme: document.querySelector('.app').dataset.theme,
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
     back: !!back && back.height >= 72 && back.top >= 0 && back.bottom <= innerHeight,
     hasBenchTile: !!bench,
-    tileName: bench?.querySelector('.tile__name')?.textContent?.trim() || '',
-    markText: mark?.textContent?.trim() || '',
-    scrolls: fragment.scrollHeight > fragment.clientHeight &&
-             fragment.scrollTop > 0 &&
-             !!last && last.bottom <= fragment.getBoundingClientRect().bottom + 1,
+    tileName,
+    markText,
+    passedMissingFits,
+    scrolls,
     tilesWithClippedMeta: clipped,
   };
 }
 """
 
 MEASURE_SCREEN = r"""
-async function measureBenchScreen(theme) {
+async function measureBenchScreen(theme, longPassed, saveWarning) {
   const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
   const waitFor = async (pred, tries = 40) => {
     for (let i = 0; i < tries; i++) {
@@ -211,27 +239,33 @@ async function measureBenchScreen(theme) {
   const choices = [...(screen?.querySelectorAll('[data-bench-choice]') || [])];
   if (!screen || !runBtn || !listBox || !mark || !evidence || choices.length !== 3) return null;
 
-  // 1. Missing-clip state: Run clip disabled, all 3 chips disabled.
-  await waitFor(() => mark.textContent.trim() === 'NO CLIP');
+  // 1. Missing-clip state: require NO CLIP reached, Run clip disabled, all 3 chips disabled.
+  const reachedMissing = await waitFor(() => mark.textContent.trim() === 'NO CLIP');
   const missingRunDisabled = runBtn.disabled === true;
   const missingChipsDisabled = choices.every(c => c.disabled === true);
 
-  // 2. Populated scrolling-decode state: scroll to matching row, confirm REPLAY badge >= 18px
-  //    and real decoded `id: 12345` value visible before chips are enabled.
+  // 2. F1: Populated scrolling-decode state with 2 distractors above Acurite-Tower.
+  //    Observe transition to first enable WITHOUT any scroll by the checker, and assert the
+  //    matching row's decoded value and REPLAY mark are already inside the 94 px viewport.
   window.__benchState = 'decoded';
-  await waitFor(() => choices.every(c => c.disabled === false));
+  const reachedDecoded = await waitFor(() => choices.every(c => c.disabled === false));
   const listScrolls = listBox.scrollHeight > listBox.clientHeight;
-  listBox.scrollTop = listBox.scrollHeight;
-  const rows = [...listBox.querySelectorAll('.decoder__item')];
-  const matchRow = rows.find(r => r.textContent.includes('Acurite-Tower'));
+  const scrolledIntoView = listBox.scrollTop > 0;
+  const matchRow = listBox.querySelector('[data-bench-match="1"]');
+  const readSpan = matchRow?.querySelector('.decoder__read');
   const replayBadge = matchRow?.querySelector('.logbook-mark--replay');
   const replayBadgePx = replayBadge ? parseFloat(getComputedStyle(replayBadge).fontSize) : 0;
   const lb = listBox.getBoundingClientRect();
   const mr = matchRow?.getBoundingClientRect();
-  const decodedValueVisible = !!matchRow && !!mr &&
-    matchRow.textContent.includes('id: 12345') &&
-    mr.bottom <= lb.bottom + 2 && mr.top >= lb.top - 2;
-  const chipsEnabledAfterDecode = decodedValueVisible && choices.every(c => c.disabled === false);
+  const rr = readSpan?.getBoundingClientRect();
+  const br = replayBadge?.getBoundingClientRect();
+  const inBox = (r) => !!r && r.height > 0 && r.top >= lb.top - 2 && r.bottom <= lb.bottom + 2;
+  const decodedValueVisible = !!matchRow && inBox(mr) && inBox(rr) &&
+    matchRow.textContent.includes('Acurite-Tower') &&
+    (readSpan?.textContent || '').includes('id: 12345');
+  const replayMarkInView = !!replayBadge && inBox(br) && replayBadgePx >= 18;
+  const chipsEnabledAfterDecode = reachedDecoded && decodedValueVisible && replayMarkInView &&
+    choices.every(c => c.disabled === false);
   const runRect = runBtn.getBoundingClientRect();
   const chipRects = choices.map(c => c.getBoundingClientRect());
   const screenRect = screen.getBoundingClientRect();
@@ -240,19 +274,24 @@ async function measureBenchScreen(theme) {
     runRect.right <= innerWidth &&
     chipRects.every(r => r.right <= innerWidth);
 
-  // 3. Passed state (longest passed text) and passed + save_warning state.
+  // 3. Passed state (exact longest passed text) and passed + exact save_warning state.
   window.__benchState = 'passed';
-  await waitFor(() => mark.textContent.trim() === 'PRACTICE' &&
-                      evidence.textContent.includes('Practice passed'));
+  const reachedPassed = await waitFor(
+    () => mark.textContent.trim() === 'PRACTICE' && evidence.textContent.trim() === longPassed
+  );
   const evRectPass = evidence.getBoundingClientRect();
-  const evidenceFits = evRectPass.bottom <= screenRect.bottom + 1 &&
+  const evidenceFits = reachedPassed &&
+    evRectPass.bottom <= screenRect.bottom + 1 &&
     evRectPass.bottom <= innerHeight &&
     evidence.scrollWidth <= evidence.clientWidth + 1;
 
   window.__benchState = 'passed_warn';
-  await waitFor(() => evidence.textContent.includes('event log'));
+  const reachedWarning = await waitFor(
+    () => mark.textContent.trim() === 'PRACTICE' && evidence.textContent.trim() === saveWarning
+  );
   const evRectWarn = evidence.getBoundingClientRect();
-  const warningFits = evRectWarn.bottom <= screenRect.bottom + 1 &&
+  const warningFits = reachedWarning &&
+    evRectWarn.bottom <= screenRect.bottom + 1 &&
     evRectWarn.bottom <= innerHeight &&
     evidence.scrollWidth <= evidence.clientWidth + 1;
   const markStyle = getComputedStyle(mark);
@@ -261,15 +300,21 @@ async function measureBenchScreen(theme) {
     theme: document.querySelector('.app').dataset.theme,
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
     back: !!back && back.height >= 72 && back.top >= 0 && back.bottom <= innerHeight,
+    reachedMissing,
     missingRunDisabled,
     missingChipsDisabled,
+    reachedDecoded,
     listScrolls,
+    scrolledIntoView,
     replayBadgePx,
+    replayMarkInView,
     decodedValueVisible,
     chipsEnabledAfterDecode,
     runHeight: Math.round(runRect.height),
     minChipHeight: Math.round(Math.min(...chipRects.map(r => r.height))),
     controlsFit,
+    reachedPassed,
+    reachedWarning,
     practiceHollow: markStyle.backgroundColor === 'rgba(0, 0, 0, 0)',
     practiceBorderStyle: markStyle.borderTopStyle,
     practiceContrast: contrast(markStyle.color, bg),
@@ -341,7 +386,7 @@ def _no_radio():
 
 
 def fixture_rows():
-    """Return a distractor row above the real parsed Acurite-Tower row so the list scrolls."""
+    """Return 2 distractors above the real parsed Acurite-Tower row so it starts offscreen."""
     parsed = None
     for line in FIXTURE.read_text(encoding="utf-8").splitlines():
         row = parse_decode_line(line.partition(" ")[2])
@@ -350,8 +395,8 @@ def fixture_rows():
             break
     if parsed is None:
         raise RuntimeError("bench render fixture missing Acurite-Tower row")
-    distractor = {
-        "ts": "2026-11-02 07:58:30",
+    distractor_1 = {
+        "ts": "2026-11-02 07:58:28",
         "model": "Other-Sensor",
         "mod": "ASK",
         "freq_hz": 433_920_000,
@@ -359,7 +404,16 @@ def fixture_rows():
         "snr_db": 14.0,
         "readings": {"id": 99999, "temperature_C": 19.5, "humidity": 50},
     }
-    return [distractor, parsed]
+    distractor_2 = {
+        "ts": "2026-11-02 07:58:31",
+        "model": "Other-Sensor-2",
+        "mod": "ASK",
+        "freq_hz": 433_920_000,
+        "freq2_hz": None,
+        "snr_db": 16.0,
+        "readings": {"id": 77777, "temperature_C": 21.0, "humidity": 44},
+    }
+    return [distractor_1, distractor_2, parsed]
 
 
 def missing_clip_unit_html(base_dir):
@@ -369,6 +423,52 @@ def missing_clip_unit_html(base_dir):
     empty_recordings = base / "empty_recordings"
     data_dir.mkdir(parents=True, exist_ok=True)
     empty_recordings.mkdir(parents=True, exist_ok=True)
+    app = create_app(data_dir=data_dir, recordings_dir=empty_recordings, probe=_no_radio)
+    with TestClient(app) as client:
+        return client.get("/unit/4").text
+
+
+def passed_missing_clip_unit_html(base_dir):
+    """Render /unit/4 after an earned PRACTICE pass with the clip absent (F5)."""
+    base = Path(base_dir)
+    data_dir = base / "unit_passed_data"
+    empty_recordings = base / "empty_recordings_passed"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    empty_recordings.mkdir(parents=True, exist_ok=True)
+    prog = Progress(data_dir / "progress.db")
+    try:
+        prog.stage_attempt(
+            BENCH_KIND,
+            4,
+            1_795_867_200.0,
+            900,
+            extra={
+                "replay_run_id": "run-render-tile-pass",
+                "recording": STEM,
+                "digest": DIGEST,
+                "recording_identity": '{"data":[1],"meta":[2],"root":[3]}',
+                "tries": 0,
+            },
+        )
+        aid = prog.attempt(BENCH_KIND, 4)["attempt"]["attempt_id"]
+        prog.record_attempt_pass(
+            BENCH_KIND,
+            4,
+            1_795_867_200.0,
+            None,
+            {
+                "passed_at": 1_795_867_210.0,
+                "window_s": 900,
+                "recording": STEM,
+                "digest": DIGEST,
+                "answer_field": "id",
+                "choice": "id-12345",
+            },
+            attempt_id=aid,
+            tries_from_attempt=True,
+        )
+    finally:
+        prog.close()
     app = create_app(data_dir=data_dir, recordings_dir=empty_recordings, probe=_no_radio)
     with TestClient(app) as client:
         return client.get("/unit/4").text
@@ -388,7 +488,7 @@ def logbook_bench_html(base_dir):
             "command": "rtl_433 -d 0",
             "freq_hz": 433_920_000,
             "radio": {"kind": "rtl-sdr", "index": 0, "serial": None},
-            "item": rows[1],
+            "item": rows[-1],
         },
     })
     prog = Progress(data_dir / "progress.db")
@@ -440,6 +540,7 @@ def _tile_ok(m, theme):
         and m.get("hasBenchTile") is True
         and m.get("tileName") == "Bench (replay)"
         and m.get("markText") == "NO CLIP"
+        and m.get("passedMissingFits") is True
         and m.get("scrolls") is True
         and m.get("tilesWithClippedMeta") == 0
     )
@@ -450,15 +551,21 @@ def _screen_ok(m, theme):
         m.get("theme") == theme
         and m.get("doc") == [800, 480]
         and m.get("back") is True
+        and m.get("reachedMissing") is True
         and m.get("missingRunDisabled") is True
         and m.get("missingChipsDisabled") is True
+        and m.get("reachedDecoded") is True
         and m.get("listScrolls") is True
+        and m.get("scrolledIntoView") is True
         and (m.get("replayBadgePx") or 0) >= 18
+        and m.get("replayMarkInView") is True
         and m.get("decodedValueVisible") is True
         and m.get("chipsEnabledAfterDecode") is True
         and 72 <= (m.get("runHeight") or 0) <= 84
         and 72 <= (m.get("minChipHeight") or 0) <= 84
         and m.get("controlsFit") is True
+        and m.get("reachedPassed") is True
+        and m.get("reachedWarning") is True
         and m.get("practiceHollow") is True
         and m.get("practiceBorderStyle") == "dashed"
         and (m.get("practiceContrast") or 0) >= 4.5
@@ -484,6 +591,7 @@ def main(console):
     rows = fixture_rows()
     with tempfile.TemporaryDirectory(prefix="sigint101-bench-render-") as tmp:
         unit_html = missing_clip_unit_html(tmp)
+        passed_missing_html = passed_missing_clip_unit_html(tmp)
         book_html = logbook_bench_html(tmp)
 
     browser = connect()
@@ -510,7 +618,9 @@ def main(console):
 
             load_page(browser, f"{console}/unit/4")
             tile_m = browser.ev(
-                f"{MEASURE_TILE}\nmeasureBenchTile({json.dumps(theme)}, {json.dumps(unit_html)})"
+                f"{MEASURE_TILE}\nmeasureBenchTile("
+                f"{json.dumps(theme)}, {json.dumps(unit_html)}, "
+                f"{json.dumps(passed_missing_html)})"
             ) or {}
             failed |= verdict(_tile_ok(tile_m, theme), f"bench tile {theme}", tile_m)
 
@@ -519,7 +629,9 @@ def main(console):
                 "Runtime.evaluate",
                 {
                     "expression": (
-                        f"{MEASURE_SCREEN}\nmeasureBenchScreen({json.dumps(theme)},)"
+                        f"{MEASURE_SCREEN}\nmeasureBenchScreen("
+                        f"{json.dumps(theme)}, {json.dumps(LONG_PASSED_EVIDENCE)}, "
+                        f"{json.dumps(SAVE_WARNING)})"
                     ),
                     "awaitPromise": True,
                     "returnByValue": True,

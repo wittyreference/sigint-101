@@ -253,10 +253,76 @@
     return el.textContent ? String(el.textContent) : "";
   }
 
+  function _benchClipMissingHidden(body, mark) {
+    if (!body || typeof body !== "object") return true;
+    if (body.clip_available !== false) return true;
+    if (body.state === "unreadable") return true;
+    return Boolean(mark && mark.word === "NO CLIP");
+  }
+
+  function _benchRowValue(row, field) {
+    if (!row || typeof row !== "object" || !field) return undefined;
+    var readings = row.readings;
+    if (readings && typeof readings === "object" && Object.prototype.hasOwnProperty.call(readings, field)) {
+      return readings[field];
+    }
+    if (Object.prototype.hasOwnProperty.call(row, field)) {
+      return row[field];
+    }
+    return undefined;
+  }
+
+  function _benchChoiceLabels(body, choiceBtns) {
+    var labels = [];
+    if (body && Array.isArray(body.choices)) {
+      for (var i = 0; i < body.choices.length; i += 1) {
+        var lbl = body.choices[i] && body.choices[i].label;
+        if (lbl !== undefined && lbl !== null && String(lbl).trim()) {
+          labels.push(String(lbl).trim());
+        }
+      }
+    }
+    if (!labels.length && choiceBtns) {
+      for (var j = 0; j < choiceBtns.length; j += 1) {
+        var txt = choiceBtns[j] && choiceBtns[j].textContent ? String(choiceBtns[j].textContent).trim() : "";
+        if (txt) labels.push(txt);
+      }
+    }
+    return labels;
+  }
+
+  function _benchEligibleValue(row, displayField, matchModel, choiceLabels) {
+    if (!row || typeof row !== "object" || !displayField) return null;
+    if (matchModel && row.model !== matchModel) return null;
+    var val = _benchRowValue(row, displayField);
+    if (val === undefined || val === null) return null;
+    var strVal = String(val);
+    if (choiceLabels.length && choiceLabels.indexOf(strVal) === -1) return null;
+    return strVal;
+  }
+
+  function _ensureRowInViewport(scrollBox, rowEl) {
+    if (!scrollBox || !rowEl) return true;
+    if (typeof scrollBox.getBoundingClientRect !== "function" ||
+        typeof rowEl.getBoundingClientRect !== "function") {
+      return true;
+    }
+    var box = scrollBox.getBoundingClientRect();
+    var row = rowEl.getBoundingClientRect();
+    if (!box || !row || box.height <= 0 || row.height <= 0) return true;
+    if (row.top < box.top - 1 || row.bottom > box.bottom + 1) {
+      var delta = row.bottom > box.bottom ? (row.bottom - box.bottom) : (row.top - box.top);
+      scrollBox.scrollTop = Math.max(0, (scrollBox.scrollTop || 0) + delta);
+      row = rowEl.getBoundingClientRect();
+    }
+    return row.top >= box.top - 1 && row.bottom <= box.bottom + 1;
+  }
+
   function bindBenchTile(el) {
     var unitId = el.getAttribute("data-unit-id");
     if (!unitId) return;
     var markEl = el.querySelector("[data-bench-mark]");
+    var clipEl = el.querySelector("[data-bench-clip]");
     var generation = 0;
 
     function poll() {
@@ -272,6 +338,10 @@
           var mark = benchMarkFor(body);
           markEl.textContent = mark.word;
           markEl.className = mark.cls;
+          if (clipEl) {
+            clipEl.textContent = "NO CLIP";
+            clipEl.hidden = _benchClipMissingHidden(body, mark);
+          }
         })
         .catch(function () {})
         .finally(function () { setTimeout(poll, 2000); });
@@ -284,9 +354,14 @@
     var unitId = el.getAttribute("data-unit-id");
     if (!unitId) return;
     var defaultDisplayField = el.getAttribute("data-display-field") || "";
+    var matchModel = el.getAttribute("data-match-model") || "";
     var markEl = el.querySelector("[data-bench-mark]");
+    var clipEl = el.querySelector("[data-bench-clip]");
     var runBtn = el.querySelector("[data-bench-run]");
     var listEl = el.querySelector("[data-bench-list]");
+    var scrollBox = listEl && listEl.closest
+      ? (listEl.closest(".bench-replay__list") || listEl.parentElement)
+      : (listEl ? listEl.parentElement : null);
     var emptyEl = el.querySelector("[data-bench-empty]");
     var evidenceEl = el.querySelector("[data-bench-evidence]");
     var replayMark = el.querySelector("[data-replay-mark]");
@@ -297,6 +372,14 @@
     var busy = false;
     var currentState = "idle";
     var stickyFeedback = null;
+    var pollTimer = null;
+
+    function clearPollTimer() {
+      if (pollTimer !== null) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+    }
 
     function render(body) {
       if (!body || typeof body !== "object") return;
@@ -317,20 +400,25 @@
         stickyFeedback = null;
       }
       var displayField = body.display_field || defaultDisplayField;
+      var choiceLabels = _benchChoiceLabels(body, choiceBtns);
       var mark = benchMarkFor(body);
       if (markEl) {
         markEl.textContent = mark.word;
         markEl.className = mark.cls;
+      }
+      if (clipEl) {
+        clipEl.textContent = "NO CLIP";
+        clipEl.hidden = _benchClipMissingHidden(body, mark);
       }
       if (runBtn) {
         runBtn.textContent = body.attempt && !body.clip_stale ? "Re-run clip" : "Run clip";
         runBtn.disabled = busy || !body.clip_available || currentState === "unreadable";
       }
 
-      // Render owned decoded rows with opt-in showField BEFORE enabling any answer chip.
+      // Render owned decoded rows with opt-in showField, identify the eligible decoded row
+      // explicitly, bring it into the 94 px viewport, and only then enable the three chips.
       var rows = Array.isArray(body.decodes) ? body.decodes : [];
-      var renderedShowsField = false;
-      var fieldNeedle = displayField ? displayField + ": " : "";
+      var matchedLi = null;
       if (listEl) {
         listEl.replaceChildren();
         var renderer = (typeof window !== "undefined" && window.DecodePanel && window.DecodePanel.renderRow)
@@ -340,8 +428,14 @@
           if (renderer) {
             var li = renderer(document, rows[i], replayMark, { showField: displayField });
             listEl.appendChild(li);
-            if (!fieldNeedle || _nodeText(li).indexOf(fieldNeedle) !== -1) {
-              renderedShowsField = true;
+            var eligibleVal = _benchEligibleValue(rows[i], displayField, matchModel, choiceLabels);
+            if (eligibleVal !== null) {
+              var readEl = li.querySelector ? li.querySelector(".decoder__read") : null;
+              var targetText = _nodeText(readEl || li);
+              if (targetText.indexOf(displayField + ": " + eligibleVal) !== -1) {
+                if (li.setAttribute) li.setAttribute("data-bench-match", "1");
+                matchedLi = li;
+              }
             }
           }
         }
@@ -358,13 +452,14 @@
                 : "Run the clip to decode a sensor burst.";
         }
       }
+      var eligibleVisible = Boolean(matchedLi && _ensureRowInViewport(scrollBox, matchedLi));
       var allowAnswer = Boolean(
         !busy &&
         body.can_answer === true &&
         !body.clip_stale &&
         body.attempt &&
         rows.length > 0 &&
-        renderedShowsField
+        eligibleVisible
       );
       for (var c = 0; c < choiceBtns.length; c += 1) {
         choiceBtns[c].disabled = !allowAnswer;
@@ -381,10 +476,14 @@
     }
 
     function schedulePoll() {
-      setTimeout(poll, currentState === "replaying" ? 500 : 2000);
+      clearPollTimer();
+      if (busy) return;
+      pollTimer = setTimeout(poll, currentState === "replaying" ? 500 : 2000);
     }
 
     function poll() {
+      pollTimer = null;
+      if (busy) return;
       var myGen = generation;
       fetch("/api/challenges/" + unitId + "/bench")
         .then(function (resp) {
@@ -393,16 +492,19 @@
           return resp.json().catch(function () { return null; });
         })
         .then(function (body) {
-          if (myGen !== generation) return;
+          if (busy || myGen !== generation) return;
           if (body && body.state) render(body);
         })
         .catch(function () {})
-        .finally(schedulePoll);
+        .finally(function () {
+          if (!busy && myGen === generation) schedulePoll();
+        });
     }
 
     if (runBtn) {
       runBtn.addEventListener("click", function () {
         if (busy) return;
+        clearPollTimer();
         stickyFeedback = null;
         generation += 1;
         var postGen = generation;
@@ -415,11 +517,17 @@
           })
           .then(function (body) {
             if (postGen !== generation) return;
+            generation += 1;
             busy = false;
             if (body) render(body);
+            schedulePoll();
           })
           .catch(function () {
-            if (postGen === generation) busy = false;
+            if (postGen === generation) {
+              generation += 1;
+              busy = false;
+              schedulePoll();
+            }
           });
       });
     }
@@ -430,6 +538,7 @@
         var choiceId = btn.getAttribute("data-bench-choice");
         var payload = benchAnswerPayload(choiceId, latestBody);
         if (!choiceId || !payload) return;
+        clearPollTimer();
         generation += 1;
         var postGen = generation;
         busy = true;
@@ -444,11 +553,17 @@
           })
           .then(function (body) {
             if (postGen !== generation) return;
+            generation += 1;
             busy = false;
             if (body) render(body);
+            schedulePoll();
           })
           .catch(function () {
-            if (postGen === generation) busy = false;
+            if (postGen === generation) {
+              generation += 1;
+              busy = false;
+              schedulePoll();
+            }
           });
       });
     });

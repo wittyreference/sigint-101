@@ -581,3 +581,642 @@ test("bench mode renders decoded showField before chips enable, sends exact payl
     "subsequent GET poll must not wipe save_warning on the same attempt",
   );
 });
+
+test("F1: bench mode identifies the eligible row by model and choice value, scrolls it into the 94 px viewport before unlocking chips, and ignores distractors", async () => {
+  const decodeMod = require("../sigint101/static/decode.js");
+  const distractor1 = {
+    ts: "2026-11-02 07:58:28",
+    model: "Other-Sensor",
+    mod: "ASK",
+    freq_hz: 433_920_000,
+    freq2_hz: null,
+    snr_db: 12.0,
+    readings: { id: 99999, temperature_C: 19.5, humidity: 50 },
+  };
+  const distractor2 = {
+    ts: "2026-11-02 07:58:30",
+    model: "Other-Sensor-2",
+    mod: "ASK",
+    freq_hz: 433_920_000,
+    freq2_hz: null,
+    snr_db: 14.0,
+    readings: { id: 12345, temperature_C: 20.0, humidity: 55 },
+  };
+  const matchRow = {
+    ts: "2026-11-02 07:58:35",
+    model: "Acurite-Tower",
+    mod: "ASK",
+    freq_hz: 433_952_000,
+    freq2_hz: null,
+    snr_db: 30.8,
+    readings: { id: 12345, channel: "A", temperature_C: 16.0, humidity: 42 },
+  };
+
+  // Virtual 94 px scroll viewport where each <li> is 44 px tall.
+  const ROW_H = 44;
+  const BOX_TOP = 200;
+  const BOX_H = 94;
+  let allowScroll = true;
+  const scrollBox = {
+    _scrollTop: 0,
+    get scrollTop() {
+      return this._scrollTop;
+    },
+    set scrollTop(v) {
+      if (allowScroll) this._scrollTop = Math.max(0, Number(v) || 0);
+    },
+    getBoundingClientRect() {
+      return { top: BOX_TOP, bottom: BOX_TOP + BOX_H, height: BOX_H, left: 0, right: 760 };
+    },
+  };
+
+  const makeEl = (tag) => {
+    const node = {
+      tag,
+      className: "",
+      textContent: "",
+      hidden: false,
+      disabled: false,
+      children: [],
+      listeners: {},
+      attrs: {},
+      parentElement: null,
+      appendChild(child) {
+        child.parentElement = this;
+        this.children.push(child);
+      },
+      replaceChildren() {
+        this.children = [];
+      },
+      addEventListener(type, fn) {
+        this.listeners[type] = fn;
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+      },
+      setAttribute(name, val) {
+        this.attrs[name] = String(val);
+      },
+      closest(sel) {
+        if (sel === ".bench-replay__list") return scrollBox;
+        return null;
+      },
+      querySelector(sel) {
+        if (sel === ".decoder__read") {
+          return this.children.find((c) => c.className === "decoder__read") || null;
+        }
+        return null;
+      },
+      getBoundingClientRect() {
+        if (this.tag === "li" && this.parentElement) {
+          const idx = this.parentElement.children.indexOf(this);
+          const top = BOX_TOP + idx * ROW_H - scrollBox.scrollTop;
+          return { top, bottom: top + ROW_H, height: ROW_H, left: 0, right: 760 };
+        }
+        return { top: 0, bottom: 20, height: 20, left: 0, right: 200 };
+      },
+    };
+    return node;
+  };
+
+  const markEl = makeEl("span");
+  const clipEl = makeEl("span");
+  const runBtn = makeEl("button");
+  const listEl = makeEl("ul");
+  listEl.parentElement = scrollBox;
+  const emptyEl = makeEl("p");
+  const evidenceEl = makeEl("p");
+  const replayMark = {
+    content: {
+      cloneNode: () => ({
+        className: "logbook-mark logbook-mark--replay",
+        textContent: "REPLAY",
+      }),
+    },
+  };
+  const choices = [
+    { id: "id-12345", label: "12345" },
+    { id: "id-24680", label: "24680" },
+    { id: "id-54321", label: "54321" },
+  ].map(({ id, label }) => {
+    const btn = makeEl("button");
+    btn.disabled = true;
+    btn.textContent = label;
+    btn.attrs["data-bench-choice"] = id;
+    return btn;
+  });
+
+  let matchedInViewAtFirstUnlock = false;
+  let scrollTopAtFirstUnlock = 0;
+  choices.forEach((btn) => {
+    let disabledState = true;
+    Object.defineProperty(btn, "disabled", {
+      get() {
+        return disabledState;
+      },
+      set(val) {
+        if (val === false && disabledState === true) {
+          const matched = listEl.children.find((li) => li.getAttribute("data-bench-match") === "1");
+          if (matched) {
+            const mr = matched.getBoundingClientRect();
+            const br = scrollBox.getBoundingClientRect();
+            matchedInViewAtFirstUnlock = mr.top >= br.top - 1 && mr.bottom <= br.bottom + 1;
+            scrollTopAtFirstUnlock = scrollBox.scrollTop;
+          }
+        }
+        disabledState = val;
+      },
+    });
+  });
+
+  const benchScreen = {
+    attrs: {
+      "data-unit-id": "4",
+      "data-display-field": "id",
+      "data-match-model": "Acurite-Tower",
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+    },
+    querySelector(sel) {
+      return {
+        "[data-bench-mark]": markEl,
+        "[data-bench-clip]": clipEl,
+        "[data-bench-run]": runBtn,
+        "[data-bench-list]": listEl,
+        "[data-bench-empty]": emptyEl,
+        "[data-bench-evidence]": evidenceEl,
+        "[data-replay-mark]": replayMark,
+      }[sel] || null;
+    },
+    querySelectorAll(sel) {
+      return sel === "[data-bench-choice]" ? choices : [];
+    },
+  };
+
+  const pending = [];
+  const timers = [];
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/find.js"), "utf8"), {
+    document: {
+      createElement: makeEl,
+      querySelector: (sel) => (sel === "[data-bench-screen]" ? benchScreen : null),
+      querySelectorAll: () => [],
+    },
+    window: { DecodePanel: { renderRow: decodeMod.renderRow, summarizeReadings: decodeMod.summarizeReadings } },
+    DecodePanel: { renderRow: decodeMod.renderRow, summarizeReadings: decodeMod.summarizeReadings },
+    setTimeout: (fn) => {
+      timers.push(fn);
+      return timers.length;
+    },
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    fetch: (url, init) => {
+      const method = (init && init.method) || "GET";
+      return new Promise((resolve) => pending.push({ url, method, resolve }));
+    },
+  });
+
+  const settle = () => new Promise((r) => setImmediate(r));
+  const attempt = {
+    attempt_id: "att-f1",
+    run_id: "run-f1",
+    started_at: 1000.0,
+    window_s: 900,
+    tries: 0,
+    passed: false,
+  };
+  const bodyFor = (decodes) => ({
+    unit_id: 4,
+    mode: "bench",
+    state: "finished",
+    display_field: "id",
+    choices: [
+      { id: "id-12345", label: "12345" },
+      { id: "id-24680", label: "24680" },
+      { id: "id-54321", label: "54321" },
+    ],
+    clip_available: true,
+    clip_stale: false,
+    can_answer: true,
+    attempt,
+    decodes,
+    passed_ever: false,
+    pass_count: 0,
+    latest_pass: null,
+    practice_badge: null,
+    evidence: "",
+    error: null,
+    save_warning: null,
+  });
+
+  // 1. Distractors alone (even one whose readings.id is 12345 under a different model) MUST NOT unlock chips.
+  pending.shift().resolve({ ok: true, status: 200, json: async () => bodyFor([distractor1, distractor2]) });
+  await settle();
+  assert.equal(choices.every((c) => c.disabled === true), true, "distractors alone must not unlock chips");
+
+  // 2. Eligible Acurite-Tower row below 2 distractors (y = 88..132 > 94 px) -> if scrolling cannot
+  //    bring it into view, chips MUST remain disabled!
+  allowScroll = false;
+  timers.pop()();
+  pending.shift().resolve({
+    ok: true,
+    status: 200,
+    json: async () => bodyFor([distractor1, distractor2, matchRow]),
+  });
+  await settle();
+  assert.equal(choices.every((c) => c.disabled === true), true, "offscreen eligible row must not unlock chips");
+
+  // 3. When scrolling works, client scrolls eligible row into the 94 px viewport BEFORE enabling chips!
+  allowScroll = true;
+  timers.pop()();
+  pending.shift().resolve({
+    ok: true,
+    status: 200,
+    json: async () => bodyFor([distractor1, distractor2, matchRow]),
+  });
+  await settle();
+  assert.equal(matchedInViewAtFirstUnlock, true, "eligible row must be in 94 px viewport before chips unlock");
+  assert.ok(scrollTopAtFirstUnlock > 0, "scrollBox must be scrolled before chips unlock");
+  assert.equal(choices.every((c) => c.disabled === false), true);
+});
+
+test("F2: a poll fired while Start or Answer POST is in flight cannot repaint older state after POST settles", async () => {
+  const decodeMod = require("../sigint101/static/decode.js");
+  const matchRow = {
+    ts: "2026-11-02 07:58:35",
+    model: "Acurite-Tower",
+    mod: "ASK",
+    freq_hz: 433_952_000,
+    freq2_hz: null,
+    snr_db: 30.8,
+    readings: { id: 12345, channel: "A", temperature_C: 16.0, humidity: 42 },
+  };
+  const makeEl = (tag) => ({
+    tag,
+    className: "",
+    textContent: "",
+    hidden: false,
+    disabled: false,
+    children: [],
+    listeners: {},
+    attrs: {},
+    appendChild(child) {
+      this.children.push(child);
+    },
+    replaceChildren() {
+      this.children = [];
+    },
+    addEventListener(type, fn) {
+      this.listeners[type] = fn;
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+    },
+    setAttribute(name, val) {
+      this.attrs[name] = String(val);
+    },
+    querySelector(sel) {
+      if (sel === ".decoder__read") {
+        return this.children.find((c) => c.className === "decoder__read") || null;
+      }
+      return null;
+    },
+  });
+
+  const markEl = makeEl("span");
+  const clipEl = makeEl("span");
+  const runBtn = makeEl("button");
+  const listEl = makeEl("ul");
+  const emptyEl = makeEl("p");
+  const evidenceEl = makeEl("p");
+  const replayMark = {
+    content: {
+      cloneNode: () => ({
+        className: "logbook-mark logbook-mark--replay",
+        textContent: "REPLAY",
+      }),
+    },
+  };
+  const choices = [
+    { id: "id-12345", label: "12345" },
+    { id: "id-24680", label: "24680" },
+    { id: "id-54321", label: "54321" },
+  ].map(({ id, label }) => {
+    const btn = makeEl("button");
+    btn.disabled = true;
+    btn.textContent = label;
+    btn.attrs["data-bench-choice"] = id;
+    return btn;
+  });
+
+  const benchScreen = {
+    attrs: {
+      "data-unit-id": "4",
+      "data-display-field": "id",
+      "data-match-model": "Acurite-Tower",
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+    },
+    querySelector(sel) {
+      return {
+        "[data-bench-mark]": markEl,
+        "[data-bench-clip]": clipEl,
+        "[data-bench-run]": runBtn,
+        "[data-bench-list]": listEl,
+        "[data-bench-empty]": emptyEl,
+        "[data-bench-evidence]": evidenceEl,
+        "[data-replay-mark]": replayMark,
+      }[sel] || null;
+    },
+    querySelectorAll(sel) {
+      return sel === "[data-bench-choice]" ? choices : [];
+    },
+  };
+
+  const pending = [];
+  const activeTimers = new Map();
+  let nextTimerId = 1;
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/find.js"), "utf8"), {
+    document: {
+      createElement: makeEl,
+      querySelector: (sel) => (sel === "[data-bench-screen]" ? benchScreen : null),
+      querySelectorAll: () => [],
+    },
+    window: { DecodePanel: { renderRow: decodeMod.renderRow, summarizeReadings: decodeMod.summarizeReadings } },
+    DecodePanel: { renderRow: decodeMod.renderRow, summarizeReadings: decodeMod.summarizeReadings },
+    setTimeout: (fn) => {
+      const id = nextTimerId++;
+      activeTimers.set(id, fn);
+      return id;
+    },
+    clearTimeout: (id) => {
+      activeTimers.delete(id);
+    },
+    setInterval: () => 1,
+    clearInterval: () => {},
+    fetch: (url, init) => {
+      const method = (init && init.method) || "GET";
+      return new Promise((resolve) => pending.push({ url, method, resolve }));
+    },
+  });
+
+  const settle = () => new Promise((r) => setImmediate(r));
+  const take = (path, method = "GET") => {
+    const idx = pending.findIndex((p) => p.url === path && p.method === method);
+    return idx >= 0 ? pending.splice(idx, 1)[0] : null;
+  };
+  const fireAllTimers = () => {
+    const fns = [...activeTimers.values()];
+    activeTimers.clear();
+    fns.forEach((fn) => fn());
+  };
+
+  const base = {
+    unit_id: 4,
+    mode: "bench",
+    display_field: "id",
+    choices: [
+      { id: "id-12345", label: "12345" },
+      { id: "id-24680", label: "24680" },
+      { id: "id-54321", label: "54321" },
+    ],
+    clip_available: true,
+    clip_stale: false,
+    passed_ever: false,
+    pass_count: 0,
+    latest_pass: null,
+    practice_badge: null,
+    evidence: "",
+    error: null,
+    save_warning: null,
+  };
+  const attempt1 = {
+    attempt_id: "att-1",
+    run_id: "run-1",
+    started_at: 1000.0,
+    window_s: 900,
+    tries: 0,
+    passed: false,
+  };
+  const attempt2 = {
+    attempt_id: "att-2",
+    run_id: "run-2",
+    started_at: 1005.0,
+    window_s: 900,
+    tries: 0,
+    passed: false,
+  };
+
+  // Initial poll completes cleanly -> schedules next poll timer.
+  const initGet = take("/api/challenges/4/bench", "GET");
+  assert.ok(initGet);
+  initGet.resolve({
+    ok: true,
+    status: 200,
+    json: async () => ({ ...base, state: "idle", can_answer: false, attempt: null, decodes: [] }),
+  });
+  await settle();
+
+  // Case A: Click Run clip (Start POST in flight), then fire the scheduled poll timer mid-POST.
+  const scheduledBeforeStart = [...activeTimers.values()];
+  runBtn.listeners.click();
+  const startPost = take("/api/challenges/4/bench/start", "POST");
+  assert.ok(startPost);
+  // Even if the previously queued timer callback runs while Start POST is pending:
+  scheduledBeforeStart.forEach((fn) => fn());
+  const midStartGet = take("/api/challenges/4/bench", "GET");
+
+  // Resolve Start POST first with decoded rows & attempt1.
+  startPost.resolve({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      ...base,
+      state: "finished",
+      can_answer: true,
+      attempt: attempt1,
+      decodes: [matchRow],
+    }),
+  });
+  await settle();
+  assert.equal(choices.every((c) => c.disabled === false), true);
+
+  // If a mid-Start GET was launched, resolving it with older idle state MUST NOT undo Start!
+  if (midStartGet) {
+    midStartGet.resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({ ...base, state: "idle", can_answer: false, attempt: null, decodes: [] }),
+    });
+    await settle();
+  }
+  assert.equal(choices.every((c) => c.disabled === false), true, "mid-Start GET undid Start");
+  assert.equal(listEl.children.length, 1, "mid-Start GET cleared decoded row");
+
+  // Case B: Click Answer POST (correct choice -> PRACTICE + save_warning), fire timer mid-POST.
+  const scheduledBeforeAnswer = [...activeTimers.values()];
+  assert.ok(scheduledBeforeAnswer.length > 0, "polling must resume after Start settles");
+  choices[0].listeners.click();
+  const ansPost = take("/api/challenges/4/bench/answer", "POST");
+  assert.ok(ansPost);
+  scheduledBeforeAnswer.forEach((fn) => fn());
+  const midAnsGet = take("/api/challenges/4/bench", "GET");
+
+  ansPost.resolve({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      ...base,
+      state: "passed",
+      can_answer: false,
+      attempt: { ...attempt1, tries: 1, passed: true },
+      decodes: [matchRow],
+      passed_ever: true,
+      pass_count: 1,
+      latest_pass: { tries: 1, passed_at: 1010.0 },
+      practice_badge: "PRACTICE",
+      evidence: "Practice passed in 1 try",
+      save_warning: "Practice saved, but the event log could not be written.",
+    }),
+  });
+  await settle();
+  assert.equal(markEl.textContent, "PRACTICE");
+  assert.equal(choices.every((c) => c.disabled === true), true);
+
+  // If a mid-Answer GET was launched, resolving it with older READY/answerable state MUST NOT
+  // repaint READY or re-enable chips!
+  if (midAnsGet) {
+    midAnsGet.resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ...base,
+        state: "finished",
+        can_answer: true,
+        attempt: attempt1,
+        decodes: [matchRow],
+      }),
+    });
+    await settle();
+  }
+  assert.equal(markEl.textContent, "PRACTICE", "mid-Answer GET overwrote PRACTICE with READY");
+  assert.equal(choices.every((c) => c.disabled === true), true, "mid-Answer GET re-enabled chips");
+  assert.equal(evidenceEl.textContent, "Practice saved, but the event log could not be written.");
+
+  // Confirm polling resumes after Answer settles.
+  fireAllTimers();
+  const resumedGet = take("/api/challenges/4/bench", "GET");
+  assert.ok(resumedGet, "polling must resume after Answer settles");
+  resumedGet.resolve({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      ...base,
+      state: "finished",
+      can_answer: true,
+      attempt: attempt2,
+      decodes: [matchRow],
+      passed_ever: true,
+      pass_count: 1,
+    }),
+  });
+  await settle();
+  assert.equal(markEl.textContent, "PRACTICE");
+});
+
+test("F5: bench tile and screen keep PRACTICE credit while showing NO CLIP when clip is removed after pass", async () => {
+  const decodeMod = require("../sigint101/static/decode.js");
+  const makeEl = (tag) => ({
+    tag,
+    className: "",
+    textContent: "",
+    hidden: false,
+    disabled: false,
+    children: [],
+    listeners: {},
+    attrs: {},
+    appendChild(child) {
+      this.children.push(child);
+    },
+    replaceChildren() {
+      this.children = [];
+    },
+    addEventListener(type, fn) {
+      this.listeners[type] = fn;
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+    },
+    setAttribute(name, val) {
+      this.attrs[name] = String(val);
+    },
+  });
+
+  const tileMark = makeEl("span");
+  const tileClip = makeEl("span");
+  tileClip.hidden = true;
+  const benchTile = {
+    attrs: { "data-unit-id": "4" },
+    getAttribute(name) {
+      return this.attrs[name] || null;
+    },
+    querySelector(sel) {
+      return { "[data-bench-mark]": tileMark, "[data-bench-clip]": tileClip }[sel] || null;
+    },
+  };
+
+  const pending = [];
+  const timers = [];
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/find.js"), "utf8"), {
+    document: {
+      createElement: makeEl,
+      querySelector: () => null,
+      querySelectorAll: (sel) => (sel === "[data-bench-tile]" ? [benchTile] : []),
+    },
+    window: { DecodePanel: { renderRow: decodeMod.renderRow, summarizeReadings: decodeMod.summarizeReadings } },
+    DecodePanel: { renderRow: decodeMod.renderRow, summarizeReadings: decodeMod.summarizeReadings },
+    setTimeout: (fn) => {
+      timers.push(fn);
+      return timers.length;
+    },
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    fetch: (url) => new Promise((resolve) => pending.push({ url, resolve })),
+  });
+  const settle = () => new Promise((r) => setImmediate(r));
+
+  // Earned PRACTICE + clip removed -> tile keeps PRACTICE AND shows NO CLIP!
+  pending.shift().resolve({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      state: "passed",
+      clip_available: false,
+      passed_ever: true,
+      practice_badge: "PRACTICE",
+    }),
+  });
+  await settle();
+  assert.equal(tileMark.textContent, "PRACTICE");
+  assert.equal(tileClip.hidden, false, "remove-after-pass must reveal NO CLIP availability mark");
+  assert.equal(tileClip.textContent, "NO CLIP");
+
+  // Fresh missing clip (never passed) -> NO CLIP on primary mark, secondary mark hidden (no duplicate).
+  timers.pop()();
+  pending.shift().resolve({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      state: "idle",
+      clip_available: false,
+      passed_ever: false,
+      practice_badge: null,
+    }),
+  });
+  await settle();
+  assert.equal(tileMark.textContent, "NO CLIP");
+  assert.equal(tileClip.hidden, true, "fresh NO CLIP must not duplicate NO CLIP badge");
+});

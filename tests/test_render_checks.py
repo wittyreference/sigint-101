@@ -3035,6 +3035,7 @@ BENCH_TILE_OK = {
     "hasBenchTile": True,
     "tileName": "Bench (replay)",
     "markText": "NO CLIP",
+    "passedMissingFits": True,
     "scrolls": True,
     "tilesWithClippedMeta": 0,
 }
@@ -3042,15 +3043,21 @@ BENCH_TILE_OK = {
 BENCH_SCREEN_OK = {
     "doc": [800, 480],
     "back": True,
+    "reachedMissing": True,
     "missingRunDisabled": True,
     "missingChipsDisabled": True,
+    "reachedDecoded": True,
     "listScrolls": True,
+    "scrolledIntoView": True,
     "replayBadgePx": 18,
+    "replayMarkInView": True,
     "decodedValueVisible": True,
     "chipsEnabledAfterDecode": True,
     "runHeight": 76,
     "minChipHeight": 74,
     "controlsFit": True,
+    "reachedPassed": True,
+    "reachedWarning": True,
     "practiceHollow": True,
     "practiceBorderStyle": "dashed",
     "practiceContrast": 8.5,
@@ -3142,9 +3149,16 @@ def test_bench_render_checks_all_three_pages_in_all_three_themes_with_zero_api_c
 @pytest.mark.parametrize(("defect_kind", "defect", "expected_fail"), [
     ("tile", {"markText": "READY"}, "VERDICT: FAIL - bench tile red-night"),
     ("tile", {"tilesWithClippedMeta": 1}, "VERDICT: FAIL - bench tile red-night"),
+    ("tile", {"passedMissingFits": False}, "VERDICT: FAIL - bench tile red-night"),
+    ("screen", {"reachedMissing": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"reachedDecoded": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"scrolledIntoView": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"replayMarkInView": False}, "VERDICT: FAIL - bench screen red-night"),
     ("screen", {"decodedValueVisible": False}, "VERDICT: FAIL - bench screen red-night"),
     ("screen", {"chipsEnabledAfterDecode": False}, "VERDICT: FAIL - bench screen red-night"),
     ("screen", {"controlsFit": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"reachedPassed": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"reachedWarning": False}, "VERDICT: FAIL - bench screen red-night"),
     ("screen", {"practiceHollow": False}, "VERDICT: FAIL - bench screen red-night"),
     ("screen", {"warningFits": False}, "VERDICT: FAIL - bench screen red-night"),
     ("logbook", {"distinctMarks": False}, "VERDICT: FAIL - bench logbook red-night"),
@@ -3160,11 +3174,122 @@ def test_bench_render_fails_on_tile_screen_or_logbook_defects(
 
 
 def test_bench_missing_clip_fixture_is_deterministic_even_when_target_has_clip(tmp_path):
-    """Codex F6: missing_clip_unit_html uses an explicitly empty recordings_dir so NO CLIP
-    renders deterministically even when another recordings dir has u4-ism-bench."""
+    """Codex F6 + F4: populate a real target app with a valid u4-ism-bench clip, assert its
+    real /unit/4 tile differs (READY), and confirm missing_clip_unit_html still renders NO CLIP."""
+    import hashlib
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    from sigint101.app import create_app
+    from sigint101.hardware import RadioProbe
+
+    rec_dir = tmp_path / "populated_recordings"
+    rec_dir.mkdir(parents=True, exist_ok=True)
+    data = bytes((127, 129, 130, 126, 128, 127))
+    meta = {
+        "global": {
+            "core:version": "1.2.0",
+            "core:datatype": "cu8",
+            "core:sample_rate": 250000,
+            "core:hw": "RTL-SDR",
+            "core:license": "https://creativecommons.org/publicdomain/zero/1.0/",
+            "core:extensions": [{"name": "sigint101", "version": "1.0.0", "optional": False}],
+            "sigint101:source": "Render test clip",
+            "sigint101:instrument": "ism",
+            "core:sha512": hashlib.sha512(data).hexdigest(),
+        },
+        "captures": [{
+            "core:sample_start": 0,
+            "core:frequency": 433920000,
+            "core:datetime": "2026-11-28T00:00:00Z",
+        }],
+        "annotations": [],
+    }
+    (rec_dir / "u4-ism-bench.sigmf-meta").write_text(json.dumps(meta), encoding="utf-8")
+    (rec_dir / "u4-ism-bench.sigmf-data").write_bytes(data)
+
+    populated_app = create_app(
+        data_dir=tmp_path / "populated_data",
+        recordings_dir=rec_dir,
+        probe=lambda: RadioProbe(False, "lsusb", "test"),
+    )
+    with TestClient(populated_app) as client:
+        populated_html = client.get("/unit/4").text
+    assert "Bench (replay)" in populated_html
+    assert "bench-mark--idle" in populated_html
+    assert "READY" in populated_html
+    assert "bench-mark--no_clip\" data-bench-mark>NO CLIP" not in populated_html
+
+    render_bench = importlib.import_module("tools.render.render_bench")
+    isolated_html = render_bench.missing_clip_unit_html(tmp_path / "isolated")
+    assert "Bench (replay)" in isolated_html
+    assert "NO CLIP" in isolated_html
+    assert "bench-mark--no_clip" in isolated_html
+    assert isolated_html != populated_html
+
+
+def test_bench_render_stub_intercepts_all_bench_and_api_requests_locally():
+    """F4: run render_bench.STUB directly under node and confirm zero /api/* or write requests
+    ever reach originalFetch while local bench transitions work."""
     import importlib
     render_bench = importlib.import_module("tools.render.render_bench")
-    html = render_bench.missing_clip_unit_html(tmp_path)
-    assert "Bench (replay)" in html
-    assert "NO CLIP" in html
-    assert "bench-mark--no_clip" in html
+    rows = render_bench.fixture_rows()
+    assert len(rows) >= 3, "fixture_rows must place >= 2 distractors above matching Acurite-Tower"
+    assert rows[-1]["model"] == "Acurite-Tower"
+    assert all(r["model"] != "Acurite-Tower" for r in rows[:-1])
+
+    stub_src = render_bench.STUB % (
+        json.dumps(rows),
+        json.dumps(render_bench.LONG_PASSED_EVIDENCE),
+        json.dumps(render_bench.SAVE_WARNING),
+    )
+    harness = f"""
+const assert = require("node:assert/strict");
+const leaked = [];
+const passthrough = [];
+globalThis.location = {{ href: "http://127.0.0.1:9/unit/4/bench" }};
+globalThis.window = {{
+  fetch: (addr, opts) => {{
+    const url = new URL(addr, globalThis.location.href);
+    const method = (opts && opts.method) || "GET";
+    if (url.pathname.startsWith("/api/") || method !== "GET") {{
+      leaked.push(method + " " + url.pathname);
+    }} else {{
+      passthrough.push(url.pathname);
+    }}
+    return Promise.resolve(new Response("ok", {{ status: 200 }}));
+  }},
+  setTimeout: (fn, delay, ...args) => globalThis.setTimeout(fn, delay, ...args),
+}};
+{stub_src};
+(async () => {{
+  const r0 = await window.fetch("/api/challenges/4/bench");
+  const b0 = await r0.json();
+  assert.equal(b0.clip_available, false);
+  assert.equal(b0.can_answer, false);
+
+  const r1 = await window.fetch("/api/challenges/4/bench/start", {{ method: "POST" }});
+  const b1 = await r1.json();
+  assert.equal(b1.can_answer, true);
+  assert.equal(b1.decodes.length, {len(rows)});
+
+  const r2 = await window.fetch("/api/challenges/4/bench/answer", {{ method: "POST" }});
+  const b2 = await r2.json();
+  assert.equal(b2.practice_badge, "PRACTICE");
+  assert.equal(b2.save_warning, {json.dumps(render_bench.SAVE_WARNING)});
+
+  const r3 = await window.fetch("/api/hardware");
+  assert.equal(r3.status, 503);
+
+  const r4 = await window.fetch("/unit/4", {{ method: "POST" }});
+  assert.equal(r4.status, 503);
+
+  await window.fetch("/static/app.css");
+  assert.deepEqual(leaked, []);
+  assert.deepEqual(passthrough, ["/static/app.css"]);
+  console.log(JSON.stringify({{ ok: true }}));
+}})().catch((err) => {{ console.error(err); process.exit(1); }});
+"""
+    res = _run_page_snippet(harness)
+    assert res == {"ok": True}

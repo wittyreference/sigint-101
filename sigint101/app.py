@@ -4146,6 +4146,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             evidence = _BENCH_MSG_UNREADABLE
         elif error:
             evidence = str(error)
+        elif not clip_available:
+            evidence = _BENCH_MSG_CLIP_MISSING
         elif clip_stale:
             evidence = _BENCH_MSG_CLIP_CHANGED
         elif state == "passed" and latest_pass:
@@ -4155,8 +4157,6 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 latest_pass["passed_at"], tz=timezone.utc
             ).strftime("%Y-%m-%d %H:%M:%S UTC")
             evidence = f"Practice passed in {tries_n} {word} · {ts_str}"
-        elif not clip_available:
-            evidence = _BENCH_MSG_CLIP_MISSING
         else:
             evidence = ""
 
@@ -4462,7 +4462,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                         "digest": attempt["digest"],
                     },
                 )
-            except (OSError, sqlite3.Error):
+            except (OSError, sqlite3.Error) as exc:
+                _set_attempt_error(
+                    BENCH_KIND, f"a {BENCH_KIND.display_label} answer could not be saved: {exc}",
+                )
                 unreadable = bool(
                     app.state.progress.quarantined_reason or app.state.progress.closed
                 )
@@ -4540,6 +4543,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "mode": "bench",
                 "bench": bench_payload,
                 "bench_mark": bench_mark,
+                "bench_match_model": bench.match_model,
             },
         )
 

@@ -212,9 +212,26 @@ def test_bench_marks_are_hollow_18px_bundled_font_and_meet_wcag_aa(theme):
         assert _contrast(fg_p, tokens[surface]) >= 4.5
 
 
-def test_c101_bench_routes_never_leak_raw_exception_text_or_paths(tmp_path, monkeypatch):
-    """C101(1): bench error, evidence, and save_warning return fixed learner-safe messages,
-    never raw sqlite/OSError text or local filesystem paths."""
+def _assert_no_leak(body: dict, *needles: str) -> None:
+    for field in ("error", "evidence", "save_warning"):
+        text = body.get(field) or ""
+        for needle in needles:
+            assert needle not in text, f"{needle!r} leaked into {field}: {text!r}"
+
+
+def _start_and_wait_answerable(client: TestClient) -> dict:
+    r_ok = client.post("/api/challenges/4/bench/start")
+    assert r_ok.status_code == 200
+    att = r_ok.json()["attempt"]
+    for _ in range(100):
+        if client.get("/api/challenges/4/bench").json()["can_answer"]:
+            break
+    assert client.get("/api/challenges/4/bench").json()["can_answer"] is True
+    return att
+
+
+def test_c101_bench_spawn_failure_returns_fixed_message_without_leaking_paths(tmp_path):
+    """C101(1): spawn OSError with local path returns fixed 503 message without leaking."""
     secret_path = "/var/private/secret/progress.db"
     raw_err = f"disk failure on {secret_path}: errno 28"
 
@@ -223,61 +240,163 @@ def test_c101_bench_routes_never_leak_raw_exception_text_or_paths(tmp_path, monk
 
     app, _, _ = _make_ui_app(tmp_path, with_clip=True, spawn_fn=_boom_spawn)
     with TestClient(app) as client:
-        # 1. Spawn OSError with path -> fixed 503 message, zero path leak.
         r_spawn = client.post("/api/challenges/4/bench/start")
         assert r_spawn.status_code == 503
-        b_spawn = r_spawn.json()
-        assert b_spawn["error"]
-        assert secret_path not in b_spawn["error"]
-        assert secret_path not in b_spawn["evidence"]
-        assert "errno 28" not in b_spawn["error"]
+        body = r_spawn.json()
+        assert body["error"] == "The bench replay could not start."
+        _assert_no_leak(body, secret_path, "errno 28")
+        assert secret_path in (
+            app.state.attempt_start_errors.get((challenges.BENCH_KIND.kind, 4)) or ""
+        )
 
-    app2, _, _ = _make_ui_app(tmp_path / "two", with_clip=True)
+
+def test_c101_bench_wrong_answer_write_failure_records_internally_without_leaking(
+    tmp_path, monkeypatch,
+):
+    """C101(1) + F3: wrong-answer storage error stays fixed publicly and is kept internally."""
+    secret_path = "/var/private/secret/wrong.db"
+    raw_err = f"db locked on {secret_path}: errno 5"
+    app, _, _ = _make_ui_app(tmp_path, with_clip=True)
+    bench = challenges.bench_for(4)
+    wrong_id = next(c.id for c in bench.choices if c.value != bench.expected_value)
+    with TestClient(app) as client:
+        att = _start_and_wait_answerable(client)
+        monkeypatch.setattr(
+            app.state.progress,
+            "increment_attempt_tries",
+            lambda *a, **kw: (_ for _ in ()).throw(sqlite3.OperationalError(raw_err)),
+        )
+        resp = client.post(
+            "/api/challenges/4/bench/answer",
+            json={"choice": wrong_id, "attempt_id": att["attempt_id"],
+                  "run_id": att["run_id"], "started_at": att["started_at"]},
+        )
+        assert resp.status_code == 503
+        body = resp.json()
+        assert body["error"] == "The bench answer could not be saved."
+        _assert_no_leak(body, secret_path, "errno 5", "db locked")
+        assert secret_path in (app.state.attempt_errors.get(challenges.BENCH_KIND.kind) or "")
+
+
+def test_c101_bench_right_answer_write_failure_records_internally_without_leaking(
+    tmp_path, monkeypatch,
+):
+    """C101(1) + F3: right-answer storage error stays fixed publicly and is kept internally."""
+    secret_path = "/var/private/secret/right.db"
+    raw_err = f"disk failure on {secret_path}: errno 28"
+    app, _, _ = _make_ui_app(tmp_path, with_clip=True)
     bench = challenges.bench_for(4)
     right_id = next(c.id for c in bench.choices if c.value == bench.expected_value)
-    with TestClient(app2) as client:
-        r_ok = client.post("/api/challenges/4/bench/start")
-        assert r_ok.status_code == 200
-        att = r_ok.json()["attempt"]
-        # Wait for decode.
-        for _ in range(100):
-            if client.get("/api/challenges/4/bench").json()["can_answer"]:
-                break
-
-        # 2. Storage OperationalError with path on answer -> fixed 503, zero leak.
-        orig_pass = app2.state.progress.record_attempt_pass
+    with TestClient(app) as client:
+        att = _start_and_wait_answerable(client)
         monkeypatch.setattr(
-            app2.state.progress,
+            app.state.progress,
             "record_attempt_pass",
             lambda *a, **kw: (_ for _ in ()).throw(sqlite3.OperationalError(raw_err)),
         )
-        r_db = client.post(
+        resp = client.post(
             "/api/challenges/4/bench/answer",
             json={"choice": right_id, "attempt_id": att["attempt_id"],
                   "run_id": att["run_id"], "started_at": att["started_at"]},
         )
-        assert r_db.status_code == 503
-        assert secret_path not in (r_db.json()["error"] or "")
-        assert "errno 28" not in (r_db.json()["error"] or "")
-        monkeypatch.setattr(app2.state.progress, "record_attempt_pass", orig_pass)
+        assert resp.status_code == 503
+        body = resp.json()
+        assert body["error"] == "The bench answer could not be saved."
+        _assert_no_leak(body, secret_path, "errno 28")
+        assert secret_path in (app.state.attempt_errors.get(challenges.BENCH_KIND.kind) or "")
 
-        # 3. Log OSError with path after pass saved -> fixed save_warning, zero leak.
-        real_log = app_mod.log_event
+
+def test_c101_bench_post_commit_log_failure_records_internally_without_leaking(
+    tmp_path, monkeypatch,
+):
+    """C101(1) + F3: post-commit event log failure keeps fixed warning and internal diagnostic."""
+    secret_path = "/var/private/secret/events.jsonl"
+    raw_err = f"log write failed on {secret_path}: errno 28"
+    app, _, _ = _make_ui_app(tmp_path, with_clip=True)
+    bench = challenges.bench_for(4)
+    right_id = next(c.id for c in bench.choices if c.value == bench.expected_value)
+    real_log = app_mod.log_event
+    with TestClient(app) as client:
+        att = _start_and_wait_answerable(client)
         monkeypatch.setattr(
             app_mod,
             "log_event",
             lambda p, k, pl, **kw: (_ for _ in ()).throw(OSError(raw_err))
             if k == "bench_pass" else real_log(p, k, pl, **kw),
         )
-        r_warn = client.post(
+        resp = client.post(
             "/api/challenges/4/bench/answer",
             json={"choice": right_id, "attempt_id": att["attempt_id"],
                   "run_id": att["run_id"], "started_at": att["started_at"]},
         )
-        assert r_warn.status_code == 200
-        bw = r_warn.json()
-        assert bw["state"] == "passed"
-        assert bw["save_warning"]
-        assert secret_path not in bw["save_warning"]
-        assert "errno 28" not in bw["save_warning"]
-        assert secret_path not in bw["evidence"]
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["state"] == "passed"
+        assert body["save_warning"] == "Practice saved, but the event log could not be written."
+        _assert_no_leak(body, secret_path, "errno 28")
+        assert secret_path in (app.state.attempt_errors.get(challenges.BENCH_KIND.kind) or "")
+
+
+def test_c101_bench_failed_owned_replay_snapshot_hides_raw_error(tmp_path):
+    """C101(1) + F3: a failed owned rtl_433 run never leaks raw stderr or paths to the UI."""
+    secret_path = "/var/private/secret/rtl_433.bin"
+    raw_stderr = f"rtl_433: cannot open {secret_path}: permission denied"
+    app, _, _ = _make_ui_app(
+        tmp_path,
+        with_clip=True,
+        spawn_fn=lambda argv, **kw: Child(argv, code=1, said=raw_stderr),
+    )
+    with TestClient(app) as client:
+        r_start = client.post("/api/challenges/4/bench/start")
+        assert r_start.status_code == 200
+        body = None
+        for _ in range(100):
+            body = client.get("/api/challenges/4/bench").json()
+            if body["state"] == "error":
+                break
+        assert body is not None and body["state"] == "error"
+        assert body["error"] == "The bench replay stopped with an error."
+        _assert_no_leak(body, secret_path, "permission denied")
+
+
+def test_bench_remove_clip_after_pass_keeps_practice_and_shows_no_clip(tmp_path):
+    """F5: removing the clip after an earned PRACTICE keeps credit on tile and logbook while
+    clearly showing NO CLIP on the tile and bench screen."""
+    app, rec_dir, _ = _make_ui_app(tmp_path, with_clip=True)
+    bench = challenges.bench_for(4)
+    right_id = next(c.id for c in bench.choices if c.value == bench.expected_value)
+    with TestClient(app) as client:
+        att = _start_and_wait_answerable(client)
+        r_pass = client.post(
+            "/api/challenges/4/bench/answer",
+            json={"choice": right_id, "attempt_id": att["attempt_id"],
+                  "run_id": att["run_id"], "started_at": att["started_at"]},
+        )
+        assert r_pass.status_code == 200
+        assert r_pass.json()["practice_badge"] == "PRACTICE"
+
+        # Remove the clip files from disk after the pass is earned.
+        (rec_dir / "u4-ism-bench.sigmf-meta").unlink()
+        (rec_dir / "u4-ism-bench.sigmf-data").unlink()
+
+        api = client.get("/api/challenges/4/bench").json()
+        assert api["passed_ever"] is True
+        assert api["practice_badge"] == "PRACTICE"
+        assert api["clip_available"] is False
+        assert api["evidence"] == "The bench recording is missing."
+
+        unit_html = client.get("/unit/4").text
+        assert 'data-bench-tile' in unit_html
+        assert 'bench-mark--passed' in unit_html and "PRACTICE" in unit_html
+        assert 'data-bench-clip' in unit_html
+        # Availability mark must be visible (not hidden) alongside PRACTICE.
+        assert 'data-bench-clip>NO CLIP<' in unit_html
+
+        bench_html = client.get("/unit/4/bench").text
+        assert 'bench-mark--passed' in bench_html and "PRACTICE" in bench_html
+        assert 'data-bench-clip>NO CLIP<' in bench_html
+        assert 'data-bench-run disabled' in bench_html
+
+        book_html = client.get("/logbook").text
+        assert 'data-logbook-bench="4"' in book_html
+        assert "PRACTICE" in book_html

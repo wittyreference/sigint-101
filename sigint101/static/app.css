@@ -3625,14 +3625,17 @@ body {
 /* ===== Tier A bench (recorded-replay challenge marks, tile, and screen) ==== */
 .bench-mark {
   display: inline-block;
-  padding: 2px 8px;
+  padding: 2px 6px;
   font-family: var(--font-mono);
   font-size: 18px;
   line-height: 1.15;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   border-radius: 4px;
   background: transparent;
   white-space: nowrap;
+}
+.bench-mark[hidden] {
+  display: none;
 }
 .bench-mark--idle {
   border: 2px solid var(--accent);
@@ -3661,9 +3664,10 @@ body {
 }
 .tile__meta--bench {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px;
+  gap: 4px;
 }
 .find-screen--bench {
   gap: 8px;
@@ -3674,6 +3678,12 @@ body {
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
+}
+.bench-head__marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 .bench-head__prompt {
   font-size: 18px;
