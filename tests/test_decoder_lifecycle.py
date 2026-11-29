@@ -570,37 +570,82 @@ def test_rtl_433_retune_counts_a_status_exit_without_waiting_on_its_diagnostic(
         late_tuned, monkeypatch):
     # F1: a tool that exits on its own (status 1, not a signal) has its stderr quoted. The retune
     # counts the exit from its status alone and leaves the words to the diagnostic path.
+    timeout = 10
     entered, resume = threading.Event(), threading.Event()
+    may_observe = threading.Event()
 
     def stalled_tail(_stage):
         entered.set()
-        resume.wait(10)
+        resume.wait(3 * timeout)
         return []
 
     monkeypatch.setattr(childproc, "stderr_tail", stalled_tail)
-    dec, unavailable, procs, tuned, _ = late_tuned("decode")
+    dec, unavailable, procs, _, _ = late_tuned("decode")
     dec.STOP_WAIT_S = 0.01
+    observe_exit = dec._observe_exit
+    wait_physical = dec._wait_physical
 
-    def retune_unheld(hz):
-        retune = threading.Thread(target=dec.retune, args=(hz,), daemon=True)
+    def observe_after_retune(run):
+        if not may_observe.wait(2 * timeout):
+            raise TimeoutError("retune did not release the exit observer")
+        return observe_exit(run)
+
+    def release_observer(run, intent, retry):
+        # Retune has counted the exit and fenced this run before it waits for the reap.
+        assert run.cancel.is_set() and dec._runs.current != run.number
+        may_observe.set()
+        return wait_physical(run, intent, retry)
+
+    monkeypatch.setattr(dec, "_observe_exit", observe_after_retune)
+    monkeypatch.setattr(dec, "_wait_physical", release_observer)
+
+    def retune_after_exit(hz):
+        may_observe.clear()
+        dec.start()
+        run = dec._run
+        proc = procs[-1]
+        finished = threading.Event()
+        errors = []
+
+        def tune():
+            try:
+                dec.retune(hz)
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                finished.set()
+
+        def state():
+            return (f"exit={proc.poll()}, cancelled={run.cancel.is_set()}, "
+                    f"observer released={may_observe.is_set()}, "
+                    f"physical stop={run.physical.is_set()}, stderr entered={entered.is_set()}")
+
+        proc.die(1)                             # keep the reader's pipe open
+        retune = threading.Thread(target=tune, daemon=True)
         retune.start()
-        retune.join(3)
-        assert not retune.is_alive(), "the retune waited on the exit diagnostic"
+        try:
+            assert finished.wait(timeout), f"retune to {hz} Hz did not finish ({state()})"
+            if errors:
+                raise errors[0]
+            assert run.complete.wait(timeout), f"retuned run did not retire ({state()})"
+        finally:
+            if not run.complete.is_set():
+                resume.set()
+                may_observe.set()
+                retune.join(timeout)
+                run.complete.wait(timeout)
 
     try:
-        dec.start()
-        procs[0].die(1)                         # pipe still open: the reader has seen nothing
-        retune_unheld(LATE_TUNED["decode"])
+        retune_after_exit(LATE_TUNED["decode"])
         assert dec.watch.retry_in() is None     # one death, counted, its wait lifted
-        dec.start()
-        procs[1].die(1)
-        retune_unheld(OTHER_HZ["decode"])
+        retune_after_exit(OTHER_HZ["decode"])
         assert dec.watch.retry_in() == 2 * childproc.FIRST_RETRY_S    # the count advanced
         with pytest.raises(unavailable, match="keeps dying"):
             dec.start()
         assert not entered.is_set()             # no stderr was read on the way
     finally:
         resume.set()
+        may_observe.set()
 
 
 class _WaitFails(Child):
