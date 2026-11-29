@@ -755,7 +755,15 @@ test("F1: bench mode identifies the eligible row by model and choice value, scro
   };
 
   const pending = [];
-  const timers = [];
+  const activeTimers = new Map();
+  let nextTimerId = 1;
+  const fireTimer = () => {
+    const entries = [...activeTimers.entries()];
+    assert.ok(entries.length > 0, "expected a scheduled poll timer");
+    const [id, fn] = entries[entries.length - 1];
+    activeTimers.delete(id);
+    fn();
+  };
   runInNewContext(readFileSync(require.resolve("../sigint101/static/find.js"), "utf8"), {
     document: {
       createElement: makeEl,
@@ -765,15 +773,18 @@ test("F1: bench mode identifies the eligible row by model and choice value, scro
     window: { DecodePanel: { renderRow: decodeMod.renderRow, summarizeReadings: decodeMod.summarizeReadings } },
     DecodePanel: { renderRow: decodeMod.renderRow, summarizeReadings: decodeMod.summarizeReadings },
     setTimeout: (fn) => {
-      timers.push(fn);
-      return timers.length;
+      const id = nextTimerId++;
+      activeTimers.set(id, fn);
+      return id;
     },
-    clearTimeout: () => {},
+    clearTimeout: (id) => {
+      activeTimers.delete(id);
+    },
     setInterval: () => 1,
     clearInterval: () => {},
     fetch: (url, init) => {
       const method = (init && init.method) || "GET";
-      return new Promise((resolve) => pending.push({ url, method, resolve }));
+      return new Promise((resolve, reject) => pending.push({ url, method, resolve, reject }));
     },
   });
 
@@ -786,7 +797,7 @@ test("F1: bench mode identifies the eligible row by model and choice value, scro
     tries: 0,
     passed: false,
   };
-  const bodyFor = (decodes) => ({
+  const bodyFor = (decodes, overrides = {}) => ({
     unit_id: 4,
     mode: "bench",
     state: "finished",
@@ -808,6 +819,7 @@ test("F1: bench mode identifies the eligible row by model and choice value, scro
     evidence: "",
     error: null,
     save_warning: null,
+    ...overrides,
   });
 
   // 1. Distractors alone (even one whose readings.id is 12345 under a different model) MUST NOT unlock chips.
@@ -818,7 +830,7 @@ test("F1: bench mode identifies the eligible row by model and choice value, scro
   // 2. Eligible Acurite-Tower row below 2 distractors (y = 88..132 > 94 px) -> if scrolling cannot
   //    bring it into view, chips MUST remain disabled!
   allowScroll = false;
-  timers.pop()();
+  fireTimer();
   pending.shift().resolve({
     ok: true,
     status: 200,
@@ -829,7 +841,7 @@ test("F1: bench mode identifies the eligible row by model and choice value, scro
 
   // 3. When scrolling works, client scrolls eligible row into the 94 px viewport BEFORE enabling chips!
   allowScroll = true;
-  timers.pop()();
+  fireTimer();
   pending.shift().resolve({
     ok: true,
     status: 200,
@@ -844,7 +856,7 @@ test("F1: bench mode identifies the eligible row by model and choice value, scro
   //    same-run poll MUST preserve the learner's scroll position and leave the distractors in view
   //    while keeping chips unlocked.
   scrollBox.scrollTop = 0;
-  timers.pop()();
+  fireTimer();
   pending.shift().resolve({
     ok: true,
     status: 200,
@@ -860,6 +872,79 @@ test("F1: bench mode identifies the eligible row by model and choice value, scro
     "first distractor row must remain in view after same-run poll",
   );
   assert.equal(choices.every((c) => c.disabled === false), true, "chips must stay unlocked on same-run poll");
+
+  // 5. C107: still scrolled to the distractor rows (scrollTop = 0), tap Re-run whose POST fails
+  //    before reaching the console; the subsequent same-run poll MUST NOT move the decode list.
+  runBtn.listeners.click();
+  const failedStart = pending.shift();
+  assert.equal(failedStart.url, "/api/challenges/4/bench/start");
+  assert.equal(failedStart.method, "POST");
+  failedStart.reject(new Error("network offline"));
+  await settle();
+  fireTimer();
+  const sameRunPoll = pending.shift();
+  assert.equal(sameRunPoll.url, "/api/challenges/4/bench");
+  assert.equal(sameRunPoll.method, "GET");
+  sameRunPoll.resolve({
+    ok: true,
+    status: 200,
+    json: async () => bodyFor([distractor1, distractor2, matchRow]),
+  });
+  await settle();
+  assert.equal(
+    scrollBox.scrollTop,
+    0,
+    "failed Re-run followed by same-run poll must not scroll the decode list back to the match",
+  );
+  const d1AfterFailedRerun = listEl.children[0].getBoundingClientRect();
+  assert.equal(
+    d1AfterFailedRerun.top >= boxRect.top - 1 && d1AfterFailedRerun.bottom <= boxRect.bottom + 1,
+    true,
+    "first distractor row must remain in view after failed Re-run and same-run poll",
+  );
+  assert.equal(choices.every((c) => c.disabled === false), true, "chips must stay unlocked on same-run poll");
+  assert.equal(runBtn.disabled, false, "Re-run button must recover after same-run poll");
+
+  // 6. C107: a genuinely new run (different attempt and run IDs) still resets the reveal key
+  //    and scrolls its matching row into the 94 px viewport before the chips enable.
+  matchedInViewAtFirstUnlock = false;
+  scrollTopAtFirstUnlock = 0;
+  const attempt2 = {
+    ...attempt,
+    attempt_id: "att-f2",
+    run_id: "run-f2",
+    started_at: 1010.0,
+  };
+  runBtn.listeners.click();
+  const newRunStart = pending.shift();
+  assert.equal(newRunStart.url, "/api/challenges/4/bench/start");
+  assert.equal(newRunStart.method, "POST");
+  newRunStart.resolve({
+    ok: true,
+    status: 200,
+    json: async () => bodyFor([], { state: "replaying", can_answer: false, attempt: attempt2 }),
+  });
+  await settle();
+  assert.equal(choices.every((c) => c.disabled === true), true, "chips must disable while new run replays");
+  assert.equal(scrollBox.scrollTop, 0, "scroll position starts at distractors before new run decodes");
+
+  fireTimer();
+  const newRunPoll = pending.shift();
+  assert.equal(newRunPoll.url, "/api/challenges/4/bench");
+  assert.equal(newRunPoll.method, "GET");
+  newRunPoll.resolve({
+    ok: true,
+    status: 200,
+    json: async () => bodyFor([distractor1, distractor2, matchRow], { attempt: attempt2 }),
+  });
+  await settle();
+  assert.equal(
+    matchedInViewAtFirstUnlock,
+    true,
+    "genuinely new run must reveal its matching row in the 94 px viewport before chips enable",
+  );
+  assert.ok(scrollTopAtFirstUnlock > 0, "scrollBox must scroll to the new run's match before chips enable");
+  assert.equal(choices.every((c) => c.disabled === false), true, "chips must enable after new run reveals match");
 });
 
 test("F2: a poll fired while Start or Answer POST is in flight cannot repaint older state after POST settles", async () => {

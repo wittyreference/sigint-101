@@ -529,7 +529,6 @@
         if (busy) return;
         clearPollTimer();
         stickyFeedback = null;
-        revealedRunKey = null;
         generation += 1;
         var postGen = generation;
         busy = true;
