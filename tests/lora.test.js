@@ -32,18 +32,19 @@ test("unreported radio values stay unreported and default power is named", () =>
     "US · custom · frequency not reported · radio default");
 });
 
-async function rack({ sends = [], postStatus = 403 } = {}) {
+async function rack({ sends = [], postStatus = 403, hidden = false } = {}) {
   const fs = require("node:fs");
   const vm = require("node:vm");
-  const radio = {}, outcome = { dataset: {} }, note = {};
+  const radio = {}, outcome = { dataset: {} }, note = {}, repeat = {};
   let click, reloads = 0, posts = 0;
   const strip = {
     dataset: { loraSendPermit: "expired" },
+    closest(selector) { return selector === "[hidden]" && hidden ? {} : null; },
     querySelector(selector) {
       return {
         "[data-lora-send]": { addEventListener: (_name, fn) => { click = fn; } },
         "[data-lora-radio]": radio, "[data-lora-outcome]": outcome,
-        "[data-lora-no-repeat]": note,
+        "[data-lora-no-repeat]": note, "[data-lora-repeat]": repeat,
       }[selector];
     },
   };
@@ -65,7 +66,7 @@ async function rack({ sends = [], postStatus = 403 } = {}) {
   const settled = () => new Promise((resolve) => setImmediate(resolve));
   await settled();
   return {
-    outcome,
+    outcome, note, repeat,
     async tap() { click(); await settled(); },
     counts: () => [reloads, posts],
   };
@@ -80,5 +81,14 @@ test("a stale permit reloads the rack once without repeating the send", async ()
 test("a fresh rack labels the latest outcome as a previous send", async () => {
   const view = await rack({ sends: [{ status: "repeated" }] });
   assert.equal(view.outcome.textContent, "Previous send · a node repeated it");
+  assert.equal(view.repeat.hidden, false);
+  assert.equal(view.note.hidden, true);
   assert.deepEqual(view.counts(), [0, 0]);
+});
+
+test("a tap in a hidden Send strip does nothing", async () => {
+  const view = await rack({ hidden: true });
+  await view.tap();
+  assert.deepEqual(view.counts(), [0, 0]);
+  assert.equal(view.outcome.textContent, undefined);
 });

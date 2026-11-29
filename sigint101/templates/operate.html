@@ -135,17 +135,7 @@
       {% if inst.key == "ism" %}{{ panels.replay_controls() }}{% endif %}
     </div>
     {% elif inst.key == 'lora' %}
-    <div class="rack-lora" data-lora-send-permit="{{ lora_send_permit }}">
-      <div class="rack-lora__action">
-        <button class="tune-btn btn--primary" type="button" data-lora-send>Send</button>
-        <div class="rack-lora__readout">
-          <div data-lora-radio>Radio settings not reported</div>
-          <div class="rack-lora__outcome" data-lora-outcome role="status" hidden></div>
-          <div data-lora-no-repeat hidden>A node that does not forward looks the same.</div>
-        </div>
-      </div>
-      {{ panels.safety_notice(safety_notice) }}
-    </div>
+    {{ panels.lora_send(lora_send_permit, safety_notice) }}
     {% else %}
     {% set fixed = FIXED[inst.key] %}
     <div class="tune tune--fixed rack__tune">

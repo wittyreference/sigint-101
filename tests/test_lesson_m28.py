@@ -30,7 +30,7 @@ def test_m28_reads_the_mesh_off_the_reused_lora_panel():
     assert lesson.uses_lora is True
     assert lesson.panels == ["lora"]
     assert lesson.needs_hardware is True
-    assert lesson.requires_tx is False
+    assert lesson.requires_tx is True
     assert lesson.tune is None
 
 

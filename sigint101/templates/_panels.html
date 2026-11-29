@@ -167,6 +167,25 @@
               </div>
 {% endmacro %}
 
+{% macro lora_send(permit, notice, lesson_prev=none) %}
+    <div class="lora-send" data-lora-send-permit="{{ permit }}">
+      {{ safety_notice(notice) }}
+      <div class="lora-send__action">
+        {% if lesson_prev is not none %}{{ lesson_prev }}{% endif %}
+        <button class="tune-btn btn--primary" type="button" data-lora-send>Send</button>
+        <div class="lora-send__readout">
+          <div data-lora-radio>Radio settings not reported</div>
+          <div class="lora-send__outcome" data-lora-outcome role="status" hidden></div>
+          <div data-lora-no-repeat hidden>A node that does not forward looks the same.</div>
+          <div data-lora-repeat hidden>On the public channel, a neighbour's node may have repeated it.</div>
+        </div>
+        {% if lesson_prev is not none %}
+        <button class="btn btn--secondary tune__next" type="button" data-nav="next" aria-label="Next step">Next</button>
+        {% endif %}
+      </div>
+    </div>
+{% endmacro %}
+
 {# ---- RDS instrument (M12): the data riding the FM station's 57 kHz subcarrier, which the
    waterfall never showed. rtl_fm|redsea decodes it; rds.js polls /api/rds and fills the station
    card as the groups assemble. No radio / no redsea shows an honest empty state, never a fabricated
