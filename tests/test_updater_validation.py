@@ -272,9 +272,28 @@ def _corrupt_saved_state(gen_dir: Path, case: str) -> None:
             p_conn.execute(
                 "INSERT INTO responses(lesson_id, kind, body) VALUES(1, 'prediction', 'bogus-chip')"
             )
+        elif case == "response_bad_prediction_after_reveal_choice":
+            p_conn.execute(
+                "INSERT INTO responses(lesson_id, kind, body) "
+                "VALUES(1, 'prediction_after_reveal', 'bogus-chip')"
+            )
+        elif case == "response_blank_prediction_after_reveal":
+            p_conn.execute(
+                "INSERT INTO responses(lesson_id, kind, body) "
+                "VALUES(1, 'prediction_after_reveal', '   ')"
+            )
         elif case == "response_bad_check_choice":
             p_conn.execute(
                 "INSERT INTO responses(lesson_id, kind, body) VALUES(1, 'check', 'bogus-check')"
+            )
+        elif case == "response_bad_check_retry_choice":
+            p_conn.execute(
+                "INSERT INTO responses(lesson_id, kind, body) "
+                "VALUES(1, 'check_retry', 'bogus-check')"
+            )
+        elif case == "response_check_retry_lesson_without_check":
+            p_conn.execute(
+                "INSERT INTO responses(lesson_id, kind, body) VALUES(13, 'check_retry', 'a')"
             )
         elif case == "response_unknown_kind":
             p_conn.execute(
@@ -445,7 +464,11 @@ def test_readiness_rejects_incomplete_content_and_every_saved_reference(tmp_path
         "stages_unknown_stage",
         "stages_bad_furthest",
         "response_bad_prediction_choice",
+        "response_bad_prediction_after_reveal_choice",
+        "response_blank_prediction_after_reveal",
         "response_bad_check_choice",
+        "response_bad_check_retry_choice",
+        "response_check_retry_lesson_without_check",
         "response_unknown_kind",
         "sort_unknown_card",
         "sort_bad_choice",
@@ -476,6 +499,43 @@ def test_readiness_rejects_every_unsupported_saved_reference(tmp_path, case):
         body = res.json()
         assert body["ready"] is False
         assert body["errors"], f"{case} reported no error detail"
+
+
+def test_readiness_accepts_v1_saved_state_with_old_and_new_response_kinds(tmp_path):
+    """SQLite stays v1 while recognizing both legacy and new response kinds in readiness checks."""
+    gen = _make_managed_generation(tmp_path, "gen_v1_mixed_kinds")
+    _seed_valid_saved_state(gen)
+    p_conn = sqlite3.connect(gen / "progress.db")
+    try:
+        assert p_conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        p_conn.execute(
+            "INSERT INTO responses(lesson_id, kind, body, updated, correct) "
+            "VALUES(1, 'prediction_after_reveal', 'same', 1.0, 1)"
+        )
+        p_conn.execute(
+            "INSERT INTO responses(lesson_id, kind, body, updated, correct) "
+            "VALUES(2, 'prediction_after_reveal', 'rises', 1.0, 1)"
+        )
+        p_conn.execute(
+            "INSERT INTO responses(lesson_id, kind, body, updated, correct) "
+            "VALUES(1, 'check_retry', 'hd', 1.0, 1)"
+        )
+        p_conn.commit()
+    finally:
+        p_conn.close()
+
+    trial_app = create_trial_app(
+        pack_dir=PACK_DIR,
+        data_dir=gen,
+        pool_path=POOL_PATH,
+        release_root=REPO_ROOT,
+        require_release_manifest=False,
+        probe=_absent,
+    )
+    with TestClient(trial_app) as client:
+        res = client.get(TRIAL_READY_PATH)
+        assert res.status_code == 200, res.json()
+        assert res.json()["ready"] is True
 
 
 # --- 3. Read-only, private socket, no leaked lock FD, and reaped on parent death (§8) ----------
