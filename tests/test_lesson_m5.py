@@ -530,3 +530,132 @@ def test_law_sections_include_unit5_service_aviation_marine_and_render(tmp_path)
         plain = html_lib.unescape(resp.text)
         assert 'data-law-section="service-aviation-marine"' in resp.text
         assert sec.title in plain and sec.cite in plain and sec.summary in plain
+
+
+_PRECEDENT_CLAIM_RE = re.compile(
+    r"\b("
+    r"no\s+court\b|"
+    r"never\s+(been\s+)?(decided|ruled|tested|adjudicated)\b|"
+    r"not\s+(been\s+)?(decided|adjudicated)\s+by\s+(any\s+)?court\b|"
+    r"untested\b|"
+    r"no\s+(reported\s+)?(case|ruling|decision|opinion|precedent)\b|"
+    r"without\s+precedent\b"
+    r")",
+    re.I,
+)
+
+
+def _check_mesh_encryption_claim(cite: str, summary: str) -> None:
+    """Guard every legal claim on the mesh-encryption /law card against its cited sources."""
+    assert not _PRECEDENT_CLAIM_RE.search(summary), (
+        "mesh-encryption card must not assert unsupported claims about precedent "
+        f"(e.g. 'no court has decided', 'untested'): {summary!r}"
+    )
+
+    sentences = [
+        s.strip()
+        for s in re.split(
+            r"(?<=[.!?])(?<!\bv\.)(?<!\bInc\.)(?<!\bCir\.)\s+",
+            summary.strip(),
+        )
+        if s.strip()
+    ]
+    assert len(sentences) >= 5, (
+        "mesh-encryption card must separate 2511(1)(a)/(2)(g)(i), 2510(16)(A) definition, "
+        "the Joffe/published-key inference and open question, 47 CFR 15.9, and 47 USC 605(a)"
+    )
+    s_wiretap, s_def, s_open, s_159, s_605 = (
+        sentences[0],
+        sentences[1],
+        sentences[2],
+        sentences[3],
+        " ".join(sentences[4:]),
+    )
+
+    # Sentence 1: 18 USC 2511(1)(a) interception rule and 2511(2)(g)(i) configured-public exception.
+    assert "2511(1)(a)" in s_wiretap and "2511(2)(g)(i)" in s_wiretap
+    assert re.search(r"\belectronic\s+communications?\b", s_wiretap, re.I)
+    assert re.search(r"\bconfigured\b", s_wiretap, re.I)
+    assert re.search(r"\breadily\s+accessible\s+to\s+the\s+general\s+public\b", s_wiretap, re.I)
+    assert not re.search(r"\b(divulg\w*|publish\w*|15\.9|605)\b", s_wiretap, re.I), (
+        "2511 sentence must stay on Wiretap Act interception and public configuration"
+    )
+
+    # Sentence 2: 18 USC 2510(16)(A) is definitional and limited to radio communications.
+    assert "2510(16)(A)" in s_def
+    assert re.search(r"\bradio\s+communications?\b", s_def, re.I)
+    assert re.search(r"\bscrambled\s+or\s+encrypted\b", s_def, re.I)
+    assert re.search(r"\bdefin\w*\b", s_def, re.I)
+    assert not re.search(
+        r"\b(bar\w*|forbid\w*|prohibit\w*|outlaw\w*|illegal|unlawful)\b", s_def, re.I
+    ), "2510(16)(A) sentence must stay definitional rather than attributing a standalone ban"
+
+    # Sentence 3: what amended Joffe decided (Wi-Fi payloads under 2510(16)), applying it to mesh
+    # text is an inference, and the separate 2510(16)(A) question for software-published-key AES.
+    assert "2510(16)" in s_open and "2510(16)(A)" in s_open and re.search(r"\bJoffe\b", s_open)
+    assert re.search(r"\bWi-Fi\s+payloads?\b", s_open, re.I)
+    assert re.search(r"\bpredominantly\s+auditory\b", s_open, re.I)
+    assert re.search(r"\binference\b|\banalogy\b", s_open, re.I), (
+        "must frame applying Joffe's Wi-Fi reasoning to mesh text as an inference"
+    )
+    assert re.search(r"\bpublished\b", s_open, re.I) and re.search(r"\bAES\b", s_open)
+    assert re.search(r"\bscrambled\s+or\s+encrypted\b", s_open, re.I)
+    assert re.search(r"\bseparate\b|\bdistinct\b", s_open, re.I)
+    assert re.search(r"\bopen\b|\bquestion\b|\bunsettled\b", s_open, re.I)
+    assert not re.search(
+        r"\bJoffe\s+(held|ruled|decided)\s+(that\s+)?(mesh|Meshtastic|LoRa)\b", s_open, re.I
+    ), "must not claim Joffe adjudicated mesh traffic"
+
+    # Sentence 4: 47 CFR 15.9 turns on using a Part 15 device to overhear/record private
+    # conversations without all-parties authorization (with the law-enforcement carve-out).
+    assert "15.9" in s_159
+    assert re.search(r"\bPart\s+15\b", s_159, re.I)
+    assert re.search(r"\boverhear\w*\b", s_159, re.I) and re.search(r"\brecord\w*\b", s_159, re.I)
+    assert re.search(r"\bprivate\s+conversations?\b", s_159, re.I)
+    assert re.search(r"\blaw[- ]enforcement\b", s_159, re.I)
+    assert re.search(r"\ball\s+(of\s+the\s+)?parties\b", s_159, re.I)
+    assert re.search(r"\bturns\s+on\b|\bdepends\s+on\b", s_159, re.I), (
+        "15.9 sentence must state what applying 15.9 to default-channel mesh text turns on"
+    )
+
+    # Sentence 5: 47 USC 605(a) divulgence/publication/beneficial-use scope separate from reception.
+    assert "605(a)" in s_605
+    assert re.search(r"\bunauthorized\b", s_605, re.I)
+    assert re.search(r"\bnonpublic\b|\bgeneral\s+public\b", s_605, re.I)
+    assert re.search(r"\bdivulg\w*\b", s_605, re.I) and re.search(r"\bpublish\w*\b", s_605, re.I)
+    assert re.search(r"\bfor\s+(his|one's|their|your)\s+own\s+benefit\b", s_605, re.I)
+    assert re.search(r"\bbenefit\s+of\s+another\s+not\s+entitled\s+thereto\b", s_605, re.I)
+    assert re.search(r"\bpassive\b|\bmere\b", s_605, re.I)
+
+    assert "2511(1)(a)" in cite and "2511(2)(g)(i)" in cite and "2510(16)(A)" in cite
+    assert "Joffe" in cite
+    assert "47 CFR 15.9" in cite
+    assert "47 USC 605(a)" in cite
+
+
+def test_mesh_encryption_card_drops_precedent_claims_and_scopes_joffe_and_15_9():
+    """Round 2 Fix: mesh-encryption card makes no precedent claims; scopes Joffe and 47 CFR 15.9."""
+    sec = next(sec for sec in LAW_SECTIONS if sec.id == "mesh-encryption")
+    _check_mesh_encryption_claim(sec.cite, sec.summary)
+
+
+def test_law_sections_include_unit9_mesh_encryption_and_render(tmp_path):
+    """Slice 2 (Unit 9): /law adds only mesh-encryption for Unit 9 and renders it."""
+    by_id = {sec.id: sec for sec in LAW_SECTIONS}
+    assert "mesh-encryption" in by_id
+    # Only the /law section needed by Unit 9 is added (no Capstone or unused Unit 5 sections).
+    assert "allocations-2106" not in by_id
+    assert "wiretap-amateur" not in by_id
+    assert "service-lmr-paging" not in by_id
+
+    sec = by_id["mesh-encryption"]
+    assert "govinfo.gov" in sec.url
+    assert "sec2510" in sec.url
+    _check_mesh_encryption_claim(sec.cite, sec.summary)
+
+    with _client(tmp_path) as client:
+        resp = client.get("/law")
+        assert resp.status_code == 200
+        plain = html_lib.unescape(resp.text)
+        assert 'data-law-section="mesh-encryption"' in resp.text
+        assert sec.title in plain and sec.cite in plain and sec.summary in plain

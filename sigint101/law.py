@@ -180,4 +180,39 @@ LAW_SECTIONS: tuple[LawSection, ...] = (
             "USCODE-2023-title18-partI-chap119-sec2511.htm"
         ),
     ),
+    LawSection(
+        id="mesh-encryption",
+        title="Mesh default channels and published encryption keys",
+        cite=(
+            "18 USC 2511(1)(a), 2511(2)(g)(i), 2510(16)(A); "
+            "Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013); "
+            "47 CFR 15.9; 47 USC 605(a)"
+        ),
+        summary=(
+            "Under 18 USC 2511(1)(a), intentionally intercepting an electronic communication is "
+            "unlawful unless an exception applies, and 18 USC 2511(2)(g)(i) excepts under "
+            "chapters 119 and 121 intercepting an electronic communication made through an "
+            "electronic communication system configured so that such electronic communication is "
+            "readily accessible to the general public. With respect to a radio communication, "
+            "18 USC 2510(16)(A) excludes a communication that is scrambled or encrypted from that "
+            "section's 'readily accessible to the general public' definition. In Joffe v. Google, "
+            "Inc., 746 F.3d 920 (9th Cir. 2013), the Ninth Circuit's amended opinion decided that "
+            "the unencrypted Wi-Fi payloads at issue were not a 'radio communication' — read as a "
+            "predominantly auditory broadcast — under 18 USC 2510(16); applying that reasoning to "
+            "default-channel mesh text is an inference, and whether AES with a software-published "
+            "shared key (such as Meshtastic's 'AQ==') counts as 'scrambled or encrypted' under 18 "
+            "USC 2510(16)(A) is a separate open question. Separately, except for lawful "
+            "law-enforcement operations, 47 CFR 15.9 bars using a Part 15 device, directly or "
+            "indirectly, to overhear or record the private conversations of others without "
+            "authorization from all parties; applying it to default-channel mesh text turns on "
+            "whether that use overhears or records a private conversation. Under 47 USC 605(a), "
+            "divulging or publishing unauthorized, nonpublic radio interceptions, or using them "
+            "for one's own benefit or for the benefit of another not entitled thereto, is "
+            "prohibited separately from mere passive reception."
+        ),
+        url=(
+            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+            "USCODE-2023-title18-partI-chap119-sec2510.htm"
+        ),
+    ),
 )

@@ -337,6 +337,129 @@ SOLOS: tuple[Solo, ...] = (
             ),
         ),
     ),
+    Solo(
+        id="u9-solo",
+        unit_id=9,
+        title="Default-channel mesh solo",
+        window_s=900,
+        legs=(
+            SoloBandLeg(
+                slot=0,
+                unit_id=9,
+                band_label="902\u2013928 MHz",
+                clue=(
+                    "Low-power chirp text packets from a peer node on the default public channel."
+                ),
+                instrument="lora",
+                band_hz=(),
+                hardware_note=(
+                    "Needs a second mesh node in range on the same preset and default channel."
+                ),
+                legal_prompt=(
+                    "Suppose you receive Part 15 default-channel digital text using published-key "
+                    "AES any node decodes. Not a party, no consent, sender purpose unstated; "
+                    "passive, no divulging or use. US federal law?"
+                ),
+                legal_answers=("legal", "illegal"),
+                ambiguous=True,
+                why_options=(
+                    SoloWhyOption(
+                        key="readily-accessible-channel",
+                        label=(
+                            "On a Wiretap Act reading, 18 USC 2511(2)(g)(i) excepts receiving "
+                            "this communication as readily accessible to the general public."
+                        ),
+                        supports=("legal",),
+                        feedback=(
+                            "On a Wiretap Act reading (18 USC 2511(2)(g)(i)), the system is "
+                            "configured so this communication is readily accessible to the "
+                            "general public; 47 CFR 15.9 is a separate question. Conditional Not "
+                            "legal (2510(16)(A)/2511(1)(a)) and Not sure (open Joffe, key, 15.9) "
+                            "also pass."
+                        ),
+                        cite="18 USC 2511(2)(g)(i)",
+                        source_url=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2511.htm"
+                        ),
+                        read_date="2026-11-29",
+                        law_section="mesh-encryption",
+                    ),
+                    SoloWhyOption(
+                        key="encrypted-radio-wiretap",
+                        label=(
+                            "If this is statutory radio and published-key AES is encrypted, "
+                            "18 USC 2510(16)(A) removes 2511(2)(g)(i); 2511(1)(a) can apply."
+                        ),
+                        supports=("illegal",),
+                        feedback=(
+                            "Conditionally: if this text is a statutory radio communication and "
+                            "published-key AES is encrypted, 18 USC 2510(16)(A) removes "
+                            "2511(2)(g)(i) and 2511(1)(a) can apply to a third party without "
+                            "consent. Legal (2511(2)(g)(i)) and Not sure (Joffe, key, 47 CFR "
+                            "15.9) also pass."
+                        ),
+                        cite="18 USC 2511(1)(a), 2511(2)(d), 2511(2)(g)(i), 2510(16)(A)",
+                        source_url=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2511.htm"
+                        ),
+                        extra_source_urls=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2510.htm",
+                        ),
+                        read_date="2026-11-29",
+                        law_section="mesh-encryption",
+                    ),
+                    SoloWhyOption(
+                        key="published-key-open",
+                        label=(
+                            "Open whether this message is encrypted (2510(16)(A)), statutory "
+                            "radio (Joffe inference), or a private conversation (47 CFR 15.9)."
+                        ),
+                        supports=("not_sure",),
+                        feedback=(
+                            "Joffe decided Wi-Fi payloads under 2510(16); applying it to mesh "
+                            "text is an inference, published-key AES (2510(16)(A)) is open, and "
+                            "47 CFR 15.9 turns on using a Part 15 device to overhear/record a "
+                            "private conversation. Legal (2511(2)(g)(i)) and conditional Not "
+                            "legal also pass."
+                        ),
+                        cite=(
+                            "18 USC 2510(16)(A); Joffe v. Google, Inc., 746 F.3d 920 "
+                            "(9th Cir. 2013); 47 CFR 15.9"
+                        ),
+                        source_url=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2510.htm"
+                        ),
+                        extra_source_urls=(
+                            "https://cdn.ca9.uscourts.gov/datastore/opinions/2013/12/27/"
+                            "11-17483%20web%20corrected.pdf",
+                            "https://www.ecfr.gov/current/title-47/section-15.9",
+                        ),
+                        read_date="2026-11-29",
+                        law_section="mesh-encryption",
+                    ),
+                ),
+                sources=(
+                    "18 USC 2511(1)(a)",
+                    "18 USC 2511(2)(d)",
+                    "18 USC 2511(2)(g)(i)",
+                    "18 USC 2511(2)(g)(ii)(I)",
+                    "18 USC 2510(16)(A)",
+                    "Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013)",
+                    "47 CFR 15.9",
+                    "47 USC 605(a)",
+                    "47 CFR 2.106",
+                    "47 CFR 15.247",
+                    "47 CFR 15.249",
+                ),
+                audit_id="audit-u9-0",
+                item_revision="rev-u9-2",
+            ),
+        ),
+    ),
 )
 SOLO_AUDITS: dict[str, SoloAuditRecord] = {
     "audit-u4-0": SoloAuditRecord(
