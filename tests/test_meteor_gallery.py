@@ -201,6 +201,7 @@ def test_meteor_media_serves_only_its_manifest_members(rig, tmp_path):
         assert client.get("/media/meteor/work/anything.png").status_code == 404
 
 
+@pytest.mark.slow
 def test_meteor_picture_survives_25_quiet_runs(rig, tmp_path):
     decoder, made, settings = rig
     settings["utc"] = 1_732_700_000.0
@@ -1004,6 +1005,7 @@ def test_gallery_rollback_syncs_match_sync_assets(tmp_path, monkeypatch, rollbac
         assert rollback_dir_syncs == []
 
 
+@pytest.mark.slow
 def test_overlapping_pass_keeps_media_servable_through_its_receipt(rig, tmp_path, monkeypatch):
     decoder, made, settings = rig
     monkeypatch.setattr(meteor, "MAX_PUBLISHED_PASSES", 1)
@@ -1558,6 +1560,7 @@ def test_png_validator_rejects_corrupt_streams_and_accepts_interlaced_and_indexe
     assert meteor._is_valid_png(valid_adam7)
 
 
+@pytest.mark.slow
 def test_r5_manifest_size_boundary_keeps_restartable_bounded_subset_and_refuses_zero_fit(
     rig, tmp_path, monkeypatch
 ):

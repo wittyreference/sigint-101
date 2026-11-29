@@ -155,6 +155,7 @@ def _start_again(decoder, entered, finished, result):
         finished.set()
 
 
+@pytest.mark.slow
 def test_upstream_exit_preserves_final_packet_in_the_intermediate_pipe(monkeypatch):
     with _pipeline() as (decoder, upstream, downstream, seen, gate):
         calls, heard = [], []

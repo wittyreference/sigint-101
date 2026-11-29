@@ -287,6 +287,7 @@ def test_logged_command_uses_start_event_and_prefers_newer_reception(tmp_path):
     assert ism_utc in ism_row
 
 
+@pytest.mark.slow
 def test_every_command_route_logs_live_command_and_command_from_process(tmp_path):
     for kind, path, factory_kw, build in _all_start_routes(tmp_path):
         run_dir = tmp_path / kind

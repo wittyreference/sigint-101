@@ -23,6 +23,8 @@ import pytest
 from tests.render_routes import CHECKS, RENDER_CHECK_PAGES, RENDER_DIR
 from tools.render.check_specs import Check, discover_checks
 
+pytestmark = pytest.mark.slow
+
 REPO = Path(__file__).resolve().parent.parent
 CHECK = RENDER_DIR / "render_check.py"
 LIVE_CONSOLE_PORT = 8008   # the kiosk's own console (make run), which a check must never default to

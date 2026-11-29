@@ -23,6 +23,8 @@ from sigint101.pocsag import PocsagDecoder
 from tests.child_fakes import Child
 from tests.test_updater_storage import _counting_write_authorizer
 
+pytestmark = pytest.mark.slow
+
 FIXTURE_PACKS = Path(__file__).resolve().parent / "fixtures" / "lesson_packs"
 RTL433_ASK = (
     '{"time" : "2026-11-28 12:00:00", "model" : "Acurite-Tower", "id" : 12345, '

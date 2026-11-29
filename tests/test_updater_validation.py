@@ -48,6 +48,8 @@ from sigint101.validation import (
     write_release_manifest,
 )
 
+pytestmark = pytest.mark.slow
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 

@@ -332,6 +332,7 @@ def test_no_tracked_file_uses_pacific_time():
                        + ", ".join(found))
 
 
+@pytest.mark.slow
 def test_no_tracked_file_names_the_owners_machines_or_private_plans():
     found = private_name_findings()
     assert not found, ("tracked files name one of the owner's machines or private plans; write "

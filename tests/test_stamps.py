@@ -170,6 +170,7 @@ def test_first_reception_wins_concurrent_counts_and_survives_rotation(tmp_path, 
         assert _ism(client) == {**first, "count": 13}
 
 
+@pytest.mark.slow
 def test_startup_backfill_is_idempotent_and_recovers_an_orphan_even_after_clock_rewind(tmp_path):
     event = _event()
     log = tmp_path / "events.jsonl"
@@ -188,6 +189,7 @@ def test_startup_backfill_is_idempotent_and_recovers_an_orphan_even_after_clock_
         assert _ism(client) == {**first, "count": 2}
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("failure", ["log", "sqlite"])
 def test_write_failures_keep_the_reader_alive_and_errors_clear(tmp_path, monkeypatch, failure):
     now = [100.0]
@@ -342,6 +344,7 @@ def test_logbook_lists_receivers_and_uses_distinct_marks(tmp_path):
         assert "bridge:4403" in html and '<time datetime="' in html
 
 
+@pytest.mark.slow
 def test_only_the_live_hook_logs_receptions():
     """Regression pin: a replay or another route must not gain its own reception writer."""
     site = []
@@ -374,6 +377,7 @@ def test_only_the_live_hook_logs_receptions():
     assert heard.lineno < call.lineno <= heard.end_lineno
 
 
+@pytest.mark.slow
 def test_event_watermark_retires_rotated_keys_without_resetting_badges(tmp_path):
     log = tmp_path / "events.jsonl"
     with _client(tmp_path) as client:
@@ -493,6 +497,7 @@ def test_failed_badge_recovery_is_rate_limited(tmp_path, monkeypatch):
         assert sum(event["kind"] == "reception" for event in events.read_events(log)) == 5
 
 
+@pytest.mark.slow
 def test_badge_recovery_on_an_existing_log_preserves_first_reception(tmp_path, monkeypatch):
     now = [100.0]
     monkeypatch.setattr(console, "monotonic", lambda: now[0], raising=False)
@@ -518,6 +523,7 @@ def test_badge_recovery_on_an_existing_log_preserves_first_reception(tmp_path, m
         assert _stamps(client)["error"] is None
 
 
+@pytest.mark.slow
 def test_badge_digest_matches_log_readback_for_integer_keys(tmp_path):
     log = tmp_path / "events.jsonl"
     events.log_event(log, "tick", {})
