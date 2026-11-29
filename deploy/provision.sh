@@ -84,6 +84,7 @@ warn()  { printf '  WARN   %s\n' "$*"; WARNINGS=$((WARNINGS + 1)); }
 die()   { printf 'provision: %s\n' "$*" >&2; exit 1; }
 
 # apply "what" command... — in --check say what would happen; otherwise do it and say so.
+# Closes fd 7 on spawned commands so no child inherits the shared admission lock.
 apply() {
   local what="$1"
   shift
@@ -91,8 +92,162 @@ apply() {
     would "$what"
     return 0
   fi
-  "$@"
+  "$@" 7>&-
   did "$what"
+}
+
+# Classify the canonical learner updater root (<realpath($HOME)>/.local/state/sigint101-updater)
+# without following symlinks, without blocking opens (safe on FIFOs), and ignoring env overrides.
+# Mode "selector" checks current.json; mode "power" checks current.json and control.json.
+# Exit codes: 0 = unenrolled, 1 = enrolled/managed marker present, 2 = untrusted/nonregular/error.
+classify_canonical_updater_root() {
+  local mode="${1:-selector}"
+  if [ ! -x /usr/bin/python3 ]; then
+    echo "provision: /usr/bin/python3 is missing to verify enrollment state" >&2
+    return 2
+  fi
+  /usr/bin/python3 -I -S -B - "$HOME" "$mode" 7>&- <<'PY'
+import os, stat, sys
+
+home_raw = sys.argv[1] if len(sys.argv) > 1 else ""
+mode = sys.argv[2] if len(sys.argv) > 2 else "selector"
+if not home_raw:
+    print("HOME is unset", file=sys.stderr)
+    sys.exit(2)
+try:
+    home_real = os.path.realpath(home_raw)
+    cur_fd = os.open(home_real, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+except OSError as exc:
+    print(f"cannot open home directory: {exc}", file=sys.stderr)
+    sys.exit(2)
+euid = os.geteuid()
+markers = ("current.json", "control.json") if mode == "power" else ("current.json",)
+try:
+    for part in (".local", "state", "sigint101-updater"):
+        try:
+            nxt = os.open(
+                part,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                dir_fd=cur_fd,
+            )
+        except FileNotFoundError:
+            sys.exit(0)
+        except OSError as exc:
+            print(f"cannot verify updater root ({part}): {exc}", file=sys.stderr)
+            sys.exit(2)
+        os.close(cur_fd)
+        cur_fd = nxt
+        st = os.fstat(cur_fd)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != euid:
+            print(f"untrusted updater path ({part})", file=sys.stderr)
+            sys.exit(2)
+        if part == "sigint101-updater" and (st.st_mode & 0o002):
+            print("untrusted updater root permissions", file=sys.stderr)
+            sys.exit(2)
+    found_marker = None
+    for marker in markers:
+        try:
+            st = os.stat(marker, dir_fd=cur_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            print(f"cannot verify updater marker ({marker}): {exc}", file=sys.stderr)
+            sys.exit(2)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != euid:
+            print(f"untrusted or nonregular updater marker ({marker})", file=sys.stderr)
+            sys.exit(2)
+        found_marker = marker
+    if found_marker is not None:
+        print(f"root is enrolled ({found_marker} present)", file=sys.stderr)
+        sys.exit(1)
+    sys.exit(0)
+finally:
+    os.close(cur_fd)
+PY
+}
+
+# Verify the on-disk deploy/install.sh exists as a plain file supporting the fd 7 lock handoff
+# so provision.sh cannot deadlock waiting on its own held install.lock.
+check_local_installer_handoff_support() {
+  local phase="${1:-early}"
+  local install="$COURSE_DIR/deploy/install.sh"
+  if [ -L "$install" ] || [ ! -f "$install" ] ||
+    ! grep -qF "SIGINT101_INSTALL_LOCK_INHERITED" "$install" 2>/dev/null; then
+    { exec 7>&-; } 2>/dev/null || true
+    if [ "$phase" = "final" ]; then
+      die "stopped: $install is missing or does not support the fd 7 lock handoff; update the checkout ($COURSE_DIR) first and re-run provision.sh"
+    fi
+    die "stopped: $install is missing or does not support the fd 7 lock handoff; update the checkout ($COURSE_DIR) first; nothing was changed"
+  fi
+}
+
+# Before any mutation on an existing checkout, verify its on-disk deploy/install.sh supports the
+# fd 7 lock handoff. Fresh kits (no checkout yet) proceed so step_apt can install git and clone.
+check_installer_handoff_support() {
+  local install="$COURSE_DIR/deploy/install.sh"
+  if [ ! -d "$COURSE_DIR/.git" ] && [ ! -e "$install" ] && [ ! -L "$install" ]; then
+    return 0
+  fi
+  check_local_installer_handoff_support early
+}
+
+# Shared legacy admission gate (~/.cache/sigint101/install.lock on fd 7) matching deploy/install.sh.
+# Taken before any mutating step in standalone provision.sh; once held, refuses if enrolled.
+acquire_legacy_admission_lock() {
+  local lock_dir="$HOME/.cache/sigint101"
+  local lock_file="$lock_dir/install.lock"
+  local cache_dir="${lock_dir%/*}"
+  local wait_s=300
+  local lock_dir_p start_dir lock_dir_mode
+  if [ "${SIGINT101_TESTING:-}" = 1 ] && [[ "${SIGINT101_TEST_INSTALL_WAIT_S:-}" =~ ^[1-9][0-9]*$ ]]
+  then
+    wait_s="$SIGINT101_TEST_INSTALL_WAIT_S"
+  fi
+  if [ -L "$cache_dir" ] || { [ -e "$cache_dir" ] && [ ! -d "$cache_dir" ]; }; then
+    die "stopped: $lock_file must be a plain file of yours in a 0700 directory ($cache_dir invalid); nothing was changed"
+  fi
+  mkdir -p "$cache_dir"
+  mkdir -m 0700 "$lock_dir" 2>/dev/null || true
+  if [ -L "$cache_dir" ] || [ -L "$lock_dir" ] || [ ! -d "$lock_dir" ] || [ ! -O "$lock_dir" ]; then
+    die "stopped: $lock_dir is a symlink, not a directory, or not yours; nothing was changed"
+  fi
+  if ! command -v flock >/dev/null 2>&1; then
+    die "stopped: flock (from util-linux) is missing; nothing was changed"
+  fi
+  lock_dir_p="$(cd -P -- "$HOME" 2>/dev/null && pwd -P)/.cache/sigint101" ||
+    die "stopped: cannot read where your home directory is; nothing was changed"
+  start_dir="$PWD"
+  cd -P -- "$lock_dir" 2>/dev/null || die "stopped: cannot enter $lock_dir; nothing was changed"
+  if [ "$(pwd -P)" != "$lock_dir_p" ] || [ ! -O . ]; then
+    die "stopped: $lock_dir changed while it was being checked; nothing was changed"
+  fi
+  chmod 00700 . 2>/dev/null || die "stopped: cannot set $lock_dir to 0700; nothing was changed"
+  lock_dir_mode="$(ls -ld . 2>/dev/null)" || die "stopped: cannot read mode of $lock_dir; nothing was changed"
+  case "${lock_dir_mode%% *}" in
+    drwx------ | drwx------.) ;;
+    *) die "stopped: $lock_dir is not 0700 (${lock_dir_mode%% *}); nothing was changed" ;;
+  esac
+  if [ -L ./install.lock ] || { [ -e ./install.lock ] && { [ ! -f ./install.lock ] ||
+    [ ! -O ./install.lock ]; }; }; then
+    die "stopped: $lock_file is a symlink, not a plain file, or not yours; nothing was changed"
+  fi
+  exec 7>>./install.lock
+  if [ "$(pwd -P)" != "$lock_dir_p" ] || [ ! /dev/fd/7 -ef "$lock_file" ]; then
+    exec 7>&-
+    die "stopped: $lock_dir was replaced while the lock was being opened; nothing was changed"
+  fi
+  cd -- "$start_dir" 2>/dev/null || cd /
+  if ! flock -n 7; then
+    echo "provision: another installer or provision run holds $lock_file; waiting (up to ${wait_s} s)" >&2
+    if ! flock -w "$wait_s" 7; then
+      exec 7>&-
+      die "stopped: $lock_file is still held after ${wait_s} s; nothing was changed"
+    fi
+  fi
+  if ! classify_canonical_updater_root selector; then
+    exec 7>&-
+    die "stopped: this kit is enrolled in the managed updater (or selector unreadable); nothing was changed"
+  fi
 }
 
 # put_file PATH MODE CONTENT — a root-owned config file, rewritten only when its content differs.
@@ -648,7 +803,17 @@ step_kiosk() {
     ok "server unit, course launcher, desktop entries, linger and journal match the checkout"
     return 0
   fi
-  apply "run deploy/install.sh (differs: ${stale[*]})" "$d/install.sh"
+  if [ "$CHECK" = 1 ]; then
+    would "run deploy/install.sh (differs: ${stale[*]})"
+    return 0
+  fi
+  # Final check right before handing locked fd 7 to deploy/install.sh: refuses a missing or
+  # incompatible installer cleanly with no wait on the parent's lock. Documented residual: a fresh
+  # --branch run onto a revision from before the fd 7 handoff refuses here after earlier steps have
+  # run; a re-run after updating the checkout completes it.
+  check_local_installer_handoff_support final
+  SIGINT101_INSTALL_LOCK_INHERITED=7 "$d/install.sh"
+  did "run deploy/install.sh (differs: ${stale[*]})"
 }
 
 ensure_power_user() {
@@ -672,10 +837,17 @@ install_power_dropin() {
 # so owner masks in /etc/systemd/system win, and respects any non-enabled owner unit state.
 step_power() {
   step "Low-battery power watcher (sigint101-power.service; ships disarmed)"
-  local updater_root="${SIGINT101_UPDATER_ROOT:-$HOME/.local/state/sigint101-updater}"
-  if [ -e "$updater_root/current.json" ] || [ -e "$updater_root/control.json" ]; then
+  local power_cls=0
+  classify_canonical_updater_root power >/dev/null 2>&1 || power_cls=$?
+  if [ "$power_cls" -eq 1 ]; then
     warn "skip: managed box, the updater owns the watcher"
     return 0
+  elif [ "$power_cls" -ne 0 ]; then
+    if [ "$CHECK" = 1 ]; then
+      warn "skip: managed box, canonical updater root could not be verified"
+      return 0
+    fi
+    die "stopped: canonical updater root could not be verified in step_power"
   fi
 
   local d="$COURSE_DIR/deploy/system" p="$COURSE_DIR/sigint101"
@@ -1226,6 +1398,11 @@ main() {
     if (( mesh_target > mesh_ceiling )); then
       die "requested Meshtastic tx_power $mesh_target dBm exceeds the $mesh_ceiling dBm ceiling"
     fi
+  fi
+
+  if [ "$CHECK" != 1 ]; then
+    acquire_legacy_admission_lock
+    check_installer_handoff_support
   fi
 
   step_preflight

@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import time
 from collections import Counter, OrderedDict, deque
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -87,7 +87,7 @@ from .hardware import (
     probe_rtlsdr,
     select_rtlsdr_index,
 )
-from .kiosk import request_exit
+from .kiosk import KioskExitBlocked, legacy_exit_gate, request_exit
 from .law import LAW_CAUTION, LAW_SECTIONS
 from .lessons import CHECK_STAGE, COMMIT_STAGE, SORT_ANSWERS, load_lessons
 from .lora import LoRaListener, LoRaSendLost, LoRaTxDisabled, LoRaUnavailable
@@ -761,7 +761,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                survey_factory=None, pool_path=None,
                recordings_dir=RECORDINGS_DIR, replay_factory=None,
                ppm_measure=None, list_devices=list_rtlsdr_devices,
-               kiosk_exit=request_exit, battery_gauge=None,
+               kiosk_exit=request_exit, kiosk_home=None, battery_gauge=None,
                power_notice_path=DEFAULT_NOTICE_PATH, power_clock=time.monotonic,
                clock=time.time, managed: bool = False,
                solos=None, solo_audits=None) -> FastAPI:
@@ -993,10 +993,24 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         lands home once the kiosk is closed, or gets a themed page saying there was nothing to close
         (the dev server has no kiosk at all), never a raw JSON sheet.
         """
-        result = kiosk_exit()
-        log_event(app.state.events_path, "kiosk_exit",
-                  {"closed": list(result.closed), "reason": result.reason})
         wants_page = "text/html" in request.headers.get("accept", "")
+        gate = nullcontext() if managed else legacy_exit_gate(home=kiosk_home)
+        try:
+            with gate:
+                result = kiosk_exit()
+                log_event(app.state.events_path, "kiosk_exit",
+                          {"closed": list(result.closed), "reason": result.reason})
+        except KioskExitBlocked as exc:
+            if wants_page:
+                heading = "Exit unavailable"
+                return templates.TemplateResponse(
+                    request=request, name="error.html", status_code=exc.status,
+                    context={"title": heading, "back_href": "/", "back_label": "Home",
+                             "status": exc.status, "heading": heading, "detail": str(exc)},
+                )
+            return JSONResponse(status_code=exc.status, content={
+                "exited": False, "closed": [], "reason": str(exc),
+            })
         if result.exited:
             if wants_page:
                 return RedirectResponse("/", status_code=303)
