@@ -4264,6 +4264,10 @@ body {
 .solo-view[hidden] {
   display: none;
 }
+.solo-view--multi {
+  gap: 6px;
+  padding: 6px var(--gutter);
+}
 .solo-hunt__brief {
   display: flex;
   flex-direction: column;
@@ -4293,40 +4297,42 @@ body {
   color: var(--fg-mute);
 }
 .solo-legs {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .solo-leg {
-  padding: 8px 10px;
+  padding: 6px 10px;
   background: var(--surface-2);
   border: 2px solid var(--border);
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.solo-leg__head {
-  display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
 }
 .solo-leg__band {
   font-family: var(--font-mono);
   font-size: 18px;
   color: var(--fg);
+  text-shadow: none;
 }
 .solo-leg__tag {
-  font-family: var(--font-mono);
-  font-size: 18px;
-  color: var(--accent);
-}
-.solo-leg__clue {
-  margin: 0;
+  flex: none;
   font-family: var(--font-mono);
   font-size: 18px;
   line-height: 1.2;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.solo-leg__clue {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.18;
   color: var(--fg-dim);
+  text-shadow: none;
 }
 .solo-hunt__row {
   display: flex;

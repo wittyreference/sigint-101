@@ -3475,3 +3475,342 @@ def test_f1_r6_early_routing_buffer_preserves_run_ref_and_absence(tmp_path, monk
         lora_factory=lambda: LoRaListener(connect=connect),
     ) as client2:
         assert client2.get("/api/solos/u9-solo").json()["state"] == "active"
+
+
+# --- 11. Slice 3: Shipped Capstone across Units 4, 5, and 9 ----------------------------------
+
+
+def test_capstone_validates_reuses_unit_legs_unchanged_and_stays_hidden_unaudited(tmp_path):
+    """Slice 3: capstone-4-9 validates, reuses unit legs unchanged, and stays hidden unaudited."""
+    from dataclasses import replace
+
+    from sigint101.solos import (
+        FORBIDDEN_INSTRUMENTS,
+        NO_FREQ_INSTRUMENTS,
+        SOLO_AUDITS,
+        SOLOS,
+        find_leaked_words,
+        solo_is_audited,
+        validate_solo_catalog,
+    )
+
+    cap = next((s for s in SOLOS if s.id == "capstone-4-9"), None)
+    assert cap is not None, "SOLOS must define 'capstone-4-9'"
+    assert cap.unit_id is None
+    assert cap.window_s == 2700
+    assert len(cap.legs) == 3
+
+    u4 = next(s for s in SOLOS if s.id == "u4-solo")
+    u5 = next(s for s in SOLOS if s.id == "u5-solo")
+    u9 = next(s for s in SOLOS if s.id == "u9-solo")
+    unit_legs = (u4.legs[0], u5.legs[0], u9.legs[0])
+
+    # Pairwise-disjoint single-instrument legs: Unit 4 sensor, Unit 5 ACARS, Unit 9 mesh.
+    assert [leg.slot for leg in cap.legs] == [0, 1, 2]
+    assert [leg.unit_id for leg in cap.legs] == [4, 5, 9]
+    assert [leg.instrument for leg in cap.legs] == ["ism", "acars", "lora"]
+    for leg in cap.legs:
+        assert leg.instrument not in FORBIDDEN_INSTRUMENTS
+    assert cap.legs[0].band_hz == ((420_000_000, 450_000_000),)
+    assert cap.legs[1].band_hz == ((117_975_000, 137_000_000),)
+    assert cap.legs[2].instrument in NO_FREQ_INSTRUMENTS
+    assert cap.legs[2].band_hz == ()
+
+    # Every capstone leg carries its unit leg's reviewed legal item unchanged, with only its own
+    # slot and its own audit_id (reused, never forked).
+    seen_audit_ids: set[str] = set()
+    for slot, (cap_leg, unit_leg) in enumerate(zip(cap.legs, unit_legs, strict=True)):
+        assert cap_leg.slot == slot
+        assert cap_leg.audit_id != unit_leg.audit_id
+        assert cap_leg.audit_id not in seen_audit_ids
+        seen_audit_ids.add(cap_leg.audit_id)
+        assert cap_leg == replace(unit_leg, slot=slot, audit_id=cap_leg.audit_id)
+        assert cap_leg.legal_prompt == unit_leg.legal_prompt
+        assert cap_leg.why_options == unit_leg.why_options
+        assert cap_leg.legal_answers == unit_leg.legal_answers
+        assert cap_leg.ambiguous == unit_leg.ambiguous
+        assert cap_leg.item_revision == unit_leg.item_revision
+
+    # Leak-free hunt copy and structural catalog validation.
+    assert find_leaked_words(cap.title) == []
+    for leg in cap.legs:
+        for text in (leg.band_label, leg.clue, leg.hardware_note):
+            assert find_leaked_words(text) == [], text
+    validate_solo_catalog(SOLOS, SOLO_AUDITS, require_audit=False)
+
+    # No shipped audit record for capstone-4-9: hidden on Home, /capstone, and its API.
+    assert "capstone-4-9" not in {rec.solo_id for rec in SOLO_AUDITS.values()}
+    assert solo_is_audited(cap, SOLO_AUDITS) is False
+
+    with TestClient(
+        create_app(pack_dir=console.PACK_DIR, data_dir=tmp_path / "hidden-capstone", probe=_absent)
+    ) as client:
+        home_html = client.get("/").text
+        assert 'href="/capstone"' not in home_html
+        assert "capstone-4-9" not in home_html
+        assert "data-solo-tile" not in home_html
+        assert client.get("/capstone").status_code == 404
+        assert client.get("/api/solos/capstone-4-9").status_code == 404
+        assert client.post("/api/solos/capstone-4-9/start").status_code == 404
+        assert client.post("/api/solos/capstone-4-9/call", json={}).status_code == 404
+
+
+def test_capstone_requires_distinct_single_instrument_legs_across_units_4_5_9(
+    tmp_path, monkeypatch
+):
+    """Slice 3 (plan test 6): 3 distinct legs, Home entry, rack Back, and per-leg call keys."""
+    from sigint101.solos import (
+        SOLOS,
+        SoloAuditRecord,
+        find_leaked_words,
+        validate_solo_catalog,
+    )
+
+    cap = next((s for s in SOLOS if s.id == "capstone-4-9"), None)
+    assert cap is not None, "SOLOS must define 'capstone-4-9'"
+
+    cap_audits = {
+        leg.audit_id: SoloAuditRecord(
+            audit_id=leg.audit_id,
+            solo_id=cap.id,
+            slot=leg.slot,
+            author="test-author",
+            evaluator="test-evaluator",
+            verdict="pass",
+            date="2026-11-29",
+            item_revision=leg.item_revision,
+        )
+        for leg in cap.legs
+    }
+    validate_solo_catalog((cap,), cap_audits, require_audit=True)
+
+    rtl433_second = (
+        '{"time" : "2026-11-28 12:00:05", "model" : "LaCrosse-TX", "id" : 99999, '
+        '"channel" : "B", "battery_ok" : 1, "temperature_C" : 21.5, "humidity" : 44, '
+        '"mod" : "ASK", "freq" : 433.920, "snr" : 31.0}'
+    )
+    now = [1_764_450_000.0]
+    _pin_log_clock(monkeypatch, now)
+    stub_lora = _StubLora()
+
+    def make_decoder():
+        return Decoder(
+            spawn=lambda cmd: Child(cmd, said=f"{RTL433_ASK}\n{rtl433_second}"),
+            **_tools(),
+        )
+
+    def make_acars():
+        return AcarsDecoder(
+            spawn=lambda dev, freq_hz: Child(
+                ["acarsdec", "-o", "4", "-g", "49.6", "-r", str(dev), f"{freq_hz / 1e6:.3f}"],
+                said=ACARS_TEXT,
+            ),
+            **_tools(),
+        )
+
+    with _solo_client(
+        tmp_path / "audited-capstone",
+        clock=lambda: now[0],
+        probe=_present,
+        pack_dir=console.PACK_DIR,
+        solos=(cap,),
+        solo_audits=cap_audits,
+        decoder_factory=make_decoder,
+        acars_factory=make_acars,
+        lora_factory=lambda: stub_lora,
+    ) as client:
+        # Home shows the capstone entry when audited and writes nothing to SQLite or events.
+        writes: list[str] = []
+        client.app.state.progress._conn.set_authorizer(_counting_write_authorizer(writes))
+        events_path = tmp_path / "audited-capstone" / "events.jsonl"
+        events_before = events_path.read_bytes() if events_path.exists() else b""
+
+        home_resp = client.get("/")
+        assert home_resp.status_code == 200
+        assert 'href="/capstone"' in home_resp.text
+        assert 'data-solo-id="capstone-4-9"' in home_resp.text
+        assert "data-solo-tile" in home_resp.text
+        assert "/static/solo.js" in home_resp.text
+
+        hunt_resp = client.get("/capstone")
+        assert hunt_resp.status_code == 200
+        assert 'href="/operate?back=/capstone"' in hunt_resp.text
+        for leg in cap.legs:
+            assert leg.band_label in hunt_resp.text
+            assert leg.clue in hunt_resp.text
+        assert writes == [], f"GET / or /capstone wrote to SQLite: {writes}"
+        assert (events_path.read_bytes() if events_path.exists() else b"") == events_before
+        client.app.state.progress._conn.set_authorizer(None)
+
+        # Back from the rack returns to /capstone and stays preserved across rack picks.
+        redir = client.get("/operate?back=/capstone", follow_redirects=False)
+        assert redir.status_code == 303
+        assert redir.headers["location"].endswith("?back=/capstone")
+        rack_html = client.get("/operate/ism?back=/capstone").text
+        assert 'href="/capstone"' in rack_html
+        assert ">Capstone<" in rack_html
+        assert 'href="/operate/acars?back=/capstone"' in rack_html
+        assert 'href="/operate/lora?back=/capstone"' in rack_html
+
+        # Pre-pass payloads leak nothing across idle, active, and expired.
+        for phase in ("idle", "active", "expired"):
+            if phase == "active":
+                assert client.post("/api/solos/capstone-4-9/start").status_code == 200
+            elif phase == "expired":
+                now[0] += 2800.0
+            snap = client.get("/api/solos/capstone-4-9").json()
+            assert snap["state"] == phase
+            assert snap["window_s"] == 2700
+            raw = json.dumps(snap)
+            for secret in (
+                "legal_answers", "ambiguous", "supports", "feedback",
+                "allowed", "freq_hz", "rtl_433", "acarsdec", "meshtastic",
+            ):
+                assert secret not in raw.lower(), (phase, secret, raw)
+            assert find_leaked_words(raw) == [], (phase, raw)
+
+        # Start a fresh 45-minute capstone attempt.
+        now[0] += 10.0
+        r_start = client.post("/api/solos/capstone-4-9/start")
+        assert r_start.status_code == 200
+        started = r_start.json()
+        assert started["state"] == "active"
+        assert started["window_s"] == 2700
+        attempt_id = started["attempt_id"]
+        started_at = started["started_at"]
+
+        # Two receptions of Unit 4's 433 MHz signal fill ONLY leg 0 (never leg 1 or leg 2).
+        now[0] += 5.0
+        assert client.get("/api/decode").status_code == 200
+        client.app.state.decoder.drain()
+        after_u4 = client.get("/api/solos/capstone-4-9").json()
+        assert after_u4["state"] == "reception_passed"
+        assert [leg["passed"] for leg in after_u4["legs"]] == [True, False, False]
+        assert [leg["called"] for leg in after_u4["legs"]] == [False, False, False]
+        assert after_u4["legs"][0]["heard"]["instrument"] == "ism"
+
+        with closing(sqlite3.connect(tmp_path / "audited-capstone" / "progress.db")) as db:
+            pass_rows = db.execute(
+                "SELECT solo_id, started_at, band_slot FROM solo_passes "
+                "WHERE solo_id=? AND started_at=? ORDER BY band_slot",
+                ("capstone-4-9", started_at),
+            ).fetchall()
+        assert pass_rows == [("capstone-4-9", started_at, 0)]
+
+        # Unheard legs 1 and 2 cannot be called yet (409).
+        for unheard_slot, why_key in ((1, "radio-category-open"), (2, "published-key-open")):
+            r_early = client.post(
+                "/api/solos/capstone-4-9/call",
+                json={
+                    "attempt_id": attempt_id,
+                    "started_at": started_at,
+                    "band_slot": unheard_slot,
+                    "call": "not_sure",
+                    "why_key": why_key,
+                },
+            )
+            assert r_early.status_code == 409
+
+        # Leg 0 scores its own call and returns capstone to active for legs 1 & 2.
+        now[0] += 5.0
+        r_call0 = client.post(
+            "/api/solos/capstone-4-9/call",
+            json={
+                "attempt_id": attempt_id,
+                "started_at": started_at,
+                "band_slot": 0,
+                "call": "legal",
+                "why_key": "readily-accessible",
+            },
+        )
+        assert r_call0.status_code == 200
+        body0 = r_call0.json()
+        assert body0["state"] == "active"
+        assert body0["legs"][0]["called"] is True
+        assert body0["legs"][0]["call_result"]["legal_passed"] is True
+        assert body0["legs"][0]["call_result"]["item_revision"] == cap.legs[0].item_revision
+
+        # Duplicate call on leg 0 returns 409.
+        assert client.post(
+            "/api/solos/capstone-4-9/call",
+            json={
+                "attempt_id": attempt_id,
+                "started_at": started_at,
+                "band_slot": 0,
+                "call": "legal",
+                "why_key": "readily-accessible",
+            },
+        ).status_code == 409
+
+        # Leg 1: Unit 5 VHF ACARS reception unlocks and scores slot 1.
+        now[0] += 5.0
+        assert client.get("/api/acars").status_code == 200
+        client.app.state.acars.drain()
+        after_u5 = client.get("/api/solos/capstone-4-9").json()
+        assert after_u5["state"] == "reception_passed"
+        assert [leg["passed"] for leg in after_u5["legs"]] == [True, True, False]
+        assert [leg["called"] for leg in after_u5["legs"]] == [True, False, False]
+        assert after_u5["legs"][1]["heard"]["instrument"] == "acars"
+
+        now[0] += 5.0
+        r_call1 = client.post(
+            "/api/solos/capstone-4-9/call",
+            json={
+                "attempt_id": attempt_id,
+                "started_at": started_at,
+                "band_slot": 1,
+                "call": "not_sure",
+                "why_key": "radio-category-open",
+            },
+        )
+        assert r_call1.status_code == 200
+        body1 = r_call1.json()
+        assert body1["state"] == "active"
+        assert body1["legs"][1]["called"] is True
+        assert body1["legs"][1]["call_result"]["legal_passed"] is True
+        assert body1["legs"][1]["call_result"]["item_revision"] == cap.legs[1].item_revision
+
+        # Leg 2: Unit 9 LoRa mesh reception unlocks and scores slot 2, completing the capstone.
+        now[0] += 5.0
+        assert client.get("/api/lora").status_code == 200
+        now[0] += 5.0
+        stub_lora.emit("!44556677")
+        after_u9 = client.get("/api/solos/capstone-4-9").json()
+        assert after_u9["state"] == "reception_passed"
+        assert [leg["passed"] for leg in after_u9["legs"]] == [True, True, True]
+        assert [leg["called"] for leg in after_u9["legs"]] == [True, True, False]
+        assert after_u9["legs"][2]["heard"]["instrument"] == "lora"
+
+        now[0] += 5.0
+        r_call2 = client.post(
+            "/api/solos/capstone-4-9/call",
+            json={
+                "attempt_id": attempt_id,
+                "started_at": started_at,
+                "band_slot": 2,
+                "call": "not_sure",
+                "why_key": "published-key-open",
+            },
+        )
+        assert r_call2.status_code == 200
+        body2 = r_call2.json()
+        assert body2["state"] == "passed"
+        assert all(leg["passed"] and leg["called"] for leg in body2["legs"])
+        assert all(leg["call_result"]["legal_passed"] for leg in body2["legs"])
+
+        # All 3 calls are stored separately keyed on (solo_id, started_at, band_slot).
+        with closing(sqlite3.connect(tmp_path / "audited-capstone" / "progress.db")) as db:
+            call_rows = db.execute(
+                "SELECT solo_id, started_at, band_slot, call, why_key, call_correct, "
+                "why_correct, item_revision FROM solo_calls "
+                "WHERE solo_id=? AND started_at=? ORDER BY band_slot",
+                ("capstone-4-9", started_at),
+            ).fetchall()
+        assert call_rows == [
+            ("capstone-4-9", started_at, 0, "legal", "readily-accessible", 1, 1,
+             cap.legs[0].item_revision),
+            ("capstone-4-9", started_at, 1, "not_sure", "radio-category-open", 1, 1,
+             cap.legs[1].item_revision),
+            ("capstone-4-9", started_at, 2, "not_sure", "published-key-open", 1, 1,
+             cap.legs[2].item_revision),
+        ]

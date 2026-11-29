@@ -640,11 +640,10 @@ def test_mesh_encryption_card_drops_precedent_claims_and_scopes_joffe_and_15_9()
 
 
 def test_law_sections_include_unit9_mesh_encryption_and_render(tmp_path):
-    """Slice 2 (Unit 9): /law adds only mesh-encryption for Unit 9 and renders it."""
+    """Slice 2 (Unit 9): /law includes mesh-encryption for Unit 9 and renders it."""
     by_id = {sec.id: sec for sec in LAW_SECTIONS}
     assert "mesh-encryption" in by_id
-    # Only the /law section needed by Unit 9 is added (no Capstone or unused Unit 5 sections).
-    assert "allocations-2106" not in by_id
+    # Unused Unit 5 sections remain absent.
     assert "wiretap-amateur" not in by_id
     assert "service-lmr-paging" not in by_id
 
@@ -658,4 +657,69 @@ def test_law_sections_include_unit9_mesh_encryption_and_render(tmp_path):
         assert resp.status_code == 200
         plain = html_lib.unescape(resp.text)
         assert 'data-law-section="mesh-encryption"' in resp.text
+        assert sec.title in plain and sec.cite in plain and sec.summary in plain
+
+
+def _check_allocations_2106_claim(cite: str, summary: str) -> None:
+    """Guard the allocations-2106 /law card: band/service allocation only, not reception law."""
+    assert "47 CFR 2.106" in cite
+    assert re.search(r"\bNTIA\b", cite)
+
+    # Must describe band/service allocation under 47 CFR 2.106 (Federal/NTIA and non-Federal/FCC).
+    assert "2.106" in summary
+    assert re.search(r"\bNTIA\b", summary)
+    assert re.search(r"\bFCC\b", summary)
+    assert re.search(r"\ballocat\w*\b", summary, re.I)
+    assert re.search(r"\b(frequency\s+bands?|bands?)\b", summary, re.I)
+    assert re.search(r"\bfederal\b", summary, re.I) and re.search(
+        r"\bnon-federal\b", summary, re.I
+    )
+
+    sentences = [
+        s.strip()
+        for s in re.split(r"(?<=[.!?])(?<!\bch\.)\s+", summary.strip())
+        if s.strip()
+    ]
+    # Must state clearly in a sentence that 47 CFR 2.106 / NTIA do not decide reception lawfulness.
+    assert any(
+        re.search(
+            r"\b(neither|does\s+not|do\s+not|not|never)\b.*"
+            r"\b(decid\w*|govern\w*|determin\w*|establish\w*|answer\w*|set\w*|make\w*)\b.*"
+            r"\b(receiv\w*|reception|listen\w*|decod\w*)\b.*"
+            r"\b(law\w*|legal\w*)\b"
+            r"|"
+            r"\b(not|never)\b.*\breception\s+lawfulness\b",
+            sent,
+            re.I,
+        )
+        for sent in sentences
+    ), f"allocations-2106 must state it does not decide reception lawfulness: {summary!r}"
+
+    # Reject false claims that the allocation table authorizes, forbids, or governs reception law.
+    for sent in sentences:
+        if re.search(r"\b(neither|does\s+not|do\s+not|not|never)\b", sent, re.I):
+            continue
+        assert not re.search(
+            r"\b(2\.106|allocation\s+table|NTIA\s+table)\b.*"
+            r"\b(authoriz\w*|permit\w*|allow\w*|forbid\w*|prohibit\w*|bar\w*|make\w*|govern\w*)\b.*"
+            r"\b(receiv\w*|reception|listen\w*|decod\w*)\b",
+            sent,
+            re.I,
+        ), f"allocations-2106 must not claim the allocation table governs reception law: {sent!r}"
+
+
+def test_law_sections_include_capstone_allocations_2106_and_render(tmp_path):
+    """Slice 3 (Capstone): /law includes allocations-2106 context section and renders it."""
+    by_id = {sec.id: sec for sec in LAW_SECTIONS}
+    assert "allocations-2106" in by_id
+
+    sec = by_id["allocations-2106"]
+    assert sec.url == "https://www.ecfr.gov/current/title-47/section-2.106"
+    _check_allocations_2106_claim(sec.cite, sec.summary)
+
+    with _client(tmp_path) as client:
+        resp = client.get("/law")
+        assert resp.status_code == 200
+        plain = html_lib.unescape(resp.text)
+        assert 'data-law-section="allocations-2106"' in resp.text
         assert sec.title in plain and sec.cite in plain and sec.summary in plain

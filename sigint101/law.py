@@ -215,4 +215,22 @@ LAW_SECTIONS: tuple[LawSection, ...] = (
             "USCODE-2023-title18-partI-chap119-sec2510.htm"
         ),
     ),
+    LawSection(
+        id="allocations-2106",
+        title="US band allocations (allocation context, not reception law)",
+        cite="47 CFR 2.106, 2.105; NTIA Manual ch. 4 (4.1.2\u20134.1.3)",
+        summary=(
+            "The US Table of Frequency Allocations in 47 CFR 2.106 (explained in 47 CFR 2.105) "
+            "records which radiocommunication services are allocated to each frequency band on a "
+            "Federal (NTIA-administered) or non-Federal (FCC-administered) basis, exclusive or "
+            "shared, with informational cross-references to FCC rule parts; Part 15 devices are "
+            "not based on allocated radio services. In the NTIA Manual (Redbook, ch. 4, "
+            "4.1.2\u20134.1.3), the United States Table shows national allocation planning and "
+            "the Federal Table guides frequency assignments to federal radio stations. Neither "
+            "47 CFR 2.106 nor the NTIA table decides whether passively receiving or decoding a "
+            "signal is lawful \u2014 reception lawfulness comes from separate statutes and rules "
+            "such as 18 USC 2510\u20132511, 47 USC 605(a), and 47 CFR 15.9."
+        ),
+        url="https://www.ecfr.gov/current/title-47/section-2.106",
+    ),
 )

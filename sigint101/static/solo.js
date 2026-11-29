@@ -83,6 +83,26 @@
     return Boolean(ui && ui.step === "b" && ui.call && ui.whyKey);
   }
 
+  function activeCallLeg(body) {
+    if (!body || !Array.isArray(body.legs)) return null;
+    for (var i = 0; i < body.legs.length; i += 1) {
+      if (body.legs[i].passed && !body.legs[i].called) return body.legs[i];
+    }
+    return null;
+  }
+
+  function latestResultLeg(body) {
+    if (!body || !Array.isArray(body.legs)) return null;
+    var chosen = null;
+    for (var i = 0; i < body.legs.length; i += 1) {
+      if (body.legs[i].call_result) {
+        chosen = body.legs[i];
+        if (!body.legs[i].call_result.legal_passed) return body.legs[i];
+      }
+    }
+    return chosen;
+  }
+
   var api = {
     markFor: markFor,
     startLabel: startLabel,
@@ -92,6 +112,8 @@
     initialCallState: initialCallState,
     stepTransition: stepTransition,
     canSubmitCall: canSubmitCall,
+    activeCallLeg: activeCallLeg,
+    latestResultLeg: latestResultLeg,
   };
 
   if (typeof module !== "undefined" && module.exports) {
@@ -146,26 +168,6 @@
     }, 1000);
 
     poll();
-  }
-
-  function activeCallLeg(body) {
-    if (!body || !Array.isArray(body.legs)) return null;
-    for (var i = 0; i < body.legs.length; i += 1) {
-      if (body.legs[i].passed && !body.legs[i].called) return body.legs[i];
-    }
-    return null;
-  }
-
-  function latestResultLeg(body) {
-    if (!body || !Array.isArray(body.legs)) return null;
-    var chosen = null;
-    for (var i = 0; i < body.legs.length; i += 1) {
-      if (body.legs[i].call_result) {
-        chosen = body.legs[i];
-        if (!body.legs[i].call_result.legal_passed) return body.legs[i];
-      }
-    }
-    return chosen;
   }
 
   function bindScreen(el) {
@@ -454,7 +456,10 @@
       activeAttemptKey = body && body.attempt_id != null
         ? String(body.attempt_id)
         : (body && body.started_at !== undefined ? String(body.started_at) : null);
-      activeSlot = (body && Array.isArray(body.legs) && body.legs[0]) ? body.legs[0].slot : 0;
+      var callLeg = activeCallLeg(body);
+      activeSlot = callLeg
+        ? callLeg.slot
+        : ((body && Array.isArray(body.legs) && body.legs[0]) ? body.legs[0].slot : 0);
       render(body);
     };
 

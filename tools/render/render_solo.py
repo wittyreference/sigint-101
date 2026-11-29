@@ -25,7 +25,14 @@ from sigint101.solos import SOLOS, Solo, SoloAuditRecord  # noqa: E402
 
 RENDER_CHECK = {
     "name": "solo",
-    "pages": ("/unit/4", "/unit/5", "/unit/9", "/operate/ism?back=/unit/4/solo"),
+    "pages": (
+        "/",
+        "/unit/4",
+        "/unit/5",
+        "/unit/9",
+        "/operate/ism?back=/unit/4/solo",
+        "/operate/ism?back=/capstone",
+    ),
     "scratch": True,
     "order": 130,
 }
@@ -36,7 +43,7 @@ THEMES = ("dark", "sunlight", "red-night")
 def _render_solo_fixture():
     """Return every shipped solo wrapped with render-only audit records (never shipped)."""
     by_id = {item.id: item for item in SOLOS}
-    for required in ("u4-solo", "u5-solo", "u9-solo"):
+    for required in ("u4-solo", "u5-solo", "u9-solo", "capstone-4-9"):
         if required not in by_id:
             raise RuntimeError(f"SOLOS does not define {required!r}")
     audits = {
@@ -107,6 +114,63 @@ function measureSoloTile(expectedTheme) {
 """
 
 
+HOME_MEASURE = r"""
+function measureSoloHome(expectedTheme) {
+  const app = document.querySelector('.app');
+  const tiles = document.querySelector('.tiles');
+  const tracks = document.querySelector('.home-tracks');
+  const soloTile = document.querySelector('[data-solo-tile][data-solo-id="capstone-4-9"]');
+  const mark = soloTile && soloTile.querySelector('[data-solo-mark]');
+  const clk = soloTile && soloTile.querySelector('[data-solo-clock]');
+  const ui = window.SoloUI;
+  if (!app || !tiles || !tracks || !soloTile || !mark || !clk || !ui) return null;
+
+  const states = ['idle', 'active', 'reception_passed', 'passed', 'call_missed', 'expired'];
+  const seenText = new Set();
+  const seenShape = new Set();
+  let clipped = 0;
+  let maxDocW = document.documentElement.scrollWidth;
+  let maxDocH = document.documentElement.scrollHeight;
+
+  for (const st of states) {
+    const m = ui.markFor(st);
+    mark.textContent = m.word;
+    mark.className = m.cls;
+    clk.hidden = (st !== 'active');
+    clk.textContent = st === 'active' ? ui.clock(2675) : '00:00';
+
+    const cs = getComputedStyle(mark);
+    seenText.add(mark.textContent.trim());
+    seenShape.add([cs.borderTopStyle, cs.borderTopWidth, cs.backgroundColor].join('|'));
+
+    maxDocW = Math.max(maxDocW, document.documentElement.scrollWidth);
+    maxDocH = Math.max(maxDocH, document.documentElement.scrollHeight);
+
+    for (const t of document.querySelectorAll('.tile')) {
+      const meta = t.querySelector('.tile__meta');
+      if (!meta) continue;
+      if (meta.getBoundingClientRect().bottom - t.getBoundingClientRect().bottom > 1) {
+        clipped += 1;
+      }
+    }
+  }
+
+  const tr = tracks.getBoundingClientRect();
+  const tracksInView = tr.width > 0 && tr.height > 0 && tr.top >= 0 &&
+                       tr.right <= innerWidth + 0.5 && tr.bottom <= innerHeight + 0.5;
+  return {
+    theme: app.dataset.theme,
+    doc: [maxDocW, maxDocH],
+    overflowY: getComputedStyle(tiles).overflowY,
+    tilesWithClippedMeta: clipped,
+    distinctMarks: seenText.size === 6 && seenShape.size === 6,
+    capstoneHref: soloTile.getAttribute('href'),
+    tracksInView,
+  };
+}
+"""
+
+
 SCREEN_MEASURE = r"""
 function measureSoloScreen(expectedTheme, payloads) {
   const app = document.querySelector('.app');
@@ -147,6 +211,10 @@ function measureSoloScreen(expectedTheme, payloads) {
   const bandEl = screen.querySelector('[data-solo-band]');
   const clueEl = screen.querySelector('[data-solo-clue]');
   const hwEl = screen.querySelector('[data-solo-hw]');
+  const legEls = [...screen.querySelectorAll('[data-solo-leg]')];
+  const legBandEls = [...screen.querySelectorAll('.solo-leg__band')];
+  const legTagEls = [...screen.querySelectorAll('.solo-leg__tag')];
+  const legClueEls = [...screen.querySelectorAll('.solo-leg__clue')];
   const markEl = screen.querySelector('[data-solo-mark]');
   const clkEl = screen.querySelector('[data-solo-clock]');
   const startBtn = screen.querySelector('[data-solo-start]');
@@ -154,9 +222,11 @@ function measureSoloScreen(expectedTheme, payloads) {
   const evEl = screen.querySelector('[data-solo-evidence]');
   let huntFits = true;
   let huntKeyHeights = [];
-  const huntEls = hwEl
-    ? [bandEl, clueEl, hwEl, markEl, clkEl, startBtn, rackBtn, evEl]
-    : [bandEl, clueEl, markEl, clkEl, startBtn, rackBtn, evEl];
+  const briefEls = legEls.length
+    ? [...legEls, ...legBandEls, ...legTagEls, ...legClueEls]
+    : (hwEl ? [bandEl, clueEl, hwEl] : [bandEl, clueEl]);
+  if (!briefEls.length || briefEls.some(e => !e)) return null;
+  const huntEls = [...briefEls, markEl, clkEl, startBtn, rackBtn, evEl];
   for (const st of ['idle', 'active', 'expired']) {
     apply(payloads[st]);
     trackDoc();
@@ -164,9 +234,14 @@ function measureSoloScreen(expectedTheme, payloads) {
     if (!huntEls.every(inViewport)) {
       huntFits = false;
     }
+    if (legEls.length && !legClueEls.every(unclipped)) {
+      huntFits = false;
+    }
     huntKeyHeights = [startBtn, rackBtn].map(e => Math.round(e.getBoundingClientRect().height));
   }
-  const huntGlow = hasGlow(bandEl) || hasGlow(clueEl);
+  const huntGlow = legEls.length
+    ? [...legBandEls, ...legClueEls].some(hasGlow)
+    : (hasGlow(bandEl) || hasGlow(clueEl));
 
   // 2. Step A
   apply(payloads.reception_passed, { step: 'a' });
@@ -185,7 +260,8 @@ function measureSoloScreen(expectedTheme, payloads) {
   const stepAGlow = hasGlow(promptEl);
 
   // 3. Step B (longest 3 why chips + Change call beside Submit call in one 74 px foot row)
-  const stepBWhyKey = payloads.passed.legs[0].call_result.why_key;
+  const passedCallLeg = payloads.passed.legs.find(l => l.call_result) || payloads.passed.legs[0];
+  const stepBWhyKey = passedCallLeg.call_result.why_key;
   apply(payloads.reception_passed, { step: 'b', call: 'legal', whyKey: stepBWhyKey });
   trackDoc();
   const viewB = screen.querySelector('[data-solo-view="call-b"]');
@@ -237,6 +313,9 @@ function measureSoloScreen(expectedTheme, payloads) {
   }
 
   const backRect = back.getBoundingClientRect();
+  const briefFonts = legEls.length
+    ? [...legBandEls, ...legTagEls, ...legClueEls].map(fontPx)
+    : [fontPx(bandEl), fontPx(clueEl), ...(hwEl ? [fontPx(hwEl)] : [])];
   return {
     theme: app.dataset.theme,
     doc: [maxDocW, maxDocH],
@@ -255,11 +334,14 @@ function measureSoloScreen(expectedTheme, payloads) {
     distinctResultParts: partShapes.size === 2,
     promptGlow: huntGlow || stepAGlow,
     minFontPx: Math.min(
-      fontPx(bandEl), fontPx(clueEl), ...(hwEl ? [fontPx(hwEl)] : []),
+      ...briefFonts,
       fontPx(evEl), fontPx(heardEl), fontPx(promptEl),
       fontPx(pickedEl), ...whyChips.map(fontPx), fontPx(fbEl), fontPx(citeEl),
     ),
   };
+}
+function measureCapstoneScreen(expectedTheme, slot, payloads) {
+  return measureSoloScreen(expectedTheme, payloads);
 }
 """
 
@@ -287,6 +369,9 @@ function measureSoloRack(expectedTheme) {
     titleUnclipped,
   };
 }
+function measureCapstoneRack(expectedTheme) {
+  return measureSoloRack(expectedTheme);
+}
 """
 
 
@@ -297,9 +382,8 @@ _SAMPLE_EVIDENCE = {
 }
 
 
-def _screen_payloads(solo: Solo) -> dict:
-    leg = solo.legs[0]
-    base_leg = {
+def _base_leg_dict(leg) -> dict:
+    return {
         "slot": leg.slot,
         "band_label": leg.band_label,
         "clue": leg.clue,
@@ -307,11 +391,16 @@ def _screen_payloads(solo: Solo) -> dict:
         "passed": False,
         "called": False,
     }
+
+
+def _screen_payloads(solo: Solo, leg_index: int = 0) -> dict:
+    leg = solo.legs[leg_index]
+    base_legs = [_base_leg_dict(item) for item in solo.legs]
     evidence = _SAMPLE_EVIDENCE.get(
         leg.instrument, f"{rack_label(leg.instrument)} · 2026-11-29 12:02:11 UTC"
     )
     heard_leg = {
-        **base_leg,
+        **base_legs[leg_index],
         "passed": True,
         "evidence": evidence,
         "legal_prompt": leg.legal_prompt,
@@ -320,60 +409,86 @@ def _screen_payloads(solo: Solo) -> dict:
     opt_ok = next((o for o in leg.why_options if "legal" in o.supports), leg.why_options[0])
     distractors = [o for o in leg.why_options if o.key != opt_ok.key]
     opt_miss = max(distractors or [opt_ok], key=lambda o: len(o.feedback))
-    return {
-        "idle": {
-            "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
-            "state": "idle", "window_s": 900, "started_at": None, "remaining_s": 0,
-            "reason": None, "error": None, "passed_before_date": "2026-11-28",
-            "legs": [base_leg],
-        },
-        "active": {
-            "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
-            "state": "active", "window_s": 900, "started_at": 1_764_330_000.0,
-            "remaining_s": 875, "reason": None, "error": None,
-            "passed_before_date": "2026-11-28", "legs": [base_leg],
-        },
-        "expired": {
-            "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
-            "state": "expired", "window_s": 900, "started_at": 1_764_330_000.0,
-            "remaining_s": 0, "reason": "clock_moved", "error": None,
-            "passed_before_date": None, "legs": [base_leg],
-        },
-        "reception_passed": {
-            "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
-            "state": "reception_passed", "window_s": 900, "started_at": 1_764_330_000.0,
-            "remaining_s": 0, "reason": None, "error": None,
-            "passed_before_date": None, "legs": [heard_leg],
-        },
-        "passed": {
-            "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
-            "state": "passed", "window_s": 900, "started_at": 1_764_330_000.0,
-            "remaining_s": 0, "reason": None, "error": None,
-            "passed_before_date": "2026-11-28",
-            "legs": [{
-                **heard_leg, "called": True,
+
+    reception_legs = [
+        (
+            heard_leg
+            if i == leg_index
+            else ({**item, "passed": True, "called": True} if i < leg_index else item)
+        )
+        for i, item in enumerate(base_legs)
+    ]
+    passed_legs = [
+        (
+            {
+                **heard_leg,
+                "called": True,
                 "call_result": {
                     "call": "legal", "why_key": opt_ok.key,
                     "call_correct": True, "why_correct": True, "legal_passed": True,
                     "feedback": opt_ok.feedback, "cite": opt_ok.cite,
                     "law_section": opt_ok.law_section, "item_revision": leg.item_revision,
                 },
-            }],
-        },
-        "call_missed": {
-            "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
-            "state": "call_missed", "window_s": 900, "started_at": 1_764_330_000.0,
-            "remaining_s": 0, "reason": None, "error": None,
-            "passed_before_date": None,
-            "legs": [{
-                **heard_leg, "called": True,
+            }
+            if i == leg_index
+            else {**item, "passed": True, "called": True}
+        )
+        for i, item in enumerate(base_legs)
+    ]
+    missed_legs = [
+        (
+            {
+                **heard_leg,
+                "called": True,
                 "call_result": {
                     "call": "legal", "why_key": opt_miss.key,
                     "call_correct": True, "why_correct": False, "legal_passed": False,
                     "feedback": opt_miss.feedback, "cite": opt_miss.cite,
                     "law_section": opt_miss.law_section, "item_revision": leg.item_revision,
                 },
-            }],
+            }
+            if i == leg_index
+            else {**item, "passed": True, "called": True}
+        )
+        for i, item in enumerate(base_legs)
+    ]
+    rem_active = max(0, solo.window_s - 25)
+    return {
+        "idle": {
+            "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
+            "state": "idle", "window_s": solo.window_s, "started_at": None, "remaining_s": 0,
+            "reason": None, "error": None, "passed_before_date": "2026-11-28",
+            "legs": base_legs,
+        },
+        "active": {
+            "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
+            "state": "active", "window_s": solo.window_s, "started_at": 1_764_330_000.0,
+            "remaining_s": rem_active, "reason": None, "error": None,
+            "passed_before_date": "2026-11-28", "legs": base_legs,
+        },
+        "expired": {
+            "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
+            "state": "expired", "window_s": solo.window_s, "started_at": 1_764_330_000.0,
+            "remaining_s": 0, "reason": "clock_moved", "error": None,
+            "passed_before_date": None, "legs": base_legs,
+        },
+        "reception_passed": {
+            "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
+            "state": "reception_passed", "window_s": solo.window_s,
+            "started_at": 1_764_330_000.0, "remaining_s": 0, "reason": None, "error": None,
+            "passed_before_date": None, "legs": reception_legs,
+        },
+        "passed": {
+            "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
+            "state": "passed", "window_s": solo.window_s, "started_at": 1_764_330_000.0,
+            "remaining_s": 0, "reason": None, "error": None,
+            "passed_before_date": "2026-11-28", "legs": passed_legs,
+        },
+        "call_missed": {
+            "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
+            "state": "call_missed", "window_s": solo.window_s, "started_at": 1_764_330_000.0,
+            "remaining_s": 0, "reason": None, "error": None,
+            "passed_before_date": None, "legs": missed_legs,
         },
     }
 
@@ -438,6 +553,27 @@ def _heights_ok(heights, lo=72, hi=80) -> bool:
     return bool(heights) and all(lo <= h <= hi for h in heights)
 
 
+def _screen_measures_ok(screen: dict, theme: str) -> bool:
+    return (
+        screen.get("theme") == theme
+        and screen.get("doc") == [800, 480]
+        and screen.get("back") is True
+        and screen.get("huntFits") is True
+        and _heights_ok(screen.get("huntKeyHeights"))
+        and screen.get("stepAFits") is True
+        and _heights_ok(screen.get("stepAHeights"))
+        and screen.get("stepBFits") is True
+        and screen.get("footSameRow") is True
+        and _heights_ok(screen.get("stepBChipHeights"), lo=72, hi=84)
+        and _heights_ok(screen.get("stepBFootHeights"))
+        and screen.get("resultFits") is True
+        and _heights_ok(screen.get("resultHeights"))
+        and screen.get("distinctResultParts") is True
+        and screen.get("promptGlow") is False
+        and screen.get("minFontPx", 0) >= 18
+    )
+
+
 def main(_console=None):
     browser = connect()
     failed = False
@@ -447,13 +583,20 @@ def main(_console=None):
                      {"width": 800, "height": 480, "deviceScaleFactor": 1, "mobile": False})
         with tempfile.TemporaryDirectory(prefix="sigint101-solo-render-") as tmp:
             server, thread, base, solos = _run_server(Path(tmp), lambda: 1_764_330_000.0)
-            payloads_by_id = {solo.id: json.dumps(_screen_payloads(solo)) for solo in solos}
+            unit_solos = [s for s in solos if s.unit_id is not None]
+            capstones = [s for s in solos if s.unit_id is None]
+            unit_payloads = {solo.id: json.dumps(_screen_payloads(solo, 0)) for solo in unit_solos}
+            capstone_payloads = {
+                (cap.id, leg.slot): json.dumps(_screen_payloads(cap, idx))
+                for cap in capstones
+                for idx, leg in enumerate(cap.legs)
+            }
             try:
-                load_page(browser, f"{base}/unit/{solos[0].unit_id}")
+                load_page(browser, f"{base}/")
                 for theme in THEMES:
                     browser.ev(f"localStorage.setItem('sigint101.theme', {json.dumps(theme)})")
 
-                    for solo in solos:
+                    for solo in unit_solos:
                         unit_tag = f"u{solo.unit_id}"
                         load_page(browser, f"{base}/unit/{solo.unit_id}")
                         tile = (
@@ -472,27 +615,43 @@ def main(_console=None):
                         load_page(browser, f"{base}/unit/{solo.unit_id}/solo")
                         screen = browser.ev(
                             f"{SCREEN_MEASURE}\nmeasureSoloScreen("
-                            f"{json.dumps(theme)}, {payloads_by_id[solo.id]})"
+                            f"{json.dumps(theme)}, {unit_payloads[solo.id]})"
                         ) or {}
-                        screen_ok = (
-                            screen.get("theme") == theme
-                            and screen.get("doc") == [800, 480]
-                            and screen.get("back") is True
-                            and screen.get("huntFits") is True
-                            and _heights_ok(screen.get("huntKeyHeights"))
-                            and screen.get("stepAFits") is True
-                            and _heights_ok(screen.get("stepAHeights"))
-                            and screen.get("stepBFits") is True
-                            and screen.get("footSameRow") is True
-                            and _heights_ok(screen.get("stepBChipHeights"), lo=72, hi=84)
-                            and _heights_ok(screen.get("stepBFootHeights"))
-                            and screen.get("resultFits") is True
-                            and _heights_ok(screen.get("resultHeights"))
-                            and screen.get("distinctResultParts") is True
-                            and screen.get("promptGlow") is False
-                            and screen.get("minFontPx", 0) >= 18
+                        failed |= verdict(
+                            _screen_measures_ok(screen, theme),
+                            f"solo screen {unit_tag} {theme}",
+                            screen,
                         )
-                        failed |= verdict(screen_ok, f"solo screen {unit_tag} {theme}", screen)
+
+                    for cap in capstones:
+                        load_page(browser, f"{base}/")
+                        home = (
+                            browser.ev(f"{HOME_MEASURE}\nmeasureSoloHome({json.dumps(theme)})")
+                            or {}
+                        )
+                        home_ok = (
+                            home.get("theme") == theme
+                            and home.get("doc") == [800, 480]
+                            and home.get("overflowY") in ("auto", "scroll")
+                            and home.get("tilesWithClippedMeta") == 0
+                            and home.get("distinctMarks") is True
+                            and home.get("capstoneHref") == "/capstone"
+                            and home.get("tracksInView") is True
+                        )
+                        failed |= verdict(home_ok, f"solo home capstone {theme}", home)
+
+                        load_page(browser, f"{base}/capstone")
+                        for leg in cap.legs:
+                            cap_screen = browser.ev(
+                                f"{SCREEN_MEASURE}\nmeasureCapstoneScreen("
+                                f"{json.dumps(theme)}, {leg.slot}, "
+                                f"{capstone_payloads[(cap.id, leg.slot)]})"
+                            ) or {}
+                            failed |= verdict(
+                                _screen_measures_ok(cap_screen, theme),
+                                f"solo capstone leg{leg.slot} {theme}",
+                                cap_screen,
+                            )
 
                     load_page(browser, f"{base}/operate/ism?back=/unit/4/solo")
                     rack = browser.ev(
@@ -508,6 +667,21 @@ def main(_console=None):
                         and rack.get("titleUnclipped") is True
                     )
                     failed |= verdict(rack_ok, f"solo rack {theme}", rack)
+
+                    load_page(browser, f"{base}/operate/ism?back=/capstone")
+                    cap_rack = browser.ev(
+                        f"{RACK_MEASURE}\nmeasureCapstoneRack({json.dumps(theme)})"
+                    ) or {}
+                    cap_rack_ok = (
+                        cap_rack.get("theme") == theme
+                        and cap_rack.get("doc") == [800, 480]
+                        and cap_rack.get("back") is True
+                        and cap_rack.get("backHref") == "/capstone"
+                        and cap_rack.get("backLabel") == "Capstone"
+                        and cap_rack.get("rdsPickHref") == "/operate/rds?back=/capstone"
+                        and cap_rack.get("titleUnclipped") is True
+                    )
+                    failed |= verdict(cap_rack_ok, f"solo capstone rack {theme}", cap_rack)
             finally:
                 _stop_server(server, thread)
         return int(failed)

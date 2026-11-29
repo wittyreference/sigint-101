@@ -2813,6 +2813,14 @@ SOLO_SCREEN_FITS = {
     "promptGlow": False,
     "minFontPx": 18,
 }
+SOLO_HOME_FITS = {
+    "doc": [800, 480],
+    "overflowY": "auto",
+    "tilesWithClippedMeta": 0,
+    "distinctMarks": True,
+    "capstoneHref": "/capstone",
+    "tracksInView": True,
+}
 SOLO_RACK_FITS = {
     "doc": [800, 480],
     "back": True,
@@ -2821,21 +2829,46 @@ SOLO_RACK_FITS = {
     "rdsPickHref": "/operate/rds?back=/unit/4/solo",
     "titleUnclipped": True,
 }
+CAPSTONE_RACK_FITS = {
+    "doc": [800, 480],
+    "back": True,
+    "backHref": "/capstone",
+    "backLabel": "Capstone",
+    "rdsPickHref": "/operate/rds?back=/capstone",
+    "titleUnclipped": True,
+}
 
 
-def _solo_pages(*, tile_defect=None, screen_defect=None, rack_defect=None):
+def _solo_pages(
+    *,
+    tile_defect=None,
+    screen_defect=None,
+    home_defect=None,
+    capstone_defect=None,
+    rack_defect=None,
+    capstone_rack_defect=None,
+):
     pages = {}
     for theme in THEMES:
         tile = {**SOLO_TILE_FITS, "theme": theme}
         screen = {**SOLO_SCREEN_FITS, "theme": theme}
+        home = {**SOLO_HOME_FITS, "theme": theme}
+        capstone = {**SOLO_SCREEN_FITS, "theme": theme}
         rack = {**SOLO_RACK_FITS, "theme": theme}
+        cap_rack = {**CAPSTONE_RACK_FITS, "theme": theme}
         if theme == "red-night":
             tile.update(tile_defect or {})
             screen.update(screen_defect or {})
+            home.update(home_defect or {})
+            capstone.update(capstone_defect or {})
             rack.update(rack_defect or {})
+            cap_rack.update(capstone_rack_defect or {})
         pages[f"measureSoloTile({json.dumps(theme)})"] = tile
         pages[f"measureSoloScreen({json.dumps(theme)},"] = screen
+        pages[f"measureSoloHome({json.dumps(theme)})"] = home
+        pages[f"measureCapstoneScreen({json.dumps(theme)},"] = capstone
         pages[f"measureSoloRack({json.dumps(theme)})"] = rack
+        pages[f"measureCapstoneRack({json.dumps(theme)})"] = cap_rack
     return pages
 
 
@@ -2850,21 +2883,36 @@ def test_solo_render_checks_tile_views_and_rack_in_all_three_themes(devtools):
         "VERDICT: PASS - solo screen u5 dark",
         "VERDICT: PASS - solo tile u9 dark",
         "VERDICT: PASS - solo screen u9 dark",
+        "VERDICT: PASS - solo home capstone dark",
+        "VERDICT: PASS - solo capstone leg0 dark",
+        "VERDICT: PASS - solo capstone leg1 dark",
+        "VERDICT: PASS - solo capstone leg2 dark",
         "VERDICT: PASS - solo rack dark",
+        "VERDICT: PASS - solo capstone rack dark",
         "VERDICT: PASS - solo tile u4 sunlight",
         "VERDICT: PASS - solo screen u4 sunlight",
         "VERDICT: PASS - solo tile u5 sunlight",
         "VERDICT: PASS - solo screen u5 sunlight",
         "VERDICT: PASS - solo tile u9 sunlight",
         "VERDICT: PASS - solo screen u9 sunlight",
+        "VERDICT: PASS - solo home capstone sunlight",
+        "VERDICT: PASS - solo capstone leg0 sunlight",
+        "VERDICT: PASS - solo capstone leg1 sunlight",
+        "VERDICT: PASS - solo capstone leg2 sunlight",
         "VERDICT: PASS - solo rack sunlight",
+        "VERDICT: PASS - solo capstone rack sunlight",
         "VERDICT: PASS - solo tile u4 red-night",
         "VERDICT: PASS - solo screen u4 red-night",
         "VERDICT: PASS - solo tile u5 red-night",
         "VERDICT: PASS - solo screen u5 red-night",
         "VERDICT: PASS - solo tile u9 red-night",
         "VERDICT: PASS - solo screen u9 red-night",
+        "VERDICT: PASS - solo home capstone red-night",
+        "VERDICT: PASS - solo capstone leg0 red-night",
+        "VERDICT: PASS - solo capstone leg1 red-night",
+        "VERDICT: PASS - solo capstone leg2 red-night",
         "VERDICT: PASS - solo rack red-night",
+        "VERDICT: PASS - solo capstone rack red-night",
     ]
 
 
@@ -2878,8 +2926,16 @@ def test_solo_render_checks_tile_views_and_rack_in_all_three_themes(devtools):
     ("screen", {"promptGlow": True}),
     ("screen", {"minFontPx": 17}),
     ("screen", {"distinctResultParts": False}),
+    ("home", {"tilesWithClippedMeta": 1}),
+    ("home", {"tracksInView": False}),
+    ("home", {"capstoneHref": "/wrong"}),
+    ("capstone", {"huntFits": False}),
+    ("capstone", {"stepBFits": False}),
+    ("capstone", {"promptGlow": True}),
     ("rack", {"backHref": "/"}),
     ("rack", {"rdsPickHref": "/operate/rds"}),
+    ("capstone_rack", {"backHref": "/"}),
+    ("capstone_rack", {"rdsPickHref": "/operate/rds"}),
 ])
 def test_solo_render_fails_on_overflow_stepb_foot_glow_or_lost_back(devtools, kind, defect):
     kwargs = {f"{kind}_defect": defect}
@@ -2889,7 +2945,10 @@ def test_solo_render_fails_on_overflow_stepb_foot_glow_or_lost_back(devtools, ki
     expected = {
         "tile": "VERDICT: FAIL - solo tile u4 red-night",
         "screen": "VERDICT: FAIL - solo screen u4 red-night",
+        "home": "VERDICT: FAIL - solo home capstone red-night",
+        "capstone": "VERDICT: FAIL - solo capstone leg0 red-night",
         "rack": "VERDICT: FAIL - solo rack red-night",
+        "capstone_rack": "VERDICT: FAIL - solo capstone rack red-night",
     }[kind]
     assert expected in _verdicts(proc)
 
@@ -2982,6 +3041,24 @@ def test_solo_render_fixture_includes_shipped_u9_solo_with_test_only_audit():
     assert shipped in solos
     assert solo_is_audited(shipped, audits) is True
     assert solo_is_audited(shipped, SOLO_AUDITS) is False
+
+
+def test_solo_render_fixture_includes_shipped_capstone_with_test_only_audit():
+    from sigint101.solos import SOLO_AUDITS, SOLOS, solo_is_audited
+
+    sys.path.insert(0, str(render_tool("solo").parent))
+    try:
+        import render_solo  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(render_tool("solo").parent))
+
+    solos, audits = render_solo._render_solo_fixture()
+    shipped = next((s for s in SOLOS if s.id == "capstone-4-9"), None)
+    assert shipped is not None
+    assert shipped in solos
+    assert solo_is_audited(shipped, audits) is True
+    assert solo_is_audited(shipped, SOLO_AUDITS) is False
+    assert all(record not in SOLO_AUDITS.values() for record in audits.values())
 
 
 def test_capture_check_is_discovered_and_covers_the_capture_screen():

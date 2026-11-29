@@ -12,7 +12,7 @@
 {% set first_leg = solo.legs[0] %}
 <section class="solo-screen" data-solo-screen data-solo-id="{{ solo.id }}" data-solo-back="{{ back_self }}">
   {# --- View 1: Hunt (idle / active / expired) --- #}
-  <div class="solo-view solo-view--hunt" data-solo-view="hunt"{% if init_view != 'hunt' %} hidden{% endif %}>
+  <div class="solo-view solo-view--hunt{% if solo.legs|length > 1 %} solo-view--multi{% endif %}" data-solo-view="hunt"{% if init_view != 'hunt' %} hidden{% endif %}>
     <div class="solo-hunt__brief" data-solo-brief>
       {% if solo.legs|length == 1 %}
       <p class="solo-hunt__band" data-solo-band>{{ first_leg.band_label }}</p>
@@ -24,11 +24,8 @@
       <div class="solo-legs" data-solo-legs>
         {% for leg in solo.legs %}
         <div class="solo-leg" data-solo-leg="{{ leg.slot }}">
-          <div class="solo-leg__head">
-            <span class="solo-leg__band">{{ leg.band_label }}</span>
-            <span class="solo-leg__tag" data-solo-leg-tag="{{ leg.slot }}">{{ 'HEARD' if leg.passed else 'HUNT' }}</span>
-          </div>
-          <p class="solo-leg__clue">{{ leg.clue }}</p>
+          <p class="solo-leg__clue"><span class="solo-leg__band">{{ leg.band_label }}</span> &middot; {{ leg.clue }}</p>
+          <span class="solo-leg__tag" data-solo-leg-tag="{{ leg.slot }}">{{ 'CALLED' if leg.called else ('HEARD' if leg.passed else 'HUNT') }}</span>
         </div>
         {% endfor %}
       </div>
