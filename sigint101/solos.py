@@ -225,6 +225,118 @@ SOLOS: tuple[Solo, ...] = (
             ),
         ),
     ),
+    Solo(
+        id="u5-solo",
+        unit_id=5,
+        title="VHF air-band message solo",
+        window_s=900,
+        legs=(
+            SoloBandLeg(
+                slot=0,
+                unit_id=5,
+                band_label="117.975\u2013137 MHz",
+                clue=(
+                    "Short VHF bursts carrying aircraft tail numbers, flight IDs, "
+                    "and operational text."
+                ),
+                instrument="acars",
+                band_hz=((117_975_000, 137_000_000),),
+                hardware_note=(
+                    "Stock kit and extended whip cover VHF air-band; near a window "
+                    "or outdoors helps."
+                ),
+                legal_prompt=(
+                    "Aircraft send unencrypted digital text messages over the aeronautical VHF "
+                    "data link. You decode them passively and divulge or use nothing. Lawful "
+                    "under US federal law?"
+                ),
+                legal_answers=("legal",),
+                ambiguous=True,
+                why_options=(
+                    SoloWhyOption(
+                        key="aeronautical-system",
+                        label=(
+                            "18 USC 2511(2)(g)(ii)(IV) excepts intercepting radio communications "
+                            "sent by any marine or aeronautical communications system."
+                        ),
+                        supports=("legal",),
+                        feedback=(
+                            "18 USC 2511(2)(g)(ii)(IV) excepts intercepting radio communications "
+                            "from an aeronautical communications system. Not sure also passes: "
+                            "Joffe read 'radio communication' in 2510(16) as a predominantly "
+                            "auditory broadcast, and no court has decided ACARS text."
+                        ),
+                        cite="18 USC 2511(2)(g)(ii)(IV)",
+                        source_url=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2511.htm"
+                        ),
+                        read_date="2026-11-29",
+                        law_section="service-aviation-marine",
+                    ),
+                    SoloWhyOption(
+                        key="radio-category-open",
+                        label=(
+                            "Joffe read 18 USC 2510(16) 'radio communication' as predominantly "
+                            "auditory; whether digital aircraft text fits is unsettled."
+                        ),
+                        supports=("not_sure",),
+                        feedback=(
+                            "Joffe read 'radio communication' in 18 USC 2510(16) as a "
+                            "predominantly auditory broadcast; no court has decided ACARS text. "
+                            "Legal also passes: under a broader radio reading, 18 USC "
+                            "2511(2)(g)(ii)(IV) excepts intercepting aeronautical communications "
+                            "systems."
+                        ),
+                        cite="Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013); 18 USC 2510(16)",
+                        source_url=(
+                            "https://cdn.ca9.uscourts.gov/datastore/opinions/2013/12/27/"
+                            "11-17483%20web%20corrected.pdf"
+                        ),
+                        extra_source_urls=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2510.htm",
+                        ),
+                        read_date="2026-11-29",
+                        law_section="service-aviation-marine",
+                    ),
+                    SoloWhyOption(
+                        key="divulge-605",
+                        label=(
+                            "47 USC 605(a) bars divulging or publishing unauthorized radio "
+                            "interceptions, or using them for your own benefit."
+                        ),
+                        supports=(),
+                        feedback=(
+                            "47 USC 605(a) is real law: for non-distress aviation traffic, it bars "
+                            "divulging or publishing unauthorized interceptions, or using them for "
+                            "his own benefit or for the benefit of another not entitled thereto "
+                            "\u2014 not passive decoding alone."
+                        ),
+                        cite="47 USC 605(a)",
+                        source_url=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title47/html/"
+                            "USCODE-2023-title47-chap5-subchapVI-sec605.htm"
+                        ),
+                        read_date="2026-11-29",
+                        law_section="divulge-605",
+                    ),
+                ),
+                sources=(
+                    "18 USC 2511(2)(g)(ii)(IV)",
+                    "18 USC 2510(16)",
+                    "Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013)",
+                    "47 USC 605(a)",
+                    "47 CFR 87.261",
+                    "47 CFR 87.263",
+                    "47 CFR 87.287",
+                    "47 CFR 2.106",
+                ),
+                audit_id="audit-u5-0",
+                item_revision="rev-u5-2",
+            ),
+        ),
+    ),
 )
 SOLO_AUDITS: dict[str, SoloAuditRecord] = {
     "audit-u4-0": SoloAuditRecord(

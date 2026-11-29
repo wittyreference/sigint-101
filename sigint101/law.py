@@ -153,4 +153,31 @@ LAW_SECTIONS: tuple[LawSection, ...] = (
         ),
         url="https://www.ecfr.gov/current/title-47/section-15.9",
     ),
+    LawSection(
+        id="service-aviation-marine",
+        title="Marine and aeronautical radio systems",
+        cite=(
+            "18 USC 2511(2)(g)(ii)(IV), 2510(16); Joffe v. Google, Inc., 746 F.3d 920 "
+            "(9th Cir. 2013); 47 USC 605(a); 47 CFR 87.18, 80.13"
+        ),
+        summary=(
+            "Under 18 USC 2511(2)(g)(ii)(IV), it is not unlawful under chapter 119 or chapter 121 "
+            "of Title 18 to intercept any radio communication transmitted by any marine or "
+            "aeronautical communications system. Whether non-auditory aeronautical digital text "
+            "qualifies as a Title 18 'radio communication' is unsettled: in Joffe v. Google, Inc., "
+            "746 F.3d 920 (9th Cir. 2013), the Ninth Circuit's amended opinion read that phrase "
+            "in 18 USC 2510(16) as a predominantly auditory broadcast when excluding Wi-Fi "
+            "payloads, and no court has decided ACARS. Separately, 47 USC 605(a) still bars "
+            "divulging or publishing unauthorized radio interceptions, or using them for one's "
+            "own benefit or the benefit of another not entitled thereto; its marine and aviation "
+            "carve-out covers distress communications, not routine traffic. FCC Parts 87 and 80 "
+            "(47 CFR 87.18, 80.13) govern FCC station licensing for aviation and maritime "
+            "stations (individually, by fleet, or by rule for qualifying domestic aircraft and "
+            "ships), not passive reception."
+        ),
+        url=(
+            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+            "USCODE-2023-title18-partI-chap119-sec2511.htm"
+        ),
+    ),
 )

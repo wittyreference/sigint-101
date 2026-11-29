@@ -1,5 +1,5 @@
 # ABOUTME: Check Tier C solo unit tiles, Hunt/Step A/Step B/Result views, and rack Back at 800x480.
-# ABOUTME: Runs an isolated no-radio scratch console seeded with u4-solo and a render-only audit.
+# ABOUTME: Runs an isolated no-radio scratch console seeded with shipped solos and local audits.
 
 import json
 import socket
@@ -19,12 +19,13 @@ if str(REPO) not in sys.path:
 from render_scroll import connect, fence, leave_page  # noqa: E402
 
 from sigint101.app import PACK_DIR, create_app  # noqa: E402
+from sigint101.challenges import rack_label  # noqa: E402
 from sigint101.hardware import RadioProbe  # noqa: E402
 from sigint101.solos import SOLOS, Solo, SoloAuditRecord  # noqa: E402
 
 RENDER_CHECK = {
     "name": "solo",
-    "pages": ("/unit/4", "/operate/ism?back=/unit/4/solo"),
+    "pages": ("/unit/4", "/unit/5", "/operate/ism?back=/unit/4/solo"),
     "scratch": True,
     "order": 130,
 }
@@ -33,10 +34,11 @@ THEMES = ("dark", "sunlight", "red-night")
 
 
 def _render_solo_fixture():
-    """Return the shipped Unit 4 solo wrapped with a render-only audit record (never shipped)."""
-    solo = next((item for item in SOLOS if item.id == "u4-solo"), None)
-    if solo is None:
-        raise RuntimeError("SOLOS does not define 'u4-solo'")
+    """Return every shipped solo wrapped with render-only audit records (never shipped)."""
+    by_id = {item.id: item for item in SOLOS}
+    for required in ("u4-solo", "u5-solo"):
+        if required not in by_id:
+            raise RuntimeError(f"SOLOS does not define {required!r}")
     audits = {
         leg.audit_id: SoloAuditRecord(
             audit_id=leg.audit_id,
@@ -48,9 +50,10 @@ def _render_solo_fixture():
             date="2026-11-29",
             item_revision=leg.item_revision,
         )
+        for solo in SOLOS
         for leg in solo.legs
     }
-    return (solo,), audits
+    return SOLOS, audits
 
 
 TILE_MEASURE = r"""
@@ -182,7 +185,8 @@ function measureSoloScreen(expectedTheme, payloads) {
   const stepAGlow = hasGlow(promptEl);
 
   // 3. Step B (longest 3 why chips + Change call beside Submit call in one 74 px foot row)
-  apply(payloads.reception_passed, { step: 'b', call: 'legal', whyKey: 'readily-accessible' });
+  const stepBWhyKey = payloads.passed.legs[0].call_result.why_key;
+  apply(payloads.reception_passed, { step: 'b', call: 'legal', whyKey: stepBWhyKey });
   trackDoc();
   const viewB = screen.querySelector('[data-solo-view="call-b"]');
   const pickedEl = screen.querySelector('[data-solo-picked-call]');
@@ -286,6 +290,12 @@ function measureSoloRack(expectedTheme) {
 """
 
 
+_SAMPLE_EVIDENCE = {
+    "ism": "ISM · rtl_433 · 433.92 MHz · 2026-11-28 12:02:11 UTC",
+    "acars": "ACARS · acarsdec · 131.55 MHz · 2026-11-29 12:02:11 UTC",
+}
+
+
 def _screen_payloads(solo: Solo) -> dict:
     leg = solo.legs[0]
     base_leg = {
@@ -296,10 +306,13 @@ def _screen_payloads(solo: Solo) -> dict:
         "passed": False,
         "called": False,
     }
+    evidence = _SAMPLE_EVIDENCE.get(
+        leg.instrument, f"{rack_label(leg.instrument)} · 2026-11-29 12:02:11 UTC"
+    )
     heard_leg = {
         **base_leg,
         "passed": True,
-        "evidence": "ISM · rtl_433 · 433.92 MHz · 2026-11-28 12:02:11 UTC",
+        "evidence": evidence,
         "legal_prompt": leg.legal_prompt,
         "why_options": [{"key": o.key, "label": o.label} for o in leg.why_options],
     }
@@ -389,7 +402,7 @@ def _run_server(data_dir: Path, clock_fn):
     for _ in range(40):
         try:
             with urlopen(f"{base}/", timeout=1):
-                return server, thread, base, solos[0]
+                return server, thread, base, solos
         except OSError:
             time.sleep(0.1)
     raise RuntimeError("scratch solo console did not start")
@@ -432,47 +445,53 @@ def main(_console=None):
         browser.call("Emulation.setDeviceMetricsOverride",
                      {"width": 800, "height": 480, "deviceScaleFactor": 1, "mobile": False})
         with tempfile.TemporaryDirectory(prefix="sigint101-solo-render-") as tmp:
-            server, thread, base, solo = _run_server(Path(tmp), lambda: 1_764_330_000.0)
-            payloads_json = json.dumps(_screen_payloads(solo))
+            server, thread, base, solos = _run_server(Path(tmp), lambda: 1_764_330_000.0)
+            payloads_by_id = {solo.id: json.dumps(_screen_payloads(solo)) for solo in solos}
             try:
-                load_page(browser, f"{base}/unit/4")
+                load_page(browser, f"{base}/unit/{solos[0].unit_id}")
                 for theme in THEMES:
                     browser.ev(f"localStorage.setItem('sigint101.theme', {json.dumps(theme)})")
 
-                    load_page(browser, f"{base}/unit/4")
-                    tile = browser.ev(f"{TILE_MEASURE}\nmeasureSoloTile({json.dumps(theme)})") or {}
-                    tile_ok = (
-                        tile.get("theme") == theme
-                        and tile.get("doc") == [800, 480]
-                        and tile.get("overflowY") in ("auto", "scroll")
-                        and tile.get("tilesWithClippedMeta") == 0
-                        and tile.get("distinctMarks") is True
-                    )
-                    failed |= verdict(tile_ok, f"solo tile u4 {theme}", tile)
+                    for solo in solos:
+                        unit_tag = f"u{solo.unit_id}"
+                        load_page(browser, f"{base}/unit/{solo.unit_id}")
+                        tile = (
+                            browser.ev(f"{TILE_MEASURE}\nmeasureSoloTile({json.dumps(theme)})")
+                            or {}
+                        )
+                        tile_ok = (
+                            tile.get("theme") == theme
+                            and tile.get("doc") == [800, 480]
+                            and tile.get("overflowY") in ("auto", "scroll")
+                            and tile.get("tilesWithClippedMeta") == 0
+                            and tile.get("distinctMarks") is True
+                        )
+                        failed |= verdict(tile_ok, f"solo tile {unit_tag} {theme}", tile)
 
-                    load_page(browser, f"{base}/unit/4/solo")
-                    screen = browser.ev(
-                        f"{SCREEN_MEASURE}\nmeasureSoloScreen({json.dumps(theme)}, {payloads_json})"
-                    ) or {}
-                    screen_ok = (
-                        screen.get("theme") == theme
-                        and screen.get("doc") == [800, 480]
-                        and screen.get("back") is True
-                        and screen.get("huntFits") is True
-                        and _heights_ok(screen.get("huntKeyHeights"))
-                        and screen.get("stepAFits") is True
-                        and _heights_ok(screen.get("stepAHeights"))
-                        and screen.get("stepBFits") is True
-                        and screen.get("footSameRow") is True
-                        and _heights_ok(screen.get("stepBChipHeights"), lo=72, hi=84)
-                        and _heights_ok(screen.get("stepBFootHeights"))
-                        and screen.get("resultFits") is True
-                        and _heights_ok(screen.get("resultHeights"))
-                        and screen.get("distinctResultParts") is True
-                        and screen.get("promptGlow") is False
-                        and screen.get("minFontPx", 0) >= 18
-                    )
-                    failed |= verdict(screen_ok, f"solo screen u4 {theme}", screen)
+                        load_page(browser, f"{base}/unit/{solo.unit_id}/solo")
+                        screen = browser.ev(
+                            f"{SCREEN_MEASURE}\nmeasureSoloScreen("
+                            f"{json.dumps(theme)}, {payloads_by_id[solo.id]})"
+                        ) or {}
+                        screen_ok = (
+                            screen.get("theme") == theme
+                            and screen.get("doc") == [800, 480]
+                            and screen.get("back") is True
+                            and screen.get("huntFits") is True
+                            and _heights_ok(screen.get("huntKeyHeights"))
+                            and screen.get("stepAFits") is True
+                            and _heights_ok(screen.get("stepAHeights"))
+                            and screen.get("stepBFits") is True
+                            and screen.get("footSameRow") is True
+                            and _heights_ok(screen.get("stepBChipHeights"), lo=72, hi=84)
+                            and _heights_ok(screen.get("stepBFootHeights"))
+                            and screen.get("resultFits") is True
+                            and _heights_ok(screen.get("resultHeights"))
+                            and screen.get("distinctResultParts") is True
+                            and screen.get("promptGlow") is False
+                            and screen.get("minFontPx", 0) >= 18
+                        )
+                        failed |= verdict(screen_ok, f"solo screen {unit_tag} {theme}", screen)
 
                     load_page(browser, f"{base}/operate/ism?back=/unit/4/solo")
                     rack = browser.ev(
