@@ -1203,15 +1203,6 @@ def _init_course_bare_repo(tmp_path: Path) -> Path:
     _git(work, "commit", "-m", "old installer without fd7 handoff")
     _git(work, "push", "origin", "old-branch")
 
-    # ff-old: starts at Slice A's installer (base), fast-forwards to 1226620's old installer.
-    _git(work, "checkout", "-b", "ff-old", "main")
-    _git(work, "push", "origin", "ff-old:refs/heads/ff-old-base")
-    (work / "deploy" / "install.sh").write_bytes(old_install_bytes)
-    (work / "deploy" / "install.sh").chmod(0o755)
-    _git(work, "add", "deploy/install.sh")
-    _git(work, "commit", "-m", "fast-forward drops fd7 handoff")
-    _git(work, "push", "origin", "ff-old")
-
     # no-installer: checkout branch with deploy/install.sh deleted.
     _git(work, "checkout", "-b", "no-installer", "main")
     _git(work, "rm", "deploy/install.sh")
@@ -1283,90 +1274,58 @@ def _wire_early_mutation_markers(box: ProvisionBox) -> dict[str, Path]:
     return markers
 
 
-def test_provision_checks_selected_revision_installer_before_any_mutation(tmp_path):
-    """Blocker 2 (round 3): verify the installer that will actually run before mutating."""
+def test_provision_final_check_refuses_old_branch_and_bare_kit_reaches_apt(tmp_path):
+    """Blocker 2 (round 4): descoped staging fetch; fresh --branch refuses at final check, bare
+    kit without git reaches apt, and an existing checkout with missing installer refuses early."""
     bare = _init_course_bare_repo(_subdir(tmp_path, "origin"))
     real_git = shutil.which("git")
     assert real_git is not None
 
-    # (A) Fresh --branch run whose branch has 1226620's old installer: refuse before any mutation.
+    # (A) Fresh --branch run onto a pre-Slice-A revision: no pre-mutation staging fetch; refuses
+    # cleanly at step_kiosk's final check within bound, with no deadlock and no staging dir left.
     fresh_box = ProvisionBox(_subdir(tmp_path, "fresh-old-branch"))
     shutil.rmtree(fresh_box.home / "sigint-101")
     _install_real_git_redirect(fresh_box, bare)
     fresh_markers = _wire_early_mutation_markers(fresh_box)
+    stage_tmp = _subdir(tmp_path, "stage-tmp-fresh")
 
+    started = time.monotonic()
     res_fresh = subprocess.run(
         [BASH, str(PROVISION), "--branch", "old-branch"],
-        env={**fresh_box.env, "SIGINT101_TESTING": "1", "SIGINT101_TEST_INSTALL_WAIT_S": "2"},
+        env={
+            **fresh_box.env,
+            "TMPDIR": str(stage_tmp),
+            "SIGINT101_TESTING": "1",
+            "SIGINT101_TEST_INSTALL_WAIT_S": "2",
+        },
         capture_output=True,
         text=True,
         timeout=20,
     )
+    elapsed = time.monotonic() - started
     assert res_fresh.returncode == 1, (res_fresh.stdout, res_fresh.stderr)
+    assert elapsed < 10.0, f"fresh --branch refusal took too long ({elapsed:.2f}s)"
+    assert "still holds" not in res_fresh.stderr, "provision deadlocked on its own held fd 7"
     assert "update the checkout" in res_fresh.stderr.lower(), res_fresh.stderr
     assert "handoff" in res_fresh.stderr.lower(), res_fresh.stderr
-    for name, marker in fresh_markers.items():
-        assert not marker.exists(), f"fresh --branch ran {name} before refusing old installer"
-    assert not (fresh_box.home / "sigint-101").exists(), "fresh --branch cloned bad branch"
+    # No pre-mutation staging fetch ran, and no staging directory was left behind.
+    assert list(stage_tmp.iterdir()) == [], (
+        f"staging directory left behind: {list(stage_tmp.iterdir())}"
+    )
+    assert "fetch --depth 1" not in fresh_box.calls(), "pre-mutation staging fetch still ran"
+    # Documented residual: earlier steps (including clone) ran before step_kiosk refused cleanly.
+    assert (fresh_box.home / "sigint-101" / ".git").is_dir(), (
+        "fresh --branch did not reach step_course before step_kiosk's final check"
+    )
+    assert fresh_markers["apt"].exists(), "fresh --branch stopped before apt instead of final check"
+    assert not (fresh_box.home / ".config" / "systemd" / "user" / "sigint101.service").exists()
+    # Admission lock must be released cleanly after the final-check refusal.
+    fresh_lock = fresh_box.home / ".cache" / "sigint101" / "install.lock"
+    with open(fresh_lock, "a+", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fh, fcntl.LOCK_UN)
 
-    # (B) Fast-forward from a good local installer to an old remote revision: refuse before writes.
-    ff_box = ProvisionBox(_subdir(tmp_path, "ff-to-old"))
-    shutil.rmtree(ff_box.home / "sigint-101")
-    subprocess.run(
-        [real_git, "clone", "--branch", "ff-old-base", str(bare), str(ff_box.home / "sigint-101")],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
-    subprocess.run(
-        [real_git, "-C", str(ff_box.home / "sigint-101"), "checkout", "-B", "ff-old"],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
-    subprocess.run(
-        [
-            real_git,
-            "-C",
-            str(ff_box.home / "sigint-101"),
-            "remote",
-            "set-url",
-            "origin",
-            "https://github.com/wittyreference/sigint-101",
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
-    head_before = subprocess.check_output(
-        [real_git, "-C", str(ff_box.home / "sigint-101"), "rev-parse", "HEAD"],
-        text=True,
-    ).strip()
-    _install_real_git_redirect(ff_box, bare)
-    ff_markers = _wire_early_mutation_markers(ff_box)
-
-    res_ff = subprocess.run(
-        [BASH, str(PROVISION), "--branch", "ff-old"],
-        env={**ff_box.env, "SIGINT101_TESTING": "1", "SIGINT101_TEST_INSTALL_WAIT_S": "2"},
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
-    assert res_ff.returncode == 1, (res_ff.stdout, res_ff.stderr)
-    assert "update the checkout" in res_ff.stderr.lower(), res_ff.stderr
-    assert "handoff" in res_ff.stderr.lower(), res_ff.stderr
-    for name, marker in ff_markers.items():
-        assert not marker.exists(), f"fast-forward ran {name} before refusing old remote installer"
-    head_after = subprocess.check_output(
-        [real_git, "-C", str(ff_box.home / "sigint-101"), "rev-parse", "HEAD"],
-        text=True,
-    ).strip()
-    assert head_after == head_before, "provision fast-forwarded checkout to old installer"
-
-    # (C) Existing checkout with NO deploy/install.sh: refuse before any mutation.
+    # (B) Existing checkout with NO deploy/install.sh still refuses early before any mutation.
     miss_box = ProvisionBox(_subdir(tmp_path, "missing-installer"))
     shutil.rmtree(miss_box.home / "sigint-101")
     subprocess.run(
@@ -1412,6 +1371,60 @@ def test_provision_checks_selected_revision_installer_before_any_mutation(tmp_pa
     assert "update the checkout" in res_miss.stderr.lower(), res_miss.stderr
     for name, marker in miss_markers.items():
         assert not marker.exists(), f"missing-installer checkout ran {name} before refusing"
+
+
+def test_bare_kit_without_git_reaches_apt_step(tmp_path):
+    """Blocker 2 (round 4): a bare kit without git installed reaches step_apt to install git."""
+    bare = _init_course_bare_repo(_subdir(tmp_path, "origin"))
+    real_git = shutil.which("git")
+    assert real_git is not None
+
+    bare_box = ProvisionBox(_subdir(tmp_path, "bare-no-git"))
+    shutil.rmtree(bare_box.home / "sigint-101")
+    (bare_box.bin / "git").unlink()
+    apt_marker = bare_box.home / ".marker-apt-bare"
+    _prov_stub(bare_box.bin / "dpkg-query", "exit 1")
+    # Once apt-get runs, record the marker and install the local-repo git shim (mirroring apt
+    # installing git on a bare kit) so step_course can clone main.
+    _prov_stub(
+        bare_box.bin / "sudo",
+        f'echo "sudo $*" >> "{bare_box.log}"\n'
+        'case "$*" in\n'
+        '  *apt-get*install*)\n'
+        f'    echo apt > "{apt_marker}"\n'
+        f'    cat > "{bare_box.bin}/git" <<\'GITWRAP\'\n'
+        f'#!{BASH}\n'
+        f'echo "git $*" >> "{bare_box.log}"\n'
+        'args=()\n'
+        'for a in "$@"; do\n'
+        '  if [ "$a" = "https://github.com/wittyreference/sigint-101" ]; then\n'
+        f'    args+=("{bare}")\n'
+        '  else\n'
+        '    args+=("$a")\n'
+        '  fi\n'
+        'done\n'
+        f'exec "{real_git}" "${{args[@]}}"\n'
+        'GITWRAP\n'
+        f'    chmod +x "{bare_box.bin}/git"\n'
+        '    ;;\n'
+        'esac\n'
+        'if [ "$1" = tee ]; then exec cat >/dev/null; fi\n'
+        'exit 0',
+    )
+    res_bare = subprocess.run(
+        [BASH, str(PROVISION)],
+        env={**bare_box.env, "SIGINT101_TESTING": "1", "SIGINT101_TEST_INSTALL_WAIT_S": "2"},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert apt_marker.exists(), (
+        f"bare kit without git never reached apt step: rc={res_bare.returncode}, "
+        f"stderr={res_bare.stderr!r}"
+    )
+    assert (bare_box.home / "sigint-101" / ".git").is_dir(), (
+        f"bare kit did not clone after apt installed git: {res_bare.stdout}\n{res_bare.stderr}"
+    )
 
 
 def test_desktop_open_holds_gate_until_browser_visible_for_exit_and_bounds_wait(

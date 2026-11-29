@@ -169,74 +169,26 @@ PY
 # Verify the on-disk deploy/install.sh exists as a plain file supporting the fd 7 lock handoff
 # so provision.sh cannot deadlock waiting on its own held install.lock.
 check_local_installer_handoff_support() {
+  local phase="${1:-early}"
   local install="$COURSE_DIR/deploy/install.sh"
   if [ -L "$install" ] || [ ! -f "$install" ] ||
     ! grep -qF "SIGINT101_INSTALL_LOCK_INHERITED" "$install" 2>/dev/null; then
     { exec 7>&-; } 2>/dev/null || true
+    if [ "$phase" = "final" ]; then
+      die "stopped: $install is missing or does not support the fd 7 lock handoff; update the checkout ($COURSE_DIR) first and re-run provision.sh"
+    fi
     die "stopped: $install is missing or does not support the fd 7 lock handoff; update the checkout ($COURSE_DIR) first; nothing was changed"
   fi
 }
 
-# Fetch the selected branch revision read-only into a private staging directory and verify its
-# deploy/install.sh is a regular file carrying the fd 7 lock handoff, before any box mutation.
-check_remote_installer_handoff_support() {
-  local repo_url="$1" branch="$2"
-  if ! command -v git >/dev/null 2>&1; then
-    { exec 7>&-; } 2>/dev/null || true
-    die "stopped: git is missing to verify deploy/install.sh for $branch; update the checkout ($COURSE_DIR) first; nothing was changed"
-  fi
-  if [ ! -x /usr/bin/python3 ]; then
-    { exec 7>&-; } 2>/dev/null || true
-    die "stopped: /usr/bin/python3 is missing to stage installer preflight; nothing was changed"
-  fi
-  local stage=""
-  stage="$(/usr/bin/python3 -I -S -B -c 'import tempfile; print(tempfile.mkdtemp(prefix="sigint101-provision-stage-"))' 7>&-)" || {
-    { exec 7>&-; } 2>/dev/null || true
-    die "stopped: cannot create private staging directory to verify deploy/install.sh; nothing was changed"
-  }
-  local ok_handoff=0 entry=""
-  if git init -q "$stage/repo" 7>&- >/dev/null 2>&1 &&
-    git -C "$stage/repo" fetch --depth 1 --no-tags "$repo_url" "refs/heads/$branch" 7>&- >/dev/null 2>&1; then
-    entry="$(git -C "$stage/repo" ls-tree FETCH_HEAD -- deploy/install.sh 7>&- 2>/dev/null)" || entry=""
-    case "$entry" in
-      "100644 blob "* | "100755 blob "*)
-        if git -C "$stage/repo" show FETCH_HEAD:deploy/install.sh 7>&- 2>/dev/null |
-          grep -qF "SIGINT101_INSTALL_LOCK_INHERITED"; then
-          ok_handoff=1
-        fi
-        ;;
-    esac
-  fi
-  rm -rf "$stage"
-  if [ "$ok_handoff" != 1 ]; then
-    { exec 7>&-; } 2>/dev/null || true
-    die "stopped: $repo_url ($branch) deploy/install.sh is missing or does not support the fd 7 lock handoff; update the checkout ($COURSE_DIR) first; nothing was changed"
-  fi
-}
-
-# Before any protected mutation, inspect the deploy/install.sh that step_course + step_kiosk will
-# actually invoke (fresh clone, fast-forward target, or existing checkout on disk).
+# Before any mutation on an existing checkout, verify its on-disk deploy/install.sh supports the
+# fd 7 lock handoff. Fresh kits (no checkout yet) proceed so step_apt can install git and clone.
 check_installer_handoff_support() {
-  if [ ! -d "$COURSE_DIR/.git" ]; then
-    check_remote_installer_handoff_support "$COURSE_REPO" "$COURSE_BRANCH"
+  local install="$COURSE_DIR/deploy/install.sh"
+  if [ ! -d "$COURSE_DIR/.git" ] && [ ! -e "$install" ] && [ ! -L "$install" ]; then
     return 0
   fi
-  if command -v git >/dev/null 2>&1; then
-    local branch="" head="" remote="" fetch_url=""
-    branch="$(git -C "$COURSE_DIR" rev-parse --abbrev-ref HEAD 7>&- 2>/dev/null)" || branch=""
-    head="$(git -C "$COURSE_DIR" rev-parse HEAD 7>&- 2>/dev/null)" || head=""
-    if [ "$branch" = "$COURSE_BRANCH" ] && [ -n "$head" ] &&
-      [ -z "$(git --no-optional-locks -C "$COURSE_DIR" status --porcelain --untracked-files=no 7>&- 2>/dev/null)" ]; then
-      remote="$(git ls-remote "$COURSE_REPO" "refs/heads/$COURSE_BRANCH" 7>&- 2>/dev/null | cut -f1)" || remote=""
-      if [ -n "$remote" ] && [ "$remote" != "$head" ]; then
-        fetch_url="$(git -C "$COURSE_DIR" remote get-url origin 7>&- 2>/dev/null)" || fetch_url="$COURSE_REPO"
-        [ -n "$fetch_url" ] || fetch_url="$COURSE_REPO"
-        check_remote_installer_handoff_support "$fetch_url" "$COURSE_BRANCH"
-        return 0
-      fi
-    fi
-  fi
-  check_local_installer_handoff_support
+  check_local_installer_handoff_support early
 }
 
 # Shared legacy admission gate (~/.cache/sigint101/install.lock on fd 7) matching deploy/install.sh.
@@ -855,7 +807,11 @@ step_kiosk() {
     would "run deploy/install.sh (differs: ${stale[*]})"
     return 0
   fi
-  check_local_installer_handoff_support
+  # Final check right before handing locked fd 7 to deploy/install.sh: refuses a missing or
+  # incompatible installer cleanly with no wait on the parent's lock. Documented residual: a fresh
+  # --branch run onto a revision from before the fd 7 handoff refuses here after earlier steps have
+  # run; a re-run after updating the checkout completes it.
+  check_local_installer_handoff_support final
   SIGINT101_INSTALL_LOCK_INHERITED=7 "$d/install.sh"
   did "run deploy/install.sh (differs: ${stale[*]})"
 }

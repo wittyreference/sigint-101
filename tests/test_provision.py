@@ -361,10 +361,7 @@ def test_existing_provision_run_installs_companion_after_fast_forward(box, ais_i
     git.write_text(original_git.replace('case "$*" in\n',
         'case "$*" in\n'
         f'  *"pull --ff-only"*) cp "{updated}" "{install}"; chmod +x "{install}" ;;\n'
-        '  *"ls-remote"*) printf "updated\\trefs/heads/main\\n" ;;\n'
-        '  *"ls-tree FETCH_HEAD -- deploy/install.sh"*) '
-        'printf "100755 blob 0000000000000000000000000000000000000000\\tdeploy/install.sh\\n" ;;\n'
-        f'  *"show FETCH_HEAD:deploy/install.sh"*) cat "{updated}" ;;\n', 1), encoding="utf-8")
+        '  *"ls-remote"*) printf "updated\\trefs/heads/main\\n" ;;\n', 1), encoding="utf-8")
     result = box.run(script=legacy)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "pull --ff-only" in box.calls()
