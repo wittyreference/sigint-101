@@ -388,3 +388,31 @@ def test_law_page_renders_every_authority_citation_caution_and_safe_back_link(tm
         unsafe = client.get("/law?back=https://evil.example/phish").text
         assert "evil.example" not in unsafe
         assert 'href="/"' in unsafe
+
+
+def test_law_sections_include_unit4_subcarrier_and_part15_eavesdrop_and_render(tmp_path):
+    """Slice 1b: /law includes wiretap-subcarrier (2510(16)(C)) and part15-eavesdrop (15.9)."""
+    by_id = {sec.id: sec for sec in LAW_SECTIONS}
+    assert "wiretap-subcarrier" in by_id
+    assert "part15-eavesdrop" in by_id
+
+    sub = by_id["wiretap-subcarrier"]
+    assert "18 USC 2510(16)(C)" in sub.cite
+    assert "govinfo.gov" in sub.url
+    assert "subcarrier" in sub.summary.lower()
+    assert "2511(2)(g)(ii)(I)" in sub.summary
+
+    eaves = by_id["part15-eavesdrop"]
+    assert "47 CFR 15.9" in eaves.cite
+    assert "ecfr.gov" in eaves.url
+    assert "private conversations" in eaves.summary.lower()
+    assert "law enforcement" in eaves.summary.lower() or "law-enforcement" in eaves.summary.lower()
+
+    with _client(tmp_path) as client:
+        resp = client.get("/law")
+        assert resp.status_code == 200
+        plain = html_lib.unescape(resp.text)
+        assert 'data-law-section="wiretap-subcarrier"' in resp.text
+        assert 'data-law-section="part15-eavesdrop"' in resp.text
+        assert sub.title in plain and sub.cite in plain and sub.summary in plain
+        assert eaves.title in plain and eaves.cite in plain and eaves.summary in plain
