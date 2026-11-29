@@ -209,3 +209,10 @@ stay visible with the retry countdown and tell you to save and shut down manuall
   If `provision.sh` restarts `sigint101-power.service` while a countdown is active, the watcher
   clears `/run/sigint101-power/notice.json` on shutdown and starts a fresh 60 s hold and 60 s notice
   if the pack is still low.
+
+## Meteor LRPT gallery
+While a decoded Meteor-M pass is reporting its reception receipt, its published pictures stay
+available in the gallery even if the radio starts another pass. The following pass waits up to
+3 seconds for the active receipt to finish; if a reception hook takes longer than 3 seconds, the
+waiting pass is dropped as interrupted (neither published nor credited), and a hook that never
+returns drops subsequent passes until the console is restarted.

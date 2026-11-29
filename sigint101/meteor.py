@@ -1141,13 +1141,16 @@ class MeteorDecoder(SupervisedReceiver):
         """Stage verified PNGs + manifest, sync in order when managed, commit, then emit."""
         # A replacement may finish decoding while this run reports its pictures. It can
         # take the radio, but it must leave these pictures servable until their receipts finish.
+        # The wait is bounded by RECEIPT_WAIT_S (3 s): a reception hook slower than 3 s drops
+        # the waiting pass as interrupted, and a wedged hook drops later passes until restart.
         with self._receipt:
             if not self._receipt.wait_for(
                 lambda: not self._receipt_active or run.cancel.is_set() or self._closing,
                 timeout=RECEIPT_WAIT_S,
             ):
                 with capture.control:
-                    self._interrupt(run, capture, "receipt_timeout",
+                    # ended_by was already classified from SatDump's exit before publication.
+                    self._interrupt(run, capture, None,
                                     "The previous Meteor receipt did not finish in time.")
                 return False
             if run.cancel.is_set() or self._closing:
@@ -1326,11 +1329,12 @@ class MeteorDecoder(SupervisedReceiver):
                                         _write_gallery_commit(
                                             root_fd, root_path, seq=self._seq,
                                             pass_ids=prev_pass_ids, tmp_name=commit_tmp_name,
-                                            sync=True,
+                                            sync=self._sync_assets,
                                         )
                                     else:
                                         os.unlink(_GALLERY_COMMIT, dir_fd=root_fd)
-                                    fsync_dir(root_path)
+                                    if self._sync_assets:
+                                        fsync_dir(root_path)
                                     renamed_commit = False
                                 except OSError as rollback_error:
                                     _log.warning("Meteor could not roll back the gallery: %s",
@@ -1537,7 +1541,7 @@ class MeteorDecoder(SupervisedReceiver):
 
     def _interrupt(self, run, capture, cause, reason):
         if capture.interrupted is None:
-            if capture.ended_by is None:
+            if cause is not None and capture.ended_by is None:
                 capture.ended_by = cause
             capture.interrupted = reason
         run.cancel.set()
