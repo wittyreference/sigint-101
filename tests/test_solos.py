@@ -2562,6 +2562,344 @@ def test_u5_solo_distractor_keeps_605_unauthorized_and_beneficial_use_qualifiers
                 assert re.search(r"\bunauthorized\b", text, re.I), text
 
 
+# --- 10. Slice 2 (Unit 9): Shipped Unit 9 solo (LoRa default channel, published AES key) -----
+
+
+def _check_u9_legal_prompt_facts(prompt: str) -> None:
+    """Guard prompt facts: supplies every mesh default-channel fact without stipulating category."""
+    assert re.search(r"\bPart\s+15\b", prompt, re.I), (
+        "prompt must establish Part 15 operation so 47 CFR 15.9 is grounded in the facts"
+    )
+    assert re.search(r"\bdefault\s+channel\b", prompt, re.I), (
+        "prompt must state traffic is on the mesh's default channel"
+    )
+    assert re.search(r"\b(digital\s+)?text\b", prompt, re.I), (
+        "prompt must describe text rather than audio"
+    )
+    assert re.search(r"\bAES\b", prompt) and re.search(r"\bpublished\b", prompt, re.I), (
+        "prompt must state AES encryption with a published key"
+    )
+    assert re.search(
+        r"\b(any\s+(stock\s+)?node\s+decodes|any\s+node\s+can\s+decode|stock\s+nodes?\s+decode)\b",
+        prompt,
+        re.I,
+    ), "prompt must state the system configuration fact that any node decodes the default key"
+    assert re.search(r"\bpassive\w*\b", prompt, re.I), (
+        "prompt must state passive reception/decoding only"
+    )
+    assert re.search(r"\bdivulg\w*\b", prompt, re.I) and re.search(
+        r"\buse\b|\busing\b", prompt, re.I
+    ) and re.search(r"\b(nothing|without|neither|no)\b", prompt, re.I), (
+        "prompt must rule out divulging and beneficial use under 47 USC 605(a)"
+    )
+    assert re.search(r"\bUS\s+federal\s+law\b", prompt, re.I), (
+        "prompt must scope the question to US federal law"
+    )
+    assert not re.search(r"\bradio\s+(communication|message)s?\b", prompt, re.I), (
+        "prompt must not stipulate the disputed Title 18 'radio communication' category"
+    )
+    assert not re.search(r"\breadily\s+accessible\b", prompt, re.I), (
+        "prompt must not stipulate the legal conclusion 'readily accessible'"
+    )
+
+
+def _check_u9_passing_feedback_cross_references(
+    legal_feedback: str, not_sure_feedback: str
+) -> None:
+    """Each passing feedback teaches both the 2511(2)(g)(i) reading and the open questions."""
+    assert "2511(2)(g)(i)" in legal_feedback
+    assert re.search(r"\bnot\s+sure\b", legal_feedback, re.I)
+    assert "2510(16)(A)" in legal_feedback
+    assert re.search(r"\bJoffe\b", legal_feedback)
+    assert "15.9" in legal_feedback
+
+    assert "2510(16)(A)" in not_sure_feedback
+    assert re.search(r"\bJoffe\b", not_sure_feedback)
+    assert re.search(r"\bpredominantly\s+auditory\b", not_sure_feedback, re.I)
+    assert "15.9" in not_sure_feedback
+    assert re.search(r"\blegal\b", not_sure_feedback, re.I)
+    assert "2511(2)(g)(i)" in not_sure_feedback
+
+
+def test_u9_solo_catalog_validates_lora_no_freq_sources_no_leaks_and_stays_hidden_unaudited(
+    tmp_path, monkeypatch
+):
+    """Slice 2 (Unit 9): LoRa solo validates with band_hz=(), stays hidden, and leaks nothing."""
+    from sigint101.law import LAW_SECTIONS
+    from sigint101.solos import (
+        FORBIDDEN_INSTRUMENTS,
+        NO_FREQ_INSTRUMENTS,
+        SOLO_AUDITS,
+        SOLOS,
+        SoloAuditRecord,
+        find_leaked_words,
+        qualifies_leg,
+        solo_is_audited,
+        validate_solo_catalog,
+    )
+    from sigint101.units import get_unit
+
+    u9 = next((s for s in SOLOS if s.id == "u9-solo"), None)
+    assert u9 is not None, "SOLOS must define 'u9-solo' for Unit 9"
+    assert u9.unit_id == 9
+    assert u9.window_s == 900
+    assert len(u9.legs) == 1
+
+    leg = u9.legs[0]
+    assert leg.slot == 0
+    assert leg.unit_id == 9
+    assert leg.instrument == "lora"
+    assert leg.instrument in NO_FREQ_INSTRUMENTS
+    assert leg.instrument not in FORBIDDEN_INSTRUMENTS
+    assert leg.band_hz == ()
+    assert leg.band_label == "902\u2013928 MHz"
+    assert re.search(r"\bsecond\s+mesh\s+node\b", leg.hardware_note, re.I), leg.hardware_note
+
+    # Disjoint from Units 4 and 5 for future Slice 3 capstone composition.
+    u4 = next(s for s in SOLOS if s.id == "u4-solo")
+    u5 = next(s for s in SOLOS if s.id == "u5-solo")
+    assert leg.instrument not in {u4.legs[0].instrument, u5.legs[0].instrument}
+
+    # Hunt fields leak no instrument, tool, or mesh software name (Unit 9's own title is Mesh).
+    assert get_unit(9).title == "Mesh"
+    for field_text in (u9.title, leg.band_label, leg.clue, leg.hardware_note):
+        assert find_leaked_words(field_text) == [], field_text
+        for forbidden in ("meshtastic", "meshtasticd", "lora"):
+            assert not re.search(rf"\b{forbidden}\b", field_text, re.I), (forbidden, field_text)
+
+    # Structural validation passes with no audit record; audit gate hides u9-solo by default.
+    validate_solo_catalog(SOLOS, SOLO_AUDITS, require_audit=False)
+    assert "u9-solo" not in {rec.solo_id for rec in SOLO_AUDITS.values()}
+    assert solo_is_audited(u9, SOLO_AUDITS) is False
+
+    # Every why option cites direct official primary source(s) and a valid /law section.
+    known_laws = {sec.id for sec in LAW_SECTIONS}
+    assert len(leg.why_options) == 3
+    legal_whys = [opt for opt in leg.why_options if "legal" in opt.supports]
+    not_sure_whys = [opt for opt in leg.why_options if "not_sure" in opt.supports]
+    distractors = [opt for opt in leg.why_options if opt.supports == ()]
+    assert len(legal_whys) == 1
+    assert len(not_sure_whys) == 1
+    assert len(distractors) == 1
+    assert len({opt.cite for opt in leg.why_options}) == 3
+    assert legal_whys[0].law_section == "mesh-encryption"
+    assert not_sure_whys[0].law_section == "mesh-encryption"
+    assert distractors[0].law_section == "divulge-605"
+    for opt in leg.why_options:
+        assert opt.law_section in known_laws
+        assert opt.read_date
+        for url in opt.source_urls:
+            assert "law.cornell.edu" not in url
+            assert "uscode.house.gov" not in url
+            assert any(
+                host in url for host in ("govinfo.gov", "ecfr.gov", "cdn.ca9.uscourts.gov")
+            )
+
+    # Qualification: accepts LoRa stamp with freq_hz=None; rejects numeric freq_hz or other tools.
+    attempt = {"started_at": 1000.0, "window_s": 900}
+    lora_stamp = {
+        "instrument": "lora",
+        "first_ts": 1010.0,
+        "provenance": {"freq_hz": None, "radio": {"kind": "meshtasticd", "host": "localhost:4403"}},
+    }
+    freq_stamp = {
+        "instrument": "lora",
+        "first_ts": 1010.0,
+        "provenance": {"freq_hz": 906_875_000},
+    }
+    wrong_inst_stamp = {
+        "instrument": "ism",
+        "first_ts": 1010.0,
+        "provenance": {"freq_hz": 433_920_000},
+    }
+    assert qualifies_leg(leg, attempt, lora_stamp) is True
+    assert qualifies_leg(leg, attempt, freq_stamp) is False
+    assert qualifies_leg(leg, attempt, wrong_inst_stamp) is False
+
+    # Unaudited shipped catalog stays hidden on default console routes.
+    with TestClient(
+        create_app(pack_dir=console.PACK_DIR, data_dir=tmp_path / "hidden-u9", probe=_absent)
+    ) as hidden_client:
+        assert "data-solo-tile" not in hidden_client.get("/unit/9").text
+        assert hidden_client.get("/unit/9/solo").status_code == 404
+        assert hidden_client.get("/api/solos/u9-solo").status_code == 404
+
+    # With a test-only independent audit record, pre-pass payload and hunt HTML leak nothing.
+    test_audits = {
+        leg.audit_id: SoloAuditRecord(
+            audit_id=leg.audit_id,
+            solo_id=u9.id,
+            slot=leg.slot,
+            author="test-author",
+            evaluator="test-evaluator",
+            verdict="pass",
+            date="2026-11-29",
+            item_revision=leg.item_revision,
+        )
+    }
+    validate_solo_catalog((u9,), test_audits, require_audit=True)
+
+    now = [1_764_430_000.0]
+    _pin_log_clock(monkeypatch, now)
+    stub_lora = _StubLora()
+
+    with _solo_client(
+        tmp_path / "audited-u9",
+        clock=lambda: now[0],
+        probe=_present,
+        pack_dir=console.PACK_DIR,
+        solos=(u9,),
+        solo_audits=test_audits,
+        lora_factory=lambda: stub_lora,
+    ) as client:
+        for state_step in ("idle", "active", "expired"):
+            if state_step == "active":
+                assert client.post("/api/solos/u9-solo/start").status_code == 200
+            elif state_step == "expired":
+                now[0] += 1000.0
+            payload = client.get("/api/solos/u9-solo").json()
+            assert payload["state"] == state_step
+            raw = json.dumps(payload)
+            for secret in (
+                "legal_answers", "ambiguous", "supports", "feedback",
+                "allowed", "freq_hz", "meshtasticd", "meshtastic",
+            ):
+                assert secret not in raw.lower(), (state_step, secret, raw)
+            assert find_leaked_words(raw) == [], (state_step, raw)
+
+        hunt_html = client.get("/unit/9/solo").text
+        assert "902\u2013928 MHz" in hunt_html
+        assert leg.hardware_note in hunt_html
+        for forbidden in ("meshtastic", "meshtasticd", "lora"):
+            assert not re.search(rf"\b{forbidden}\b", hunt_html, re.I), (forbidden, hunt_html)
+
+
+def test_u9_solo_scoring_matrix_and_uncertainty_both_legal_and_not_sure_pass(
+    tmp_path, monkeypatch
+):
+    """Slice 2 (Unit 9): scoring matrix accepts only (legal, legal_why) and (not_sure, ns_why)."""
+    from sigint101.solos import (
+        LEGAL_CALLS,
+        SOLOS,
+        SoloAuditRecord,
+        score_legal_call,
+        validate_solo_catalog,
+    )
+
+    u9 = next(s for s in SOLOS if s.id == "u9-solo")
+    leg = u9.legs[0]
+
+    assert leg.ambiguous is True
+    assert leg.legal_answers == ("legal",)
+    assert len(leg.why_options) == 3
+
+    legal_why = next(opt for opt in leg.why_options if "legal" in opt.supports)
+    not_sure_why = next(opt for opt in leg.why_options if "not_sure" in opt.supports)
+    distractor = next(opt for opt in leg.why_options if opt.supports == ())
+    assert distractor.key == "divulge-605"
+
+    # Not sure why cites its own primary sources (2510(16)(A), amended Joffe, 47 CFR 15.9).
+    assert "2510(16)(A)" in not_sure_why.cite
+    assert re.search(r"\bJoffe\b", not_sure_why.cite)
+    assert "15.9" in not_sure_why.cite
+    assert any("govinfo.gov" in u and "sec2510" in u for u in not_sure_why.source_urls)
+    assert any("cdn.ca9.uscourts.gov" in u for u in not_sure_why.source_urls)
+    assert any("ecfr.gov" in u and "section-15.9" in u for u in not_sure_why.source_urls)
+
+    # Prompt gives factual premises without stipulating category; feedbacks cross-reference.
+    _check_u9_legal_prompt_facts(leg.legal_prompt)
+    _check_u9_passing_feedback_cross_references(legal_why.feedback, not_sure_why.feedback)
+
+    # Exhaustive scoring matrix over every (call, why_option) pair.
+    expected_passing = {("legal", legal_why.key), ("not_sure", not_sure_why.key)}
+    for call in LEGAL_CALLS:
+        for opt in leg.why_options:
+            res = score_legal_call(leg, call, opt.key)
+            should_pass = (call, opt.key) in expected_passing
+            assert res["legal_passed"] is should_pass, (call, opt.key, res)
+            assert res["call_correct"] is (call in ("legal", "not_sure")), (call, opt.key, res)
+            assert res["why_correct"] is should_pass, (call, opt.key, res)
+
+    # End-to-end API flow: live LoRa packet unlocks Step A and both supported pairs pass.
+    test_audits = {
+        leg.audit_id: SoloAuditRecord(
+            audit_id=leg.audit_id,
+            solo_id=u9.id,
+            slot=leg.slot,
+            author="test-author",
+            evaluator="test-evaluator",
+            verdict="pass",
+            date="2026-11-29",
+            item_revision=leg.item_revision,
+        )
+    }
+    validate_solo_catalog((u9,), test_audits, require_audit=True)
+
+    now = [1_764_440_000.0]
+    _pin_log_clock(monkeypatch, now)
+    stub_lora = _StubLora()
+
+    with _solo_client(
+        tmp_path / "u9-ambiguous",
+        clock=lambda: now[0],
+        probe=_present,
+        pack_dir=console.PACK_DIR,
+        solos=(u9,),
+        solo_audits=test_audits,
+        lora_factory=lambda: stub_lora,
+    ) as client:
+        for call, why_key in (("not_sure", not_sure_why.key), ("legal", legal_why.key)):
+            now[0] += 10.0
+            assert client.post("/api/solos/u9-solo/start").status_code == 200
+            assert client.get("/api/lora").status_code == 200
+            now[0] += 5.0
+            stub_lora.emit("!11223344")
+            heard = client.get("/api/solos/u9-solo").json()
+            assert heard["state"] == "reception_passed"
+            assert heard["legs"][0]["heard"]["instrument"] == "lora"
+            r_call = client.post(
+                "/api/solos/u9-solo/call",
+                json={
+                    "attempt_id": heard["attempt_id"],
+                    "started_at": heard["started_at"],
+                    "band_slot": 0,
+                    "call": call,
+                    "why_key": why_key,
+                },
+            )
+            assert r_call.status_code == 200
+            body = r_call.json()
+            assert body["state"] == "passed"
+            assert body["legs"][0]["call_result"]["legal_passed"] is True
+
+
+def test_u9_solo_prompt_supplies_mesh_and_passive_premises():
+    """Unit 9 solo prompt supplies every keyed fact without stipulating statutory category."""
+    from sigint101.solos import SOLOS
+
+    u9 = next(s for s in SOLOS if s.id == "u9-solo")
+    leg = u9.legs[0]
+    assert leg.ambiguous is True
+    _check_u9_legal_prompt_facts(leg.legal_prompt)
+
+
+def test_u9_solo_distractor_keeps_605_unauthorized_nonpublic_and_beneficial_use_qualifiers():
+    """Unit 9 distractor is true law with 47 USC 605(a)'s unauthorized/nonpublic/benefit scope."""
+    from sigint101.solos import SOLOS
+
+    u9 = next(s for s in SOLOS if s.id == "u9-solo")
+    leg = u9.legs[0]
+    divulge = next(opt for opt in leg.why_options if opt.key == "divulge-605")
+    assert divulge.supports == ()
+    assert divulge.cite == "47 USC 605(a)"
+    assert "govinfo.gov" in divulge.source_url and "sec605" in divulge.source_url
+    assert re.search(r"\bunauthorized\b", divulge.label, re.I)
+    assert re.search(r"\bnonpublic\b", divulge.label, re.I)
+    assert re.search(r"\bunauthorized\b", divulge.feedback, re.I)
+    assert re.search(r"\bnonpublic\b", divulge.feedback, re.I)
+    _check_605_beneficial_use_qualifier(divulge.feedback)
+
+
 # --- Round 7 tests: Sonnet safety review Fix 1 and Nits 2-4 ---------------------------------
 
 

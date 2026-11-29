@@ -337,6 +337,122 @@ SOLOS: tuple[Solo, ...] = (
             ),
         ),
     ),
+    Solo(
+        id="u9-solo",
+        unit_id=9,
+        title="Default-channel mesh solo",
+        window_s=900,
+        legs=(
+            SoloBandLeg(
+                slot=0,
+                unit_id=9,
+                band_label="902\u2013928 MHz",
+                clue=(
+                    "Low-power chirp text packets from a peer node on the default public channel."
+                ),
+                instrument="lora",
+                band_hz=(),
+                hardware_note=(
+                    "Needs a second mesh node in range on the same preset and default channel."
+                ),
+                legal_prompt=(
+                    "Part 15 mesh nodes broadcast digital text on the default channel using AES "
+                    "with a published key any node decodes. Passive decoding; no divulging or "
+                    "use. Lawful under US federal law?"
+                ),
+                legal_answers=("legal",),
+                ambiguous=True,
+                why_options=(
+                    SoloWhyOption(
+                        key="readily-accessible-channel",
+                        label=(
+                            "18 USC 2511(2)(g)(i) allows receiving electronic communications on "
+                            "a system configured as readily accessible to the public."
+                        ),
+                        supports=("legal",),
+                        feedback=(
+                            "18 USC 2511(2)(g)(i) allows receiving electronic communications on "
+                            "a system configured to be readily accessible to the public. Not sure "
+                            "also passes: whether published-key AES is 'scrambled or encrypted' "
+                            "(2510(16)(A)), text is 'radio' (Joffe), or 47 CFR 15.9 applies is "
+                            "open."
+                        ),
+                        cite="18 USC 2511(2)(g)(i)",
+                        source_url=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2511.htm"
+                        ),
+                        read_date="2026-11-29",
+                        law_section="mesh-encryption",
+                    ),
+                    SoloWhyOption(
+                        key="published-key-open",
+                        label=(
+                            "Whether published-key AES is encrypted (18 USC 2510(16)(A)), "
+                            "'radio' (Joffe), or private (47 CFR 15.9) is unsettled."
+                        ),
+                        supports=("not_sure",),
+                        feedback=(
+                            "No court has decided published-key mesh text: 18 USC 2510(16)(A) "
+                            "excludes encrypted radio from 'readily accessible', Joffe read "
+                            "'radio' as predominantly auditory, and 47 CFR 15.9 is untested. "
+                            "Legal also passes under 18 USC 2511(2)(g)(i) on the "
+                            "public-configuration reading."
+                        ),
+                        cite=(
+                            "18 USC 2510(16)(A); Joffe v. Google, Inc., 746 F.3d 920 "
+                            "(9th Cir. 2013); 47 CFR 15.9"
+                        ),
+                        source_url=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2510.htm"
+                        ),
+                        extra_source_urls=(
+                            "https://cdn.ca9.uscourts.gov/datastore/opinions/2013/12/27/"
+                            "11-17483%20web%20corrected.pdf",
+                            "https://www.ecfr.gov/current/title-47/section-15.9",
+                        ),
+                        read_date="2026-11-29",
+                        law_section="mesh-encryption",
+                    ),
+                    SoloWhyOption(
+                        key="divulge-605",
+                        label=(
+                            "47 USC 605(a) bars divulging or publishing unauthorized, nonpublic "
+                            "radio interceptions, or using them for your own benefit."
+                        ),
+                        supports=(),
+                        feedback=(
+                            "47 USC 605(a) is real law: it bars divulging or publishing "
+                            "unauthorized, nonpublic radio interceptions, or using them for his "
+                            "own benefit or for the benefit of another not entitled thereto "
+                            "\u2014 not passive decoding alone."
+                        ),
+                        cite="47 USC 605(a)",
+                        source_url=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title47/html/"
+                            "USCODE-2023-title47-chap5-subchapVI-sec605.htm"
+                        ),
+                        read_date="2026-11-29",
+                        law_section="divulge-605",
+                    ),
+                ),
+                sources=(
+                    "18 USC 2511(1)(a)",
+                    "18 USC 2511(2)(g)(i)",
+                    "18 USC 2510(16)(A)",
+                    "Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013)",
+                    "47 CFR 15.9",
+                    "47 USC 605(a)",
+                    "47 CFR 2.106",
+                    "47 CFR 15.247",
+                    "47 CFR 15.249",
+                ),
+                audit_id="audit-u9-0",
+                item_revision="rev-u9-1",
+            ),
+        ),
+    ),
 )
 SOLO_AUDITS: dict[str, SoloAuditRecord] = {
     "audit-u4-0": SoloAuditRecord(

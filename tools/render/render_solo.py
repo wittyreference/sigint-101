@@ -25,7 +25,7 @@ from sigint101.solos import SOLOS, Solo, SoloAuditRecord  # noqa: E402
 
 RENDER_CHECK = {
     "name": "solo",
-    "pages": ("/unit/4", "/unit/5", "/operate/ism?back=/unit/4/solo"),
+    "pages": ("/unit/4", "/unit/5", "/unit/9", "/operate/ism?back=/unit/4/solo"),
     "scratch": True,
     "order": 130,
 }
@@ -36,7 +36,7 @@ THEMES = ("dark", "sunlight", "red-night")
 def _render_solo_fixture():
     """Return every shipped solo wrapped with render-only audit records (never shipped)."""
     by_id = {item.id: item for item in SOLOS}
-    for required in ("u4-solo", "u5-solo"):
+    for required in ("u4-solo", "u5-solo", "u9-solo"):
         if required not in by_id:
             raise RuntimeError(f"SOLOS does not define {required!r}")
     audits = {
@@ -293,6 +293,7 @@ function measureSoloRack(expectedTheme) {
 _SAMPLE_EVIDENCE = {
     "ism": "ISM · rtl_433 · 433.92 MHz · 2026-11-28 12:02:11 UTC",
     "acars": "ACARS · acarsdec · 131.55 MHz · 2026-11-29 12:02:11 UTC",
+    "lora": "LoRa · meshtasticd · localhost:4403 · 2026-11-29 12:02:11 UTC",
 }
 
 

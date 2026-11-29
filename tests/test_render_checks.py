@@ -2848,16 +2848,22 @@ def test_solo_render_checks_tile_views_and_rack_in_all_three_themes(devtools):
         "VERDICT: PASS - solo screen u4 dark",
         "VERDICT: PASS - solo tile u5 dark",
         "VERDICT: PASS - solo screen u5 dark",
+        "VERDICT: PASS - solo tile u9 dark",
+        "VERDICT: PASS - solo screen u9 dark",
         "VERDICT: PASS - solo rack dark",
         "VERDICT: PASS - solo tile u4 sunlight",
         "VERDICT: PASS - solo screen u4 sunlight",
         "VERDICT: PASS - solo tile u5 sunlight",
         "VERDICT: PASS - solo screen u5 sunlight",
+        "VERDICT: PASS - solo tile u9 sunlight",
+        "VERDICT: PASS - solo screen u9 sunlight",
         "VERDICT: PASS - solo rack sunlight",
         "VERDICT: PASS - solo tile u4 red-night",
         "VERDICT: PASS - solo screen u4 red-night",
         "VERDICT: PASS - solo tile u5 red-night",
         "VERDICT: PASS - solo screen u5 red-night",
+        "VERDICT: PASS - solo tile u9 red-night",
+        "VERDICT: PASS - solo screen u9 red-night",
         "VERDICT: PASS - solo rack red-night",
     ]
 
@@ -2955,6 +2961,23 @@ def test_solo_render_fixture_includes_shipped_u5_solo_with_test_only_audit():
 
     solos, audits = render_solo._render_solo_fixture()
     shipped = next((s for s in SOLOS if s.id == "u5-solo"), None)
+    assert shipped is not None
+    assert shipped in solos
+    assert solo_is_audited(shipped, audits) is True
+    assert solo_is_audited(shipped, SOLO_AUDITS) is False
+
+
+def test_solo_render_fixture_includes_shipped_u9_solo_with_test_only_audit():
+    from sigint101.solos import SOLO_AUDITS, SOLOS, solo_is_audited
+
+    sys.path.insert(0, str(render_tool("solo").parent))
+    try:
+        import render_solo  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(render_tool("solo").parent))
+
+    solos, audits = render_solo._render_solo_fixture()
+    shipped = next((s for s in SOLOS if s.id == "u9-solo"), None)
     assert shipped is not None
     assert shipped in solos
     assert solo_is_audited(shipped, audits) is True
