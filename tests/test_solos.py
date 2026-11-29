@@ -2565,12 +2565,28 @@ def test_u5_solo_distractor_keeps_605_unauthorized_and_beneficial_use_qualifiers
 # --- 10. Slice 2 (Unit 9): Shipped Unit 9 solo (LoRa default channel, published AES key) -----
 
 
+_U9_PRECEDENT_CLAIM_RE = re.compile(
+    r"\b("
+    r"no\s+court\b|"
+    r"never\s+(been\s+)?(decided|ruled|tested|adjudicated)\b|"
+    r"not\s+(been\s+)?(decided|adjudicated)\s+by\s+(any\s+)?court\b|"
+    r"untested\b|"
+    r"no\s+(reported\s+)?(case|ruling|decision|opinion|precedent)\b|"
+    r"without\s+precedent\b"
+    r")",
+    re.I,
+)
+
+
 def _check_u9_legal_prompt_facts(prompt: str) -> None:
-    """Guard prompt facts: supplies every mesh default-channel fact without stipulating category."""
+    """Guard prompt facts: stated scenario with every mesh/consent/purpose fact; no category."""
+    assert re.search(r"\b(suppose|assume|imagine)\b", prompt, re.I), (
+        "prompt must frame the legal facts as a stated scenario (LoRa stamp does not prove text)"
+    )
     assert re.search(r"\bPart\s+15\b", prompt, re.I), (
         "prompt must establish Part 15 operation so 47 CFR 15.9 is grounded in the facts"
     )
-    assert re.search(r"\bdefault\s+channel\b", prompt, re.I), (
+    assert re.search(r"\bdefault[- ]channel\b", prompt, re.I), (
         "prompt must state traffic is on the mesh's default channel"
     )
     assert re.search(r"\b(digital\s+)?text\b", prompt, re.I), (
@@ -2584,6 +2600,19 @@ def _check_u9_legal_prompt_facts(prompt: str) -> None:
         prompt,
         re.I,
     ), "prompt must state the system configuration fact that any node decodes the default key"
+    assert re.search(r"\b(not\s+a\s+party|non-party|third\s+party)\b", prompt, re.I), (
+        "prompt must state you are not a party to the conversation (18 USC 2511(2)(d))"
+    )
+    assert re.search(
+        r"\b(no\s+(one\s+)?consent\w*|nobody\s+consent\w*|without\s+consent)\b",
+        prompt,
+        re.I,
+    ), "prompt must state nobody consented (18 USC 2511(2)(d), 47 CFR 15.9)"
+    assert re.search(
+        r"\b(purpose\s+(is\s+)?(not\s+stated|unstated)|unstated\s+purpose)\b",
+        prompt,
+        re.I,
+    ), "prompt must leave the sender's purpose unstated (18 USC 2511(2)(g)(ii)(I))"
     assert re.search(r"\bpassive\w*\b", prompt, re.I), (
         "prompt must state passive reception/decoding only"
     )
@@ -2598,27 +2627,92 @@ def _check_u9_legal_prompt_facts(prompt: str) -> None:
     assert not re.search(r"\bradio\s+(communication|message)s?\b", prompt, re.I), (
         "prompt must not stipulate the disputed Title 18 'radio communication' category"
     )
+    assert not re.search(r"\belectronic\s+communications?\b", prompt, re.I), (
+        "prompt must not stipulate a Title 18 statutory category"
+    )
     assert not re.search(r"\breadily\s+accessible\b", prompt, re.I), (
         "prompt must not stipulate the legal conclusion 'readily accessible'"
     )
+    assert not re.search(r"\bprivate\s+conversations?\b", prompt, re.I), (
+        "prompt must not stipulate the 47 CFR 15.9 'private conversation' category"
+    )
 
 
-def _check_u9_passing_feedback_cross_references(
-    legal_feedback: str, not_sure_feedback: str
-) -> None:
-    """Each passing feedback teaches both the 2511(2)(g)(i) reading and the open questions."""
-    assert "2511(2)(g)(i)" in legal_feedback
-    assert re.search(r"\bnot\s+sure\b", legal_feedback, re.I)
-    assert "2510(16)(A)" in legal_feedback
-    assert re.search(r"\bJoffe\b", legal_feedback)
-    assert "15.9" in legal_feedback
+def _check_u9_legal_why_claim(label: str, feedback: str) -> None:
+    """Legal why attaches 'readily accessible' to this communication and separates 47 CFR 15.9."""
+    _system_attached = re.compile(
+        r"\bsystem\s+(is\s+)?configured\s+(as|to\s+be)\s+readily\s+accessible\b",
+        re.I,
+    )
+    for text in (label, feedback):
+        assert "2511(2)(g)(i)" in text
+        assert re.search(r"\bWiretap\s+Act\b", text, re.I) and re.search(
+            r"\breading\b", text, re.I
+        ), f"must label 2511(2)(g)(i) as a reading of the Wiretap Act exception: {text!r}"
+        assert re.search(
+            r"\b(this\s+(communication|message|text)|such\s+(electronic\s+)?communication)\b"
+            r".{0,40}\breadily\s+accessible\s+to\s+the\s+general\s+public\b",
+            text,
+            re.I,
+        ), f"must attach 'readily accessible to the general public' to this communication: {text!r}"
+        assert not _system_attached.search(text), (
+            f"must not attach 'readily accessible' to the system instead of the message: {text!r}"
+        )
 
-    assert "2510(16)(A)" in not_sure_feedback
-    assert re.search(r"\bJoffe\b", not_sure_feedback)
-    assert re.search(r"\bpredominantly\s+auditory\b", not_sure_feedback, re.I)
-    assert "15.9" in not_sure_feedback
-    assert re.search(r"\blegal\b", not_sure_feedback, re.I)
-    assert "2511(2)(g)(i)" in not_sure_feedback
+    assert "15.9" in feedback and re.search(r"\bseparate\b", feedback, re.I), (
+        "Legal feedback must treat 47 CFR 15.9 as a separate question"
+    )
+    assert re.search(r"\bnot\s+legal\b", feedback, re.I)
+    assert re.search(r"\bnot\s+sure\b", feedback, re.I)
+    assert "2510(16)(A)" in feedback and "2511(1)(a)" in feedback
+    assert re.search(r"\bJoffe\b", feedback)
+
+
+def _check_u9_illegal_why_claim(label: str, feedback: str) -> None:
+    """Not legal why is expressly conditional on statutory radio + 2510(16)(A) -> 2511(1)(a)."""
+    for text in (label, feedback):
+        assert re.search(r"\bif\b", text, re.I), (
+            f"Not legal why/feedback must be expressly conditional: {text!r}"
+        )
+        assert re.search(r"\bstatutory\s+radio\b", text, re.I)
+        assert re.search(r"\bpublished-key\s+AES\b|\bpublished\b.*\bAES\b", text, re.I)
+        assert re.search(r"\bencrypted\b", text, re.I)
+        assert "2510(16)(A)" in text
+        assert "2511(2)(g)(i)" in text
+        assert "2511(1)(a)" in text
+        assert re.search(r"\bcan\s+apply\b|\bmay\s+apply\b", text, re.I), (
+            f"Not legal reading must stay conditional ('can apply'): {text!r}"
+        )
+
+    assert re.search(r"\bthird\s+party\b|\bnon-party\b", feedback, re.I)
+    assert re.search(r"\bwithout\s+consent\b|\bno\s+consent\b", feedback, re.I)
+    assert re.search(r"\blegal\b", feedback, re.I)
+    assert re.search(r"\bnot\s+sure\b", feedback, re.I)
+    assert "15.9" in feedback and re.search(r"\bJoffe\b", feedback)
+
+
+def _check_u9_not_sure_why_claim(label: str, feedback: str) -> None:
+    """Not sure why drops precedent claims, applies questions to message, and scopes Joffe/15.9."""
+    for text in (label, feedback):
+        assert not _U9_PRECEDENT_CLAIM_RE.search(text), (
+            f"Not sure why/feedback must not assert unsupported claims about precedent: {text!r}"
+        )
+
+    assert re.search(r"\bthis\s+(message|communication|text)\b", label, re.I), (
+        "Not sure chip must apply the radio and privacy questions to this message"
+    )
+    assert "2510(16)(A)" in label
+    assert re.search(r"\bJoffe\b", label)
+    assert "15.9" in label and re.search(r"\bprivate\s+conversation\b", label, re.I)
+
+    assert re.search(r"\bJoffe\b", feedback) and re.search(r"\bWi-Fi\s+payloads?\b", feedback, re.I)
+    assert "2510(16)" in feedback and "2510(16)(A)" in feedback
+    assert re.search(r"\binference\b|\banalogy\b", feedback, re.I)
+    assert "15.9" in feedback and re.search(r"\bPart\s+15\b", feedback, re.I)
+    assert re.search(r"\boverhear\w*\b", feedback, re.I)
+    assert re.search(r"\bprivate\s+conversation\b", feedback, re.I)
+    assert re.search(r"\blegal\b", feedback, re.I) and "2511(2)(g)(i)" in feedback
+    assert re.search(r"\bnot\s+legal\b", feedback, re.I)
 
 
 def test_u9_solo_catalog_validates_lora_no_freq_sources_no_leaks_and_stays_hidden_unaudited(
@@ -2653,6 +2747,7 @@ def test_u9_solo_catalog_validates_lora_no_freq_sources_no_leaks_and_stays_hidde
     assert leg.instrument not in FORBIDDEN_INSTRUMENTS
     assert leg.band_hz == ()
     assert leg.band_label == "902\u2013928 MHz"
+    assert leg.item_revision == "rev-u9-2"
     assert re.search(r"\bsecond\s+mesh\s+node\b", leg.hardware_note, re.I), leg.hardware_note
 
     # Disjoint from Units 4 and 5 for future Slice 3 capstone composition.
@@ -2672,20 +2767,18 @@ def test_u9_solo_catalog_validates_lora_no_freq_sources_no_leaks_and_stays_hidde
     assert "u9-solo" not in {rec.solo_id for rec in SOLO_AUDITS.values()}
     assert solo_is_audited(u9, SOLO_AUDITS) is False
 
-    # Every why option cites direct official primary source(s) and a valid /law section.
+    # Every why option cites direct official primary source(s) and points to mesh-encryption.
     known_laws = {sec.id for sec in LAW_SECTIONS}
     assert len(leg.why_options) == 3
     legal_whys = [opt for opt in leg.why_options if "legal" in opt.supports]
+    illegal_whys = [opt for opt in leg.why_options if "illegal" in opt.supports]
     not_sure_whys = [opt for opt in leg.why_options if "not_sure" in opt.supports]
-    distractors = [opt for opt in leg.why_options if opt.supports == ()]
     assert len(legal_whys) == 1
+    assert len(illegal_whys) == 1
     assert len(not_sure_whys) == 1
-    assert len(distractors) == 1
     assert len({opt.cite for opt in leg.why_options}) == 3
-    assert legal_whys[0].law_section == "mesh-encryption"
-    assert not_sure_whys[0].law_section == "mesh-encryption"
-    assert distractors[0].law_section == "divulge-605"
     for opt in leg.why_options:
+        assert opt.law_section == "mesh-encryption"
         assert opt.law_section in known_laws
         assert opt.read_date
         for url in opt.source_urls:
@@ -2774,10 +2867,10 @@ def test_u9_solo_catalog_validates_lora_no_freq_sources_no_leaks_and_stays_hidde
             assert not re.search(rf"\b{forbidden}\b", hunt_html, re.I), (forbidden, hunt_html)
 
 
-def test_u9_solo_scoring_matrix_and_uncertainty_both_legal_and_not_sure_pass(
+def test_u9_solo_scoring_matrix_passes_exact_three_call_why_pairs(
     tmp_path, monkeypatch
 ):
-    """Slice 2 (Unit 9): scoring matrix accepts only (legal, legal_why) and (not_sure, ns_why)."""
+    """Round 2 (Unit 9): scoring matrix passes only the three matching call-and-why pairs."""
     from sigint101.solos import (
         LEGAL_CALLS,
         SOLOS,
@@ -2790,15 +2883,21 @@ def test_u9_solo_scoring_matrix_and_uncertainty_both_legal_and_not_sure_pass(
     leg = u9.legs[0]
 
     assert leg.ambiguous is True
-    assert leg.legal_answers == ("legal",)
+    assert leg.legal_answers == ("legal", "illegal")
     assert len(leg.why_options) == 3
 
     legal_why = next(opt for opt in leg.why_options if "legal" in opt.supports)
+    illegal_why = next(opt for opt in leg.why_options if "illegal" in opt.supports)
     not_sure_why = next(opt for opt in leg.why_options if "not_sure" in opt.supports)
-    distractor = next(opt for opt in leg.why_options if opt.supports == ())
-    assert distractor.key == "divulge-605"
 
-    # Not sure why cites its own primary sources (2510(16)(A), amended Joffe, 47 CFR 15.9).
+    # Each why option carries its own primary sources.
+    assert "2511(2)(g)(i)" in legal_why.cite
+    assert any("govinfo.gov" in u and "sec2511" in u for u in legal_why.source_urls)
+
+    assert "2511(1)(a)" in illegal_why.cite and "2510(16)(A)" in illegal_why.cite
+    assert any("govinfo.gov" in u and "sec2511" in u for u in illegal_why.source_urls)
+    assert any("govinfo.gov" in u and "sec2510" in u for u in illegal_why.source_urls)
+
     assert "2510(16)(A)" in not_sure_why.cite
     assert re.search(r"\bJoffe\b", not_sure_why.cite)
     assert "15.9" in not_sure_why.cite
@@ -2806,21 +2905,31 @@ def test_u9_solo_scoring_matrix_and_uncertainty_both_legal_and_not_sure_pass(
     assert any("cdn.ca9.uscourts.gov" in u for u in not_sure_why.source_urls)
     assert any("ecfr.gov" in u and "section-15.9" in u for u in not_sure_why.source_urls)
 
-    # Prompt gives factual premises without stipulating category; feedbacks cross-reference.
+    # Prompt gives stated-scenario premises; all three whys satisfy Round 2 legal-precision rules.
     _check_u9_legal_prompt_facts(leg.legal_prompt)
-    _check_u9_passing_feedback_cross_references(legal_why.feedback, not_sure_why.feedback)
+    _check_u9_legal_why_claim(legal_why.label, legal_why.feedback)
+    _check_u9_illegal_why_claim(illegal_why.label, illegal_why.feedback)
+    _check_u9_not_sure_why_claim(not_sure_why.label, not_sure_why.feedback)
 
-    # Exhaustive scoring matrix over every (call, why_option) pair.
-    expected_passing = {("legal", legal_why.key), ("not_sure", not_sure_why.key)}
+    # Exhaustive 4x3 scoring matrix over every (call, why_option) pair.
+    expected_passing = {
+        ("legal", legal_why.key),
+        ("illegal", illegal_why.key),
+        ("not_sure", not_sure_why.key),
+    }
     for call in LEGAL_CALLS:
         for opt in leg.why_options:
             res = score_legal_call(leg, call, opt.key)
             should_pass = (call, opt.key) in expected_passing
             assert res["legal_passed"] is should_pass, (call, opt.key, res)
-            assert res["call_correct"] is (call in ("legal", "not_sure")), (call, opt.key, res)
+            assert res["call_correct"] is (call in ("legal", "illegal", "not_sure")), (
+                call,
+                opt.key,
+                res,
+            )
             assert res["why_correct"] is should_pass, (call, opt.key, res)
 
-    # End-to-end API flow: live LoRa packet unlocks Step A and both supported pairs pass.
+    # End-to-end API flow: live LoRa packet unlocks Step A and all three matching pairs pass.
     test_audits = {
         leg.audit_id: SoloAuditRecord(
             audit_id=leg.audit_id,
@@ -2840,7 +2949,7 @@ def test_u9_solo_scoring_matrix_and_uncertainty_both_legal_and_not_sure_pass(
     stub_lora = _StubLora()
 
     with _solo_client(
-        tmp_path / "u9-ambiguous",
+        tmp_path / "u9-three-readings",
         clock=lambda: now[0],
         probe=_present,
         pack_dir=console.PACK_DIR,
@@ -2848,7 +2957,11 @@ def test_u9_solo_scoring_matrix_and_uncertainty_both_legal_and_not_sure_pass(
         solo_audits=test_audits,
         lora_factory=lambda: stub_lora,
     ) as client:
-        for call, why_key in (("not_sure", not_sure_why.key), ("legal", legal_why.key)):
+        for call, why_key in (
+            ("not_sure", not_sure_why.key),
+            ("legal", legal_why.key),
+            ("illegal", illegal_why.key),
+        ):
             now[0] += 10.0
             assert client.post("/api/solos/u9-solo/start").status_code == 200
             assert client.get("/api/lora").status_code == 200
@@ -2874,30 +2987,39 @@ def test_u9_solo_scoring_matrix_and_uncertainty_both_legal_and_not_sure_pass(
 
 
 def test_u9_solo_prompt_supplies_mesh_and_passive_premises():
-    """Unit 9 solo prompt supplies every keyed fact without stipulating statutory category."""
+    """Unit 9 solo prompt frames a stated scenario with every keyed fact and no category."""
     from sigint101.solos import SOLOS
 
     u9 = next(s for s in SOLOS if s.id == "u9-solo")
     leg = u9.legs[0]
     assert leg.ambiguous is True
+    assert leg.item_revision == "rev-u9-2"
     _check_u9_legal_prompt_facts(leg.legal_prompt)
 
 
-def test_u9_solo_distractor_keeps_605_unauthorized_nonpublic_and_beneficial_use_qualifiers():
-    """Unit 9 distractor is true law with 47 USC 605(a)'s unauthorized/nonpublic/benefit scope."""
+def test_u9_solo_round2_three_readings_and_no_precedent_claims():
+    """Round 2: Legal/Not legal/Not sure whys honor 2511(2)(g)(i), conditional 2511(1)(a), Joffe."""
     from sigint101.solos import SOLOS
 
     u9 = next(s for s in SOLOS if s.id == "u9-solo")
     leg = u9.legs[0]
-    divulge = next(opt for opt in leg.why_options if opt.key == "divulge-605")
-    assert divulge.supports == ()
-    assert divulge.cite == "47 USC 605(a)"
-    assert "govinfo.gov" in divulge.source_url and "sec605" in divulge.source_url
-    assert re.search(r"\bunauthorized\b", divulge.label, re.I)
-    assert re.search(r"\bnonpublic\b", divulge.label, re.I)
-    assert re.search(r"\bunauthorized\b", divulge.feedback, re.I)
-    assert re.search(r"\bnonpublic\b", divulge.feedback, re.I)
-    _check_605_beneficial_use_qualifier(divulge.feedback)
+    assert leg.legal_answers == ("legal", "illegal")
+    assert leg.ambiguous is True
+    assert [opt.supports for opt in leg.why_options] == [
+        ("legal",),
+        ("illegal",),
+        ("not_sure",),
+    ] or set(opt.supports for opt in leg.why_options) == {
+        ("legal",),
+        ("illegal",),
+        ("not_sure",),
+    }
+    legal_why = next(opt for opt in leg.why_options if opt.supports == ("legal",))
+    illegal_why = next(opt for opt in leg.why_options if opt.supports == ("illegal",))
+    not_sure_why = next(opt for opt in leg.why_options if opt.supports == ("not_sure",))
+    _check_u9_legal_why_claim(legal_why.label, legal_why.feedback)
+    _check_u9_illegal_why_claim(illegal_why.label, illegal_why.feedback)
+    _check_u9_not_sure_why_claim(not_sure_why.label, not_sure_why.feedback)
 
 
 # --- Round 7 tests: Sonnet safety review Fix 1 and Nits 2-4 ---------------------------------
