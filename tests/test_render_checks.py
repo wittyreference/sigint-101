@@ -2919,6 +2919,23 @@ def test_solo_render_console_uses_no_radio_probe(tmp_path, monkeypatch):
     assert probe_fn().present is False
 
 
+def test_solo_render_fixture_uses_shipped_u4_solo_with_test_only_audit():
+    from sigint101.solos import SOLO_AUDITS, SOLOS, solo_is_audited
+
+    sys.path.insert(0, str(render_tool("solo").parent))
+    try:
+        import render_solo  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(render_tool("solo").parent))
+
+    solos, audits = render_solo._render_solo_fixture()
+    shipped = next((s for s in SOLOS if s.id == "u4-solo"), None)
+    assert shipped is not None
+    assert solos == (shipped,)
+    assert solo_is_audited(shipped, audits) is True
+    assert solo_is_audited(shipped, SOLO_AUDITS) is False
+
+
 def test_capture_check_is_discovered_and_covers_the_capture_screen():
     check, = [check for check in CHECKS if check.name == "capture"]
     assert check.pages == ("/capture", "/operate/waterfall")

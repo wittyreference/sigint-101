@@ -1,5 +1,5 @@
 # ABOUTME: Check Tier C solo unit tiles, Hunt/Step A/Step B/Result views, and rack Back at 800x480.
-# ABOUTME: Runs an isolated no-radio scratch console seeded with a longest-content test solo.
+# ABOUTME: Runs an isolated no-radio scratch console seeded with u4-solo and a render-only audit.
 
 import json
 import socket
@@ -20,7 +20,7 @@ from render_scroll import connect, fence, leave_page  # noqa: E402
 
 from sigint101.app import PACK_DIR, create_app  # noqa: E402
 from sigint101.hardware import RadioProbe  # noqa: E402
-from sigint101.solos import Solo, SoloAuditRecord, SoloBandLeg, SoloWhyOption  # noqa: E402
+from sigint101.solos import SOLOS, Solo, SoloAuditRecord  # noqa: E402
 
 RENDER_CHECK = {
     "name": "solo",
@@ -33,96 +33,22 @@ THEMES = ("dark", "sunlight", "red-night")
 
 
 def _render_solo_fixture():
-    """Longest-content audited solo hitting prompt, 130-char why chip, and 3-line feedback caps."""
-    leg = SoloBandLeg(
-        slot=0,
-        unit_id=4,
-        band_label="433 MHz unlicensed short-range telemetry (FCC Part 15)",
-        clue=(
-            "Find a nearby unencrypted weather or utility burst on the 433 MHz "
-            "short-range band using the rack."
-        ),
-        hardware_note="",
-        instrument="ism",
-        band_hz=((433_050_000, 434_790_000),),
-        legal_prompt=(
-            "You decoded an unencrypted outdoor sensor burst in the US. "
-            "May you listen to it under federal law?"
-        ),
-        legal_answers=("legal",),
-        ambiguous=False,
-        why_options=(
-            SoloWhyOption(
-                key="readily-accessible",
-                label=(
-                    "Unencrypted radio emissions readily accessible to the general public "
-                    "are explicitly exempt from the federal wiretap ban."
-                ),
-                supports=("legal",),
-                feedback=(
-                    "Right. Unencrypted Part 15 sensor telemetry is readily accessible to the "
-                    "public under 18 USC 2511(2)(g)(i), so passive reception is lawful."
-                ),
-                cite="18 USC 2511(2)(g)(i)",
-                source_url="https://www.govinfo.gov/app/details/USCODE-2023-title18/USCODE-2023-title18-partI-chap119-sec2511",
-                read_date="2026-11-28",
-                law_section="wiretap-open",
-            ),
-            SoloWhyOption(
-                key="all-wireless-private",
-                label=(
-                    "Every residential wireless sensor transmission is protected as private "
-                    "electronic communication even without encryption."
-                ),
-                supports=("illegal",),
-                feedback=(
-                    "Unencrypted short-range Part 15 bursts are not treated as private encrypted "
-                    "traffic; 18 USC 2511(2)(g)(i) exempts readily accessible radio."
-                ),
-                cite="18 USC 2511(2)(g)(i)",
-                source_url="https://www.govinfo.gov/app/details/USCODE-2023-title18/USCODE-2023-title18-partI-chap119-sec2511",
-                read_date="2026-11-28",
-                law_section="wiretap-open",
-            ),
-            SoloWhyOption(
-                key="needs-amateur-ticket",
-                label=(
-                    "Passive reception on 433 MHz requires an amateur radio operator license "
-                    "before you may decode any digital telemetry."
-                ),
-                supports=(),
-                feedback=(
-                    "Licensing governs transmission, not passive reception of unencrypted Part 15 "
-                    "signals readily accessible to the public under federal law."
-                ),
-                cite="18 USC 2511(2)(g)(i)",
-                source_url="https://www.govinfo.gov/app/details/USCODE-2023-title18/USCODE-2023-title18-partI-chap119-sec2511",
-                read_date="2026-11-28",
-                law_section="wiretap-open",
-            ),
-        ),
-        sources=("18 USC 2511(2)(g)(i)",),
-        audit_id="render-audit-u4-0",
-        item_revision="render-rev-1",
-    )
-    solo = Solo(
-        id="u4-render-solo",
-        unit_id=4,
-        title="Unlicensed telemetry solo",
-        legs=(leg,),
-        window_s=900,
-    )
+    """Return the shipped Unit 4 solo wrapped with a render-only audit record (never shipped)."""
+    solo = next((item for item in SOLOS if item.id == "u4-solo"), None)
+    if solo is None:
+        raise RuntimeError("SOLOS does not define 'u4-solo'")
     audits = {
-        "render-audit-u4-0": SoloAuditRecord(
-            audit_id="render-audit-u4-0",
-            solo_id="u4-render-solo",
-            slot=0,
+        leg.audit_id: SoloAuditRecord(
+            audit_id=leg.audit_id,
+            solo_id=solo.id,
+            slot=leg.slot,
             author="render-author",
             evaluator="render-evaluator",
             verdict="pass",
-            date="2026-11-28",
-            item_revision="render-rev-1",
+            date="2026-11-29",
+            item_revision=leg.item_revision,
         )
+        for leg in solo.legs
     }
     return (solo,), audits
 
@@ -217,6 +143,7 @@ function measureSoloScreen(expectedTheme, payloads) {
   const huntView = screen.querySelector('[data-solo-view="hunt"]');
   const bandEl = screen.querySelector('[data-solo-band]');
   const clueEl = screen.querySelector('[data-solo-clue]');
+  const hwEl = screen.querySelector('[data-solo-hw]');
   const markEl = screen.querySelector('[data-solo-mark]');
   const clkEl = screen.querySelector('[data-solo-clock]');
   const startBtn = screen.querySelector('[data-solo-start]');
@@ -224,11 +151,14 @@ function measureSoloScreen(expectedTheme, payloads) {
   const evEl = screen.querySelector('[data-solo-evidence]');
   let huntFits = true;
   let huntKeyHeights = [];
+  const huntEls = hwEl
+    ? [bandEl, clueEl, hwEl, markEl, clkEl, startBtn, rackBtn, evEl]
+    : [bandEl, clueEl, markEl, clkEl, startBtn, rackBtn, evEl];
   for (const st of ['idle', 'active', 'expired']) {
     apply(payloads[st]);
     trackDoc();
     if (huntView.hidden || huntView.scrollHeight > huntView.clientHeight + 1) huntFits = false;
-    if (![bandEl, clueEl, markEl, clkEl, startBtn, rackBtn, evEl].every(inViewport)) {
+    if (!huntEls.every(inViewport)) {
       huntFits = false;
     }
     huntKeyHeights = [startBtn, rackBtn].map(e => Math.round(e.getBoundingClientRect().height));
@@ -321,7 +251,8 @@ function measureSoloScreen(expectedTheme, payloads) {
     distinctResultParts: partShapes.size === 2,
     promptGlow: huntGlow || stepAGlow,
     minFontPx: Math.min(
-      fontPx(bandEl), fontPx(clueEl), fontPx(evEl), fontPx(heardEl), fontPx(promptEl),
+      fontPx(bandEl), fontPx(clueEl), ...(hwEl ? [fontPx(hwEl)] : []),
+      fontPx(evEl), fontPx(heardEl), fontPx(promptEl),
       fontPx(pickedEl), ...whyChips.map(fontPx), fontPx(fbEl), fontPx(citeEl),
     ),
   };
@@ -372,8 +303,9 @@ def _screen_payloads(solo: Solo) -> dict:
         "legal_prompt": leg.legal_prompt,
         "why_options": [{"key": o.key, "label": o.label} for o in leg.why_options],
     }
-    opt_ok = leg.why_options[0]
-    opt_miss = leg.why_options[2]
+    opt_ok = next((o for o in leg.why_options if "legal" in o.supports), leg.why_options[0])
+    distractors = [o for o in leg.why_options if o.key != opt_ok.key]
+    opt_miss = max(distractors or [opt_ok], key=lambda o: len(o.feedback))
     return {
         "idle": {
             "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,

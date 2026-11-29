@@ -125,4 +125,32 @@ LAW_SECTIONS: tuple[LawSection, ...] = (
         ),
         url="https://www.ecfr.gov/current/title-47/section-15.121",
     ),
+    LawSection(
+        id="wiretap-subcarrier",
+        title="FM subcarriers and subsidiary radio signals",
+        cite="18 USC 2510(16)(C); 18 USC 2511(2)(g)(ii)(I)",
+        summary=(
+            "With respect to a radio communication, 18 USC 2510(16)(C) excludes a communication "
+            "carried on a subcarrier or other signal subsidiary to a radio transmission from that "
+            "section's 'readily accessible to the general public' definition. Separately, 18 USC "
+            "2511(2)(g)(ii)(I) excepts intercepting any radio communication transmitted by any "
+            "station for the use of the general public."
+        ),
+        url=(
+            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+            "USCODE-2023-title18-partI-chap119-sec2510.htm"
+        ),
+    ),
+    LawSection(
+        id="part15-eavesdrop",
+        title="Part 15 prohibition against eavesdropping",
+        cite="47 CFR 15.9",
+        summary=(
+            "Except for lawful law-enforcement operations, FCC Part 15 bars using a Part 15 "
+            "device, directly or indirectly, to overhear or record the private conversations of "
+            "others unless every party to the conversation authorizes it. The rule targets "
+            "private conversations rather than unencrypted environmental sensor telemetry."
+        ),
+        url="https://www.ecfr.gov/current/title-47/section-15.9",
+    ),
 )

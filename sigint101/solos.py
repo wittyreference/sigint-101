@@ -69,6 +69,12 @@ class SoloWhyOption:
     source_url: str
     read_date: str
     law_section: str
+    extra_source_urls: tuple[str, ...] = ()
+
+    @property
+    def source_urls(self) -> tuple[str, ...]:
+        """All direct primary-source URLs backing this option's citations."""
+        return (self.source_url, *self.extra_source_urls)
 
 
 @dataclass(frozen=True)
@@ -116,9 +122,110 @@ class SoloAuditRecord:
     item_revision: str
 
 
-# Slice 1a-ii ships no user-visible solos; Units 4, 5, 9 and the capstone land in Slices 1b-3
-# after independent blind-expert legal audits.
-SOLOS: tuple[Solo, ...] = ()
+# Shipped solo catalog. Each solo stays hidden by the app's audit gate (solo_is_audited) until an
+# independent blind-expert audit record matching its item_revision is added to SOLO_AUDITS.
+SOLOS: tuple[Solo, ...] = (
+    Solo(
+        id="u4-solo",
+        unit_id=4,
+        title="Short-range sensor solo",
+        window_s=900,
+        legs=(
+            SoloBandLeg(
+                slot=0,
+                unit_id=4,
+                band_label="420\u2013450 MHz",
+                clue=(
+                    "Short, unencrypted 433 MHz bursts from nearby weather or home sensors."
+                ),
+                instrument="ism",
+                band_hz=((420_000_000, 450_000_000),),
+                hardware_note="Stock kit and whip suffice indoors; no extra antenna needed.",
+                legal_prompt=(
+                    "This 433 MHz sensor broadcasts openly documented, unencrypted "
+                    "framing of environmental readings any compatible receiver can "
+                    "obtain. Is passive reception lawful under US federal law?"
+                ),
+                legal_answers=("legal",),
+                ambiguous=False,
+                why_options=(
+                    SoloWhyOption(
+                        key="readily-accessible",
+                        label=(
+                            "18 USC 2511(2)(g)(i) allows receiving electronic communications "
+                            "configured to be readily accessible to the public."
+                        ),
+                        supports=("legal",),
+                        feedback=(
+                            "18 USC 2511(2)(g)(i) allows receiving openly documented, "
+                            "unencrypted telemetry configured to be readily accessible to "
+                            "the public (2510(16) defines that for radio); 47 USC 605(a) "
+                            "still bars divulging or unauthorized beneficial use of "
+                            "private catches."
+                        ),
+                        cite="18 USC 2511(2)(g)(i); 18 USC 2510(16)",
+                        source_url=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2511.htm"
+                        ),
+                        read_date="2026-11-29",
+                        law_section="wiretap-open",
+                        extra_source_urls=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2510.htm",
+                        ),
+                    ),
+                    SoloWhyOption(
+                        key="part15-eavesdrop",
+                        label=(
+                            "47 CFR 15.9 bars non-law-enforcement use of a Part 15 device to "
+                            "overhear private conversations without all-party consent."
+                        ),
+                        supports=(),
+                        feedback=(
+                            "47 CFR 15.9 is real law, but it bars using a Part 15 device to "
+                            "overhear private conversations \u2014 it does not bar passively "
+                            "decoding unencrypted environmental sensor telemetry."
+                        ),
+                        cite="47 CFR 15.9",
+                        source_url="https://www.ecfr.gov/current/title-47/section-15.9",
+                        read_date="2026-11-29",
+                        law_section="part15-eavesdrop",
+                    ),
+                    SoloWhyOption(
+                        key="divulge-605",
+                        label=(
+                            "47 USC 605(a) bars divulging or publishing unauthorized private "
+                            "radio catches, or using them for your own benefit."
+                        ),
+                        supports=(),
+                        feedback=(
+                            "47 USC 605(a) is real law, but it bars divulging or publishing "
+                            "unauthorized radio interceptions, or using them for his own "
+                            "benefit or for the benefit of another not entitled thereto "
+                            "\u2014 not passive reception alone."
+                        ),
+                        cite="47 USC 605(a)",
+                        source_url=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title47/html/"
+                            "USCODE-2023-title47-chap5-subchapVI-sec605.htm"
+                        ),
+                        read_date="2026-11-29",
+                        law_section="divulge-605",
+                    ),
+                ),
+                sources=(
+                    "18 USC 2511(2)(g)(i)",
+                    "18 USC 2510(16)",
+                    "47 CFR 15.9",
+                    "47 USC 605(a)",
+                ),
+                audit_id="audit-u4-0",
+                item_revision="rev-u4-1",
+            ),
+        ),
+    ),
+)
 SOLO_AUDITS: dict[str, SoloAuditRecord] = {}
 
 
@@ -360,6 +467,17 @@ def validate_solo_catalog(
                     raise ValueError(
                         f"solo {solo.id!r} leg {idx} option {opt.key!r} missing https source_url"
                     )
+                if (
+                    not isinstance(opt.extra_source_urls, tuple)
+                    or any(
+                        not isinstance(url, str) or not url.startswith("https://")
+                        for url in opt.extra_source_urls
+                    )
+                    or len(set(opt.source_urls)) != len(opt.source_urls)
+                ):
+                    raise ValueError(
+                        f"solo {solo.id!r} leg {idx} option {opt.key!r} invalid extra_source_urls"
+                    )
                 if not isinstance(opt.read_date, str) or not _DATE_RE.match(opt.read_date):
                     raise ValueError(
                         f"solo {solo.id!r} leg {idx} option {opt.key!r} invalid read_date"
@@ -399,7 +517,9 @@ def validate_solo_catalog(
             )
 
 
-validate_solo_catalog(SOLOS, SOLO_AUDITS, require_audit=True)
+# Validate catalog structure at import time; audit presence is enforced by the app's visibility
+# gate (solo_is_audited) so unaudited solos stay hidden until a blind-expert audit lands.
+validate_solo_catalog(SOLOS, SOLO_AUDITS, require_audit=False)
 
 
 def _freq_in_bands(freq_hz, band_hz: tuple[tuple[int, int], ...]) -> bool:

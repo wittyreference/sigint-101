@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -1884,6 +1885,258 @@ def test_f1_r5_parked_lora_send_callback_earns_nothing_while_listening_reopen_cr
         lora_factory=lambda: LoRaListener(connect=connect),
     ) as client3:
         assert client3.get("/api/solos/u9-solo").json()["state"] == "active"
+
+
+# --- 8. Slice 1b: Shipped Unit 4 solo (433 MHz sensors, 420-450 MHz US allocation) ------------
+
+
+def test_u4_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hidden_unaudited(
+    tmp_path, monkeypatch
+):
+    """Slice 1b: Unit 4 solo validates structurally, stays hidden unaudited, and leaks nothing."""
+    from sigint101.law import LAW_SECTIONS
+    from sigint101.solos import (
+        FORBIDDEN_INSTRUMENTS,
+        SOLO_AUDITS,
+        SOLOS,
+        SoloAuditRecord,
+        find_leaked_words,
+        qualifies_leg,
+        score_legal_call,
+        solo_is_audited,
+        validate_solo_catalog,
+    )
+
+    u4 = next((s for s in SOLOS if s.id == "u4-solo"), None)
+    assert u4 is not None, "SOLOS must define 'u4-solo' for Unit 4"
+    assert u4.unit_id == 4
+    assert u4.window_s == 900
+    assert len(u4.legs) == 1
+
+    leg = u4.legs[0]
+    assert leg.slot == 0
+    assert leg.unit_id == 4
+    assert leg.instrument == "ism"
+    assert leg.instrument not in FORBIDDEN_INSTRUMENTS
+    assert leg.instrument != "lora"
+    assert leg.band_label == "420\u2013450 MHz"
+    assert leg.band_hz == ((420_000_000, 450_000_000),)
+    assert leg.hardware_note.strip(), "Unit 4 solo needs a stock-kit hardware note"
+
+    # Leak-free learner-visible hunt fields.
+    for field_text in (u4.title, leg.band_label, leg.clue, leg.hardware_note):
+        assert find_leaked_words(field_text) == [], field_text
+
+    # Structural validation passes with no audit record; audit gate hides u4-solo by default.
+    validate_solo_catalog(SOLOS, SOLO_AUDITS, require_audit=False)
+    assert "u4-solo" not in {rec.solo_id for rec in SOLO_AUDITS.values()}
+    assert solo_is_audited(u4, SOLO_AUDITS) is False
+
+    # Every why option cites a direct official primary source and valid /law section;
+    # distractors are distinct true statements of law (supports == ()).
+    known_laws = {sec.id for sec in LAW_SECTIONS}
+    assert len(leg.why_options) == 3
+    supporting = [opt for opt in leg.why_options if "legal" in opt.supports]
+    distractors = [opt for opt in leg.why_options if opt.supports == ()]
+    assert len(supporting) == 1
+    assert len(distractors) == 2
+    assert len({opt.cite for opt in leg.why_options}) == 3
+    assert {opt.law_section for opt in distractors} == {"part15-eavesdrop", "divulge-605"}
+    for opt in leg.why_options:
+        assert opt.law_section in known_laws
+        assert opt.read_date
+        assert "law.cornell.edu" not in opt.source_url
+        assert "uscode.house.gov" not in opt.source_url
+        assert any(host in opt.source_url for host in ("govinfo.gov", "ecfr.gov"))
+
+    # Qualification: accepts in-band 433.92 MHz ISM stamp; rejects out-of-band or other instruments.
+    attempt = {"started_at": 1000.0, "window_s": 900}
+    in_band_stamp = {
+        "instrument": "ism",
+        "first_ts": 1010.0,
+        "provenance": {"freq_hz": 433_920_000},
+    }
+    out_of_band_stamp = {
+        "instrument": "ism",
+        "first_ts": 1010.0,
+        "provenance": {"freq_hz": 915_000_000},
+    }
+    wrong_inst_stamp = {
+        "instrument": "rds",
+        "first_ts": 1010.0,
+        "provenance": {"freq_hz": 106_500_000},
+    }
+    assert qualifies_leg(leg, attempt, in_band_stamp) is True
+    assert qualifies_leg(leg, attempt, out_of_band_stamp) is False
+    assert qualifies_leg(leg, attempt, wrong_inst_stamp) is False
+
+    # Unaudited shipped catalog stays hidden on default console routes.
+    with TestClient(
+        create_app(pack_dir=console.PACK_DIR, data_dir=tmp_path / "hidden", probe=_absent)
+    ) as hidden_client:
+        assert "data-solo-tile" not in hidden_client.get("/unit/4").text
+        assert hidden_client.get("/unit/4/solo").status_code == 404
+        assert hidden_client.get("/api/solos/u4-solo").status_code == 404
+
+    # With a test-only independent audit record, pre-pass payload is leak-free and end-to-end works.
+    test_audits = {
+        leg.audit_id: SoloAuditRecord(
+            audit_id=leg.audit_id,
+            solo_id=u4.id,
+            slot=leg.slot,
+            author="test-author",
+            evaluator="test-evaluator",
+            verdict="pass",
+            date="2026-11-29",
+            item_revision=leg.item_revision,
+        )
+    }
+    validate_solo_catalog((u4,), test_audits, require_audit=True)
+
+    now = [1_764_400_000.0]
+    _pin_log_clock(monkeypatch, now)
+
+    def make_decoder():
+        return Decoder(spawn=lambda cmd: Child(cmd, said=RTL433_ASK), **_tools())
+
+    with _solo_client(
+        tmp_path / "audited",
+        clock=lambda: now[0],
+        probe=_present,
+        pack_dir=console.PACK_DIR,
+        solos=(u4,),
+        solo_audits=test_audits,
+        decoder_factory=make_decoder,
+    ) as client:
+        for state_step in ("idle", "active", "expired"):
+            if state_step == "active":
+                assert client.post("/api/solos/u4-solo/start").status_code == 200
+            elif state_step == "expired":
+                now[0] += 1000.0
+            payload = client.get("/api/solos/u4-solo").json()
+            assert payload["state"] == state_step
+            raw = json.dumps(payload)
+            for secret in (
+                "legal_answers", "ambiguous", "supports", "feedback",
+                "allowed", "freq_hz", "rtl_433",
+            ):
+                assert secret not in raw, (state_step, secret, raw)
+            assert find_leaked_words(raw) == [], (state_step, raw)
+
+        hunt_html = client.get("/unit/4/solo").text
+        assert "420\u2013450 MHz" in hunt_html
+        assert leg.hardware_note in hunt_html
+        assert "rtl_433" not in hunt_html
+
+        # Start fresh, hear live 433.92 MHz sensor, and score both right and distractor whys.
+        now[0] += 10.0
+        assert client.post("/api/solos/u4-solo/start").status_code == 200
+        assert client.get("/api/decode").status_code == 200
+        client.app.state.decoder.drain()
+        heard = client.get("/api/solos/u4-solo").json()
+        assert heard["state"] == "reception_passed"
+        assert heard["legs"][0]["heard"]["instrument"] == "ism"
+
+        ok = score_legal_call(leg, "legal", supporting[0].key)
+        assert ok["legal_passed"] is True
+        for dist in distractors:
+            miss = score_legal_call(leg, "legal", dist.key)
+            assert miss["call_correct"] is True
+            assert miss["why_correct"] is False
+            assert miss["legal_passed"] is False
+            assert miss["cite"] == dist.cite
+
+        r_call = client.post(
+            "/api/solos/u4-solo/call",
+            json={
+                "attempt_id": heard["attempt_id"],
+                "started_at": heard["started_at"],
+                "band_slot": 0,
+                "call": "legal",
+                "why_key": supporting[0].key,
+            },
+        )
+        assert r_call.status_code == 200
+        assert r_call.json()["state"] == "passed"
+
+
+def _check_u4_legal_prompt_premise(prompt: str) -> None:
+    """Guard Blocker 1: the scored prompt must supply facts supporting 18 USC 2511(2)(g)(i)."""
+    assert re.search(
+        r"\b(openly\s+documented|openly\s+specified|publicly\s+documented|documented\s+open)\b",
+        prompt,
+        re.I,
+    ), "prompt must supply open/documented framing rather than bare decodability"
+    assert re.search(
+        r"\b(compatible\s+receivers?|any\s+receiver|general\s+public|readily\s+obtainable)\b",
+        prompt,
+        re.I,
+    ), "prompt must supply the public-accessibility premise for 18 USC 2511(2)(g)(i)"
+    assert re.search(r"\bunencrypted\b", prompt, re.I), "prompt must state unencrypted transmission"
+    assert re.search(r"\b(environmental|weather)\b", prompt, re.I), (
+        "prompt must identify environmental/weather telemetry"
+    )
+
+
+def _check_605_beneficial_use_qualifier(feedback: str) -> None:
+    """Guard Note 1: 47 USC 605(a) distractor feedback keeps the statutory beneficial-use scope."""
+    assert re.search(r"\bfor\s+(his|one's|their|your)\s+own\s+benefit\b", feedback, re.I), (
+        "605(a) feedback must keep the own-benefit qualifier"
+    )
+    assert re.search(
+        r"\bfor\s+the\s+benefit\s+of\s+another\s+not\s+entitled\s+thereto\b",
+        feedback,
+        re.I,
+    ), "605(a) feedback must keep the 'benefit of another not entitled thereto' qualifier"
+
+
+def test_u4_solo_r2_prompt_supplies_public_accessibility_facts():
+    """Round 2 Blocker 1: scored scenario supplies facts supporting 18 USC 2511(2)(g)(i)."""
+    from sigint101.solos import SOLOS
+
+    u4 = next(s for s in SOLOS if s.id == "u4-solo")
+    leg = u4.legs[0]
+    assert leg.ambiguous is False
+    _check_u4_legal_prompt_premise(leg.legal_prompt)
+
+
+def test_u4_solo_r2_605_distractor_keeps_beneficial_use_qualifier():
+    """Round 2 Note 1: 47 USC 605(a) feedback retains the statutory beneficial-use qualifier."""
+    from sigint101.solos import SOLOS
+
+    u4 = next(s for s in SOLOS if s.id == "u4-solo")
+    divulge = next(opt for opt in u4.legs[0].why_options if opt.key == "divulge-605")
+    _check_605_beneficial_use_qualifier(divulge.feedback)
+
+
+def test_u4_solo_r2_supporting_option_has_direct_2510_and_2511_sources():
+    """Round 2 Note 2: supporting option carries direct govinfo URLs for both 2511 and 2510."""
+    from sigint101.solos import SOLOS, Solo, SoloBandLeg, SoloWhyOption, validate_solo_catalog
+
+    u4 = next(s for s in SOLOS if s.id == "u4-solo")
+    leg = u4.legs[0]
+    support_opt = next(opt for opt in leg.why_options if opt.key == "readily-accessible")
+
+    urls = support_opt.source_urls
+    assert len(urls) >= 2
+    assert any("govinfo.gov" in u and "sec2511" in u for u in urls), urls
+    assert any("govinfo.gov" in u and "sec2510" in u for u in urls), urls
+    for url in urls:
+        assert "law.cornell.edu" not in url
+        assert "uscode.house.gov" not in url
+
+    # Validator rejects invalid or duplicate extra_source_urls.
+    bad_extra = SoloWhyOption(**{**support_opt.__dict__, "extra_source_urls": ("http://bad.example",)})
+    bad_leg = SoloBandLeg(**{**leg.__dict__, "why_options": (bad_extra, *leg.why_options[1:])})
+    with pytest.raises(ValueError, match="extra_source_urls"):
+        validate_solo_catalog((Solo(**{**u4.__dict__, "legs": (bad_leg,)}),), require_audit=False)
+
+    dup_extra = SoloWhyOption(
+        **{**support_opt.__dict__, "extra_source_urls": (support_opt.source_url,)}
+    )
+    dup_leg = SoloBandLeg(**{**leg.__dict__, "why_options": (dup_extra, *leg.why_options[1:])})
+    with pytest.raises(ValueError, match="extra_source_urls"):
+        validate_solo_catalog((Solo(**{**u4.__dict__, "legs": (dup_leg,)}),), require_audit=False)
 
 
 # --- Round 7 tests: Sonnet safety review Fix 1 and Nits 2-4 ---------------------------------
