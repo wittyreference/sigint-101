@@ -7,6 +7,7 @@ import inspect
 import json
 import sqlite3
 import threading
+from copy import deepcopy
 from pathlib import Path
 from uuid import uuid4
 
@@ -1064,8 +1065,13 @@ class Progress:
                 (key,),
             ).fetchone()[0]
             latest = self._decode_pass_row(kind, pass_row) if pass_row else None
-            if kind == CHALLENGE_KIND and latest is not None:
-                self._challenge_history[key] = {"passes": count, "latest_pass": latest}
+            if kind == CHALLENGE_KIND:
+                if latest is None:
+                    self._challenge_history.pop(key, None)
+                else:
+                    self._challenge_history[key] = {
+                        "passes": count, "latest_pass": deepcopy(latest),
+                    }
         attempt_passes = [self._decode_pass_row(kind, r) for r in attempt_pass_rows]
         attempt_pass = attempt_passes[0] if attempt_passes else None
         return {
@@ -1427,6 +1433,8 @@ class Progress:
                 self._challenge_history[unit_id] = {
                     "passes": latest.pop("pass_count"), "latest_pass": latest,
                 }
+            else:
+                self._challenge_history.pop(unit_id, None)
         except (OSError, sqlite3.Error, ValueError):
             pass
 
@@ -1436,7 +1444,7 @@ class Progress:
         with self._lock:
             if not self._closed:
                 self._remember_challenge_history_unlocked(unit_id)
-            return self._challenge_history.get(unit_id)
+            return deepcopy(self._challenge_history.get(unit_id))
 
     def credit_challenges(self, stamps, qualifies) -> list[dict]:
         """Credit open live-find attempts in one transaction using the first qualifying stamp."""
