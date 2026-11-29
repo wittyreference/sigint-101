@@ -226,7 +226,18 @@ SOLOS: tuple[Solo, ...] = (
         ),
     ),
 )
-SOLO_AUDITS: dict[str, SoloAuditRecord] = {}
+SOLO_AUDITS: dict[str, SoloAuditRecord] = {
+    "audit-u4-0": SoloAuditRecord(
+        audit_id="audit-u4-0",
+        solo_id="u4-solo",
+        slot=0,
+        author="agy",
+        evaluator="codex",
+        verdict="pass",
+        date="2026-11-29",
+        item_revision="rev-u4-1",
+    ),
+}
 
 
 def forbidden_leak_words() -> tuple[str, ...]:
