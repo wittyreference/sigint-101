@@ -261,7 +261,7 @@ NO_PIDFD="the course watchdog could not be pinned (no pidfd: Linux 5.3+ and Pyth
 # whole scan, holders and their fdinfo included, so one SCAN_LIMIT bounds all of it.
 watchdogs() {
   [ -e "$WATCH_LOCK" ] || return 0
-  watchdog_helper FIND
+  watchdog_helper "${1:-FIND}"
 }
 
 # Does PID descend from one of the watchdogs given (as "PID:START"), or has it already exited?
@@ -300,8 +300,7 @@ is_kiosk() {
 }
 
 # wait_for_lock SECONDS, once the watchdogs in restart_watchdog's `found` were stopped: 0 when
-# the lock is free, 2 when a watchdog not among them already holds it (another install, run at
-# the same time, finished the hand-over first), 1 when the time ran out.
+# the lock is free, 2 when a confirmed replacement not among them holds it, 1 when time ran out.
 # One deadline on the monotonic clock (/proc/uptime, in hundredths) covers the waits and the
 # scans, and each step gets at most the time left, so SECONDS is the whole wait.
 wait_for_lock() {
@@ -316,7 +315,7 @@ wait_for_lock() {
     left=$(( deadline - $(uptime_cs) ))
     [ "$left" -gt 0 ] || return 1
     SCAN_LIMIT="$(cs_to_s "$left")"
-    mapfile -t now < <(watchdogs)
+    mapfile -t now < <(watchdogs REPLACEMENT)
     SCAN_LIMIT=""
     # A scan that ended at or after the deadline counts for nothing: the time ran out first.
     [ "$(uptime_cs)" -lt "$deadline" ] || return 1
@@ -337,11 +336,11 @@ cs_to_s() {
   printf '%d.%02d\n' "$(( $1 / 100 ))" "$(( $1 % 100 ))"
 }
 
-# Is PID a watchdog that is not one of `found`: the one another install just started?
+# Has PID independently entered the watch loop on a reviewed launcher since the scan?
 a_new_watchdog() {
   local w
   local -a seen
-  mapfile -t seen < <(watchdog_helper FIND "$1")
+  mapfile -t seen < <(watchdog_helper REPLACEMENT "$1")
   for w in "${seen[@]}"; do
     [[ " ${found[*]} " == *" $w "* ]] || return 0
   done
@@ -371,7 +370,7 @@ started_since() {
 # touched: a learner may be mid-lesson, so new browser flags apply at its next launch.
 restart_watchdog() {
   local pid w scan_began
-  local -a found holders session_env run
+  local -a found holders admitted session_env run
   scan_began="$(uptime_cs)"
   mapfile -t found < <(watchdogs)
   if [ "${#found[@]}" -eq 0 ]; then
@@ -381,12 +380,19 @@ restart_watchdog() {
       return 0
     fi
     # Held: look once more before anything is said. The old watchdog may have exited during the
-    # scan with a new one just started (by another install, or the session's autostart). One that
-    # started strictly after the scan began is that new one, the hand-over done; one that is not
-    # (older, or in the same hundredth, which proves nothing) is restarted as usual.
+    # scan with a new one just started (by another install, or the session's autostart). A
+    # strictly later start is a candidate for hand-over. Older or same-tick ones are treated as
+    # the old watchdog. Leave a later candidate alone if its admission cannot be confirmed.
     mapfile -t found < <(watchdogs)
     if [ "${#found[@]}" -gt 0 ] && started_since "$scan_began" "${found[@]}"; then
-      echo "$HANDED_OVER"
+      mapfile -t admitted < <(watchdogs REPLACEMENT)
+      for w in "${admitted[@]}"; do
+        if [[ " ${found[*]} " == *" $w "* ]]; then
+          echo "$HANDED_OVER"
+          return 0
+        fi
+      done
+      echo "install: WARN a replacement watchdog could not be confirmed; none was stopped" >&2
       return 0
     fi
     if [ "${#found[@]}" -eq 0 ]; then
