@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import os
 import shutil
 import signal
@@ -1752,3 +1753,292 @@ def test_symlinked_dot_cache_refusal_names_cache_symlink(tmp_path):
     assert resp.status_code == 503, resp.text
     reason = resp.json()["reason"]
     assert ".cache" in reason and "symlink" in reason.lower(), reason
+
+
+def _wire_real_install_stubs(box: ProvisionBox) -> None:
+    """Stub desktop/systemd tools so a real deploy/install.sh runs safely in a ProvisionBox."""
+    if not (box.bin / "bash").exists():
+        (box.bin / "bash").symlink_to(BASH)
+    for name in ("gsettings", "fc-cache", "pkill", "loginctl"):
+        _prov_stub(box.bin / name, f'echo "{name} $*" >> "{box.log}"\nexit 0')
+    _prov_stub(box.bin / "fc-list", 'echo "PT Mono"; echo "Russo One"; echo "DejaVu Sans Mono"')
+    _prov_stub(box.bin / "systemd-cat", f'echo "systemd-cat $*" >> "{box.log}"\nshift 2; exec "$@"')
+    real_install = shutil.which("install")
+    assert real_install is not None
+    _prov_stub(
+        box.bin / "install",
+        'args=()\n'
+        'for a in "$@"; do\n'
+        '  case "$a" in\n'
+        f'    /usr/local/*|/etc/*) args+=("{box.root}$a") ;;\n'
+        '    *) args+=("$a") ;;\n'
+        '  esac\n'
+        'done\n'
+        f'exec "{real_install}" "${{args[@]}}"',
+    )
+    _prov_stub(
+        box.bin / "sudo",
+        f'echo "sudo $*" >> "{box.log}"\n'
+        'if [ "$1" = tee ]; then exec cat >/dev/null; fi\n'
+        'if [ "$1" = install ]; then shift; exec install "$@"; fi\n'
+        'exit 0',
+    )
+    # Minimal desktop theme script and real provision.sh (sourced by install.sh for AIS check).
+    desktop_dir = box.home / "sigint-101" / "deploy" / "desktop"
+    desktop_dir.mkdir(parents=True, exist_ok=True)
+    _prov_stub(desktop_dir / "apply-theme.sh", "exit 0")
+    shutil.copy2(INSTALL.parent / "watchdog_helper.py", box.home / "sigint-101" / "deploy")
+    shutil.copy2(PROVISION, box.home / "sigint-101" / "deploy" / "provision.sh")
+
+
+def test_provision_probe_anchors_handler_line_and_adopts_real_installer_fd7(tmp_path):
+    """C102 r2 F1: comment mentioning --handoff-version is never executed; real install.sh works."""
+    # (A) Installer mentioning --handoff-version only in comments writes a marker if executed.
+    comment_box = ProvisionBox(_subdir(tmp_path, "f1-comment-marker"))
+    ran_marker = tmp_path / "f1-installer-ran"
+    stub = comment_box.home / "sigint-101" / "deploy" / "install.sh"
+    stub.write_text(
+        "#!/bin/bash\n"
+        "# --handoff-version\n"
+        '# if [ "${1:-}" = "--handoff-version" ] && [ "$#" -eq 1 ]; then\n'
+        f'echo ran > "{ran_marker}"\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    early_markers = _wire_early_mutation_markers(comment_box)
+
+    res = subprocess.run(
+        [BASH, str(PROVISION)],
+        env={**comment_box.env, "SIGINT101_TESTING": "1", "SIGINT101_TEST_INSTALL_WAIT_S": "2"},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert res.returncode == 1, (res.stdout, res.stderr)
+    assert "handoff" in res.stderr.lower(), res.stderr
+    assert not ran_marker.exists(), "provision executed an installer that only commented the flag"
+    for name, marker in early_markers.items():
+        assert not marker.exists(), f"comment-only installer allowed {name} before refusal"
+
+    # (B) Positive case: real deploy/install.sh from the tree passes probe and adopts locked fd 7.
+    real_box = ProvisionBox(_subdir(tmp_path, "f1-real-install"))
+    deploy_dir = real_box.home / "sigint-101" / "deploy"
+    shutil.copy2(INSTALL, deploy_dir / "install.sh")
+    (deploy_dir / "install.sh").chmod(0o755)
+    shutil.copytree(INSTALL.parent / "kiosk", deploy_dir / "kiosk")
+    shutil.copytree(INSTALL.parent / "system", deploy_dir / "system")
+    _wire_real_install_stubs(real_box)
+
+    res_real = subprocess.run(
+        [BASH, str(PROVISION)],
+        env={**real_box.env, "SIGINT101_TESTING": "1", "SIGINT101_TEST_INSTALL_WAIT_S": "2"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert res_real.returncode == 0, (res_real.stdout, res_real.stderr)
+    assert (real_box.home / ".config" / "systemd" / "user" / "sigint101.service").is_file()
+    assert "waiting for it" not in res_real.stderr, (
+        "real install.sh queued instead of adopting fd 7"
+    )
+    assert "still holds" not in res_real.stderr
+    lock_file = real_box.home / ".cache" / "sigint101" / "install.lock"
+    with open(lock_file, "a+", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def test_provision_accepts_reviewed_slice_a_installer_by_digest_on_existing_and_fresh_branch(
+    tmp_path,
+):
+    """C102 r2 F2: reviewed Slice A installer (513f615) passes early and final checks by digest."""
+    slice_a_fixture = REPO / "tests" / "fixtures" / "kiosk" / "install-513f615.sh"
+    assert slice_a_fixture.is_file()
+    slice_a_bytes = slice_a_fixture.read_bytes()
+    assert hashlib.sha256(slice_a_bytes).hexdigest() == (
+        "2405e513a853757366b08b3a6510619e38e44e008e291f5c99bd6d307e6307d6"
+    )
+
+    # (A) Existing checkout carrying exact 513f615 deploy/install.sh passes and adopts fd 7.
+    exist_box = ProvisionBox(_subdir(tmp_path, "f2-existing-513f615"))
+    deploy_dir = exist_box.home / "sigint-101" / "deploy"
+    (deploy_dir / "install.sh").write_bytes(slice_a_bytes)
+    (deploy_dir / "install.sh").chmod(0o755)
+    shutil.copytree(INSTALL.parent / "kiosk", deploy_dir / "kiosk")
+    shutil.copytree(INSTALL.parent / "system", deploy_dir / "system")
+    _wire_real_install_stubs(exist_box)
+
+    res_exist = subprocess.run(
+        [BASH, str(PROVISION)],
+        env={**exist_box.env, "SIGINT101_TESTING": "1", "SIGINT101_TEST_INSTALL_WAIT_S": "2"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert res_exist.returncode == 0, (res_exist.stdout, res_exist.stderr)
+    assert (exist_box.home / ".config" / "systemd" / "user" / "sigint101.service").is_file()
+    assert "waiting for it" not in res_exist.stderr
+
+    # (B) Fresh --branch run at 513f615 passes final check; pre-Slice-A branch still refuses.
+    real_git = shutil.which("git")
+    assert real_git is not None
+    bare = _init_course_bare_repo(_subdir(tmp_path, "f2-origin"))
+    git_env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.invalid",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.invalid",
+    }
+    work = _subdir(tmp_path, "f2-work")
+    subprocess.run(
+        [real_git, "clone", "--branch", "main", str(bare), str(work)],
+        env=git_env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    subprocess.run(
+        [real_git, "-C", str(work), "checkout", "-b", "slice-a-513f615", "main"],
+        env=git_env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    (work / "deploy" / "install.sh").write_bytes(slice_a_bytes)
+    (work / "deploy" / "install.sh").chmod(0o755)
+    shutil.copy2(PROVISION, work / "deploy" / "provision.sh")
+    shutil.copy2(INSTALL.parent / "watchdog_helper.py", work / "deploy" / "watchdog_helper.py")
+    (work / "deploy" / "desktop").mkdir(exist_ok=True)
+    _prov_stub(work / "deploy" / "desktop" / "apply-theme.sh", "exit 0")
+    subprocess.run(
+        [real_git, "-C", str(work), "add", "deploy"],
+        env=git_env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    subprocess.run(
+        [real_git, "-C", str(work), "commit", "-m", "Slice A 513f615 installer"],
+        env=git_env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    subprocess.run(
+        [real_git, "-C", str(work), "push", "origin", "slice-a-513f615"],
+        env=git_env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+    fresh_ok = ProvisionBox(_subdir(tmp_path, "f2-fresh-513f615"))
+    shutil.rmtree(fresh_ok.home / "sigint-101")
+    _install_real_git_redirect(fresh_ok, bare)
+    _wire_real_install_stubs(fresh_ok)
+    # Fake venv python after clone so step_venv passes without pip.
+    shutil.rmtree(fresh_ok.home / "sigint-101")
+    res_fresh_ok = subprocess.run(
+        [BASH, str(PROVISION), "--branch", "slice-a-513f615"],
+        env={**fresh_ok.env, "SIGINT101_TESTING": "1", "SIGINT101_TEST_INSTALL_WAIT_S": "2"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert res_fresh_ok.returncode == 0, (res_fresh_ok.stdout, res_fresh_ok.stderr)
+    assert (fresh_ok.home / ".config" / "systemd" / "user" / "sigint101.service").is_file()
+    assert "waiting for it" not in res_fresh_ok.stderr
+
+    # Companion pre-Slice-A branch still refuses cleanly at step_kiosk without deadlocking.
+    fresh_old = ProvisionBox(_subdir(tmp_path, "f2-fresh-old"))
+    shutil.rmtree(fresh_old.home / "sigint-101")
+    _install_real_git_redirect(fresh_old, bare)
+    res_fresh_old = subprocess.run(
+        [BASH, str(PROVISION), "--branch", "old-branch"],
+        env={**fresh_old.env, "SIGINT101_TESTING": "1", "SIGINT101_TEST_INSTALL_WAIT_S": "2"},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert res_fresh_old.returncode == 1, (res_fresh_old.stdout, res_fresh_old.stderr)
+    assert "still holds" not in res_fresh_old.stderr
+    assert "handoff" in res_fresh_old.stderr.lower(), res_fresh_old.stderr
+
+
+def test_provision_handoff_probe_enforces_exact_one_line_and_bounded_temp_file(tmp_path):
+    """C102 r2 F3: probe requires exact single line + exit 0 via private temp file, bounded."""
+    real_sleep = shutil.which("sleep")
+    real_setsid = shutil.which("setsid")
+    assert real_sleep is not None and real_setsid is not None
+    handler = 'if [ "${1:-}" = "--handoff-version" ] && [ "$#" -eq 1 ]; then'
+
+    def _run_probe_case(label: str, body: str, *, run_timeout: float = 10.0):
+        box = ProvisionBox(_subdir(tmp_path, f"f3-{label}"))
+        probe_tmp = _subdir(tmp_path, f"f3-tmp-{label}")
+        stub = box.home / "sigint-101" / "deploy" / "install.sh"
+        stub.write_text(f"#!/bin/bash\n{handler}\n{body}\nfi\nexit 0\n", encoding="utf-8")
+        stub.chmod(0o755)
+        markers = _wire_early_mutation_markers(box)
+        started = time.monotonic()
+        res = subprocess.run(
+            [BASH, str(PROVISION)],
+            env={
+                **box.env,
+                "TMPDIR": str(probe_tmp),
+                "SIGINT101_TESTING": "1",
+                "SIGINT101_TEST_INSTALL_WAIT_S": "2",
+                "SIGINT101_TEST_PROBE_TIMEOUT_S": "1",
+            },
+            capture_output=True,
+            text=True,
+            timeout=run_timeout,
+        )
+        elapsed = time.monotonic() - started
+        assert res.returncode == 1, (label, res.stdout, res.stderr)
+        assert "handoff" in res.stderr.lower(), (label, res.stderr)
+        assert list(probe_tmp.iterdir()) == [], (
+            f"{label} left temp files: {list(probe_tmp.iterdir())}"
+        )
+        for name, marker in markers.items():
+            assert not marker.exists(), f"{label} ran {name} before refusing"
+        return elapsed
+
+    # (A) Right text with extra blank lines must be refused (bash $(...) would strip them).
+    _run_probe_case("extra-blank-lines", "  printf 'sigint101-install-handoff-v1\\n\\n'\n  exit 0")
+
+    # (B) Right text with non-zero exit status must be refused.
+    _run_probe_case("nonzero-exit", "  printf 'sigint101-install-handoff-v1\\n'\n  exit 1")
+
+    # (C) Ordinary hang (even ignoring TERM) must be killed and refused within bound.
+    hang_elapsed = _run_probe_case(
+        "ordinary-hang",
+        f"  trap '' TERM\n  exec \"{real_sleep}\" 15",
+        run_timeout=10.0,
+    )
+    assert hang_elapsed < 5.0, f"ordinary hang probe exceeded bound: {hang_elapsed:.2f}s"
+
+    # (D) Descendant leaving the timeout group with stdout open must not hold provision past bound.
+    desc_pid_file = tmp_path / "f3-descendant.pid"
+    try:
+        desc_elapsed = _run_probe_case(
+            "descendant-open-stdout",
+            f'  "{real_setsid}" "{real_sleep}" 15 </dev/null 2>/dev/null &\n'
+            f'  echo $! > "{desc_pid_file}"\n'
+            f'  exec "{real_sleep}" 15',
+            run_timeout=6.5,
+        )
+        assert desc_elapsed < 4.5, f"descendant keeping stdout open held probe: {desc_elapsed:.2f}s"
+    finally:
+        if desc_pid_file.exists():
+            try:
+                pid = int(desc_pid_file.read_text(encoding="utf-8").strip())
+                os.kill(pid, signal.SIGKILL)
+            except (ValueError, ProcessLookupError, OSError):
+                pass

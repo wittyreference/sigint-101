@@ -84,10 +84,12 @@ warn()  { printf '  WARN   %s\n' "$*"; WARNINGS=$((WARNINGS + 1)); }
 die()   { printf 'provision: %s\n' "$*" >&2; exit 1; }
 
 # apply "what" command... — in --check say what would happen; otherwise do it and say so.
-# Closes fd 7 on spawned commands so no child inherits the shared admission lock. Synchronous
-# foreground probes and build helpers outside apply() (git, make, meson, systemctl --user) inherit
-# fd 7 only for their own execution and never outlive provision.sh; sudo closes non-stdio fds, and
-# step_kiosk hands fd 7 only to deploy/install.sh (which closes it in its lasting watchdog).
+# Closes fd 7 on spawned commands so no child inherits the shared admission lock. Foreground
+# probes and build steps outside apply() (git, make, meson, systemctl --user) normally finish
+# before provision.sh exits, though a raw child that survives an interrupted provision.sh can keep
+# the flock held until that child exits. sudo closes non-stdio fds, the --handoff-version probe
+# closes fd 7, and step_kiosk hands fd 7 only to deploy/install.sh (which closes it in its
+# lasting watchdog).
 apply() {
   local what="$1"
   shift
@@ -169,22 +171,77 @@ finally:
 PY
 }
 
-# Verify the on-disk deploy/install.sh is an executable plain file that answers the read-only
-# --handoff-version probe with sigint101-install-handoff-v1, so provision.sh cannot deadlock
-# waiting on its own held install.lock. Static pre-check for --handoff-version avoids running
-# pre-handoff installers that ignore CLI flags; bounded execution with fd 7 closed rejects
-# comment-only stubs or mismatched versions.
+# Reviewed SHA-256 of deploy/install.sh at main 513f615 (Slice A, PR 197): the only merged
+# revision that supports the fd 7 lock handoff without the --handoff-version probe.
+SLICE_A_INSTALL_SHA256="2405e513a853757366b08b3a6510619e38e44e008e291f5c99bd6d307e6307d6"
+
+# Verify the on-disk deploy/install.sh is an executable plain file that either matches Slice A's
+# reviewed digest (513f615) or carries the anchored --handoff-version handler line and answers the
+# read-only probe with exactly "sigint101-install-handoff-v1\n" and exit 0 into a private temp
+# file, so provision.sh cannot deadlock waiting on its own held install.lock.
+# Documented residual: a file that carries the handler line but does not honour it can run for at
+# most the probe's bound with fd 7 closed; provision runs that same file at the handoff anyway.
 check_local_installer_handoff_support() {
   local phase="${1:-early}"
   local install="$COURSE_DIR/deploy/install.sh"
-  local handoff_ver=""
-  if [ ! -L "$install" ] && [ -f "$install" ] && [ -x "$install" ] &&
-    grep -qF -- "--handoff-version" "$install" 2>/dev/null; then
-    if ! handoff_ver="$(timeout -k 2 5 "$install" --handoff-version </dev/null 7>&- 2>/dev/null)"; then
-      handoff_ver=""
+  local handoff_ok=0
+  if [ ! -L "$install" ] && [ -f "$install" ] && [ -x "$install" ]; then
+    local actual_sha=""
+    actual_sha="$(sha256sum "$install" 7>&- 2>/dev/null | awk '{print $1}')" || actual_sha=""
+    if [ "$actual_sha" = "$SLICE_A_INSTALL_SHA256" ]; then
+      handoff_ok=1
+    elif grep -qxF 'if [ "${1:-}" = "--handoff-version" ] && [ "$#" -eq 1 ]; then' "$install" 2>/dev/null; then
+      local probe_wait=5
+      if [ "${SIGINT101_TESTING:-}" = 1 ] && [[ "${SIGINT101_TEST_PROBE_TIMEOUT_S:-}" =~ ^[1-9][0-9]*$ ]]; then
+        probe_wait="$SIGINT101_TEST_PROBE_TIMEOUT_S"
+      fi
+      if [ -x /usr/bin/python3 ] && /usr/bin/python3 -I -S -B - "$install" "$probe_wait" 7>&- <<'PY'
+import os, signal, subprocess, sys, tempfile
+
+install_path = sys.argv[1]
+timeout_s = float(sys.argv[2])
+kill_grace_s = min(2.0, timeout_s)
+expected = b"sigint101-install-handoff-v1\n"
+
+fd, tmp_path = tempfile.mkstemp(prefix="sigint101-handoff-")
+try:
+    os.unlink(tmp_path)
+    proc = subprocess.Popen(
+        [install_path, "--handoff-version"],
+        stdin=subprocess.DEVNULL,
+        stdout=fd,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        start_new_session=True,
+    )
+    try:
+        rc = proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(proc.pid, sig)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=kill_grace_s if sig == signal.SIGTERM else 5.0)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+        sys.exit(1)
+    if rc != 0:
+        sys.exit(1)
+    os.lseek(fd, 0, os.SEEK_SET)
+    data = os.read(fd, len(expected) + 16)
+    sys.exit(0 if data == expected else 1)
+finally:
+    os.close(fd)
+PY
+      then
+        handoff_ok=1
+      fi
     fi
   fi
-  if [ "$handoff_ver" != "sigint101-install-handoff-v1" ]; then
+  if [ "$handoff_ok" != 1 ]; then
     { exec 7>&-; } 2>/dev/null || true
     if [ "$phase" = "final" ]; then
       die "stopped: $install is missing or does not support the fd 7 lock handoff; update the checkout ($COURSE_DIR) first and re-run provision.sh"

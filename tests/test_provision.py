@@ -72,8 +72,8 @@ class ProvisionBox:
         (course / "deploy").mkdir()
         _stub(
             course / "deploy" / "install.sh",
-            'if [ "${1:-}" = "--handoff-version" ]; then\n'
-            '  echo sigint101-install-handoff-v1\n'
+            'if [ "${1:-}" = "--handoff-version" ] && [ "$#" -eq 1 ]; then\n'
+            '  printf \'sigint101-install-handoff-v1\\n\'\n'
             '  exit 0\n'
             'fi\n'
             f'echo "install.sh $*" >> "{self.log}"\n'
