@@ -234,7 +234,7 @@ SOLO_AUDITS: dict[str, SoloAuditRecord] = {
         author="agy",
         evaluator="codex",
         verdict="pass",
-        date="2026-12-18",
+        date="2026-11-29",
         item_revision="rev-u4-1",
     ),
 }
