@@ -1906,11 +1906,11 @@ def test_shipped_solo_catalog_validates_with_audits_required():
     validate_solo_catalog(SOLOS, SOLO_AUDITS, require_audit=False)
     audited_ids = {rec.solo_id for rec in SOLO_AUDITS.values()}
     audited = tuple(solo for solo in SOLOS if solo.id in audited_ids)
-    assert [solo.id for solo in audited] == ["u4-solo", "u5-solo"]
+    assert [solo.id for solo in audited] == ["u4-solo", "u5-solo", "u9-solo"]
     validate_solo_catalog(audited, SOLO_AUDITS, require_audit=True)
 
 
-@pytest.mark.parametrize("unit_id", [4, 5])
+@pytest.mark.parametrize("unit_id", [4, 5, 9])
 def test_shipped_solo_is_visible_on_default_routes(tmp_path, unit_id):
     solo_id = f"u{unit_id}-solo"
     unit_path = f"/unit/{unit_id}"
@@ -2730,7 +2730,6 @@ def test_u9_solo_catalog_validates_lora_no_freq_sources_no_leaks_and_stays_hidde
     from sigint101.solos import (
         FORBIDDEN_INSTRUMENTS,
         NO_FREQ_INSTRUMENTS,
-        SOLO_AUDITS,
         SOLOS,
         SoloAuditRecord,
         find_leaked_words,
@@ -2769,10 +2768,9 @@ def test_u9_solo_catalog_validates_lora_no_freq_sources_no_leaks_and_stays_hidde
         for forbidden in ("meshtastic", "meshtasticd", "lora"):
             assert not re.search(rf"\b{forbidden}\b", field_text, re.I), (forbidden, field_text)
 
-    # Structural validation passes with no audit record; audit gate hides u9-solo by default.
-    validate_solo_catalog(SOLOS, SOLO_AUDITS, require_audit=False)
-    assert "u9-solo" not in {rec.solo_id for rec in SOLO_AUDITS.values()}
-    assert solo_is_audited(u9, SOLO_AUDITS) is False
+    # Structural validation passes without an audit record.
+    validate_solo_catalog(SOLOS, {}, require_audit=False)
+    assert solo_is_audited(u9, {}) is False
 
     # Every why option cites direct official primary source(s) and points to mesh-encryption.
     known_laws = {sec.id for sec in LAW_SECTIONS}
@@ -2816,9 +2814,14 @@ def test_u9_solo_catalog_validates_lora_no_freq_sources_no_leaks_and_stays_hidde
     assert qualifies_leg(leg, attempt, freq_stamp) is False
     assert qualifies_leg(leg, attempt, wrong_inst_stamp) is False
 
-    # Unaudited shipped catalog stays hidden on default console routes.
+    # Unit 9 stays hidden on console routes without an audit record.
     with TestClient(
-        create_app(pack_dir=console.PACK_DIR, data_dir=tmp_path / "hidden-u9", probe=_absent)
+        create_app(
+            pack_dir=console.PACK_DIR,
+            data_dir=tmp_path / "hidden-u9",
+            probe=_absent,
+            solo_audits={},
+        )
     ) as hidden_client:
         assert "data-solo-tile" not in hidden_client.get("/unit/9").text
         assert hidden_client.get("/unit/9/solo").status_code == 404

@@ -482,6 +482,16 @@ SOLO_AUDITS: dict[str, SoloAuditRecord] = {
         date="2026-11-29",
         item_revision="rev-u5-2",
     ),
+    "audit-u9-0": SoloAuditRecord(
+        audit_id="audit-u9-0",
+        solo_id="u9-solo",
+        slot=0,
+        author="agy",
+        evaluator="codex",
+        verdict="pass",
+        date="2026-11-29",
+        item_revision="rev-u9-2",
+    ),
 }
 
 
