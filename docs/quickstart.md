@@ -211,8 +211,8 @@ stay visible with the retry countdown and tell you to save and shut down manuall
   if the pack is still low.
 
 ## Meteor LRPT gallery
-While a decoded Meteor-M pass is reporting its reception receipt, its published pictures stay
-available in the gallery even if the radio starts another pass. The following pass waits up to
-3 seconds for the active receipt to finish; if a reception hook takes longer than 3 seconds, the
-waiting pass is dropped as interrupted (neither published nor credited), and a hook that never
-returns drops subsequent passes until the console is restarted.
+An earlier pass's pictures stay servable during its receipts, even if the radio starts another
+pass. A completed pass with pictures waits up to 3 seconds to enter publication; if the earlier
+pass is still publishing or reporting when that wait ends, the next pass is interrupted with no
+publication and no receipt credit. A reception hook that never returns keeps the slot, so later
+publishable passes time out until the console restarts.

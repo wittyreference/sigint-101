@@ -626,8 +626,10 @@ def test_f2_first_managed_publication_syncs_gallery_parent_with_existing_event_l
 def test_f3_failed_gallery_sync_keeps_media_hidden_even_if_pass_cleanup_fails(
     tmp_path, monkeypatch, fail_on_sync
 ):
-    """F3: a failed gallery sync whose commit rollback succeeds still hides the pass on restart
-    even when cleaning up the unreferenced pass directory fails."""
+    """F3: a failed gallery sync still hides the pass on restart even when pass-directory cleanup
+    fails: fail_on_sync=1 fails after renaming the pass directory and before writing the commit
+    (no commit rollback); fail_on_sync=2 fails after the commit rename, so the fresh-gallery
+    rollback unlinks the commit and its directory sync succeeds."""
     from tests.test_meteor import MeteorChild
 
     gen_dir = _new_managed_gen(tmp_path)

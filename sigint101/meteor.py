@@ -1139,10 +1139,11 @@ class MeteorDecoder(SupervisedReceiver):
 
     def _publish_pass(self, run, capture: _Capture) -> bool:
         """Stage verified PNGs + manifest, sync in order when managed, commit, then emit."""
-        # A replacement may finish decoding while this run reports its pictures. It can
-        # take the radio, but it must leave these pictures servable until their receipts finish.
-        # The wait is bounded by RECEIPT_WAIT_S (3 s): a reception hook slower than 3 s drops
-        # the waiting pass as interrupted, and a wedged hook drops later passes until restart.
+        # A completed pass with pictures waits up to RECEIPT_WAIT_S (3 s) to enter publication.
+        # The earlier pass's pictures stay servable across its commit and entire receipt loop; if
+        # it is still publishing or reporting when the wait ends, the next pass is interrupted with
+        # no publication and no receipt credit, and a hook that never returns keeps the slot so
+        # later publishable passes time out until the console restarts.
         with self._receipt:
             if not self._receipt.wait_for(
                 lambda: not self._receipt_active or run.cancel.is_set() or self._closing,
