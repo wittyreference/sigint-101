@@ -48,18 +48,20 @@ def local_node_num(interface):
     return getattr(getattr(interface, "myInfo", None), "my_node_num", None) or None
 
 
-def _destination(interface, requested):
-    """Resolve a listed ID or a typed Meshtastic ID to the SDK's numeric destination."""
+def _typed_destination(requested):
+    """Validate destinations that can be resolved without the radio's node list."""
     if requested == "^all":
         return requested
-    node_num = requested
     if isinstance(requested, str):
-        nodes = getattr(interface, "nodes", None) or {}
-        node = nodes.get(requested)
-        if node is not None:
-            node_num = node.get("num")
-        elif re.fullmatch(r"(?:!|0x)[0-9a-fA-F]{8}", requested):
-            node_num = int(requested.removeprefix("!"), 16)
+        label = requested.strip()
+        if label and not label.lower().startswith(("!", "0x")):
+            return None  # A listed name needs the live node list.
+        if re.fullmatch(r"(?:!|0x)[0-9a-fA-F]{8}", requested):
+            requested = int(requested.removeprefix("!"), 16)
+    return _destination_number(requested)
+
+
+def _destination_number(node_num):
     # The broadcast number is reserved. Require the explicit broadcast choice for it.
     if type(node_num) is int and 0 < node_num < 0xFFFFFFFF:
         return node_num
@@ -340,7 +342,7 @@ class LoRaListener:
             return True, None
         record.update(status=status, reason=reason)
         return True, {**notice, "status": status, "text": record["text"],
-                      "surface": record["surface"]}
+                      "surface": record["surface"], "destination": dest}
 
     def _report(self, kind, payload):
         if self.on_transmission is not None:
@@ -356,6 +358,8 @@ class LoRaListener:
     def send(self, text: str, *, destination="^all") -> dict:
         """Hand one text to the current connection and keep its terminal report when it arrives."""
         surface = require_lora_send()
+        requested = destination
+        destination = _typed_destination(requested)
         from meshtastic.mesh_interface import MeshInterface
 
         with self._operation():
@@ -364,7 +368,9 @@ class LoRaListener:
             settings = radio_settings(iface)
             if settings["tx_enabled"] is False:
                 raise LoRaTxDisabled("The radio reports that transmit is disabled.")
-            destination = _destination(iface, destination)
+            if destination is None:
+                nodes = getattr(iface, "nodes", None) or {}
+                destination = _destination_number((nodes.get(requested) or {}).get("num"))
             with self._lock:
                 self._early = []
             record = {"packet_id": None, "text": text, "status": "handed", "reason": None,

@@ -54,11 +54,22 @@ function measureStrip(root, panel, refusal, nav = [], narration = null) {
   const outcome = strip?.querySelector('[data-lora-outcome]');
   const notice = strip?.querySelector('.safety-notice');
   const legal = strip?.querySelector('[data-lora-legal]');
+  const lawLink = legal?.querySelector('a');
   const destination = strip?.querySelector('[data-lora-destination]');
   const back = document.querySelector('.btn-back');
   if (!button || !readout || !outcome || !notice || !legal || !destination ||
       !panel || !back || nav.includes(null)) {
     return {};
+  }
+
+  function lawLinkFits() {
+    if (lawLink?.getAttribute('href') !== `/law?back=${location.pathname}#part15-ism` ||
+        !visible(lawLink)) return false;
+    const r = lawLink.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    return r.width >= 72 && [-35.5, 0, 35.5].every(offset =>
+      lawLink.contains(document.elementFromPoint(x, y + offset)));
   }
 
   function stripFits() {
@@ -124,6 +135,7 @@ function measureStrip(root, panel, refusal, nav = [], narration = null) {
     legalVisible: visible(legal) && !button.disabled &&
       legal.getBoundingClientRect().bottom <= button.getBoundingClientRect().top &&
       root.querySelectorAll('[data-lora-legal]').length === 1,
+    legalLink: lawLinkFits(),
     refusalVisible: states.absent,
     shapes: shapes.size === 3,
     narration: narrationSizes,
@@ -224,7 +236,8 @@ window.fetch = (input, init) => {{
 def send_fits(measures):
     size = measures.get("send", [])
     return (measures.get("visible") and measures.get("refusalVisible") and measures.get("shapes")
-            and measures.get("legalVisible") and measures.get("destinationSend")
+            and measures.get("legalVisible") and measures.get("legalLink")
+            and measures.get("destinationSend")
             and len(size) == 2 and all(72 <= dimension <= 80 for dimension in size))
 
 

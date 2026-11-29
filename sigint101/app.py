@@ -1526,6 +1526,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         """Resolve an optional internal back path for /law and /operate, refusing external URLs."""
         if back == "/capture":
             return back, "Capture"
+        if back == "/operate/lora":
+            return back, "LoRa rack"
         if back and back.startswith("/") and not back.startswith("//"):
             if re.fullmatch(r"/lesson/\d+", back):
                 return back, f"Lesson {back.rsplit('/', 1)[-1]}"

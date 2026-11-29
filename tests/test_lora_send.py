@@ -135,6 +135,23 @@ def test_m28_refuses_invalid_destinations_without_falling_back_to_broadcast(tmp_
     assert refusals == [{"surface": "lesson-28", "reason": reason}]
 
 
+@pytest.mark.parametrize("destination", [
+    None, "", "!fffffff", "0xzzzzzzzz", "!00000000", "0xffffffff", 0, 0xFFFFFFFF, True,
+    {"num": 124},
+])
+def test_invalid_destination_is_rejected_before_opening_the_link(tmp_path, destination):
+    attempts = []
+
+    def absent(*args):
+        attempts.append(args)
+        raise OSError("connection refused")
+
+    with console(tmp_path, absent) as client:
+        result = client.post(SEND, headers=rack_headers(client), json={"destination": destination})
+    assert result.status_code == 422, result.text
+    assert not attempts
+
+
 @pytest.mark.parametrize("path,surface", [("/operate/lora", "rack"), ("/lesson/28", "lesson-28")])
 @pytest.mark.parametrize("destination,number", [("bench", 124), ("!0000007D", 125), (126, 126)])
 def test_direct_send_uses_the_selected_node(tmp_path, path, surface, destination, number):
@@ -159,6 +176,18 @@ def test_direct_send_uses_the_selected_node(tmp_path, path, surface, destination
         "destinationId": number, "wantAck": True, "channelIndex": 0,
     })]
     assert radio.localNode.localConfig.SerializeToString() == before
+    logged = events(tmp_path)
+    assert [event["kind"] for event in logged] == [
+        "transmission", "transmission_outcome", "transmission_outcome",
+    ]
+    assert [(event["payload"]["status"], event["payload"]["surface"],
+             event["payload"]["destination"]) for event in logged] == [
+        ("handed", surface, number), ("relayed", surface, number),
+        ("acknowledged", surface, number),
+    ]
+    event_log = (tmp_path / "events.jsonl").read_text(encoding="utf-8")
+    permit_logged = headers["X-LoRa-Send"] in event_log
+    assert not permit_logged
 
 
 @pytest.mark.parametrize("path", ["/operate/lora", "/lesson/28"])
@@ -169,11 +198,27 @@ def test_send_strip_displays_law_and_disclaimer(tmp_path, path):
     notice = re.search(r'<p[^>]*data-lora-legal[^>]*>(.*?)</p>', strip, re.S)
     assert notice and strip.count("data-lora-legal") == 1
     assert notice.start() < strip.index("data-lora-send>")
-    words = " ".join(notice[1].lower().split())
+    words = " ".join(re.sub(r"<[^>]+>", "", notice[1].lower()).split())
     assert "low-power" in words and "902–928 mhz" in words and "part 15" in words
     assert "without a licence" in words and "amateur radio licence" in words
     assert "you are responsible for what you transmit" in words
     assert "authors accept no liability" in words
+    limits = re.search(r"\b(?:beyond|outside|exceed\w*)\b[^.]*part 15[^.]*", words)
+    assert limits and re.search(r"\b(?:needs?|requires?) a licen[cs]e\b", limits[0])
+    assert re.search(r"module[’']s [^.]*\bpower\b[^.]*\bpresets?\b[^.]*\bbands?\b", limits[0])
+    amateur_bands = r"amateur radio licen[cs]es?[^.]*\b(?:only amateur bands|amateur bands only)\b"
+    assert re.search(amateur_bands, words)
+
+
+@pytest.mark.parametrize("path", ["/operate/lora", "/lesson/28"])
+def test_send_strip_links_to_part15_detail_and_back(tmp_path, path):
+    with console(tmp_path, lambda *_: Radio()) as client:
+        page = client.get(path).text
+        law = client.get(f"/law?back={path}").text
+    notice = re.search(r'<p[^>]*data-lora-legal[^>]*>(.*?)</p>', page, re.S)
+    assert notice and f'href="/law?back={path}#part15-ism"' in notice[1]
+    assert f'class="btn-back" href="{path}"' in law
+    assert 'id="part15-ism"' in law
 
 
 @pytest.mark.parametrize("path", ["/operate/lora", "/lesson/28"])
@@ -265,7 +310,7 @@ def test_wire_outcome_matches_connection_request_and_local_node(tmp_path, reason
         "transmission", "reception", "reception", "reception", "transmission_outcome"]
     assert logged[-1]["payload"] == {"packet_id": 1, "reason": reason, "status": status,
                                      "sender_node_num": NODE, "text": logged[0]["payload"]["text"],
-                                     "surface": "rack"}
+                                     "surface": "rack", "destination": "^all"}
 
 
 def test_fast_routing_reply_is_not_lost_before_send_returns(tmp_path):
