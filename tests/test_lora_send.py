@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from google.protobuf.json_format import MessageToDict
 from meshtastic import tcp_interface
-from meshtastic.protobuf import config_pb2, localonly_pb2, mesh_pb2
+from meshtastic.protobuf import config_pb2, localonly_pb2, mesh_pb2, portnums_pb2
 from pubsub import pub
 
 from sigint101 import lora, safety
@@ -25,7 +25,7 @@ TCPInterface = tcp_interface.TCPInterface
 
 
 class Radio:
-    def __init__(self, lora=None, *, error=None, fast=None):
+    def __init__(self, lora=None, *, error=None, fast=None, nodes=None):
         self.myInfo = mesh_pb2.MyNodeInfo(my_node_num=NODE)
         self.localNode = SimpleNamespace(localConfig=localonly_pb2.LocalConfig())
         if lora is not None:
@@ -34,6 +34,7 @@ class Radio:
         self.isConnected.set()
         self.error = error
         self.fast = fast
+        self.nodes = nodes or {}
         self.calls = []
         self.closed = False
 
@@ -68,6 +69,10 @@ def rack_headers(client):
     assert nonce, "the rack has no Send control"
     assert page.count(safety.ANTENNA_NOTICE) == 1
     return {"X-LoRa-Send": nonce[1]}
+
+
+def send_headers(page):
+    return {"X-LoRa-Send": re.search(r'data-lora-send-permit="([^"]+)"', page)[1]}
 
 
 def events(tmp_path):
@@ -113,32 +118,71 @@ def test_m28_try_can_send_one_fixed_test_with_the_antenna_notice(tmp_path):
     assert logged[-1]["payload"]["status"] == "repeated"
 
 
-@pytest.mark.parametrize("destination", ["!0000007c", 124, None, "all"])
-def test_m28_permit_refuses_a_non_broadcast_destination_before_sdk_write(tmp_path, destination):
+@pytest.mark.parametrize("destination", [None, "all", "!fffffff", "!ffffffff", {"num": 124}])
+def test_m28_refuses_invalid_destinations_without_falling_back_to_broadcast(tmp_path, destination):
     radio = Radio()
-    connections = []
-
-    def connect(*args):
-        connections.append(args)
-        return radio
-
-    with console(tmp_path, connect) as client:
-        lesson = client.get("/lesson/28").text
-        permit = re.search(r'data-lora-send-permit="([^"]+)"', lesson)
-        # Main has only a rack permit. Exercise its legacy handler instead of failing again
-        # on the strip's absence, so this test detects a direct request turning into a broadcast.
-        headers = {"X-LoRa-Send": permit[1]} if permit else rack_headers(client)
+    with console(tmp_path, lambda *_: radio) as client:
+        headers = send_headers(client.get("/lesson/28").text)
         result = client.post(SEND, headers=headers, json={"destination": destination})
         assert not radio.calls, "a non-broadcast request reached the SDK"
-        assert not connections, "a refused send must not start the radio connection"
         assert result.status_code == 422
         reason = result.json()["reason"]
-        assert "broadcast" in reason.lower()
+        assert "!1234abcd" in reason
 
     assert not events(tmp_path)
     refusals = [event["payload"] for event in read_events(tmp_path / "events.jsonl")
                 if event["kind"] == "transmission_refused"]
     assert refusals == [{"surface": "lesson-28", "reason": reason}]
+
+
+@pytest.mark.parametrize("path,surface", [("/operate/lora", "rack"), ("/lesson/28", "lesson-28")])
+@pytest.mark.parametrize("destination,number", [("bench", 124), ("!0000007D", 125), (126, 126)])
+def test_direct_send_uses_the_selected_node(tmp_path, path, surface, destination, number):
+    config = LoRaConfig(region=LoRaConfig.US, tx_power=8, tx_enabled=True)
+    radio = Radio(config, nodes={"bench": {"num": 124}})
+    before = radio.localNode.localConfig.SerializeToString()
+    with console(tmp_path, lambda *_: radio) as client:
+        headers = send_headers(client.get(path).text)
+        payload = {"destination": destination, "portNum": "ADMIN_APP", "tx_enabled": False}
+        assert client.post(SEND, json=payload).status_code == 403
+        assert not radio.calls
+        response = client.post(SEND, headers=headers, json=payload)
+        assert response.status_code == 200, response.text
+        send = response.json()["send"]
+        assert send["destination"] == number and send["surface"] == surface
+        assert client.get("/api/lora").json()["nodes"] == ["bench"]
+        radio.routing(1)
+        assert client.get("/api/lora").json()["sends"][0]["status"] == "relayed"
+        radio.routing(1, source=number)
+        assert client.get("/api/lora").json()["sends"][0]["status"] == "acknowledged"
+    assert radio.calls == [(send["text"], {
+        "destinationId": number, "wantAck": True, "channelIndex": 0,
+    })]
+    assert radio.localNode.localConfig.SerializeToString() == before
+
+
+@pytest.mark.parametrize("path", ["/operate/lora", "/lesson/28"])
+def test_send_strip_displays_law_and_disclaimer(tmp_path, path):
+    with console(tmp_path, lambda *_: Radio()) as client:
+        page = client.get(path).text
+    strip = page.split("data-lora-send-permit=", 1)[1]
+    notice = re.search(r'<p[^>]*data-lora-legal[^>]*>(.*?)</p>', strip, re.S)
+    assert notice and strip.count("data-lora-legal") == 1
+    assert notice.start() < strip.index("data-lora-send>")
+    words = " ".join(notice[1].lower().split())
+    assert "low-power" in words and "902–928 mhz" in words and "part 15" in words
+    assert "without a licence" in words and "amateur radio licence" in words
+    assert "you are responsible for what you transmit" in words
+    assert "authors accept no liability" in words
+
+
+@pytest.mark.parametrize("path", ["/operate/lora", "/lesson/28"])
+def test_send_is_enabled_with_legal_notice_shown(tmp_path, path):
+    with console(tmp_path, lambda *_: Radio()) as client:
+        page = client.get(path).text
+    button = re.search(r'<button[^>]*data-lora-send[^>]*>Send</button>', page)
+    assert button and "disabled" not in button[0]
+    assert "data-lora-legal" in page
 
 
 def test_send_rejects_client_supplied_surface(tmp_path):
@@ -442,6 +486,34 @@ def test_sdk_handoff_requires_one_complete_frame(tmp_path, monkeypatch, failure)
         packet = mesh_pb2.ToRadio.FromString(frame[4:]).packet
         assert packet.id == record["packet_id"] and packet.want_ack
         assert packet.decoded.payload.decode() == record["text"]
+
+
+def test_a_send_permit_cannot_write_a_mesh_control_packet(tmp_path, monkeypatch):
+    frames = []
+
+    class ControlRadio(TCPInterface):
+        def __init__(self, **kwargs):
+            super().__init__(connectNow=False, **kwargs)
+            self.isConnected.set()
+            self.currentPacketId = 1
+            self.myInfo = mesh_pb2.MyNodeInfo(my_node_num=NODE)
+
+        def _sendToRadioImpl(self, frame):
+            frames.append(frame)
+
+        def sendText(self, *_args, **_kwargs):
+            frame = mesh_pb2.ToRadio()
+            frame.packet.to = 124
+            frame.packet.decoded.portnum = portnums_pb2.ADMIN_APP
+            self._sendToRadio(frame)
+            return frame.packet
+
+    monkeypatch.setattr(tcp_interface, "TCPInterface", ControlRadio)
+    with TestClient(create_app(data_dir=tmp_path)) as client:
+        response = client.post(SEND, headers=rack_headers(client))
+    assert not frames, "a mesh control packet reached the wire"
+    assert response.status_code == 403
+    assert "text" in response.json()["reason"].lower()
 
 
 def test_start_and_stop_have_a_bounded_admission_wait(tmp_path, monkeypatch):

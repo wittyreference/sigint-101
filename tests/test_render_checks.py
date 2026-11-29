@@ -1748,13 +1748,16 @@ THEMES = ("dark", "sunlight", "red-night")
 
 
 @pytest.mark.parametrize("defect",
-                         [None, "notice", "refusal", "commit", "narration", "hidden send"])
+                         [None, "notice", "refusal", "commit", "narration", "hidden send",
+                          "rack legal", "try legal", "rack destination", "try destination"])
 def test_lora_render_checks_send_and_notice_in_all_themes(devtools, defect):
     answers = {
         f"measureLoRa({json.dumps(theme)}": {
             "theme": theme, "doc": [800, 480], "send": [76, 72],
             "visible": not (defect == "notice" and theme == "red-night"), "shapes": True,
             "refusalVisible": not (defect == "refusal" and theme == "red-night"),
+            "legalVisible": not (defect == "rack legal" and theme == "red-night"),
+            "destinationSend": not (defect == "rack destination" and theme == "red-night"),
         }
         for theme in THEMES
     }
@@ -1768,6 +1771,8 @@ def test_lora_render_checks_send_and_notice_in_all_themes(devtools, defect):
             "visible": True, "refusalVisible": True, "shapes": True,
             "narrationFits": not (defect == "narration" and theme == "red-night"),
             "explicitSendOnly": not (defect == "hidden send" and theme == "red-night"),
+            "legalVisible": not (defect == "try legal" and theme == "red-night"),
+            "destinationSend": not (defect == "try destination" and theme == "red-night"),
         }
     proc = run(render_tool("lora"), "http://127.0.0.1:9", port=devtools(answers))
     assert proc.returncode == int(defect is not None), (proc.stdout, proc.stderr)
@@ -1775,9 +1780,11 @@ def test_lora_render_checks_send_and_notice_in_all_themes(devtools, defect):
         f"VERDICT: {'FAIL' if defect in breakages and theme == 'red-night' else 'PASS'}"
         f" - {label} {theme}"
         for theme in THEMES
-        for label, breakages in (("LoRa rack", {"notice", "refusal"}),
+        for label, breakages in (("LoRa rack", {"notice", "refusal", "rack legal",
+                                              "rack destination"}),
                                  ("M28 Predict", {"commit"}),
-                                 ("M28 Try", {"narration", "hidden send"}))
+                                 ("M28 Try", {"narration", "hidden send", "try legal",
+                                              "try destination"}))
     ]
 
 

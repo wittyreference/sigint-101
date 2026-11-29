@@ -53,17 +53,28 @@ function measureStrip(root, panel, refusal, nav = [], narration = null) {
   const readout = strip?.querySelector('.lora-send__readout');
   const outcome = strip?.querySelector('[data-lora-outcome]');
   const notice = strip?.querySelector('.safety-notice');
+  const legal = strip?.querySelector('[data-lora-legal]');
+  const destination = strip?.querySelector('[data-lora-destination]');
   const back = document.querySelector('.btn-back');
-  if (!button || !readout || !outcome || !notice || !panel || !back || nav.includes(null)) {
+  if (!button || !readout || !outcome || !notice || !legal || !destination ||
+      !panel || !back || nav.includes(null)) {
     return {};
   }
 
   function stripFits() {
-    return [readout, notice, panel].every(visible) && [back, button, ...nav].every(el => hit(el)) &&
-      notice.getBoundingClientRect().bottom <= button.getBoundingClientRect().top &&
+    const antenna = notice.getBoundingClientRect();
+    const send = button.getBoundingClientRect();
+    const readoutAboveLegal = readout.getBoundingClientRect().bottom <=
+      legal.getBoundingClientRect().top;
+    return [readout, notice, panel].every(visible) &&
+      [back, button, destination, ...nav].every(el => hit(el)) &&
+      (nav.length === 0 || readoutAboveLegal) &&
+      (antenna.bottom <= send.top || antenna.left >= send.right) &&
       root.querySelectorAll('.safety-notice').length === 1;
   }
   const states = {idle: stripFits()};
+  const parts = {panel: bounds(panel), notice: bounds(notice), legal: legal && bounds(legal),
+                 input: destination && bounds(destination)};
   const settings = readout.querySelector('[data-lora-radio]');
   const noRepeat = strip.querySelector('[data-lora-no-repeat]');
   const repeat = strip.querySelector('[data-lora-repeat]');
@@ -78,10 +89,14 @@ function measureStrip(root, panel, refusal, nav = [], narration = null) {
     ['handed', 'handed to the radio'],
     ['repeated', 'Previous send · a node repeated it'],
     ['no-repeat', 'Previous send · No node repeated it. A mesh of one hears nothing.'],
+    ['relayed', 'Relayed. No destination acknowledgement yet.'],
+    ['acknowledged', 'The destination acknowledged it.'],
+    ['no-ack', 'No acknowledgement from the destination.'],
+    ['error', 'The radio reports that transmit is disabled.'],
     ['lost', 'The radio connection wrote an incomplete frame.'],
-    ['error', refusal],
+    ['absent', refusal],
   ]) {
-    if (state === 'error') settings.textContent = 'Radio settings not reported';
+    if (state === 'absent') settings.textContent = 'Radio settings not reported';
     outcome.dataset.state = state;
     outcome.textContent = text;
     noRepeat.hidden = state !== 'no-repeat';
@@ -91,15 +106,25 @@ function measureStrip(root, panel, refusal, nav = [], narration = null) {
     }
     states[state] = stripFits() && visible(outcome) &&
       notes.every(note => note.hidden ? note.getClientRects().length === 0 : visible(note));
+    if (!states[state]) parts[state] = {
+      panel: visible(panel), notice: visible(notice),
+      readout: [visible(readout), ...bounds(readout)],
+      input: hit(destination), nav: [back, button, ...nav].map(el => hit(el)),
+      antennaBeside: notice.getBoundingClientRect().left >= button.getBoundingClientRect().right,
+    };
     if (narration) narrationSizes.push([narration.clientHeight, narration.scrollHeight]);
   }
   return {
     ...viewport(),
     send: bounds(button).slice(0, 2),
     controls: [back, button, ...nav].map(bounds),
+    parts,
     states,
     visible: Object.values(states).every(Boolean),
-    refusalVisible: states.error,
+    legalVisible: visible(legal) && !button.disabled &&
+      legal.getBoundingClientRect().bottom <= button.getBoundingClientRect().top &&
+      root.querySelectorAll('[data-lora-legal]').length === 1,
+    refusalVisible: states.absent,
     shapes: shapes.size === 3,
     narration: narrationSizes,
     narrationFits: narrationSizes.every(([height, scroll]) => height >= 58 && scroll <= height + 1),
@@ -107,7 +132,17 @@ function measureStrip(root, panel, refusal, nav = [], narration = null) {
 }
 
 function measureLoRa(expectedTheme, refusal) {
-  return measureStrip(document, document.querySelector('.rack__panel'), refusal);
+  const measures = measureStrip(document, document.querySelector('.rack__panel'), refusal);
+  const destination = document.querySelector('[data-lora-destination]');
+  const listed = document.querySelector('[data-lora-nodes] option')?.value;
+  document.querySelector('[data-lora-send]')?.click();
+  if (destination && listed) {
+    destination.value = listed;
+    document.querySelector('[data-lora-send]').click();
+  }
+  const destinationSend = JSON.stringify(window.loraRenderPosts) ===
+    JSON.stringify(['^all', '!0000007c']);
+  return {...measures, destinationSend};
 }
 
 function activeStage() {
@@ -140,7 +175,7 @@ function measureTry(expectedTheme, refusal) {
   const button = document.querySelector('[data-lora-send]');
   if (!button || activeStage()?.dataset.stage !== 'predict') return {};
   button.click();
-  const hiddenBefore = button.getClientRects().length === 0 && window.loraRenderPosts === 0;
+  const hiddenBefore = button.getClientRects().length === 0 && window.loraRenderPosts.length === 0;
   activeStage().querySelector('[data-nav="prev"]').click();
   const stage = activeStage();
   if (stage?.dataset.stage !== 'try') return {};
@@ -150,33 +185,35 @@ function measureTry(expectedTheme, refusal) {
   if (!narration) return {};
   const measures = measureStrip(stage, stage.querySelector('[data-lora-panel]'), refusal,
                                 [prev, next], narration);
-  const noNavigationSend = window.loraRenderPosts === 0;
-  const noPicker = !stage.querySelector('[data-lora-picker]') &&
-    ![...stage.querySelectorAll('button')].some(el => /^To\s*[.…]/.test(el.textContent.trim()));
+  const noNavigationSend = window.loraRenderPosts.length === 0;
+  const destination = stage.querySelector('[data-lora-destination]');
+  if (destination) destination.value = '!0000007d';
   button.click();
   const pending = stage.querySelector('[data-lora-outcome]').dataset.state === 'pending';
   next?.click();
   button.click();
-  const explicitSendOnly = hiddenBefore && noPicker && noNavigationSend && pending &&
-    activeStage()?.dataset.stage === 'predict' && window.loraRenderPosts === 1;
-  return {...measures, explicitSendOnly};
+  const explicitSendOnly = hiddenBefore && noNavigationSend && pending &&
+    activeStage()?.dataset.stage === 'predict' && window.loraRenderPosts.length === 1;
+  const destinationSend = window.loraRenderPosts[0] === '!0000007d';
+  return {...measures, explicitSendOnly, destinationSend};
 }
 """
 
 
 def fixture():
     return f"""
-window.loraRenderPosts = 0;
+window.loraRenderPosts = [];
 const originalFetch = window.fetch.bind(window);
 window.fetch = (input, init) => {{
   const path = new URL(typeof input === 'string' ? input : input.url, location.href).pathname;
   if (path === '/api/lora/send') {{
-    window.loraRenderPosts++;
+    window.loraRenderPosts.push(init.body ? JSON.parse(init.body).destination : null);
     return new Promise(() => {{}});
   }}
   if (path === '/api/lora') {{
     return Promise.resolve(new Response(JSON.stringify({{
       available: false, reason: {json.dumps(REFUSAL)}, packets: [], sends: [], radio: {{}},
+      nodes: ['!0000007c'],
     }}), {{status: 503}}));
   }}
   return originalFetch(input, init);
@@ -187,6 +224,7 @@ window.fetch = (input, init) => {{
 def send_fits(measures):
     size = measures.get("send", [])
     return (measures.get("visible") and measures.get("refusalVisible") and measures.get("shapes")
+            and measures.get("legalVisible") and measures.get("destinationSend")
             and len(size) == 2 and all(72 <= dimension <= 80 for dimension in size))
 
 

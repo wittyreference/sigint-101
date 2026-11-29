@@ -2489,7 +2489,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
     @app.post("/api/lora/send")
     def lora_send(request: Request, payload: dict = Body(default={})):
-        """One explicit Send tap hands one fixed broadcast text to the local radio."""
+        """One explicit Send tap hands one fixed text to the local radio."""
         try:
             with lora_send_request(request, lora_send_permits) as surface:
                 if "surface" in payload:
