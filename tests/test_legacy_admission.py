@@ -2042,3 +2042,114 @@ def test_provision_handoff_probe_enforces_exact_one_line_and_bounded_temp_file(t
                 os.kill(pid, signal.SIGKILL)
             except (ValueError, ProcessLookupError, OSError):
                 pass
+
+
+def test_provision_handoff_probe_timeout_kills_same_group_helper_ignoring_term(tmp_path):
+    """C102 r3 F3: timeout SIGKILLs the probe's process group before reaping the leader,
+    so a same-group helper ignoring TERM is gone even if the leader exits on TERM."""
+    real_sleep = shutil.which("sleep")
+    assert real_sleep is not None
+    handler = 'if [ "${1:-}" = "--handoff-version" ] && [ "$#" -eq 1 ]; then'
+
+    box = ProvisionBox(_subdir(tmp_path, "f3-r3-same-group"))
+    probe_tmp = _subdir(tmp_path, "f3-r3-tmp")
+    leader_pid_file = tmp_path / "f3-r3-leader.pid"
+    helper_info_file = tmp_path / "f3-r3-helper.info"
+
+    stub = box.home / "sigint-101" / "deploy" / "install.sh"
+    stub.write_text(
+        f"#!/bin/bash\n"
+        f"{handler}\n"
+        f'  printf \'%s\\n\' "$$" > "{leader_pid_file}"\n'
+        f"  (\n"
+        f"    trap '' TERM\n"
+        f'    stat_line=$(<"/proc/$BASHPID/stat")\n'
+        f'    read -r _ _ helper_pgid _ <<< "${{stat_line##*) }}"\n'
+        f'    printf \'%s %s\\n\' "$BASHPID" "$helper_pgid" > "{helper_info_file}"\n'
+        f'    exec "{real_sleep}" 30\n'
+        f"  ) </dev/null >/dev/null 2>&1 &\n"
+        f'  until [ -s "{helper_info_file}" ]; do "{real_sleep}" 0.01; done\n'
+        f'  exec "{real_sleep}" 30\n'
+        f"fi\n"
+        f"exit 0\n",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    markers = _wire_early_mutation_markers(box)
+
+    leader_pid: int | None = None
+    helper_pid: int | None = None
+    provision_returned = False
+    helper_gone = False
+    try:
+        started = time.monotonic()
+        res = subprocess.run(
+            [BASH, str(PROVISION)],
+            env={
+                **box.env,
+                "TMPDIR": str(probe_tmp),
+                "SIGINT101_TESTING": "1",
+                "SIGINT101_TEST_INSTALL_WAIT_S": "2",
+                "SIGINT101_TEST_PROBE_TIMEOUT_S": "1",
+            },
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+        )
+        provision_returned = True
+        elapsed = time.monotonic() - started
+        assert res.returncode == 1, (res.stdout, res.stderr)
+        assert "handoff" in res.stderr.lower(), res.stderr
+        assert elapsed < 4.5, f"probe timeout cleanup exceeded bound: {elapsed:.2f}s"
+        assert list(probe_tmp.iterdir()) == [], (
+            f"probe left temp files: {list(probe_tmp.iterdir())}"
+        )
+        for name, marker in markers.items():
+            assert not marker.exists(), f"provision ran {name} before refusing"
+
+        leader_pid = int(leader_pid_file.read_text(encoding="utf-8").strip())
+        raw_pid, raw_pgid = helper_info_file.read_text(encoding="utf-8").strip().split()
+        helper_pid = int(raw_pid)
+        helper_pgid = int(raw_pgid)
+        assert helper_pgid == leader_pid, (
+            f"fixture bug: helper pgid {helper_pgid} != leader pid {leader_pid}"
+        )
+
+        # Allow a brief moment for init/subreaper to reap a SIGKILL'd helper,
+        # while a surviving 30s sleeper remains alive well past this window.
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(helper_pid, 0)
+            except ProcessLookupError:
+                helper_gone = True
+                break
+            time.sleep(0.02)
+        assert helper_gone, (
+            f"same-group helper pid {helper_pid} (pgid {helper_pgid}) survived probe timeout"
+        )
+    finally:
+        if not provision_returned:
+            if leader_pid is None and leader_pid_file.exists():
+                try:
+                    leader_pid = int(leader_pid_file.read_text(encoding="utf-8").strip())
+                except (ValueError, OSError):
+                    leader_pid = None
+            if leader_pid is not None:
+                try:
+                    os.kill(leader_pid, signal.SIGKILL)
+                except (ProcessLookupError, OSError):
+                    pass
+        if not helper_gone:
+            if helper_pid is None and helper_info_file.exists():
+                try:
+                    helper_pid = int(
+                        helper_info_file.read_text(encoding="utf-8").strip().split()[0]
+                    )
+                except (ValueError, IndexError, OSError):
+                    helper_pid = None
+            if helper_pid is not None:
+                try:
+                    os.kill(helper_pid, signal.SIGKILL)
+                except (ProcessLookupError, OSError):
+                    pass

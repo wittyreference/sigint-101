@@ -200,7 +200,6 @@ import os, signal, subprocess, sys, tempfile
 
 install_path = sys.argv[1]
 timeout_s = float(sys.argv[2])
-kill_grace_s = min(2.0, timeout_s)
 expected = b"sigint101-install-handoff-v1\n"
 
 fd, tmp_path = tempfile.mkstemp(prefix="sigint101-handoff-")
@@ -217,16 +216,14 @@ try:
     try:
         rc = proc.wait(timeout=timeout_s)
     except subprocess.TimeoutExpired:
-        for sig in (signal.SIGTERM, signal.SIGKILL):
-            try:
-                os.killpg(proc.pid, sig)
-            except ProcessLookupError:
-                pass
-            try:
-                proc.wait(timeout=kill_grace_s if sig == signal.SIGTERM else 5.0)
-                break
-            except subprocess.TimeoutExpired:
-                continue
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            proc.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            pass
         sys.exit(1)
     if rc != 0:
         sys.exit(1)
