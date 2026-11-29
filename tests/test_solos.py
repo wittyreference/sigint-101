@@ -1887,17 +1887,40 @@ def test_f1_r5_parked_lora_send_callback_earns_nothing_while_listening_reopen_cr
         assert client3.get("/api/solos/u9-solo").json()["state"] == "active"
 
 
-# --- 8. Slice 1b: Shipped Unit 4 solo (433 MHz sensors, 420-450 MHz US allocation) ------------
+# --- 8. Shipped Unit 4 solo (433 MHz sensors, 420-450 MHz US allocation) ---------------------
+
+
+def test_shipped_solo_catalog_validates_with_audits_required():
+    from sigint101.solos import SOLO_AUDITS, SOLOS, validate_solo_catalog
+
+    validate_solo_catalog(SOLOS, SOLO_AUDITS, require_audit=True)
+
+
+def test_shipped_u4_solo_is_visible_on_default_routes(tmp_path):
+    app = create_app(pack_dir=console.PACK_DIR, data_dir=tmp_path, probe=_absent)
+    with TestClient(app) as client:
+        unit = client.get("/unit/4")
+        assert unit.status_code == 200
+        assert "data-solo-tile" in unit.text
+        assert 'href="/unit/4/solo"' in unit.text
+
+        hunt = client.get("/unit/4/solo")
+        assert hunt.status_code == 200
+        assert "data-solo-start" in hunt.text
+
+        state = client.get("/api/solos/u4-solo")
+        assert state.status_code == 200
+        assert state.json()["id"] == "u4-solo"
+        assert state.json()["state"] == "idle"
 
 
 def test_u4_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hidden_unaudited(
     tmp_path, monkeypatch
 ):
-    """Slice 1b: Unit 4 solo validates structurally, stays hidden unaudited, and leaks nothing."""
+    """Unit 4 solo validates structurally, stays hidden unaudited, and leaks nothing."""
     from sigint101.law import LAW_SECTIONS
     from sigint101.solos import (
         FORBIDDEN_INSTRUMENTS,
-        SOLO_AUDITS,
         SOLOS,
         SoloAuditRecord,
         find_leaked_words,
@@ -1927,10 +1950,9 @@ def test_u4_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
     for field_text in (u4.title, leg.band_label, leg.clue, leg.hardware_note):
         assert find_leaked_words(field_text) == [], field_text
 
-    # Structural validation passes with no audit record; audit gate hides u4-solo by default.
-    validate_solo_catalog(SOLOS, SOLO_AUDITS, require_audit=False)
-    assert "u4-solo" not in {rec.solo_id for rec in SOLO_AUDITS.values()}
-    assert solo_is_audited(u4, SOLO_AUDITS) is False
+    # An unaudited catalog validates structurally but does not pass the audit gate.
+    validate_solo_catalog(SOLOS, {}, require_audit=False)
+    assert solo_is_audited(u4, {}) is False
 
     # Every why option cites a direct official primary source and valid /law section;
     # distractors are distinct true statements of law (supports == ()).
@@ -1970,9 +1992,14 @@ def test_u4_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
     assert qualifies_leg(leg, attempt, out_of_band_stamp) is False
     assert qualifies_leg(leg, attempt, wrong_inst_stamp) is False
 
-    # Unaudited shipped catalog stays hidden on default console routes.
+    # The shipped solo stays hidden on the console routes if its audit record is missing.
     with TestClient(
-        create_app(pack_dir=console.PACK_DIR, data_dir=tmp_path / "hidden", probe=_absent)
+        create_app(
+            pack_dir=console.PACK_DIR,
+            data_dir=tmp_path / "hidden",
+            probe=_absent,
+            solo_audits={},
+        )
     ) as hidden_client:
         assert "data-solo-tile" not in hidden_client.get("/unit/4").text
         assert hidden_client.get("/unit/4/solo").status_code == 404
