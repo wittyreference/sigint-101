@@ -410,3 +410,65 @@ def test_record_recall_writes_only_retrieval_and_not_due_writes_nothing(tmp_path
     row = prog.get_retrieval([1])[1]
     assert (row["box"], row["seen"], row["correct"], row["last_choice"]) == (2, 1, 1, "beta")
     prog.close()
+
+
+def test_progress_init_closes_connection_on_lock_or_migration_failure(tmp_path, monkeypatch):
+    """C104 (2): Progress.__init__ closes self._conn and re-raises if BEGIN IMMEDIATE or a
+    migration step raises."""
+    import sqlite3
+
+    from sigint101 import progress as progress_mod
+
+    db = tmp_path / "locked.db"
+    Progress(db).close()
+
+    real_connect = sqlite3.connect
+    opened: list[sqlite3.Connection] = []
+
+    def short_timeout_connect(*args, **kwargs):
+        kwargs.setdefault("timeout", 0.05)
+        conn = real_connect(*args, **kwargs)
+        opened.append(conn)
+        return conn
+
+    blocker = real_connect(str(db), isolation_level=None)
+    try:
+        blocker.execute("BEGIN IMMEDIATE")
+        monkeypatch.setattr(progress_mod.sqlite3, "connect", short_timeout_connect)
+
+        failed = Progress.__new__(Progress)
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            failed.__init__(db)
+
+        assert len(opened) == 1
+        assert failed.closed is True
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            failed._conn.execute("SELECT 1")
+
+        # Also verify a migration failure inside the BEGIN IMMEDIATE block closes the connection.
+        blocker.execute("ROLLBACK")
+        opened.clear()
+
+        def bad_migration(_conn):
+            raise sqlite3.OperationalError("simulated migration failure")
+
+        monkeypatch.setattr(progress_mod, "_add_correct_column", bad_migration)
+        failed_mig = Progress.__new__(Progress)
+        with pytest.raises(sqlite3.OperationalError, match="simulated migration failure"):
+            failed_mig.__init__(db)
+
+        assert len(opened) == 1
+        assert failed_mig.closed is True
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            failed_mig._conn.execute("SELECT 1")
+    finally:
+        try:
+            if blocker.in_transaction:
+                blocker.execute("ROLLBACK")
+        finally:
+            blocker.close()
+        for conn in opened:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass

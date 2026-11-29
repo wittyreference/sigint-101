@@ -1031,3 +1031,59 @@ def test_same_rounded_start_needs_new_reception_even_after_reopen(tmp_path, monk
         assert earned_again["state"] == "passed"
         assert earned_again["passes"] == 2
         assert earned_again["latest_pass"]["passed_at"] == 1020.0
+
+
+def test_start_challenge_hook_logs_attempt_id_so_backfill_credits_only_post_start_reception(
+    tmp_path, monkeypatch
+):
+    """C104 (1): start_challenge monkeypatch hook logs the issued attempt_id so startup backfill
+    finds the start position and credits only receptions logged after that start."""
+    now = [2000.0]
+    _patch_log_clock(monkeypatch, now)
+    hook_calls: list[tuple[int, float, int]] = []
+
+    with _challenge_client(tmp_path, now) as client:
+        # Reception logged at ts=2000 BEFORE Start.
+        _hear(client)
+        now[0] = 1500.0
+
+        real_start = client.app.state.progress.start_challenge
+
+        def wrapped_start(unit_id: int, started_at: float, window_s: int) -> bool:
+            hook_calls.append((unit_id, started_at, window_s))
+            return real_start(unit_id, started_at, window_s)
+
+        monkeypatch.setattr(client.app.state.progress, "start_challenge", wrapped_start)
+        res = client.post("/api/challenges/4/start")
+        assert res.status_code == 200
+        assert hook_calls == [(4, 1500.0, 900)]
+
+        staged = client.app.state.progress.challenge(4)["attempt"]
+        assert staged is not None and staged["attempt_id"]
+        start_events = [
+            e for e in events.read_events(tmp_path / "events.jsonl")
+            if e["kind"] == "challenge_start"
+        ]
+        assert len(start_events) == 1
+        assert start_events[0]["payload"].get("attempt_id") == staged["attempt_id"]
+
+    # Startup backfill with only the pre-Start reception (ts=2000, inside [1500, 2400]) must NOT
+    # credit the attempt because that reception was logged before challenge_start.
+    with _challenge_client(tmp_path, now) as client:
+        after_pre_only = client.get("/api/challenges/4").json()
+        assert after_pre_only["state"] == "active"
+        assert after_pre_only["passes"] == 0
+        assert after_pre_only["latest_pass"] is None
+
+    # A reception logged AFTER challenge_start IS credited by startup backfill.
+    events.log_event(
+        tmp_path / "events.jsonl",
+        "reception",
+        _event("ism", ts=1510.0, item=RX)["payload"],
+        clock=lambda: 1510.0,
+    )
+    with _challenge_client(tmp_path, now) as client:
+        after_post = client.get("/api/challenges/4").json()
+        assert after_post["state"] == "passed"
+        assert after_post["passes"] == 1
+        assert after_post["latest_pass"]["passed_at"] == 1510.0
