@@ -24,7 +24,7 @@ from sigint101.stamps import mint, stamps_from_log
 from sigint101.storage import schema_signature
 from tests.child_fakes import Child, LateProc, Output
 from tests.test_app import _client
-from tests.test_updater_storage import _build_progress_v0
+from tests.test_updater_storage import _assert_migrated_progress_rows, _build_progress_v0
 
 DATA = bytes((127, 129, 130, 126))
 LINE = '{"model":"Sensor","time":"@0.005","id":42,"freq":433.92,"snr":9.5}'
@@ -688,8 +688,7 @@ def test_existing_progress_database_gains_replay_table_without_losing_any_rows(t
     try:
         assert progress.replays_seen() == {}
         with closing(sqlite3.connect(path)) as conn:
-            for table, rows in expected.items():
-                assert conn.execute(f'SELECT * FROM "{table}"').fetchall() == rows
+            _assert_migrated_progress_rows(conn, expected)
     finally:
         progress.close()
 
@@ -712,8 +711,7 @@ def test_replay_schema_enrolls_main_legacy_layout_without_touching_source(tmp_pa
         assert managed.record_replay_seen("ism", recording="clip", digest="hash", ts=123)
         assert managed.replays_seen()["ism"]["count"] == 1
     with closing(sqlite3.connect(dest)) as conn:
-        for table, rows in expected.items():
-            assert conn.execute(f'SELECT * FROM "{table}"').fetchall() == rows
+        _assert_migrated_progress_rows(conn, expected)
 
 
 @pytest.mark.parametrize(("variant", "base"), [
@@ -742,7 +740,7 @@ def test_migrating_legacy_progress_preserves_replays_already_seen(tmp_path):
     dest = tmp_path / "next" / "progress.db"
     report = migrate_store_copy(source, dest, store="progress", scratch_dir=tmp_path / "scratch")
     assert report["from_version"] == 0 and report["to_version"] == 1
-    assert report["matched_v0"] == "v0_bench"
+    assert report["matched_v0"] == "v0_live_find_identity"
     managed = Progress(dest, managed=True)
     try:
         assert managed.replays_seen() == before

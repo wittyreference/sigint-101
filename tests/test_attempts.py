@@ -1443,7 +1443,8 @@ def test_f3b_unconfirmed_rollback_quarantines_connection_against_reception_and_n
         assert g4.status_code == 503
         g4_body = g4.json()
         assert g4_body["state"] == "unreadable"
-        assert g4_body["passes"] is None
+        assert g4_body["passes"] == 1
+        assert g4_body["latest_pass"]["instrument"] == "lora"
         assert g4_body["error"] is not None
         page4 = client.get("/unit/4/challenge")
         assert page4.status_code == 503
@@ -1497,7 +1498,8 @@ def test_f3b_unconfirmed_rollback_quarantines_connection_against_reception_and_n
         gc = client_c.get("/api/challenges/4")
         assert gc.status_code == 503
         assert gc.json()["state"] == "unreadable"
-        assert gc.json()["passes"] is None
+        assert gc.json()["passes"] == 1
+        assert gc.json()["latest_pass"]["instrument"] == "lora"
         assert gc.json()["error"] is not None
         pc = client_c.get("/unit/4/challenge")
         assert pc.status_code == 503
@@ -3239,4 +3241,62 @@ def test_f4_atomic_increment_tries_and_tries_from_attempt_pass(tmp_path):
         ) is None
         assert prog.attempt(challenges.BENCH_KIND, 4)["attempt"]["tries"] == 2
     finally:
+        prog.close()
+
+
+def test_rollback_quarantine_chains_the_original_serialization_error(tmp_path):
+    from sigint101.progress import RollbackQuarantineError
+
+    prog = Progress(tmp_path / "progress.db")
+    try:
+        _deny_sqlite_action(prog._conn, sqlite3.SQLITE_TRANSACTION, "ROLLBACK")
+        with pytest.raises(RollbackQuarantineError) as failure:
+            prog.stage_attempt(
+                challenges.CHALLENGE_KIND,
+                4,
+                1000.0,
+                900,
+                on_staged=lambda: events.log_event(
+                    tmp_path / "events.jsonl", "challenge_start", {"bad": object()},
+                ),
+            )
+        error = failure.value
+        assert isinstance(error.original_error, TypeError)
+        assert isinstance(error.rollback_error, sqlite3.Error)
+        assert "not JSON serializable" in str(error)
+        assert "not authorized" in str(error)
+        assert error.__cause__ is error.original_error
+        assert prog.closed
+        assert not (tmp_path / "events.jsonl").exists()
+    finally:
+        prog.close()
+
+
+def test_shared_store_rejects_sqlite_key_aliases_before_superseding(tmp_path):
+    db = tmp_path / "progress.db"
+    prog, other = Progress(db), Progress(db)
+    try:
+        assert prog.start_challenge(4, 1000.0, 900)
+        denied = []
+
+        def qualifies(attempt, stamp):
+            for alias in ("4", 4.0, True):
+                with pytest.raises(TypeError, match="attempt key"):
+                    other.start_challenge(alias, 1000.0, 1)
+                denied.append(alias)
+            return challenges.in_window(attempt, stamp)
+
+        stamp = _make_stamp("lora", 1010.0, "key-alias-control")
+        assert len(prog.credit_challenges([stamp], qualifies)) == 1
+        assert denied == ["4", 4.0, True]
+        assert other.challenge(4)["attempt"]["window_s"] == 900
+
+        _create_slotted_tables(db)
+        kind = _slotted_live_kind()
+        assert other.start_attempt(kind, "4", 1010.0, 900)
+        with pytest.raises(TypeError, match="attempt key"):
+            other.restore_attempt(kind, 4, None)
+        assert other.attempt(kind, "4")["attempt"] is not None
+    finally:
+        other.close()
         prog.close()

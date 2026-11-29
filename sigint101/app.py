@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import time
 from collections import Counter, OrderedDict, deque
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,6 +47,7 @@ from .challenges import (
     BENCH_CATALOG,
     BENCH_KIND,
     CHALLENGE_KIND,
+    CHALLENGES,
     RESERVED_EVENT_FLAGS,
     AttemptKind,
     bench_for,
@@ -88,7 +89,7 @@ from .hardware import (
     probe_rtlsdr,
     select_rtlsdr_index,
 )
-from .kiosk import request_exit
+from .kiosk import KioskExitBlocked, legacy_exit_gate, request_exit
 from .law import LAW_CAUTION, LAW_SECTIONS
 from .lessons import CHECK_STAGE, COMMIT_STAGE, SORT_ANSWERS, load_lessons
 from .lora import LoRaListener, LoRaSendLost, LoRaTxDisabled, LoRaUnavailable
@@ -762,7 +763,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                survey_factory=None, pool_path=None,
                recordings_dir=RECORDINGS_DIR, replay_factory=None,
                ppm_measure=None, list_devices=list_rtlsdr_devices,
-               kiosk_exit=request_exit, battery_gauge=None,
+               kiosk_exit=request_exit, kiosk_home=None, battery_gauge=None,
                power_notice_path=DEFAULT_NOTICE_PATH, power_clock=time.monotonic,
                clock=time.time, managed: bool = False,
                solos=None, solo_audits=None) -> FastAPI:
@@ -842,6 +843,9 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
     def _run_startup_backfill(state) -> None:
         """The public console's startup writes; the read-only trial never runs this hook."""
+        # Preserve already-earned evidence even if startup backfill quarantines the store.
+        for challenge in CHALLENGES:
+            state.progress.challenge_history(challenge.unit_id)
         try:
             _backfill_stamps(state.progress, _stamp_window())
         except (OSError, sqlite3.Error) as exc:
@@ -994,10 +998,24 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         lands home once the kiosk is closed, or gets a themed page saying there was nothing to close
         (the dev server has no kiosk at all), never a raw JSON sheet.
         """
-        result = kiosk_exit()
-        log_event(app.state.events_path, "kiosk_exit",
-                  {"closed": list(result.closed), "reason": result.reason})
         wants_page = "text/html" in request.headers.get("accept", "")
+        gate = nullcontext() if managed else legacy_exit_gate(home=kiosk_home)
+        try:
+            with gate:
+                result = kiosk_exit()
+                log_event(app.state.events_path, "kiosk_exit",
+                          {"closed": list(result.closed), "reason": result.reason})
+        except KioskExitBlocked as exc:
+            if wants_page:
+                heading = "Exit unavailable"
+                return templates.TemplateResponse(
+                    request=request, name="error.html", status_code=exc.status,
+                    context={"title": heading, "back_href": "/", "back_label": "Home",
+                             "status": exc.status, "heading": heading, "detail": str(exc)},
+                )
+            return JSONResponse(status_code=exc.status, content={
+                "exited": False, "closed": [], "reason": str(exc),
+            })
         if result.exited:
             if wants_page:
                 return RedirectResponse("/", status_code=303)
@@ -3691,9 +3709,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         else:
             try:
                 saved = app.state.progress.challenge(unit_id)
-            except (OSError, sqlite3.Error) as exc:
+            except (OSError, sqlite3.Error, ValueError) as exc:
                 read_error = f"the live find state could not be read: {exc}"
         if saved is None:
+            history = app.state.progress.challenge_history(unit_id)
             return {
                 "unit_id": unit_id,
                 "state": "unreadable",
@@ -3703,8 +3722,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "started_at": None,
                 "remaining_s": 0,
                 "reason": "store_unreadable",
-                "latest_pass": None,
-                "passes": None,
+                "latest_pass": format_pass_summary(history["latest_pass"]) if history else None,
+                "passes": history["passes"] if history else None,
                 "error": (
                     read_error
                     or app.state.challenge_start_errors.get(unit_id)
@@ -3762,13 +3781,14 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                     if isinstance(pl, dict) and type(pl.get("started_at")) in (int, float):
                         for kind in start_events[ev_kind]:
                             key_val = pl.get(kind.payload_key)
-                            if isinstance(key_val, (int, str)) and type(key_val) is not bool:
-                                if kind.identity_column is not None:
-                                    ev_id = pl.get(kind.identity_column)
-                                    if isinstance(ev_id, str) and ev_id:
-                                        start_pos[(kind.kind, key_val, ev_id)] = idx
-                                else:
-                                    start_pos[(kind.kind, key_val, float(pl["started_at"]))] = idx
+                            if type(key_val) is not kind.key_type:
+                                continue
+                            ev_id = pl.get(kind.identity_column) if kind.identity_column else None
+                            if isinstance(ev_id, str) and ev_id:
+                                start_pos[(kind.kind, key_val, ev_id)] = idx
+                            elif kind.identity_column is None or kind == CHALLENGE_KIND:
+                                # Starts issued before live-find identities used the clock anchor.
+                                start_pos[(kind.kind, key_val, pl["started_at"])] = idx
             if (stamp := mint(event)) is None:
                 continue
             if "event_id" not in event:
@@ -3805,11 +3825,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                     # during backfill, so a backward clock step cannot credit a pre-Start
                     # reception. If the start line has rotated out of the retained log, every
                     # retained event arrived after it and stays eligible.
-                    pos_key = (
-                        (k.kind, attempt[k.key_column], attempt[k.identity_column])
-                        if k.identity_column is not None
-                        else (k.kind, attempt[k.key_column], float(attempt["started_at"]))
-                    )
+                    identity = attempt[k.identity_column] if k.identity_column else None
+                    if k.identity_column is None or (k == CHALLENGE_KIND and identity == ""):
+                        identity = attempt["started_at"]
+                    pos_key = (k.kind, attempt[k.key_column], identity)
                     pos = start_pos.get(pos_key)
                     log_pos = stamp.get("_log_pos")
                     if pos is not None and log_pos is not None and not (log_pos > pos):
