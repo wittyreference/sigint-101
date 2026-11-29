@@ -45,6 +45,44 @@ STUB = r"""
   window.setTimeout = (fn, delay, ...args) =>
     originalSetTimeout(fn, delay >= 500 ? 40 : delay, ...args);
   window.__benchState = 'missing';
+  window.__benchFirstEnable = null;
+  if (typeof HTMLButtonElement !== 'undefined') {
+    const origDisabled = Object.getOwnPropertyDescriptor(HTMLButtonElement.prototype, 'disabled');
+    if (origDisabled && origDisabled.set && origDisabled.get) {
+      Object.defineProperty(HTMLButtonElement.prototype, 'disabled', {
+        configurable: true,
+        enumerable: origDisabled.enumerable,
+        get() { return origDisabled.get.call(this); },
+        set(val) {
+          const wasDisabled = origDisabled.get.call(this);
+          origDisabled.set.call(this, val);
+          if (!window.__benchFirstEnable && wasDisabled && !val &&
+              this.hasAttribute && this.hasAttribute('data-bench-choice')) {
+            const listBox = document.querySelector('.bench-replay__list');
+            const matchRow = listBox?.querySelector('[data-bench-match="1"]');
+            const readSpan = matchRow?.querySelector('.decoder__read');
+            const replayBadge = matchRow?.querySelector('.logbook-mark--replay');
+            const lb = listBox?.getBoundingClientRect();
+            const mr = matchRow?.getBoundingClientRect();
+            const rr = readSpan?.getBoundingClientRect();
+            const br = replayBadge?.getBoundingClientRect();
+            const inBox = (r) => !!lb && !!r && r.height > 0 &&
+              r.top >= lb.top - 2 && r.bottom <= lb.bottom + 2;
+            const badgePx = replayBadge ? parseFloat(getComputedStyle(replayBadge).fontSize) : 0;
+            window.__benchFirstEnable = {
+              scrollTop: listBox ? listBox.scrollTop : 0,
+              listScrolls: !!listBox && listBox.scrollHeight > listBox.clientHeight,
+              valueInView: !!matchRow && inBox(mr) && inBox(rr) &&
+                matchRow.textContent.includes('Acurite-Tower') &&
+                (readSpan?.textContent || '').includes('id: 12345'),
+              replayInView: !!replayBadge && inBox(br) && badgePx >= 18,
+              replayBadgePx: badgePx,
+            };
+          }
+        },
+      });
+    }
+  }
   const reply = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), {
     status, headers: {'content-type': 'application/json'}
   }));
@@ -244,28 +282,28 @@ async function measureBenchScreen(theme, longPassed, saveWarning) {
   const missingRunDisabled = runBtn.disabled === true;
   const missingChipsDisabled = choices.every(c => c.disabled === true);
 
-  // 2. F1: Populated scrolling-decode state with 2 distractors above Acurite-Tower.
-  //    Observe transition to first enable WITHOUT any scroll by the checker, and assert the
-  //    matching row's decoded value and REPLAY mark are already inside the 94 px viewport.
+  // 2. F1 + F1b: Populated scrolling-decode state with 2 distractors above Acurite-Tower.
+  //    Require the geometry captured synchronously inside the chips' disabled setter at the
+  //    exact moment of first enable — before any polling tick or checker scroll.
   window.__benchState = 'decoded';
   const reachedDecoded = await waitFor(() => choices.every(c => c.disabled === false));
-  const listScrolls = listBox.scrollHeight > listBox.clientHeight;
-  const scrolledIntoView = listBox.scrollTop > 0;
-  const matchRow = listBox.querySelector('[data-bench-match="1"]');
-  const readSpan = matchRow?.querySelector('.decoder__read');
-  const replayBadge = matchRow?.querySelector('.logbook-mark--replay');
-  const replayBadgePx = replayBadge ? parseFloat(getComputedStyle(replayBadge).fontSize) : 0;
-  const lb = listBox.getBoundingClientRect();
-  const mr = matchRow?.getBoundingClientRect();
-  const rr = readSpan?.getBoundingClientRect();
-  const br = replayBadge?.getBoundingClientRect();
-  const inBox = (r) => !!r && r.height > 0 && r.top >= lb.top - 2 && r.bottom <= lb.bottom + 2;
-  const decodedValueVisible = !!matchRow && inBox(mr) && inBox(rr) &&
-    matchRow.textContent.includes('Acurite-Tower') &&
-    (readSpan?.textContent || '').includes('id: 12345');
-  const replayMarkInView = !!replayBadge && inBox(br) && replayBadgePx >= 18;
-  const chipsEnabledAfterDecode = reachedDecoded && decodedValueVisible && replayMarkInView &&
+  const fe = window.__benchFirstEnable;
+  const firstEnableCaptured = !!fe;
+  const listScrolls = !!fe && fe.listScrolls === true;
+  const scrolledIntoView = !!fe && fe.scrollTop > 0;
+  const replayBadgePx = fe ? fe.replayBadgePx : 0;
+  const decodedValueVisible = !!fe && fe.valueInView === true;
+  const replayMarkInView = !!fe && fe.replayInView === true;
+  const chipsEnabledAfterDecode = reachedDecoded && firstEnableCaptured &&
+    decodedValueVisible && replayMarkInView && choices.every(c => c.disabled === false);
+
+  // F1a: scroll back to the distractors (scrollTop = 0) and confirm a subsequent same-run
+  // poll preserves the learner's scroll position and keeps the chips unlocked.
+  listBox.scrollTop = 0;
+  await wait(140);
+  const learnerScrollPreserved = listBox.scrollTop === 0 &&
     choices.every(c => c.disabled === false);
+
   const runRect = runBtn.getBoundingClientRect();
   const chipRects = choices.map(c => c.getBoundingClientRect());
   const screenRect = screen.getBoundingClientRect();
@@ -304,12 +342,14 @@ async function measureBenchScreen(theme, longPassed, saveWarning) {
     missingRunDisabled,
     missingChipsDisabled,
     reachedDecoded,
+    firstEnableCaptured,
     listScrolls,
     scrolledIntoView,
     replayBadgePx,
     replayMarkInView,
     decodedValueVisible,
     chipsEnabledAfterDecode,
+    learnerScrollPreserved,
     runHeight: Math.round(runRect.height),
     minChipHeight: Math.round(Math.min(...chipRects.map(r => r.height))),
     controlsFit,
@@ -555,12 +595,14 @@ def _screen_ok(m, theme):
         and m.get("missingRunDisabled") is True
         and m.get("missingChipsDisabled") is True
         and m.get("reachedDecoded") is True
+        and m.get("firstEnableCaptured") is True
         and m.get("listScrolls") is True
         and m.get("scrolledIntoView") is True
         and (m.get("replayBadgePx") or 0) >= 18
         and m.get("replayMarkInView") is True
         and m.get("decodedValueVisible") is True
         and m.get("chipsEnabledAfterDecode") is True
+        and m.get("learnerScrollPreserved") is True
         and 72 <= (m.get("runHeight") or 0) <= 84
         and 72 <= (m.get("minChipHeight") or 0) <= 84
         and m.get("controlsFit") is True

@@ -839,6 +839,27 @@ test("F1: bench mode identifies the eligible row by model and choice value, scro
   assert.equal(matchedInViewAtFirstUnlock, true, "eligible row must be in 94 px viewport before chips unlock");
   assert.ok(scrollTopAtFirstUnlock > 0, "scrollBox must be scrolled before chips unlock");
   assert.equal(choices.every((c) => c.disabled === false), true);
+
+  // 4. F1a: learner scrolls back up to inspect the distractor rows (scrollTop = 0); a subsequent
+  //    same-run poll MUST preserve the learner's scroll position and leave the distractors in view
+  //    while keeping chips unlocked.
+  scrollBox.scrollTop = 0;
+  timers.pop()();
+  pending.shift().resolve({
+    ok: true,
+    status: 200,
+    json: async () => bodyFor([distractor1, distractor2, matchRow]),
+  });
+  await settle();
+  assert.equal(scrollBox.scrollTop, 0, "same-run poll must not pull learner away from distractors");
+  const d1Rect = listEl.children[0].getBoundingClientRect();
+  const boxRect = scrollBox.getBoundingClientRect();
+  assert.equal(
+    d1Rect.top >= boxRect.top - 1 && d1Rect.bottom <= boxRect.bottom + 1,
+    true,
+    "first distractor row must remain in view after same-run poll",
+  );
+  assert.equal(choices.every((c) => c.disabled === false), true, "chips must stay unlocked on same-run poll");
 });
 
 test("F2: a poll fired while Start or Answer POST is in flight cannot repaint older state after POST settles", async () => {

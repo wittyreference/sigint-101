@@ -3047,12 +3047,14 @@ BENCH_SCREEN_OK = {
     "missingRunDisabled": True,
     "missingChipsDisabled": True,
     "reachedDecoded": True,
+    "firstEnableCaptured": True,
     "listScrolls": True,
     "scrolledIntoView": True,
     "replayBadgePx": 18,
     "replayMarkInView": True,
     "decodedValueVisible": True,
     "chipsEnabledAfterDecode": True,
+    "learnerScrollPreserved": True,
     "runHeight": 76,
     "minChipHeight": 74,
     "controlsFit": True,
@@ -3152,10 +3154,12 @@ def test_bench_render_checks_all_three_pages_in_all_three_themes_with_zero_api_c
     ("tile", {"passedMissingFits": False}, "VERDICT: FAIL - bench tile red-night"),
     ("screen", {"reachedMissing": False}, "VERDICT: FAIL - bench screen red-night"),
     ("screen", {"reachedDecoded": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"firstEnableCaptured": False}, "VERDICT: FAIL - bench screen red-night"),
     ("screen", {"scrolledIntoView": False}, "VERDICT: FAIL - bench screen red-night"),
     ("screen", {"replayMarkInView": False}, "VERDICT: FAIL - bench screen red-night"),
     ("screen", {"decodedValueVisible": False}, "VERDICT: FAIL - bench screen red-night"),
     ("screen", {"chipsEnabledAfterDecode": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"learnerScrollPreserved": False}, "VERDICT: FAIL - bench screen red-night"),
     ("screen", {"controlsFit": False}, "VERDICT: FAIL - bench screen red-night"),
     ("screen", {"reachedPassed": False}, "VERDICT: FAIL - bench screen red-night"),
     ("screen", {"reachedWarning": False}, "VERDICT: FAIL - bench screen red-night"),
@@ -3293,3 +3297,106 @@ globalThis.window = {{
 """
     res = _run_page_snippet(harness)
     assert res == {"ok": True}
+
+
+def test_bench_render_stub_fails_when_app_enables_chips_before_scrolling():
+    """F1b: instrumenting the chips' disabled setter captures geometry at the exact first-enable
+    transition, so a build that enables first and scrolls immediately afterwards FAILS."""
+    import importlib
+    render_bench = importlib.import_module("tools.render.render_bench")
+    rows = render_bench.fixture_rows()
+    stub_src = render_bench.STUB % (
+        json.dumps(rows),
+        json.dumps(render_bench.LONG_PASSED_EVIDENCE),
+        json.dumps(render_bench.SAVE_WARNING),
+    )
+    harness = f"""
+const assert = require("node:assert/strict");
+function HTMLButtonElement() {{
+  this._disabled = true;
+}}
+Object.defineProperty(HTMLButtonElement.prototype, "disabled", {{
+  configurable: true,
+  enumerable: true,
+  get() {{ return this._disabled; }},
+  set(v) {{ this._disabled = Boolean(v); }},
+}});
+const BOX_TOP = 200, BOX_H = 94, ROW_H = 44;
+const listBox = {{
+  scrollTop: 0,
+  scrollHeight: 132,
+  clientHeight: BOX_H,
+  getBoundingClientRect: () => ({{ top: BOX_TOP, bottom: BOX_TOP + BOX_H, height: BOX_H }}),
+  querySelector(sel) {{
+    if (sel === '[data-bench-match="1"]') return matchRow;
+    return null;
+  }},
+}};
+const matchRow = {{
+  textContent: "REPLAY Acurite-Tower ASK id: 12345 · 16.0 °C · 42% RH 433.952 MHz",
+  getBoundingClientRect: () => ({{
+    top: BOX_TOP + 2 * ROW_H - listBox.scrollTop,
+    bottom: BOX_TOP + 3 * ROW_H - listBox.scrollTop,
+    height: ROW_H,
+  }}),
+  querySelector(sel) {{
+    if (sel === ".decoder__read") return {{
+      textContent: "id: 12345 · 16.0 °C · 42% RH",
+      getBoundingClientRect: () => ({{
+        top: BOX_TOP + 2 * ROW_H - listBox.scrollTop + 4,
+        bottom: BOX_TOP + 2 * ROW_H - listBox.scrollTop + 26,
+        height: 22,
+      }}),
+    }};
+    if (sel === ".logbook-mark--replay") return {{
+      textContent: "REPLAY",
+      getBoundingClientRect: () => ({{
+        top: BOX_TOP + 2 * ROW_H - listBox.scrollTop + 4,
+        bottom: BOX_TOP + 2 * ROW_H - listBox.scrollTop + 26,
+        height: 22,
+      }}),
+    }};
+    return null;
+  }},
+}};
+globalThis.HTMLButtonElement = HTMLButtonElement;
+globalThis.getComputedStyle = () => ({{ fontSize: "18px" }});
+globalThis.document = {{
+  querySelector(sel) {{
+    if (sel === ".bench-replay__list") return listBox;
+    return null;
+  }},
+}};
+globalThis.location = {{ href: "http://127.0.0.1:9/unit/4/bench" }};
+globalThis.window = {{
+  fetch: () => Promise.resolve(new Response("ok", {{ status: 200 }})),
+  setTimeout: (fn, d, ...a) => globalThis.setTimeout(fn, d, ...a),
+}};
+{stub_src};
+
+// Buggy build: enables chip BEFORE scrolling the matching row into view (even synchronously on
+// the very next line!).
+const chip = new HTMLButtonElement();
+chip.hasAttribute = (name) => name === "data-bench-choice";
+chip.disabled = false;
+listBox.scrollTop = 38;  // Too late: already enabled while row was offscreen!
+
+const captured = globalThis.window.__benchFirstEnable;
+console.log(JSON.stringify({{ captured }}));
+"""
+    out = _run_page_snippet(harness)
+    captured = out.get("captured")
+    assert captured is not None, "STUB did not install first-enable disabled-setter capture"
+    assert captured["scrollTop"] == 0
+    assert captured["valueInView"] is False
+    assert captured["replayInView"] is False
+    bad_metrics = {
+        **BENCH_SCREEN_OK,
+        "theme": "dark",
+        "firstEnableCaptured": True,
+        "scrolledIntoView": captured["scrollTop"] > 0,
+        "decodedValueVisible": captured["valueInView"],
+        "replayMarkInView": captured["replayInView"],
+        "chipsEnabledAfterDecode": captured["valueInView"] and captured["replayInView"],
+    }
+    assert render_bench._screen_ok(bad_metrics, "dark") is False

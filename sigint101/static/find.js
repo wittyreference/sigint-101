@@ -376,6 +376,7 @@
     var currentState = "idle";
     var stickyFeedback = null;
     var pollTimer = null;
+    var revealedRunKey = null;
 
     function clearPollTimer() {
       if (pollTimer !== null) {
@@ -389,6 +390,11 @@
       latestBody = body;
       currentState = body.state || "idle";
       var attemptId = body.attempt ? body.attempt.attempt_id : null;
+      var runId = body.attempt ? (body.attempt.run_id || "") : "";
+      var runKey = attemptId ? (String(attemptId) + "|" + String(runId)) : null;
+      if (!runKey || (revealedRunKey !== null && revealedRunKey !== runKey)) {
+        revealedRunKey = null;
+      }
       var tries = body.attempt && typeof body.attempt.tries === "number" ? body.attempt.tries : 0;
       if (stickyFeedback && stickyFeedback.attemptId !== attemptId) {
         stickyFeedback = null;
@@ -419,7 +425,9 @@
       }
 
       // Render owned decoded rows with opt-in showField, identify the eligible decoded row
-      // explicitly, bring it into the 94 px viewport, and only then enable the three chips.
+      // explicitly, bring it into the 94 px viewport once per run before enabling the three
+      // chips, and preserve the learner's scroll position on later same-run polls (F1a).
+      var savedScrollTop = scrollBox ? (scrollBox.scrollTop || 0) : 0;
       var rows = Array.isArray(body.decodes) ? body.decodes : [];
       var matchedLi = null;
       if (listEl) {
@@ -443,6 +451,9 @@
           }
         }
       }
+      if (scrollBox) {
+        scrollBox.scrollTop = savedScrollTop;
+      }
       if (emptyEl) {
         emptyEl.hidden = rows.length > 0;
         if (!emptyEl.hidden) {
@@ -455,15 +466,24 @@
                 : "Run the clip to decode a sensor burst.";
         }
       }
-      var eligibleVisible = Boolean(matchedLi && _ensureRowInViewport(scrollBox, matchedLi));
-      var allowAnswer = Boolean(
+      var eligibleVisible = false;
+      var canReveal = Boolean(
         !busy &&
         body.can_answer === true &&
         !body.clip_stale &&
         body.attempt &&
         rows.length > 0 &&
-        eligibleVisible
+        matchedLi
       );
+      if (canReveal) {
+        if (runKey && revealedRunKey === runKey) {
+          eligibleVisible = true;
+        } else if (_ensureRowInViewport(scrollBox, matchedLi)) {
+          revealedRunKey = runKey;
+          eligibleVisible = true;
+        }
+      }
+      var allowAnswer = Boolean(canReveal && eligibleVisible);
       for (var c = 0; c < choiceBtns.length; c += 1) {
         choiceBtns[c].disabled = !allowAnswer;
       }
@@ -509,6 +529,7 @@
         if (busy) return;
         clearPollTimer();
         stickyFeedback = null;
+        revealedRunKey = null;
         generation += 1;
         var postGen = generation;
         busy = true;
