@@ -43,6 +43,8 @@ from sigint101.storage import (
     verify_managed_connection,
 )
 
+pytestmark = pytest.mark.slow
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 

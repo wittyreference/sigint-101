@@ -147,6 +147,7 @@ def test_notice_for_returns_text_for_lora_antenna_and_requires_tx_only():
 # --- Rendered pages: exact coverage and never disables controls (D16) --------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("lesson_id", sorted(LESSONS))
 def test_notice_renders_only_on_m6_m7_m11_m28(client, lesson_id):
     from sigint101.safety import ANTENNA_NOTICE
@@ -161,6 +162,7 @@ def test_notice_renders_only_on_m6_m7_m11_m28(client, lesson_id):
         assert 'data-safety-notice' not in res.text
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("inst", INSTRUMENTS, ids=lambda i: i.key)
 def test_notice_renders_only_on_operate_lora(client, inst):
     from sigint101.safety import ANTENNA_NOTICE
@@ -207,6 +209,7 @@ def test_notice_renders_on_fixture_pack_with_requires_tx(tmp_path, pack_type):
         assert commit.status_code == 303
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("lesson_id", sorted(NOTICED_LESSONS))
 def test_notice_never_disables_controls_on_noticed_lessons(client, lesson_id):
     before = client.get(f"/lesson/{lesson_id}").text

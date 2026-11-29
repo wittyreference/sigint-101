@@ -49,10 +49,12 @@ def measure(ppm_error, **kw):
 
 # --- the measurement recovers the error that was actually there ---------
 
+@pytest.mark.slow
 def test_a_synthesised_pilot_recovers_the_ppm_it_was_built_with():
     assert measure(137.0)["ppm"] == pytest.approx(137.0, abs=0.5)
 
 
+@pytest.mark.slow
 def test_a_fast_crystal_puts_the_pilot_below_nineteen_kilohertz():
     # The single easiest thing in this module to get backwards. The crystal clocks the sample
     # rate, so a fast crystal stretches assumed time and the tone lands low; where it also clocks
@@ -62,22 +64,26 @@ def test_a_fast_crystal_puts_the_pilot_below_nineteen_kilohertz():
     assert measure(-46.0)["apparent_hz"] > ppm.PILOT_HZ
 
 
+@pytest.mark.slow
 def test_a_negative_error_is_recovered_too():
     assert measure(-46.0)["ppm"] == pytest.approx(-46.0, abs=0.5)
 
 
+@pytest.mark.slow
 def test_an_error_the_size_this_radio_actually_has_is_recovered():
     # The Nomad's board measured +164.53 ppm on 2026-09-05, far outside the 30-100 ppm a generic
     # board is usually assumed to carry. The search window has to reach it.
     assert measure(164.5)["ppm"] == pytest.approx(164.5, abs=0.5)
 
 
+@pytest.mark.slow
 def test_a_weak_pilot_still_measures():
     assert measure(137.0, pilot_amp=400.0)["ppm"] == pytest.approx(137.0, abs=0.5)
 
 
 # --- refusing, rather than reporting a number that means nothing --------
 
+@pytest.mark.slow
 def test_noise_with_no_pilot_returns_no_ppm_and_says_why():
     # A mono station carries no pilot by design and a station too weak tonight reads identically.
     # Either way the honest answer is no measurement — never a number.
@@ -213,6 +219,7 @@ def test_a_measurement_reports_the_resolution_its_capture_length_allows():
     assert ppm.resolution_ppm(30.0) == pytest.approx(1.75, abs=0.05)
 
 
+@pytest.mark.slow
 def test_the_measurement_carries_the_soc_temperature():
     # Crystal frequency moves with temperature, so a ppm figure without one is not comparable
     # to the next one. Lesson 3 already records it with every reading.
@@ -603,6 +610,7 @@ def test_a_silent_capture_through_the_route_is_an_answer_and_keeps_the_last_real
     assert last == real["ppm"]
 
 
+@pytest.mark.slow
 def test_a_stalled_capture_through_the_route_answers_and_hands_the_radio_back(tmp_path,
                                                                               monkeypatch):
     # The measurement holds the one radio lock for its whole capture, so a stall blocked every

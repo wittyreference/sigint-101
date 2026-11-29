@@ -174,6 +174,7 @@ def test_live_command_is_none_once_the_child_has_died(tmp_path, name):
     assert dec.live_command() is None
 
 
+@pytest.mark.slow
 def test_a_streaming_pipeline_with_a_dead_first_stage_is_not_running(tmp_path):
     # rtl_fm died; multimon-ng has not noticed yet. Nothing is being decoded, so not running.
     def make():

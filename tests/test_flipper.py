@@ -235,6 +235,7 @@ def test_read_file_survives_a_payload_containing_the_prompt_bytes():
     assert cli.read_file("/ext/x.sub", len(payload)) == payload
 
 
+@pytest.mark.slow
 def test_a_garbled_read_raises_instead_of_returning_a_short_file():
     replies = {"storage read_chunks /ext/x.sub 64": b"Usage:\r\nstorage <cmd> <path> <args>"}
     cli, _ = _cli(replies)
@@ -550,6 +551,7 @@ def _panel_shows(status, text):
     return json.loads(result.stdout)
 
 
+@pytest.mark.slow
 def test_a_missing_flipper_reply_shows_how_to_connect_it(tmp_path):
     with _serve(tmp_path, FlipperConsole(glob=lambda _: [])) as client:
         resp = client.get("/api/flipper")

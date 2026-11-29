@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.slow
+
 REPO = Path(__file__).resolve().parent.parent
 PROVISION = REPO / "deploy" / "provision.sh"
 BASH = shutil.which("bash")

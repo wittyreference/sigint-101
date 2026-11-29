@@ -9,6 +9,7 @@ import sqlite3
 from html import unescape
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from sigint101 import events as events_mod
@@ -18,6 +19,8 @@ from sigint101.events import read_events
 from sigint101.hardware import RadioProbe
 from sigint101.migrations import migrate_store_copy
 from sigint101.progress import Progress
+
+pytestmark = pytest.mark.slow
 
 REPO = Path(__file__).resolve().parent.parent
 DAY = 86_400

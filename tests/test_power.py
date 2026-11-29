@@ -1735,6 +1735,7 @@ def _run_installed_power_launcher(
     return proc.returncode, data, combined
 
 
+@pytest.mark.slow
 def test_r4_lock_f1a_f1b_hard_disarm_canonical_path_and_strict_grammar(tmp_path):
     """LOCK + F1a + F1b: 2b restores 2a's hard-disarm in parse_threshold; production launcher
     binds strictly to /etc/sigint101/power.conf (refusing --config-path); power.conf enforces a
@@ -1899,6 +1900,7 @@ def test_r4_f2_base_html_seeds_structured_power_notice_state(tmp_path):
         }
 
 
+@pytest.mark.slow
 def test_r4_f3_rejects_impossible_countdown_span_and_premature_failed_update(tmp_path):
     """F3: read_power_notice rejects notices whose countdown span does not match NOTICE_S (~60 s)
     and failed notices whose updated_mono precedes the original deadline_mono, across both API

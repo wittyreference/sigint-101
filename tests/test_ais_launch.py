@@ -419,6 +419,7 @@ def test_ais_command_strip_shows_a_shell_command(tmp_path, monkeypatch, companio
         assert kwargs["stdin"] == subprocess.DEVNULL and isinstance(kwargs["stdout"], socket.socket)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("recovery", ["same-binary", "replacement"])
 def test_ais_timed_out_capability_is_killed_reaped_and_retried(
     tmp_path, monkeypatch, companion, recovery,
@@ -536,6 +537,7 @@ def test_ais_capability_caches_definitive_refusals(monkeypatch, companion, query
     assert calls == [[str(companion), QUERY]]
 
 
+@pytest.mark.slow
 def test_ais_stop_sends_sigterm_to_a_companion_still_sending(monkeypatch, native):
     receiver = _decoder(native)
     started = []
