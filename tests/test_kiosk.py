@@ -252,3 +252,44 @@ def test_exit_route_fixture_never_resolves_home_outside_tmp_path(tmp_path, monke
     assert resp.status_code == 200, resp.text
     assert resp.json()["exited"] is True
     assert signals.sent == [(101, signal.SIGTERM)]
+
+
+def test_uninjected_create_app_exit_route_resolves_home_inside_tmp_path(tmp_path, monkeypatch):
+    """C102 Fix 2: autouse conftest fixture keeps even uninjected create_app() inside tmp_path."""
+    assert Path(os.environ["HOME"]).resolve().is_relative_to(tmp_path.resolve())
+    assert Path.home().resolve().is_relative_to(tmp_path.resolve())
+
+    seen_homes: list[Path] = []
+    real_gate = kiosk.legacy_exit_gate
+
+    def _guard_gate(*, home=None, wait_s=None):
+        resolved = Path(home if home is not None else Path.home()).resolve()
+        # Assert before opening any lock so a broken fixture can never touch the runner's real HOME.
+        assert resolved.is_relative_to(tmp_path.resolve()), (
+            f"uninjected Exit route resolved home outside tmp_path: {resolved}"
+        )
+        seen_homes.append(resolved)
+        return real_gate(home=home, wait_s=wait_s)
+
+    import sigint101.app as app_mod
+
+    monkeypatch.setattr(app_mod, "legacy_exit_gate", _guard_gate)
+    signals = _Signals()
+    app = create_app(
+        pack_dir=FIXTURE_PACKS,
+        data_dir=tmp_path,
+        probe=lambda: RadioProbe(False, "lsusb", "no RTL2832U on USB bus"),
+        kiosk_exit=lambda: kiosk.request_exit(
+            runtime_dir=tmp_path,
+            home=HOME,
+            processes=_kiosk_tree,
+            send_signal=signals,
+        ),
+    )
+    with TestClient(app) as client:
+        resp = client.post("/api/kiosk/exit")
+
+    assert seen_homes, "legacy_exit_gate was not called"
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["exited"] is True
+    assert (tmp_path / ".cache" / "sigint101" / "install.lock").is_file()
