@@ -61,3 +61,19 @@ choices:
 answer: [floor]
 verdict: >-
   Down to the floor: on-off keying switches the carrier fully off, so the gaps are bare noise.
+
+# Check what carries the message when the carrier blinks all the way off.
+check:
+  prompt: >-
+    Two doorbell messages blink at the same spot on the dial. Where would a difference in the messages show?
+  choices:
+    - key: brightness
+      label: Peak brightness
+      why: OOK switches the carrier fully off and on. How bright it gets isn't the code.
+    - key: pitch
+      label: Carrier pitch
+      why: The column sits in one spot. The message is in when it lights and goes dark.
+    - key: timing
+      label: Burst and gap lengths
+      why: Read the lengths of the blinks and the dark gaps, like Morse with a flashlight.
+  answer: timing

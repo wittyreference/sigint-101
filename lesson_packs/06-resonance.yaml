@@ -64,3 +64,19 @@ answer: [longer]
 verdict: >-
   Longer: a lower frequency has a longer wavelength, so the quarter-wave legs grow from about 6.9
   to 8.2 cm.
+
+# Check how dipole leg length follows wavelength when the tuned frequency doubles.
+check:
+  prompt: >-
+    Your dipole is cut for one band. You tune to twice that frequency. How long should the legs be?
+  choices:
+    - key: double
+      label: Twice as long
+      why: Frequency and wavelength sit on a seesaw. A higher band needs shorter legs.
+    - key: same
+      label: Same length
+      why: The old length rings at the old frequency. Match the legs to the new wave.
+    - key: half
+      label: Half as long
+      why: Twice the frequency gives half the wavelength. A quarter of that is half the old leg.
+  answer: half

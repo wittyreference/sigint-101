@@ -68,6 +68,22 @@ answer: ["illegal"]
 verdict: >-
   Illegal: listening to the repeater was fine, but transmitting on it needs an amateur licence.
 
+# Check the line between hearing a private message and passing it on (47 USC 605(a)).
+check:
+  prompt: >-
+    You catch a private radio message while tuning. A friend asks what it said. What do you do?
+  choices:
+    - key: tell
+      label: Tell them quietly
+      why: Telling one friend still passes on a private message you happened to catch.
+    - key: keep
+      label: Keep it to yourself
+      why: You heard it by chance, comrade. Leave its words with the people it was meant for.
+    - key: post
+      label: Post the message
+      why: Putting the words online passes on the same private message.
+  answer: keep
+
 # Twelve real situations for the try stage's card sort (4 legal, 4 illegal, 4 depends).
 # Score is shown for feedback and never gates Complete (D16).
 sort:
