@@ -1255,7 +1255,7 @@ def test_f1_power_conf_is_sole_arming_input_and_rejects_duplicates_through_insta
     launcher.write_bytes((REPO / "deploy" / "system" / "sigint101-power").read_bytes())
     launcher.chmod(0o755)
     notice_path = tmp_path / "notice.json"
-    base_env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+    base_env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
 
     lib_root = sysroot / "usr" / "local" / "lib" / "sigint101-power"
     snippet = (
@@ -1713,6 +1713,7 @@ def _run_installed_power_launcher(
     if notice_path.exists():
         notice_path.unlink()
     env = {
+        "HOME": str(result_path.parent),
         "PATH": "/usr/bin:/bin",
         "LANG": "C.UTF-8",
         "TEST_LAUNCHER_CONF": str(conf_path),
@@ -1749,7 +1750,7 @@ def test_r4_lock_f1a_f1b_hard_disarm_canonical_path_and_strict_grammar(tmp_path)
     launcher, _ = _stage_installed_power_sysroot(tmp_path / "sysroot", revert_lock=False)
     notice_path = tmp_path / "notice.json"
     result_path = tmp_path / "result.json"
-    base_env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+    base_env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
 
     # F1a: installed launcher refuses --config-path with a valid alternate file (canonical absent).
     alt_conf = tmp_path / "alt-power.conf"
@@ -2125,6 +2126,7 @@ def test_r5_lock_installed_launcher_explicit_fakes_and_revert_proof(tmp_path):
             str(lib_root),
         ],
         env={
+            "HOME": str(tmp_path),
             "PATH": "/usr/bin:/bin",
             "TEST_LAUNCHER_CONF": str(conf),
             "TEST_LAUNCHER_NOTICE": str(tmp_path / "guard-notice.json"),

@@ -74,10 +74,14 @@ def _need(tool: str) -> None:
     assert shutil.which(tool), f"{tool} is not on PATH; the hook needs it, so these tests fail"
 
 
-def _env(project_root: Path, **extra: str) -> dict:
+def _env(project_root: Path, *, home: Path, **extra: str) -> dict:
     """A clean environment, so nothing exported in the caller's shell can steer the hook."""
-    return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PROJECT_ROOT": str(project_root),
-            **extra}
+    return {
+        "HOME": str(home),
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "PROJECT_ROOT": str(project_root),
+        **extra,
+    }
 
 
 def _write(tmp_path: Path, content: str) -> subprocess.CompletedProcess:
@@ -97,25 +101,25 @@ def _write(tmp_path: Path, content: str) -> subprocess.CompletedProcess:
     payload = {"session_id": "test-credential-patterns", "tool_name": "Write",
                "tool_input": {"file_path": str(target), "content": content}}
     return subprocess.run(["bash", str(HOOK)], input=json.dumps(payload), cwd=tree,
-                          env=_env(tree, CLAUDE_LOGS_DIR=str(tmp_path / "logs")),
+                          env=_env(tree, home=tmp_path, CLAUDE_LOGS_DIR=str(tmp_path / "logs")),
                           capture_output=True, text=True, timeout=30)
 
 
-def _reader(path: str, form: str) -> str:
+def _reader(path: str, form: str, home: Path) -> str:
     """ff_credential_patterns on one read path: "preloaded" (the cached variable the hook uses)
     or "direct" (one jq per call), printed "raw" or as the hook's "loop" reads it."""
     for tool in ("bash", "jq"):
         _need(tool)
     result = subprocess.run(["bash", "-c", READ, "bash", str(READER), path, form],
-                            env=_env(REPO), capture_output=True, text=True, timeout=30)
+                            env=_env(REPO, home=home), capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, f"{path} read failed ({result.returncode}): {result.stderr}"
     assert result.stdout.strip(), f"the {path} path returned no credential patterns"
     return result.stdout
 
 
-def _as_hook_reads(path: str) -> list:
+def _as_hook_reads(path: str, home: Path) -> list:
     """(pattern, name, exclude) for each row, in order, as the hook's loop reads them."""
-    return [tuple(row.split("\x1f")) for row in _reader(path, "loop").splitlines()]
+    return [tuple(row.split("\x1f")) for row in _reader(path, "loop", home).splitlines()]
 
 
 def _grep_e(pattern: str, line: str) -> subprocess.CompletedProcess:
@@ -146,8 +150,10 @@ def test_hook_allows_what_is_not_a_hardcoded_credential(tmp_path, line):
 
 
 @pytest.fixture(scope="module")
-def hook_patterns():
-    return {name: (pattern, exclude) for pattern, name, exclude in _as_hook_reads("preloaded")}
+def hook_patterns(tmp_path_factory):
+    home = tmp_path_factory.mktemp("hook-home")
+    return {name: (pattern, exclude)
+            for pattern, name, exclude in _as_hook_reads("preloaded", home)}
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -168,14 +174,14 @@ def test_grep_e_reads_every_configured_credential_shape(hook_patterns, name):
 
 
 @pytest.mark.parametrize("path", ["preloaded", "direct"])
-def test_config_reader_hands_ere_to_grep_on_both_paths(path):
-    raw = _reader(path, "raw")
+def test_config_reader_hands_ere_to_grep_on_both_paths(path, tmp_path):
+    raw = _reader(path, "raw", tmp_path)
     # grep -E has no (?:...) group and no \s: the reader must have rewritten both.
     assert "(?:" not in raw
     assert "\\s" not in raw
 
 
-def test_both_read_paths_give_the_hook_the_same_patterns():
+def test_both_read_paths_give_the_hook_the_same_patterns(tmp_path):
     # The raw text differs only by the tab before an empty excludePattern, which read drops, so
     # the two paths are compared as the hook's loop reads them.
-    assert _as_hook_reads("preloaded") == _as_hook_reads("direct")
+    assert _as_hook_reads("preloaded", tmp_path) == _as_hook_reads("direct", tmp_path)
