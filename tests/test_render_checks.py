@@ -2981,7 +2981,8 @@ def test_solo_render_fixture_includes_shipped_u9_solo_with_test_only_audit():
     assert shipped is not None
     assert shipped in solos
     assert solo_is_audited(shipped, audits) is True
-    assert solo_is_audited(shipped, SOLO_AUDITS) is False
+    assert solo_is_audited(shipped, SOLO_AUDITS) is True
+    assert all(record not in SOLO_AUDITS.values() for record in audits.values())
 
 
 def test_capture_check_is_discovered_and_covers_the_capture_screen():
