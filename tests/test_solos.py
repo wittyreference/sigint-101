@@ -2229,24 +2229,29 @@ def test_u5_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
     assert "u5-solo" not in {rec.solo_id for rec in SOLO_AUDITS.values()}
     assert solo_is_audited(u5, SOLO_AUDITS) is False
 
-    # Every why option cites a direct official primary source and valid /law section;
-    # distractors are distinct true statements of law (supports == ()).
+    # Every why option cites direct official primary source(s) and a valid /law section:
+    # one supporting "legal", one supporting "not_sure", and one true-law distractor.
     known_laws = {sec.id for sec in LAW_SECTIONS}
     assert len(leg.why_options) == 3
-    supporting = [opt for opt in leg.why_options if "legal" in opt.supports]
+    legal_whys = [opt for opt in leg.why_options if "legal" in opt.supports]
+    not_sure_whys = [opt for opt in leg.why_options if "not_sure" in opt.supports]
     distractors = [opt for opt in leg.why_options if opt.supports == ()]
-    assert len(supporting) == 1
-    assert len(distractors) == 2
+    assert len(legal_whys) == 1
+    assert len(not_sure_whys) == 1
+    assert len(distractors) == 1
     assert len({opt.cite for opt in leg.why_options}) == 3
-    assert supporting[0].law_section == "service-aviation-marine"
-    assert {opt.law_section for opt in distractors} == {"divulge-605", "service-aviation-marine"}
+    assert legal_whys[0].law_section == "service-aviation-marine"
+    assert not_sure_whys[0].law_section == "service-aviation-marine"
+    assert distractors[0].law_section == "divulge-605"
     for opt in leg.why_options:
         assert opt.law_section in known_laws
         assert opt.read_date
         for url in opt.source_urls:
             assert "law.cornell.edu" not in url
             assert "uscode.house.gov" not in url
-            assert any(host in url for host in ("govinfo.gov", "ecfr.gov"))
+            assert any(
+                host in url for host in ("govinfo.gov", "ecfr.gov", "cdn.ca9.uscourts.gov")
+            )
 
     # Qualification: accepts in-band 131.550 MHz ACARS stamp; rejects out-of-band or other tools.
     attempt = {"started_at": 1000.0, "window_s": 900}
@@ -2342,8 +2347,10 @@ def test_u5_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
         assert heard["state"] == "reception_passed"
         assert heard["legs"][0]["heard"]["instrument"] == "acars"
 
-        ok = score_legal_call(leg, "legal", supporting[0].key)
-        assert ok["legal_passed"] is True
+        ok_legal = score_legal_call(leg, "legal", legal_whys[0].key)
+        assert ok_legal["legal_passed"] is True
+        ok_not_sure = score_legal_call(leg, "not_sure", not_sure_whys[0].key)
+        assert ok_not_sure["legal_passed"] is True
         for dist in distractors:
             miss = score_legal_call(leg, "legal", dist.key)
             assert miss["call_correct"] is True
@@ -2358,66 +2365,201 @@ def test_u5_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
                 "started_at": heard["started_at"],
                 "band_slot": 0,
                 "call": "legal",
-                "why_key": supporting[0].key,
+                "why_key": legal_whys[0].key,
             },
         )
         assert r_call.status_code == 200
         assert r_call.json()["state"] == "passed"
 
 
-def _check_u5_legal_prompt_premise(prompt: str) -> None:
-    """Guard prompt completeness: every premise the 2511(2)(g)(ii)(IV) legal key depends on."""
-    assert re.search(r"\baeronautical\s+communications?\s+system\b", prompt, re.I), (
-        "prompt must identify an aeronautical communications system"
-    )
-    assert re.search(r"\bradio\b", prompt, re.I), (
-        "prompt must identify a radio communication"
-    )
+def _check_u5_legal_prompt_facts(prompt: str) -> None:
+    """Guard prompt facts: states ACARS facts truthfully without stipulating statutory category."""
+    assert re.search(r"\baircraft\b", prompt, re.I), "prompt must state aircraft send the messages"
     assert re.search(r"\bunencrypted\b", prompt, re.I), (
         "prompt must state the transmission is unencrypted"
+    )
+    assert re.search(r"\bdigital\s+text\b", prompt, re.I), (
+        "prompt must describe digital text messages rather than audio"
+    )
+    assert re.search(r"\baeronautical\b", prompt, re.I) and re.search(
+        r"\bVHF\b", prompt, re.I
+    ) and re.search(r"\bdata\s+link\b", prompt, re.I), (
+        "prompt must identify the aeronautical VHF data link"
     )
     assert re.search(r"\bpassive\w*\b", prompt, re.I), (
         "prompt must state passive reception/decoding only"
     )
-    assert re.search(r"\bwithout\s+(divulg\w*|shar\w*)\b", prompt, re.I) and re.search(
-        r"\busing\b", prompt, re.I
-    ), "prompt must rule out divulging and beneficial use under 47 USC 605(a)"
+    assert re.search(r"\bdivulg\w*\b", prompt, re.I) and re.search(
+        r"\buse\b|\busing\b", prompt, re.I
+    ) and re.search(r"\b(nothing|without|neither|no)\b", prompt, re.I), (
+        "prompt must rule out divulging and beneficial use under 47 USC 605(a)"
+    )
     assert re.search(r"\bUS\s+federal\s+law\b", prompt, re.I), (
         "prompt must scope the question to US federal law"
     )
+    assert not re.search(r"\bradio\s+(communication|message)s?\b", prompt, re.I), (
+        "prompt must not stipulate the disputed Title 18 'radio communication' category"
+    )
 
 
-def _check_part87_distractor_claim(label: str, feedback: str) -> None:
-    """Guard 47 CFR 87.18 distractor: true station-licensing rule, distinct from passive rx."""
-    assert "47 CFR 87.18" in label and "47 CFR 87.18" in feedback
-    assert re.search(r"\baviation\s+service\s+stations?\b", label, re.I)
-    assert re.search(r"\bby\s+rule\b", label, re.I)
-    assert re.search(r"\bstation\s+licens\w*\b", feedback, re.I)
-    assert re.search(r"\bnot\b[^.?!]*\bpassive\s+reception\b", feedback, re.I)
+def _check_u5_passing_feedback_cross_references(
+    legal_feedback: str, not_sure_feedback: str
+) -> None:
+    """Each passing feedback teaches both 2511(2)(g)(ii)(IV) and Joffe/2510(16) readings."""
+    assert "2511(2)(g)(ii)(IV)" in legal_feedback
+    assert re.search(r"\bnot\s+sure\b", legal_feedback, re.I)
+    assert re.search(r"\bJoffe\b", legal_feedback) and "2510(16)" in legal_feedback
+    assert re.search(r"\bpredominantly\s+auditory\b", legal_feedback, re.I)
+
+    assert re.search(r"\bJoffe\b", not_sure_feedback) and "2510(16)" in not_sure_feedback
+    assert re.search(r"\bpredominantly\s+auditory\b", not_sure_feedback, re.I)
+    assert re.search(r"\blegal\b", not_sure_feedback, re.I)
+    assert "2511(2)(g)(ii)(IV)" in not_sure_feedback
+    assert re.search(r"\baeronautical\b", not_sure_feedback, re.I)
+
+
+def test_u5_solo_scores_uncertainty_with_both_legal_and_not_sure_passing(tmp_path, monkeypatch):
+    """Round 2 blocker fix: u5-solo is ambiguous=True so Legal and Not sure pass with own whys."""
+    from sigint101.solos import (
+        SOLOS,
+        SoloAuditRecord,
+        score_legal_call,
+        validate_solo_catalog,
+    )
+
+    u5 = next(s for s in SOLOS if s.id == "u5-solo")
+    leg = u5.legs[0]
+
+    assert leg.ambiguous is True
+    assert leg.legal_answers == ("legal",)
+    assert leg.item_revision != "rev-u5-1"
+    assert len(leg.why_options) <= 3
+
+    legal_why = next(opt for opt in leg.why_options if "legal" in opt.supports)
+    not_sure_why = next(opt for opt in leg.why_options if "not_sure" in opt.supports)
+    distractor = next(opt for opt in leg.why_options if opt.supports == ())
+
+    # Not sure why cites amended Joffe and 18 USC 2510(16) directly and states the open question.
+    assert re.search(r"\bJoffe\b", not_sure_why.cite) and "2510(16)" in not_sure_why.cite
+    assert any("cdn.ca9.uscourts.gov" in u for u in not_sure_why.source_urls)
+    assert any("govinfo.gov" in u and "sec2510" in u for u in not_sure_why.source_urls)
+    assert re.search(r"\bpredominantly\s+auditory\b", not_sure_why.label, re.I)
+    assert re.search(r"\bunsettled\b|\bno\s+court\b|\bopen\b", not_sure_why.label, re.I)
+
+    # Prompt states the facts without stipulating 'radio communication', and feedbacks teach both.
+    _check_u5_legal_prompt_facts(leg.legal_prompt)
+    _check_u5_passing_feedback_cross_references(legal_why.feedback, not_sure_why.feedback)
+
+    # Direct scoring matrix: only matched (call, why) pairs pass.
+    assert score_legal_call(leg, "legal", legal_why.key)["legal_passed"] is True
+    assert score_legal_call(leg, "not_sure", not_sure_why.key)["legal_passed"] is True
+
+    wrong_why_for_legal = score_legal_call(leg, "legal", not_sure_why.key)
+    assert wrong_why_for_legal["call_correct"] is True
+    assert wrong_why_for_legal["why_correct"] is False
+    assert wrong_why_for_legal["legal_passed"] is False
+
+    wrong_why_for_ns = score_legal_call(leg, "not_sure", legal_why.key)
+    assert wrong_why_for_ns["call_correct"] is True
+    assert wrong_why_for_ns["why_correct"] is False
+    assert wrong_why_for_ns["legal_passed"] is False
+
+    for passing_call in ("legal", "not_sure"):
+        dist_res = score_legal_call(leg, passing_call, distractor.key)
+        assert dist_res["call_correct"] is True
+        assert dist_res["why_correct"] is False
+        assert dist_res["legal_passed"] is False
+
+    for opt in leg.why_options:
+        ill_res = score_legal_call(leg, "illegal", opt.key)
+        assert ill_res["call_correct"] is False
+        assert ill_res["legal_passed"] is False
+
+    # End-to-end API flow: both 'legal' and 'not_sure' reach state == 'passed' with their own whys.
+    test_audits = {
+        leg.audit_id: SoloAuditRecord(
+            audit_id=leg.audit_id,
+            solo_id=u5.id,
+            slot=leg.slot,
+            author="test-author",
+            evaluator="test-evaluator",
+            verdict="pass",
+            date="2026-11-29",
+            item_revision=leg.item_revision,
+        )
+    }
+    validate_solo_catalog((u5,), test_audits, require_audit=True)
+
+    now = [1_764_420_000.0]
+    _pin_log_clock(monkeypatch, now)
+
+    def make_acars():
+        return AcarsDecoder(
+            spawn=lambda freq_hz, dev: Child(
+                ["acarsdec", "-o", "4", "-g", "49.6", "-r", str(dev), f"{freq_hz / 1e6:.3f}"],
+                said=ACARS_TEXT,
+            ),
+            **_tools(),
+        )
+
+    with _solo_client(
+        tmp_path / "u5-ambiguous",
+        clock=lambda: now[0],
+        probe=_present,
+        pack_dir=console.PACK_DIR,
+        solos=(u5,),
+        solo_audits=test_audits,
+        acars_factory=make_acars,
+    ) as client:
+        for call, why_key in (("not_sure", not_sure_why.key), ("legal", legal_why.key)):
+            now[0] += 10.0
+            assert client.post("/api/solos/u5-solo/start").status_code == 200
+            assert client.get("/api/acars").status_code == 200
+            client.app.state.acars.drain()
+            heard = client.get("/api/solos/u5-solo").json()
+            assert heard["state"] == "reception_passed"
+            r_call = client.post(
+                "/api/solos/u5-solo/call",
+                json={
+                    "attempt_id": heard["attempt_id"],
+                    "started_at": heard["started_at"],
+                    "band_slot": 0,
+                    "call": call,
+                    "why_key": why_key,
+                },
+            )
+            assert r_call.status_code == 200
+            body = r_call.json()
+            assert body["state"] == "passed"
+            assert body["legs"][0]["call_result"]["legal_passed"] is True
 
 
 def test_u5_solo_prompt_supplies_aeronautical_and_passive_premises():
-    """Unit 5 solo prompt supplies every fact supporting the legal call under 2511(2)(g)(ii)(IV)."""
+    """Unit 5 solo prompt states factual ACARS premises without stipulating statutory category."""
     from sigint101.solos import SOLOS
 
     u5 = next(s for s in SOLOS if s.id == "u5-solo")
     leg = u5.legs[0]
-    assert leg.ambiguous is False
-    _check_u5_legal_prompt_premise(leg.legal_prompt)
+    assert leg.ambiguous is True
+    _check_u5_legal_prompt_facts(leg.legal_prompt)
 
 
-def test_u5_solo_distractors_keep_605_qualifier_and_part87_licensing_scope():
-    """Unit 5 distractors state true rules (605(a) beneficial-use scope; 87.18 licensing)."""
+def test_u5_solo_distractor_keeps_605_unauthorized_and_beneficial_use_qualifiers():
+    """Unit 5 distractor keeps 47 USC 605(a)'s unauthorized and beneficial-use qualifiers."""
     from sigint101.solos import SOLOS
 
     u5 = next(s for s in SOLOS if s.id == "u5-solo")
     leg = u5.legs[0]
     divulge = next(opt for opt in leg.why_options if opt.key == "divulge-605")
+    assert divulge.supports == ()
+    assert re.search(r"\bunauthorized\b", divulge.label, re.I)
+    assert re.search(r"\bunauthorized\b", divulge.feedback, re.I)
     _check_605_beneficial_use_qualifier(divulge.feedback)
     assert re.search(r"\bnon-distress\b|\bdistress\b", divulge.feedback, re.I)
-
-    part87 = next(opt for opt in leg.why_options if opt.key == "aviation-station-license")
-    _check_part87_distractor_claim(part87.label, part87.feedback)
+    for opt in leg.why_options:
+        for text in (opt.label, opt.feedback):
+            if "605(a)" in text:
+                assert re.search(r"\bunauthorized\b", text, re.I), text
 
 
 # --- Round 7 tests: Sonnet safety review Fix 1 and Nits 2-4 ---------------------------------

@@ -459,11 +459,19 @@ def test_wiretap_subcarrier_card_limits_2510_16_c_to_radio_communications():
 
 def _check_service_aviation_marine_claim(cite: str, summary: str) -> None:
     """Guard every legal claim on the service-aviation-marine /law card."""
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", summary.strip()) if s.strip()]
-    assert len(sentences) >= 3, (
-        "service-aviation-marine card must separate 2511(2)(g)(ii)(IV), 605(a), and Parts 87/80"
+    sentences = [
+        s.strip()
+        for s in re.split(
+            r"(?<=[.!?])(?<!\bv\.)(?<!\bInc\.)(?<!\bCir\.)\s+",
+            summary.strip(),
+        )
+        if s.strip()
+    ]
+    assert len(sentences) >= 4, (
+        "service-aviation-marine card must separate 2511(2)(g)(ii)(IV), the Joffe/2510(16) open "
+        "question, 605(a), and Parts 87/80"
     )
-    first, second, third = sentences[0], sentences[1], " ".join(sentences[2:])
+    first, open_q, third, fourth = sentences[0], sentences[1], sentences[2], " ".join(sentences[3:])
 
     # Sentence 1: 18 USC 2511(2)(g)(ii)(IV) scope (Title 18 chapters 119/121 interception).
     assert "2511(2)(g)(ii)(IV)" in first
@@ -474,20 +482,31 @@ def _check_service_aviation_marine_claim(cite: str, summary: str) -> None:
         r"\b(divulg\w*|publish\w*|licens\w*|authoriz\w*\s+transmi\w*)\b", first, re.I
     ), "2511(2)(g)(ii)(IV) sentence must stay on interception, not divulgence or licensing"
 
-    # Sentence 2: 47 USC 605(a) divulgence/publication/beneficial use + distress carve-out limit.
-    assert "605(a)" in second
-    assert re.search(r"\bdivulg\w*\b", second, re.I) and re.search(r"\bpublish\w*\b", second, re.I)
-    assert re.search(r"\bfor\s+(his|one's|their|your)\s+own\s+benefit\b", second, re.I)
-    assert re.search(r"\bbenefit\s+of\s+another\s+not\s+entitled\s+thereto\b", second, re.I)
-    assert re.search(r"\bdistress\b", second, re.I)
+    # Sentence 2: open question on non-auditory digital text citing amended Joffe and 2510(16).
+    assert "2510(16)" in open_q and re.search(r"\bJoffe\b", open_q)
+    assert re.search(r"\bpredominantly\s+auditory\b", open_q, re.I)
+    assert re.search(r"\bunsettled\b|\bopen\b|\bundecided\b", open_q, re.I)
+    assert re.search(r"\bno\s+court\b|\bnot\s+decided\b", open_q, re.I)
+    assert not re.search(
+        r"\bJoffe\s+(held|ruled|decided)\s+(that\s+)?ACARS\b", open_q, re.I
+    ), "must not claim Joffe adjudicated ACARS"
 
-    # Sentence 3: 47 CFR 87.18 and 80.13 govern station licensing, not passive reception.
-    assert "87.18" in third and "80.13" in third
-    assert re.search(r"\bstation\s+licens\w*\b", third, re.I)
-    assert re.search(r"\bby\s+rule\b", third, re.I)
-    assert re.search(r"\bnot\s+passive\s+reception\b|\bpassive\s+reception\b", third, re.I)
+    # Sentence 3: 47 USC 605(a) divulgence/publication/beneficial use + distress carve-out limit.
+    assert "605(a)" in third
+    assert re.search(r"\bunauthorized\b", third, re.I)
+    assert re.search(r"\bdivulg\w*\b", third, re.I) and re.search(r"\bpublish\w*\b", third, re.I)
+    assert re.search(r"\bfor\s+(his|one's|their|your)\s+own\s+benefit\b", third, re.I)
+    assert re.search(r"\bbenefit\s+of\s+another\s+not\s+entitled\s+thereto\b", third, re.I)
+    assert re.search(r"\bdistress\b", third, re.I)
+
+    # Sentence 4: 47 CFR 87.18 and 80.13 govern station licensing, not passive reception.
+    assert "87.18" in fourth and "80.13" in fourth
+    assert re.search(r"\bstation\s+licens\w*\b", fourth, re.I)
+    assert re.search(r"\bby\s+rule\b", fourth, re.I)
+    assert re.search(r"\bnot\s+passive\s+reception\b|\bpassive\s+reception\b", fourth, re.I)
 
     assert "18 USC 2511(2)(g)(ii)(IV)" in cite
+    assert "2510(16)" in cite and "Joffe" in cite
     assert "47 USC 605(a)" in cite
     assert "47 CFR 87.18" in cite and "80.13" in cite
 

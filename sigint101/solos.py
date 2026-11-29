@@ -246,12 +246,12 @@ SOLOS: tuple[Solo, ...] = (
                     "or outdoors helps."
                 ),
                 legal_prompt=(
-                    "An aircraft sends an unencrypted VHF radio message on an "
-                    "aeronautical communications system. You only passively decode "
-                    "it without divulging or using it. Lawful under US federal law?"
+                    "Aircraft send unencrypted digital text messages over the aeronautical VHF "
+                    "data link. You decode them passively and divulge or use nothing. Lawful "
+                    "under US federal law?"
                 ),
                 legal_answers=("legal",),
-                ambiguous=False,
+                ambiguous=True,
                 why_options=(
                     SoloWhyOption(
                         key="aeronautical-system",
@@ -262,14 +262,40 @@ SOLOS: tuple[Solo, ...] = (
                         supports=("legal",),
                         feedback=(
                             "18 USC 2511(2)(g)(ii)(IV) excepts intercepting radio communications "
-                            "transmitted by any marine or aeronautical communications system. "
-                            "Passive decoding is lawful here; 47 USC 605(a) still bars divulging, "
-                            "publishing, or unauthorized beneficial use."
+                            "from an aeronautical communications system. Not sure also passes: "
+                            "Joffe read 'radio communication' in 2510(16) as a predominantly "
+                            "auditory broadcast, and no court has decided ACARS text."
                         ),
                         cite="18 USC 2511(2)(g)(ii)(IV)",
                         source_url=(
                             "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
                             "USCODE-2023-title18-partI-chap119-sec2511.htm"
+                        ),
+                        read_date="2026-11-29",
+                        law_section="service-aviation-marine",
+                    ),
+                    SoloWhyOption(
+                        key="radio-category-open",
+                        label=(
+                            "Joffe read 18 USC 2510(16) 'radio communication' as predominantly "
+                            "auditory; whether digital aircraft text fits is unsettled."
+                        ),
+                        supports=("not_sure",),
+                        feedback=(
+                            "Joffe read 'radio communication' in 18 USC 2510(16) as a "
+                            "predominantly auditory broadcast; no court has decided ACARS text. "
+                            "Legal also passes: under a broader radio reading, 18 USC "
+                            "2511(2)(g)(ii)(IV) excepts intercepting aeronautical communications "
+                            "systems."
+                        ),
+                        cite="Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013); 18 USC 2510(16)",
+                        source_url=(
+                            "https://cdn.ca9.uscourts.gov/datastore/opinions/2013/12/27/"
+                            "11-17483%20web%20corrected.pdf"
+                        ),
+                        extra_source_urls=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2510.htm",
                         ),
                         read_date="2026-11-29",
                         law_section="service-aviation-marine",
@@ -295,36 +321,19 @@ SOLOS: tuple[Solo, ...] = (
                         read_date="2026-11-29",
                         law_section="divulge-605",
                     ),
-                    SoloWhyOption(
-                        key="aviation-station-license",
-                        label=(
-                            "47 CFR 87.18 requires FCC licensing for aviation service stations, "
-                            "except qualifying domestic aircraft licensed by rule."
-                        ),
-                        supports=(),
-                        feedback=(
-                            "47 CFR 87.18 is real law, but it governs FCC station licensing for "
-                            "operating aviation service stations (individually, by fleet, or by "
-                            "rule for qualifying domestic aircraft) \u2014 it does not require a "
-                            "license for passive reception."
-                        ),
-                        cite="47 CFR 87.18",
-                        source_url="https://www.ecfr.gov/current/title-47/section-87.18",
-                        read_date="2026-11-29",
-                        law_section="service-aviation-marine",
-                    ),
                 ),
                 sources=(
                     "18 USC 2511(2)(g)(ii)(IV)",
+                    "18 USC 2510(16)",
+                    "Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013)",
                     "47 USC 605(a)",
-                    "47 CFR 87.18",
                     "47 CFR 87.261",
                     "47 CFR 87.263",
                     "47 CFR 87.287",
                     "47 CFR 2.106",
                 ),
                 audit_id="audit-u5-0",
-                item_revision="rev-u5-1",
+                item_revision="rev-u5-2",
             ),
         ),
     ),
