@@ -15,6 +15,7 @@ from .challenges import CHALLENGE_KIND, AttemptKind
 
 _ATTEMPT_SEQ_PLACE = "__attempt_seq__"
 _ATTEMPT_ID_PLACE_PREFIX = "__attempt_id__"
+_UNSET = object()
 
 
 def _callback_accepts_arg(fn) -> bool:
@@ -190,6 +191,35 @@ CREATE TABLE IF NOT EXISTS solo_calls (
 );
 """
 
+# Tier A bench (recorded-replay) challenge attempts and PRACTICE pass history: additive tables
+# completely separate from live stamps and Tier B challenge_passes.
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS bench_attempts (
+    unit_id            INTEGER PRIMARY KEY,
+    attempt_id         TEXT    NOT NULL,
+    started_at         REAL    NOT NULL,
+    window_s           INTEGER NOT NULL,
+    replay_run_id      TEXT    NOT NULL,
+    recording          TEXT    NOT NULL,
+    digest             TEXT    NOT NULL,
+    recording_identity TEXT    NOT NULL,
+    tries              INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS bench_challenge_passes (
+    unit_id       INTEGER NOT NULL,
+    attempt_id    TEXT    NOT NULL,
+    started_at    REAL    NOT NULL,
+    passed_at     REAL    NOT NULL,
+    window_s      INTEGER NOT NULL,
+    recording     TEXT    NOT NULL,
+    digest        TEXT    NOT NULL,
+    tries         INTEGER NOT NULL,
+    answer_field  TEXT    NOT NULL,
+    choice        TEXT    NOT NULL,
+    PRIMARY KEY (unit_id, attempt_id)
+);
+"""
+
 # The `kind` key for the learner's pre-observation guess. A constant because the predict
 # gate and the lesson view must agree on the exact string, or the gate would never unlock.
 PREDICTION = "prediction"
@@ -218,6 +248,25 @@ class RecallNotDue(RuntimeError):
 
     Refused under the store lock so a resubmitted form cannot climb a box twice.
     """
+
+
+class AttemptSuperseded(RuntimeError):
+    """A competing Start persisted a newer attempt before this Start could save."""
+
+
+class RollbackQuarantineError(sqlite3.OperationalError):
+    """SQLite rollback could not be confirmed; store is quarantined with both errors preserved."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        original_error: BaseException,
+        rollback_error: BaseException | None,
+    ) -> None:
+        super().__init__(message)
+        self.original_error = original_error
+        self.rollback_error = rollback_error
 
 
 def _add_correct_column(conn) -> None:
@@ -775,9 +824,17 @@ class Progress:
                 str(rollback_error) if rollback_error is not None
                 else "transaction remained open"
             )
-            msg = f"progress store quarantined after unconfirmed rollback: {detail}"
+            orig_detail = str(exc) or exc.__class__.__name__
+            msg = (
+                f"progress store quarantined after unconfirmed rollback: {detail} "
+                f"(original error: {orig_detail})"
+            )
             self._quarantine_unlocked(msg)
-            raise sqlite3.OperationalError(msg) from (rollback_error or exc)
+            raise RollbackQuarantineError(
+                msg,
+                original_error=exc,
+                rollback_error=rollback_error,
+            ) from (rollback_error or exc)
 
     def stage_attempt(
         self,
@@ -789,12 +846,18 @@ class Progress:
         extra: dict | None = None,
         on_staged=None,
         attempt_id: str | None = None,
+        expected_prior_id=_UNSET,
     ) -> bool:
         """Upsert an attempt in an uncommitted transaction; commit only if `on_staged` succeeds."""
         if attempt_id is not None:
             raise ValueError(
                 f"attempt kind {kind.kind!r} issues its own durable identity; "
                 f"caller-supplied attempt_id is not permitted"
+            )
+        if expected_prior_id is not _UNSET and kind.identity_column is None:
+            raise ValueError(
+                f"attempt kind {kind.kind!r} does not define an identity_column "
+                f"for expected_prior_id"
             )
         extra_cols = dict(extra or {})
         self._validate_attempt_extra(kind, extra_cols)
@@ -814,6 +877,19 @@ class Progress:
                 return False
             self._begin_immediate_clean_unlocked()
             try:
+                if expected_prior_id is not _UNSET:
+                    assert kind.identity_column is not None
+                    prior_row = self._conn.execute(
+                        f"SELECT {kind.identity_column} FROM {kind.attempts_table} "
+                        f"WHERE {kind.key_column}=?",
+                        (key,),
+                    ).fetchone()
+                    actual_prior_id = prior_row[0] if prior_row is not None else None
+                    if actual_prior_id != expected_prior_id:
+                        raise AttemptSuperseded(
+                            f"attempt for {kind.display_label} {key!r} was superseded "
+                            f"by a newer Start"
+                        )
                 _, resolved_id = self._issue_attempt_identity_unlocked(kind, key, started_at)
                 val_list: list = [key, started_at, window_s]
                 if kind.identity_column is not None:
@@ -982,6 +1058,63 @@ class Progress:
             "passes": count,
         }
 
+    def increment_attempt_tries(
+        self,
+        kind: AttemptKind,
+        key,
+        started_at: float,
+        *,
+        attempt_id: str,
+        replay_binding: dict | None = None,
+    ) -> int | None:
+        """Atomically increment tries only if this exact attempt is current and not yet passed."""
+        if "tries" not in kind.attempt_columns:
+            raise ValueError(f"attempt kind {kind.kind!r} does not define a 'tries' column")
+        resolved_id = self._resolve_attempt_id(kind, attempt_id)
+        where_parts = [f"{kind.key_column}=?", "started_at=?"]
+        params: list = [key, started_at]
+        if kind.identity_column is not None:
+            where_parts.append(f"{kind.identity_column}=?")
+            params.append(resolved_id)
+        binding = dict(replay_binding or {})
+        for col in kind.replay_binding_columns:
+            if col not in binding:
+                raise ValueError(
+                    f"attempt kind {kind.kind!r} increment_attempt_tries missing binding {col!r}"
+                )
+            where_parts.append(f"{col}=?")
+            params.append(binding[col])
+        pass_where = [f"{kind.key_column}=?"]
+        pass_params: list = [key]
+        if kind.identity_column is not None:
+            pass_where.append(f"{kind.identity_column}=?")
+            pass_params.append(resolved_id)
+        else:
+            pass_where.append("started_at=?")
+            pass_params.append(started_at)
+        sql = (
+            f"UPDATE {kind.attempts_table} "
+            f"SET tries = tries + 1 "
+            f"WHERE {' AND '.join(where_parts)} "
+            f"  AND NOT EXISTS ("
+            f"    SELECT 1 FROM {kind.passes_table} "
+            f"    WHERE {' AND '.join(pass_where)}"
+            f"  ) "
+            f"RETURNING tries"
+        )
+        with self._lock:
+            self._require_usable_unlocked()
+            if self._closed:
+                raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
+            self._begin_immediate_clean_unlocked()
+            try:
+                row = self._conn.execute(sql, (*params, *pass_params)).fetchone()
+                self._conn.commit()
+            except BaseException as exc:
+                self._rollback_or_quarantine_unlocked(exc)
+                raise
+            return int(row[0]) if row is not None else None
+
     def record_attempt_pass(
         self,
         kind: AttemptKind,
@@ -991,17 +1124,77 @@ class Progress:
         pass_row: dict,
         *,
         attempt_id: str | None = None,
-    ) -> bool:
+        tries_from_attempt: bool = False,
+    ) -> bool | tuple[bool, int | None]:
         """Insert one pass row atomically only if the matching attempt still exists."""
-        sql, params = self._prepare_guarded_pass_insert(
-            kind, key, started_at, slot, pass_row, attempt_id=attempt_id,
+        if not tries_from_attempt:
+            sql, params = self._prepare_guarded_pass_insert(
+                kind, key, started_at, slot, pass_row, attempt_id=attempt_id,
+            )
+            with self._lock:
+                self._require_usable_unlocked()
+                if self._closed:
+                    return False
+                with self._conn:
+                    return bool(self._conn.execute(sql, params).rowcount)
+
+        if "tries" not in kind.attempt_columns or "tries" not in kind.pass_columns:
+            raise ValueError(
+                f"attempt kind {kind.kind!r} requires 'tries' in both attempt_columns and "
+                f"pass_columns for tries_from_attempt=True"
+            )
+        row_for_cols = {**pass_row, "tries": 0}
+        cols, vals, resolved_id = self._pass_columns_and_values(
+            kind, key, started_at, slot, row_for_cols, attempt_id=attempt_id,
+        )
+        select_exprs: list[str] = []
+        select_vals: list = []
+        for col, val in zip(cols, vals, strict=True):
+            if col == "tries":
+                select_exprs.append("a.tries + 1")
+            else:
+                select_exprs.append("?")
+                select_vals.append(val)
+        guards = [f"a.{kind.key_column}=?", "a.started_at=?"]
+        guard_vals: list = [key, started_at]
+        if kind.identity_column is not None:
+            guards.append(f"a.{kind.identity_column}=?")
+            guard_vals.append(resolved_id)
+        for col in kind.replay_binding_columns:
+            guards.append(f"a.{col}=?")
+            guard_vals.append(pass_row[col])
+        sql = (
+            f"INSERT INTO {kind.passes_table}({', '.join(cols)}) "
+            f"SELECT {', '.join(select_exprs)} "
+            f"FROM {kind.attempts_table} AS a "
+            f"WHERE {' AND '.join(guards)} "
+            f"ON CONFLICT DO NOTHING RETURNING tries"
         )
         with self._lock:
             self._require_usable_unlocked()
             if self._closed:
-                return False
-            with self._conn:
-                return bool(self._conn.execute(sql, params).rowcount)
+                raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
+            self._begin_immediate_clean_unlocked()
+            try:
+                row = self._conn.execute(sql, (*select_vals, *guard_vals)).fetchone()
+                if row is None:
+                    self._conn.commit()
+                    return False, None
+                recorded_tries = int(row[0])
+                upd_where = [f"{kind.key_column}=?", "started_at=?"]
+                upd_params: list = [recorded_tries, key, started_at]
+                if kind.identity_column is not None:
+                    upd_where.append(f"{kind.identity_column}=?")
+                    upd_params.append(resolved_id)
+                self._conn.execute(
+                    f"UPDATE {kind.attempts_table} SET tries=? WHERE {' AND '.join(upd_where)}",
+                    tuple(upd_params),
+                )
+                self._conn.commit()
+                return True, recorded_tries
+            except BaseException as exc:
+                self._rollback_or_quarantine_unlocked(exc)
+                raise
 
     def credit_attempts(self, kind: AttemptKind, stamps, qualifies) -> list[dict]:
         """Credit open live_reception attempts in one transaction using guarded insert-once."""

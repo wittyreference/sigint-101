@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Literal
 
-from . import operate, stamps
+from . import operate, replay, stamps
 from .stamps import STAMP_INSTRUMENTS
 from .units import UNITS
 
@@ -176,6 +176,193 @@ CHALLENGE_KIND = AttemptKind(
     event_key_field="unit",
     label="live find",
 )
+
+BENCH_KIND = AttemptKind(
+    kind="bench_challenge",
+    attempts_table="bench_attempts",
+    passes_table="bench_challenge_passes",
+    key_column="unit_id",
+    slot_column=None,
+    identity_column="attempt_id",
+    start_event="bench_start",
+    pass_event="bench_pass",
+    credit="replay_answer",
+    attempt_columns=("replay_run_id", "recording", "digest", "recording_identity", "tries"),
+    pass_columns=(
+        "passed_at",
+        "window_s",
+        "recording",
+        "digest",
+        "tries",
+        "answer_field",
+        "choice",
+    ),
+    label="bench challenge",
+)
+
+_MISSING = object()
+_BENCH_TOP_LEVEL_FIELDS = frozenset({"mod", "freq_hz", "freq2_hz", "snr_db"})
+
+
+@dataclass(frozen=True)
+class BenchChoice:
+    """One answer chip for a Tier A bench (recorded-replay) challenge."""
+
+    id: str
+    label: str
+    value: int | str
+
+
+@dataclass(frozen=True)
+class BenchChallenge:
+    """One per-unit Tier A bench challenge answered from a real rtl_433 clip decode."""
+
+    unit_id: int
+    instrument: str
+    recording: str
+    prompt: str
+    match_model: str
+    answer_field: str
+    display_field: str
+    expected_value: int | str
+    choices: tuple[BenchChoice, ...]
+    window_s: int
+
+
+BENCH_CATALOG: tuple[BenchChallenge, ...] = (
+    BenchChallenge(
+        unit_id=4,
+        instrument="ism",
+        recording="u4-ism-bench",
+        prompt="Run the 433 MHz clip. Which sensor ID decoded from the burst?",
+        match_model="Acurite-Tower",
+        answer_field="id",
+        display_field="id",
+        expected_value=12345,
+        choices=(
+            BenchChoice(id="id-12345", label="12345", value=12345),
+            BenchChoice(id="id-24680", label="24680", value=24680),
+            BenchChoice(id="id-54321", label="54321", value=54321),
+        ),
+        window_s=900,
+    ),
+)
+
+
+def validate_bench_catalog(catalog: tuple[BenchChallenge, ...]) -> None:
+    """Validate Tier A bench catalog entries at import time; raises ValueError on any breach."""
+    known_units = {unit.id for unit in UNITS}
+    seen_units: set[int] = set()
+    for row in catalog:
+        if row.unit_id not in known_units:
+            raise ValueError(f"bench challenge unit {row.unit_id} is not in UNITS")
+        if row.unit_id in seen_units:
+            raise ValueError(f"duplicate bench challenge for unit {row.unit_id}")
+        seen_units.add(row.unit_id)
+        if row.instrument != "ism":
+            raise ValueError(
+                f"bench challenge unit {row.unit_id} instrument must be 'ism', "
+                f"got {row.instrument!r}"
+            )
+        replay.valid_stem(row.recording)
+        for attr in ("prompt", "match_model", "answer_field", "display_field"):
+            val = getattr(row, attr)
+            if not isinstance(val, str) or not val.strip():
+                raise ValueError(f"bench challenge unit {row.unit_id} has blank {attr}")
+        if type(row.expected_value) not in (int, str):
+            raise ValueError(
+                f"bench challenge unit {row.unit_id} expected_value must be int or str, "
+                f"got {type(row.expected_value).__name__}"
+            )
+        if type(row.window_s) is not int or row.window_s <= 0:
+            raise ValueError(
+                f"bench challenge unit {row.unit_id} window_s must be a positive int"
+            )
+        if len(row.choices) != 3:
+            raise ValueError(
+                f"bench challenge unit {row.unit_id} must define exactly 3 choices"
+            )
+        seen_ids: set[str] = set()
+        seen_labels: set[str] = set()
+        matches = 0
+        for choice in row.choices:
+            if not isinstance(choice.id, str) or not choice.id.strip():
+                raise ValueError(f"bench challenge unit {row.unit_id} has blank choice id")
+            if not isinstance(choice.label, str) or not choice.label.strip():
+                raise ValueError(f"bench challenge unit {row.unit_id} has blank choice label")
+            if choice.id in seen_ids or choice.label in seen_labels:
+                raise ValueError(f"bench challenge unit {row.unit_id} has duplicate choice")
+            if type(choice.value) not in (int, str):
+                raise ValueError(
+                    f"bench challenge unit {row.unit_id} choice value must be int or str"
+                )
+            seen_ids.add(choice.id)
+            seen_labels.add(choice.label)
+            if (
+                type(choice.value) is type(row.expected_value)
+                and choice.value == row.expected_value
+            ):
+                matches += 1
+        if matches != 1:
+            raise ValueError(
+                f"bench challenge unit {row.unit_id} choices must match expected_value once"
+            )
+
+
+validate_bench_catalog(BENCH_CATALOG)
+_BENCH_BY_UNIT = {row.unit_id: row for row in BENCH_CATALOG}
+
+
+def bench_for(unit_id: int) -> BenchChallenge | None:
+    """Return the Tier A BenchChallenge for `unit_id`, or None if the unit has none."""
+    return _BENCH_BY_UNIT.get(unit_id)
+
+
+def bench_decode_value(row: dict, field_name: str):
+    """Read a bench answer/display field from a decoded row, or _MISSING if absent."""
+    if not isinstance(row, dict):
+        return _MISSING
+    readings = row.get("readings")
+    if isinstance(readings, dict) and field_name in readings:
+        return readings[field_name]
+    if field_name in _BENCH_TOP_LEVEL_FIELDS and field_name in row:
+        return row[field_name]
+    return _MISSING
+
+
+def has_bench_display_value(bench: BenchChallenge, row: dict) -> bool:
+    """True when a decoded row matches bench.match_model and exposes its display_field."""
+    if not isinstance(row, dict) or row.get("model") != bench.match_model:
+        return False
+    val = bench_decode_value(row, bench.display_field)
+    return val is not _MISSING and val is not None
+
+
+def matches_bench_decode(bench: BenchChallenge, row: dict) -> bool:
+    """True when row matches bench.match_model and exact Python type/value of expected_value."""
+    if not isinstance(row, dict) or row.get("model") != bench.match_model:
+        return False
+    actual = bench_decode_value(row, bench.answer_field)
+    if actual is _MISSING:
+        return False
+    return type(actual) is type(bench.expected_value) and actual == bench.expected_value
+
+
+def format_bench_pass_summary(pass_row: dict | None) -> dict | None:
+    """Project a stored bench_challenge_passes row into the public API's latest_pass object."""
+    if not pass_row:
+        return None
+    return {
+        "attempt_id": pass_row["attempt_id"],
+        "started_at": pass_row["started_at"],
+        "passed_at": pass_row["passed_at"],
+        "window_s": pass_row["window_s"],
+        "recording": pass_row["recording"],
+        "digest": pass_row["digest"],
+        "tries": pass_row["tries"],
+        "answer_field": pass_row["answer_field"],
+        "choice": pass_row["choice"],
+    }
 
 
 @dataclass(frozen=True)
