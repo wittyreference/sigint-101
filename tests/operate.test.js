@@ -149,8 +149,74 @@ test("the pager caption says the text is withheld, wherever the dial is", () => 
   // No frequency goes in: the pager shows framing only on every one, so the caption cannot vary.
   const pager = { bandName: "the VHF, UHF and 900 MHz paging bands", textWithheld: true };
   assert.equal(rack.tuneCaption(pager), "framing only · text withheld");
+  assert.equal(rack.tuneCaption(pager, "outside usual 138-932 MHz band"),
+               "framing only · text withheld · outside usual 138-932 MHz band");
   assert.equal(rack.tuneCaption({ bandName: "the 2 m band", textWithheld: false }),
                "the 2 m band");
+  assert.equal(rack.tuneCaption({ bandName: "the 2 m band", textWithheld: false },
+                                "outside usual 144-148 MHz band"),
+               "outside usual 144-148 MHz band");
+});
+
+test("out-of-band tune updates the dial caption and warning class, and survives a reload", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const classes = new Set(["tune__caption--warn"]);
+  const caption = {
+    textContent: "framing only · text withheld · outside usual 138-932 MHz band",
+    title: "",
+    getAttribute: (name) => ({
+      "data-band-name": "the VHF, UHF and 900 MHz paging bands",
+      "data-band-note": "outside usual 138-932 MHz band",
+    })[name] || null,
+    classList: {
+      toggle: (name, on) => { if (on) classes.add(name); else classes.delete(name); },
+    },
+  };
+  const freqEl = { innerHTML: "", classList: { toggle: () => {} } };
+  const btnListeners = [];
+  const plusBtn = {
+    getAttribute: (name) => name === "data-tune-step" ? "1" : null,
+    addEventListener: (_type, fn) => btnListeners.push(fn),
+  };
+  const tuneStrip = {
+    getAttribute: (name) => ({
+      "data-decoder-tune": "pocsag",
+      "data-freq-hz": "100000000",
+      "data-step-hz": "10000000",
+    })[name] || null,
+    hasAttribute: (name) => name === "data-text-withheld",
+    querySelector: (sel) => ({
+      "[data-decoder-freq]": freqEl,
+      "[data-tune-caption]": caption,
+    })[sel] || null,
+    querySelectorAll: (sel) => sel === "[data-tune-step]" ? [plusBtn] : [],
+  };
+  const bench = {
+    querySelector: (sel) => sel === "[data-decoder-tune]" ? tuneStrip : null,
+  };
+  const replies = [
+    { tuned: true, freq_hz: 110000000, out_of_band: true, note: "outside usual 138-932 MHz band" },
+    { tuned: true, freq_hz: 152840000, out_of_band: false, note: null },
+  ];
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/operate.js"), "utf8"), {
+    document: { querySelector: (sel) => sel === ".rack__bench" ? bench : null },
+    fetch: () => Promise.resolve({ json: () => Promise.resolve(replies.shift()) }),
+    setTimeout, clearTimeout,
+    window: {},
+  });
+  // Out-of-band tune keeps pager framing + warning text and warn class.
+  btnListeners[0]();
+  t.mock.timers.tick(450);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(caption.textContent,
+               "framing only · text withheld · outside usual 138-932 MHz band");
+  assert.equal(classes.has("tune__caption--warn"), true);
+  // Tuning back into the usual band restores the plain pager framing caption and clears warn.
+  btnListeners[0]();
+  t.mock.timers.tick(450);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(caption.textContent, "framing only · text withheld");
+  assert.equal(classes.has("tune__caption--warn"), false);
 });
 
 test("a decoder dial reads MHz, the pager to the 100 Hz its channels need", () => {

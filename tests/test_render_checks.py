@@ -1223,6 +1223,16 @@ def test_replay_check_is_discovered_and_its_pages_are_walked():
     assert set(replay.pages) <= set(RENDER_CHECK_PAGES)
 
 
+def test_decoder_tune_check_is_discovered_and_walks_all_single_channel_decoders():
+    check = next((c for c in CHECKS if c.path == render_tool("decoder_tune")), None)
+    assert check is not None, "the decoder_tune check must be discovered"
+    assert not check.scratch
+    expected = {"/operate/ism", "/operate/aprs", "/operate/pager", "/operate/acars",
+                "/operate/rds", "/operate/dmr", "/operate/sstv"}
+    assert set(check.pages) == expected
+    assert expected <= set(RENDER_CHECK_PAGES)
+
+
 def test_make_render_check_picks_up_a_dropped_script(render_make):
     (render_make.screen / "render_extra.py").write_text(
         'RENDER_CHECK = {"name": "extra", "pages": ("/",), "scratch": False}\n'

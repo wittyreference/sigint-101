@@ -10,14 +10,16 @@ from sigint101.operate import (
     DEFAULT_INSTRUMENT,
     INSTRUMENTS,
     command_gain,
+    decoder_band_note,
     instrument,
     reception_record,
     reception_summary,
     tunable,
+    validate_band_hz,
     validate_decoder_hz,
     without_page_words,
 )
-from sigint101.spectrum import TuneError
+from sigint101.spectrum import TUNER_MAX_HZ, TUNER_MIN_HZ, TuneError
 
 # --- the rack's instruments --------------------------------------------------------------------
 
@@ -38,11 +40,12 @@ def test_every_instrument_has_a_distinct_url_key_and_the_waterfall_is_the_defaul
 
 def test_only_the_single_channel_decoders_take_a_frequency_override():
     assert sorted(i.api for i in INSTRUMENTS if i.band) == [
-        "acars", "aprs", "decode", "dmr", "pocsag", "rds"]
+        "acars", "aprs", "decode", "dmr", "pocsag", "rds", "sstv"]
     assert tunable("aprs").key == "aprs"
+    assert tunable("sstv").key == "sstv"
     # Fixed-channel and non-SDR instruments have no override: ADS-B is 1090 by definition, AIS
     # decodes both marine channels at once, and the waterfall tunes through /api/tune.
-    for api in ("adsb", "ais", "apt", "sstv", "meteor", "lora", "flock", "rayhunter", "flipper",
+    for api in ("adsb", "ais", "apt", "meteor", "lora", "flock", "rayhunter", "flipper",
                 "spectrum", "nope"):
         assert tunable(api) is None
 
@@ -53,7 +56,7 @@ def test_the_radios_each_instrument_rides():
     assert {"waterfall", "ism", "aprs", "pager", "clock", "health"} <= sdr
 
 
-# --- band sanity limits -------------------------------------------------------------------------
+# --- tuner range and usual-band notes ----------------------------------------------------------
 
 
 @pytest.mark.parametrize("api, inside, outside", [
@@ -63,15 +66,40 @@ def test_the_radios_each_instrument_rides():
     ("rds", 98_100_000, 110_000_000),           # FM broadcast
     ("acars", 131_725_000, 140_000_000),        # the VHF air band
     ("dmr", 462_562_500, 120_000_000),          # land-mobile radio
+    ("sstv", 437_550_000, 145_800_000),         # 70 cm amateur band (and 2 m ISS SSTV)
 ])
-def test_each_decoder_accepts_its_band_and_refuses_outside_it_with_the_reason(api, inside,
-                                                                              outside):
+def test_each_decoder_accepts_the_tuner_range_and_notes_outside_its_usual_band(
+        api, inside, outside):
     inst = tunable(api)
+    assert inst is not None
     assert validate_decoder_hz(inst, inside) == inside
+    assert decoder_band_note(inst, inside) == (False, None)
+    expected_range = f"{inst.band.low_hz / 1e6:g}-{inst.band.high_hz / 1e6:g} MHz"
+    for hz in (outside, TUNER_MIN_HZ, TUNER_MAX_HZ):
+        assert validate_decoder_hz(inst, hz) == hz
+        out_of_band, note = decoder_band_note(inst, hz)
+        assert out_of_band is True
+        assert note is not None and expected_range in note
+
+
+@pytest.mark.parametrize("api", ["decode", "aprs", "pocsag", "rds", "acars", "dmr", "sstv"])
+@pytest.mark.parametrize("hz", [TUNER_MIN_HZ - 1, TUNER_MAX_HZ + 1])
+def test_each_decoder_refuses_outside_the_hardware_tuner_range(api, hz):
+    inst = tunable(api)
+    assert inst is not None
     with pytest.raises(TuneError) as caught:
-        validate_decoder_hz(inst, outside)
-    assert f"{inst.band.low_hz / 1e6:g}" in str(caught.value)
-    assert f"{inst.band.high_hz / 1e6:g}" in str(caught.value)
+        validate_decoder_hz(inst, hz)
+    assert "24" in str(caught.value)
+    assert "1766" in str(caught.value)
+
+
+def test_validate_band_hz_keeps_the_strict_band_check_for_ism_contracts():
+    ism = instrument("ism")
+    assert validate_band_hz(ism, 433_920_000) == 433_920_000
+    for outside in (118_000_000, 930_000_000):
+        with pytest.raises(TuneError) as caught:
+            validate_band_hz(ism, outside)
+        assert "300" in str(caught.value) and "928" in str(caught.value)
 
 
 @pytest.mark.parametrize("bad", [None, "", "abc", float("nan"), float("inf"), True, [1]])

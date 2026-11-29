@@ -7,7 +7,7 @@ import math
 import shlex
 from dataclasses import dataclass, field
 
-from .spectrum import TuneError
+from .spectrum import TUNER_MAX_HZ, TUNER_MIN_HZ, TuneError
 
 # Which instrument /operate opens when the learner has not used the rack before.
 DEFAULT_INSTRUMENT = "waterfall"
@@ -15,11 +15,11 @@ DEFAULT_INSTRUMENT = "waterfall"
 
 @dataclass(frozen=True)
 class Band:
-    """Where a single-channel decoder may be tuned: a sanity range, not a legal gate (D16).
+    """A single-channel decoder's usual band: a reference range, never a lockout (D16).
 
-    It keeps a tap from pointing a decoder somewhere its tool cannot decode at all (APRS on the
-    FM band); what is lawful to read inside a band is taught, and the pager text rule is the
-    POCSAG decoder's own.
+    The rack tunes single-channel decoders across the RTL-SDR's real 24-1766 MHz range and notes
+    when a tuned frequency lies outside this usual band. Contracts that require a fixed band
+    (ISM IQ capture and replay) enforce it explicitly through validate_band_hz.
     """
 
     low_hz: int
@@ -76,7 +76,9 @@ INSTRUMENTS = (
                band=Band(136_000_000, 941_000_000, "the land-mobile bands"),
                steps=(12_500, 6_250, 25_000, 100_000, 1_000_000, 10_000_000)),
     Instrument("apt", "APT", "satdump", "apt", "apt", "rtl-sdr"),
-    Instrument("sstv", "SSTV", "sstv", "sstv", "sstv", "rtl-sdr"),
+    Instrument("sstv", "SSTV", "sstv", "sstv", "sstv", "rtl-sdr",
+               band=Band(430_000_000, 440_000_000, "the 70 cm amateur band"),
+               steps=(25_000, 5_000, 100_000, 1_000_000)),
     Instrument("meteor", "Meteor", "satdump", "meteor", "meteor", "rtl-sdr"),
     Instrument("lora", "LoRa", "meshtasticd", "lora", "lora", "lora"),
     # The default source's tool. The rack, the panel and each logged reception name the tool of
@@ -113,10 +115,10 @@ def tunable(api: str) -> Instrument | None:
 
 
 def validate_decoder_hz(inst: Instrument, value) -> int:
-    """Read a decoder frequency override, refusing anything unreadable or outside its band.
+    """Read a decoder frequency override, refusing anything unreadable or beyond the tuner's reach.
 
-    Refused rather than clamped, like the sweep's span gate: a decoder pointed somewhere the
-    learner did not ask for would decode the wrong thing and look as if it worked.
+    Refused rather than clamped, like the sweep's span gate: the R828D front end only reaches
+    24-1766 MHz, and pointing a decoder somewhere the learner did not ask for would mislead them.
     """
     if isinstance(value, bool):
         raise TuneError(f"{inst.label} frequency is not a frequency: {value!r}")
@@ -127,12 +129,30 @@ def validate_decoder_hz(inst: Instrument, value) -> int:
     if not math.isfinite(number):
         raise TuneError(f"{inst.label} frequency is not a finite frequency: {value!r}")
     hz = int(round(number))
+    if not TUNER_MIN_HZ <= hz <= TUNER_MAX_HZ:
+        raise TuneError(
+            f"{inst.label} tunes {TUNER_MIN_HZ / 1e6:g}-{TUNER_MAX_HZ / 1e6:g} MHz "
+            f"(the RTL-SDR tuner range); {hz / 1e6:.4f} MHz is outside it")
+    return hz
+
+
+def validate_band_hz(inst: Instrument, value) -> int:
+    """Validate a frequency against an instrument's usual band (for fixed-band ISM contracts)."""
+    hz = validate_decoder_hz(inst, value)
     band = inst.band
-    if not band.low_hz <= hz <= band.high_hz:
+    if band is None or not band.low_hz <= hz <= band.high_hz:
         raise TuneError(
             f"{inst.label} tunes {band.low_hz / 1e6:g}-{band.high_hz / 1e6:g} MHz "
             f"({band.name}); {hz / 1e6:.4f} MHz is outside it")
     return hz
+
+
+def decoder_band_note(inst: Instrument, freq_hz: int | None) -> tuple[bool, str | None]:
+    """Whether `freq_hz` lies outside the decoder's usual band, and the short note saying so."""
+    band = inst.band
+    if band is None or freq_hz is None or band.low_hz <= freq_hz <= band.high_hz:
+        return False, None
+    return True, f"outside usual {band.low_hz / 1e6:g}-{band.high_hz / 1e6:g} MHz band"
 
 
 def command_gain(command: str | None) -> str | None:

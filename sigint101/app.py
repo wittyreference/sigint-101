@@ -98,6 +98,7 @@ from .operate import (
     DEFAULT_INSTRUMENT,
     INSTRUMENTS,
     RECEIVERS,
+    decoder_band_note,
     reception_record,
     tunable,
     validate_decoder_hz,
@@ -183,7 +184,7 @@ from .spectrum import (
     validate_span,
     validate_target_span,
 )
-from .sstv import DEFAULT_SSTV_HZ, SstvDecoder, SstvUnavailable
+from .sstv import SstvDecoder, SstvUnavailable
 from .stamps import STAMP_INSTRUMENTS, mint
 from .survey import SurveyUnavailable, WifiSurvey
 from .units import UNITS, get_unit, teaching_position, unit_for_lesson
@@ -2819,7 +2820,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 _claim_sdr("sstv", decoder.start)
             except SstvUnavailable as exc:
                 return _refused("sstv", exc, {"images": []}, decoder.watch)
-            _started("sstv", {"freq_hz": DEFAULT_SSTV_HZ, "command": decoder.live_command(),
+            _started("sstv", {"freq_hz": decoder.freq_hz, "command": decoder.live_command(),
                               "command_from": "process"})
         return {
             "available": True,
@@ -4916,6 +4917,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             freq_hz = getattr(receiver, "freq_hz", None)
         if freq_hz is None and len(inst.fixed_hz) == 1:
             freq_hz = inst.fixed_hz[0]
+        out_of_band, band_note = decoder_band_note(inst, freq_hz)
         back_href, back_label = _safe_back(back)
         back_query = f"?back={back_href}" if back_href != "/" else ""
         return templates.TemplateResponse(
@@ -4924,6 +4926,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             context={"title": "Operator mode", "back_href": back_href, "back_label": back_label,
                      "back_query": back_query,
                      "instruments": INSTRUMENTS, "inst": inst, "freq_hz": freq_hz,
+                     "out_of_band": out_of_band, "band_note": band_note,
                      # The pager shows framing only wherever it is tuned; its dial says so.
                      "text_withheld": inst.key == "pager",
                      "lora_send_permit": lora_send_permits["rack"] if inst.key == "lora" else None,
@@ -4932,12 +4935,14 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
     @app.post("/api/{api}/tune")
     def decoder_tune(request: Request, api: str, payload: dict = Body(default={})):
-        """Point a single-channel decoder at another frequency inside its band.
+        """Point a single-channel decoder anywhere inside the RTL-SDR's 24-1766 MHz range.
 
-        Refused (400) with the reason outside the decoder's band, and (503) with no radio to
-        drive, changing nothing either way — like /api/tune. Otherwise the running child stops
-        and the panel's next poll restarts it on the new frequency. The pager's text rule stays
-        the decoder's own: wherever it is tuned it shows framing only.
+        Refused (400) with the reason outside the tuner's hardware range, and (503) with no radio
+        to drive, changing nothing either way — like /api/tune. Inside the hardware range but
+        outside the decoder's usual band, the tune succeeds and returns a short note saying so.
+        Otherwise the running child stops and the panel's next poll restarts it on the new
+        frequency. The pager's text rule stays the decoder's own: wherever it is tuned it shows
+        framing only.
         """
         inst = tunable(api)
         if inst is None:
@@ -4963,8 +4968,18 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             log_event(app.state.events_path, "decoder_tune_blocked",
                       {"instrument": inst.key, "reason": str(exc)})
             return JSONResponse(status_code=409, content={"tuned": False, "reason": str(exc)})
-        log_event(app.state.events_path, "decoder_tune", {"instrument": inst.key, "freq_hz": hz})
-        return {"tuned": True, "instrument": inst.key, "freq_hz": hz}
+        out_of_band, note = decoder_band_note(inst, hz)
+        event = {"instrument": inst.key, "freq_hz": hz}
+        if out_of_band:
+            event["out_of_band"] = True
+        log_event(app.state.events_path, "decoder_tune", event)
+        return {
+            "tuned": True,
+            "instrument": inst.key,
+            "freq_hz": hz,
+            "out_of_band": out_of_band,
+            "note": note,
+        }
 
     return app
 

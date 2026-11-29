@@ -25,9 +25,13 @@
   }
 
   // What the decoder dial's caption says: the pager shows framing only wherever it is tuned (the
-  // decoder withholds the words; this only says so), any other decoder its band.
-  function tuneCaption(strip) {
-    return strip.textWithheld ? "framing only · text withheld" : strip.bandName;
+  // decoder withholds the words; this only says so), any other decoder its band — with the short
+  // note whenever the confirmed frequency sits outside that usual band.
+  function tuneCaption(strip, note) {
+    if (strip.textWithheld) {
+      return note ? "framing only · text withheld · " + note : "framing only · text withheld";
+    }
+    return note || strip.bandName;
   }
 
   // Gathers +/- taps on a decoder's dial into one retune at a time, counted from the frequency
@@ -192,6 +196,7 @@
       textWithheld: pager,
     };
     var confirmed = parseInt(tuneStrip.getAttribute("data-freq-hz"), 10);
+    var bandNote = caption ? (caption.getAttribute("data-band-note") || null) : null;
     var refusal = null;
 
     var showDial = function (hz, pending) {
@@ -200,8 +205,12 @@
         freqEl.classList.toggle("tune__freq--pending", !!pending);
       }
     };
-    var showCaption = function (text) {
-      if (caption) { caption.textContent = text; caption.title = text; }
+    var showCaption = function (text, warn) {
+      if (caption) {
+        caption.textContent = text;
+        caption.title = text;
+        caption.classList.toggle("tune__caption--warn", !!warn);
+      }
     };
 
     var stepper = makeStepper({
@@ -219,15 +228,20 @@
       onPending: function (hz) {
         if (hz === null) {
           showDial(confirmed, false);
-          showCaption(refusal || tuneCaption(info));
+          showCaption(refusal || tuneCaption(info, bandNote), !refusal && !!bandNote);
         } else {
           showDial(hz, true);
-          showCaption("tuning to " + formatDecoderMHz(hz, pager) + " MHz…");
+          showCaption("tuning to " + formatDecoderMHz(hz, pager) + " MHz…", false);
         }
       },
       onResult: function (res) {
-        if (res.tuned) { confirmed = res.freq_hz; refusal = null; }
-        else refusal = "not tuned: " + (res.reason || "refused");
+        if (res.tuned) {
+          confirmed = res.freq_hz;
+          bandNote = res.out_of_band ? (res.note || null) : null;
+          refusal = null;
+        } else {
+          refusal = "not tuned: " + (res.reason || "refused");
+        }
       },
     });
 
