@@ -128,13 +128,13 @@ LAW_SECTIONS: tuple[LawSection, ...] = (
     LawSection(
         id="wiretap-subcarrier",
         title="FM subcarriers and subsidiary radio signals",
-        cite="18 USC 2510(16)(C)",
+        cite="18 USC 2510(16)(C); 18 USC 2511(2)(g)(ii)(I)",
         summary=(
-            "The Wiretap Act excludes communications carried on a subcarrier or other signal "
-            "subsidiary to a radio transmission from its 'readily accessible to the general "
-            "public' definition, protecting private or subscription subcarriers. Open broadcast "
-            "traffic transmitted by a station for the use of the general public is separately "
-            "excepted under 18 USC 2511(2)(g)(ii)(I)."
+            "With respect to a radio communication, 18 USC 2510(16)(C) excludes a communication "
+            "carried on a subcarrier or other signal subsidiary to a radio transmission from that "
+            "section's 'readily accessible to the general public' definition. Separately, 18 USC "
+            "2511(2)(g)(ii)(I) excepts intercepting any radio communication transmitted by any "
+            "station for the use of the general public."
         ),
         url=(
             "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"

@@ -69,6 +69,12 @@ class SoloWhyOption:
     source_url: str
     read_date: str
     law_section: str
+    extra_source_urls: tuple[str, ...] = ()
+
+    @property
+    def source_urls(self) -> tuple[str, ...]:
+        """All direct primary-source URLs backing this option's citations."""
+        return (self.source_url, *self.extra_source_urls)
 
 
 @dataclass(frozen=True)
@@ -136,8 +142,9 @@ SOLOS: tuple[Solo, ...] = (
                 band_hz=((420_000_000, 450_000_000),),
                 hardware_note="Stock kit and whip suffice indoors; no extra antenna needed.",
                 legal_prompt=(
-                    "Is passively receiving and decoding this unencrypted 433 MHz "
-                    "sensor telemetry lawful under US federal law?"
+                    "This 433 MHz sensor broadcasts openly documented, unencrypted "
+                    "framing of environmental readings any compatible receiver can "
+                    "obtain. Is passive reception lawful under US federal law?"
                 ),
                 legal_answers=("legal",),
                 ambiguous=False,
@@ -150,10 +157,11 @@ SOLOS: tuple[Solo, ...] = (
                         ),
                         supports=("legal",),
                         feedback=(
-                            "18 USC 2511(2)(g)(i) and 2510(16) permit passively receiving "
-                            "unencrypted Part 15 sensor telemetry readily accessible to the "
-                            "public; 47 USC 605(a) still restricts divulging or using private "
-                            "catches."
+                            "18 USC 2511(2)(g)(i) allows receiving openly documented, "
+                            "unencrypted telemetry configured to be readily accessible to "
+                            "the public (2510(16) defines that for radio); 47 USC 605(a) "
+                            "still bars divulging or unauthorized beneficial use of "
+                            "private catches."
                         ),
                         cite="18 USC 2511(2)(g)(i); 18 USC 2510(16)",
                         source_url=(
@@ -162,6 +170,10 @@ SOLOS: tuple[Solo, ...] = (
                         ),
                         read_date="2026-11-29",
                         law_section="wiretap-open",
+                        extra_source_urls=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2510.htm",
+                        ),
                     ),
                     SoloWhyOption(
                         key="part15-eavesdrop",
@@ -188,9 +200,10 @@ SOLOS: tuple[Solo, ...] = (
                         ),
                         supports=(),
                         feedback=(
-                            "47 USC 605(a) is real law, but it bars divulging, publishing, or "
-                            "using unauthorized private interceptions \u2014 it does not make "
-                            "passive reception alone unlawful."
+                            "47 USC 605(a) is real law, but it bars divulging or publishing "
+                            "unauthorized radio interceptions, or using them for his own "
+                            "benefit or for the benefit of another not entitled thereto "
+                            "\u2014 not passive reception alone."
                         ),
                         cite="47 USC 605(a)",
                         source_url=(
@@ -453,6 +466,17 @@ def validate_solo_catalog(
                 if not isinstance(opt.source_url, str) or not opt.source_url.startswith("https://"):
                     raise ValueError(
                         f"solo {solo.id!r} leg {idx} option {opt.key!r} missing https source_url"
+                    )
+                if (
+                    not isinstance(opt.extra_source_urls, tuple)
+                    or any(
+                        not isinstance(url, str) or not url.startswith("https://")
+                        for url in opt.extra_source_urls
+                    )
+                    or len(set(opt.source_urls)) != len(opt.source_urls)
+                ):
+                    raise ValueError(
+                        f"solo {solo.id!r} leg {idx} option {opt.key!r} invalid extra_source_urls"
                     )
                 if not isinstance(opt.read_date, str) or not _DATE_RE.match(opt.read_date):
                     raise ValueError(

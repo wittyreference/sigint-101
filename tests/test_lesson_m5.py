@@ -416,3 +416,36 @@ def test_law_sections_include_unit4_subcarrier_and_part15_eavesdrop_and_render(t
         assert 'data-law-section="part15-eavesdrop"' in resp.text
         assert sub.title in plain and sub.cite in plain and sub.summary in plain
         assert eaves.title in plain and eaves.cite in plain and eaves.summary in plain
+
+
+def _check_wiretap_subcarrier_claim(cite: str, summary: str) -> None:
+    """Guard the legal claims on the wiretap-subcarrier /law card."""
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", summary.strip()) if s.strip()]
+    assert len(sentences) >= 2, "subcarrier card must separate 2510(16)(C) from 2511(2)(g)(ii)(I)"
+    first, rest = sentences[0], " ".join(sentences[1:])
+
+    # 18 USC 2510(16)(C) applies only with respect to a radio communication, and is definitional.
+    assert re.search(r"\bradio\s+communications?\b", first, re.I), (
+        "first sentence must limit 18 USC 2510(16)(C) to radio communications"
+    )
+    assert re.search(r"\bdefin\w*\b", first, re.I), (
+        "first sentence must describe 18 USC 2510(16)(C) as a definition"
+    )
+    assert not re.search(
+        r"\b(protect\w*|bar\w*|forbid\w*|prohibit\w*|outlaw\w*|illegal|unlawful)\b",
+        first,
+        re.I,
+    ), "first sentence must not attribute substantive protection or prohibition to 2510(16)(C)"
+
+    # Public-broadcast exception belongs in a separate sentence tied to 18 USC 2511(2)(g)(ii)(I).
+    assert "2511(2)(g)(ii)(I)" in rest, (
+        "public-broadcast exception must stay tied to 18 USC 2511(2)(g)(ii)(I) in its own sentence"
+    )
+    assert re.search(r"\bgeneral\s+public\b", rest, re.I)
+    assert "2510(16)(C)" in cite and "2511(2)(g)(ii)(I)" in cite
+
+
+def test_wiretap_subcarrier_card_limits_2510_16_c_to_radio_communications():
+    """Round 2 Blocker 2: 2510(16)(C) card stays definitional; 2511(2)(g)(ii)(I) stays separate."""
+    sub = next(sec for sec in LAW_SECTIONS if sec.id == "wiretap-subcarrier")
+    _check_wiretap_subcarrier_claim(sub.cite, sub.summary)

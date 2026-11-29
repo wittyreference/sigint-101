@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -2057,6 +2058,85 @@ def test_u4_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
         )
         assert r_call.status_code == 200
         assert r_call.json()["state"] == "passed"
+
+
+def _check_u4_legal_prompt_premise(prompt: str) -> None:
+    """Guard Blocker 1: the scored prompt must supply facts supporting 18 USC 2511(2)(g)(i)."""
+    assert re.search(
+        r"\b(openly\s+documented|openly\s+specified|publicly\s+documented|documented\s+open)\b",
+        prompt,
+        re.I,
+    ), "prompt must supply open/documented framing rather than bare decodability"
+    assert re.search(
+        r"\b(compatible\s+receivers?|any\s+receiver|general\s+public|readily\s+obtainable)\b",
+        prompt,
+        re.I,
+    ), "prompt must supply the public-accessibility premise for 18 USC 2511(2)(g)(i)"
+    assert re.search(r"\bunencrypted\b", prompt, re.I), "prompt must state unencrypted transmission"
+    assert re.search(r"\b(environmental|weather)\b", prompt, re.I), (
+        "prompt must identify environmental/weather telemetry"
+    )
+
+
+def _check_605_beneficial_use_qualifier(feedback: str) -> None:
+    """Guard Note 1: 47 USC 605(a) distractor feedback keeps the statutory beneficial-use scope."""
+    assert re.search(r"\bfor\s+(his|one's|their|your)\s+own\s+benefit\b", feedback, re.I), (
+        "605(a) feedback must keep the own-benefit qualifier"
+    )
+    assert re.search(
+        r"\bfor\s+the\s+benefit\s+of\s+another\s+not\s+entitled\s+thereto\b",
+        feedback,
+        re.I,
+    ), "605(a) feedback must keep the 'benefit of another not entitled thereto' qualifier"
+
+
+def test_u4_solo_r2_prompt_supplies_public_accessibility_facts():
+    """Round 2 Blocker 1: scored scenario supplies facts supporting 18 USC 2511(2)(g)(i)."""
+    from sigint101.solos import SOLOS
+
+    u4 = next(s for s in SOLOS if s.id == "u4-solo")
+    leg = u4.legs[0]
+    assert leg.ambiguous is False
+    _check_u4_legal_prompt_premise(leg.legal_prompt)
+
+
+def test_u4_solo_r2_605_distractor_keeps_beneficial_use_qualifier():
+    """Round 2 Note 1: 47 USC 605(a) feedback retains the statutory beneficial-use qualifier."""
+    from sigint101.solos import SOLOS
+
+    u4 = next(s for s in SOLOS if s.id == "u4-solo")
+    divulge = next(opt for opt in u4.legs[0].why_options if opt.key == "divulge-605")
+    _check_605_beneficial_use_qualifier(divulge.feedback)
+
+
+def test_u4_solo_r2_supporting_option_has_direct_2510_and_2511_sources():
+    """Round 2 Note 2: supporting option carries direct govinfo URLs for both 2511 and 2510."""
+    from sigint101.solos import SOLOS, Solo, SoloBandLeg, SoloWhyOption, validate_solo_catalog
+
+    u4 = next(s for s in SOLOS if s.id == "u4-solo")
+    leg = u4.legs[0]
+    support_opt = next(opt for opt in leg.why_options if opt.key == "readily-accessible")
+
+    urls = support_opt.source_urls
+    assert len(urls) >= 2
+    assert any("govinfo.gov" in u and "sec2511" in u for u in urls), urls
+    assert any("govinfo.gov" in u and "sec2510" in u for u in urls), urls
+    for url in urls:
+        assert "law.cornell.edu" not in url
+        assert "uscode.house.gov" not in url
+
+    # Validator rejects invalid or duplicate extra_source_urls.
+    bad_extra = SoloWhyOption(**{**support_opt.__dict__, "extra_source_urls": ("http://bad.example",)})
+    bad_leg = SoloBandLeg(**{**leg.__dict__, "why_options": (bad_extra, *leg.why_options[1:])})
+    with pytest.raises(ValueError, match="extra_source_urls"):
+        validate_solo_catalog((Solo(**{**u4.__dict__, "legs": (bad_leg,)}),), require_audit=False)
+
+    dup_extra = SoloWhyOption(
+        **{**support_opt.__dict__, "extra_source_urls": (support_opt.source_url,)}
+    )
+    dup_leg = SoloBandLeg(**{**leg.__dict__, "why_options": (dup_extra, *leg.why_options[1:])})
+    with pytest.raises(ValueError, match="extra_source_urls"):
+        validate_solo_catalog((Solo(**{**u4.__dict__, "legs": (dup_leg,)}),), require_audit=False)
 
 
 # --- Round 7 tests: Sonnet safety review Fix 1 and Nits 2-4 ---------------------------------
