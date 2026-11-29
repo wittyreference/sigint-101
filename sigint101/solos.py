@@ -360,7 +360,7 @@ SOLOS: tuple[Solo, ...] = (
                     "AES any node decodes. Not a party, no consent, sender purpose unstated; "
                     "passive, no divulging or use. US federal law?"
                 ),
-                legal_answers=("legal",),
+                legal_answers=("legal", "illegal"),
                 ambiguous=True,
                 why_options=(
                     SoloWhyOption(
@@ -373,9 +373,9 @@ SOLOS: tuple[Solo, ...] = (
                         feedback=(
                             "On a Wiretap Act reading (18 USC 2511(2)(g)(i)), the system is "
                             "configured so this communication is readily accessible to the "
-                            "general public; 47 CFR 15.9 is a separate question. Not sure also "
-                            "passes: 2510(16)(A)/2511(1)(a) (2511(2)(g)(ii)(I) open) or open "
-                            "Joffe, key, 15.9."
+                            "general public; 47 CFR 15.9 is a separate question. Conditional Not "
+                            "legal (2510(16)(A)/2511(1)(a)) and Not sure (open Joffe, key, 15.9) "
+                            "also pass."
                         ),
                         cite="18 USC 2511(2)(g)(i)",
                         source_url=(
@@ -388,18 +388,21 @@ SOLOS: tuple[Solo, ...] = (
                     SoloWhyOption(
                         key="encrypted-radio-wiretap",
                         label=(
-                            "If statutory radio and encrypted published-key AES, 2510(16)(A) "
-                            "removes 2511(2)(g)(i); 2511(1)(a) turns on open 2511(2)(g)(ii)(I)."
+                            "2511(1)(a) can apply if statutory radio, published-key AES encrypted "
+                            "(2510(16)(A); no 2511(2)(g)(i)), no consent/public use shown."
                         ),
-                        supports=("not_sure",),
+                        supports=("illegal",),
                         feedback=(
-                            "If text is statutory radio and published-key AES counts as "
-                            "encrypted, 2510(16)(A) removes 2511(2)(g)(i), but 2511(1)(a) "
-                            "turns on open facts, including whether sent for the use of the "
-                            "general public (2511(2)(g)(ii)(I)). Legal (2511(2)(g)(i)) and "
-                            "Not sure (Joffe, key, 15.9) pass."
+                            "If text is a statutory radio communication, published-key AES is "
+                            "scrambled or encrypted (18 USC 2510(16)(A), no 2511(2)(g)(i)), "
+                            "not a party/no consent (2511(2)(d)), and not shown for the use of "
+                            "the general public (2511(2)(g)(ii)(I)), 2511(1)(a) can apply. "
+                            "Legal and Not sure pass."
                         ),
-                        cite="18 USC 2511(1)(a), 2511(2)(g)(i), 2511(2)(g)(ii)(I), 2510(16)(A)",
+                        cite=(
+                            "18 USC 2511(1)(a), 2511(2)(d), 2511(2)(g)(i), "
+                            "2511(2)(g)(ii)(I), 2510(16)(A)"
+                        ),
                         source_url=(
                             "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
                             "USCODE-2023-title18-partI-chap119-sec2511.htm"
@@ -422,8 +425,8 @@ SOLOS: tuple[Solo, ...] = (
                             "Joffe decided Wi-Fi payloads under 2510(16); applying it to mesh "
                             "text is an inference, published-key AES (2510(16)(A)) is open, and "
                             "47 CFR 15.9 turns on using a Part 15 device to overhear/record a "
-                            "private conversation. Legal (2511(2)(g)(i)) and Not sure "
-                            "(2511(2)(g)(ii)(I)) pass."
+                            "private conversation. Legal (2511(2)(g)(i)) and conditional Not "
+                            "legal also pass."
                         ),
                         cite=(
                             "18 USC 2510(16)(A); Joffe v. Google, Inc., 746 F.3d 920 "
@@ -456,7 +459,7 @@ SOLOS: tuple[Solo, ...] = (
                     "47 CFR 15.249",
                 ),
                 audit_id="audit-u9-0",
-                item_revision="rev-u9-3",
+                item_revision="rev-u9-4",
             ),
         ),
     ),
