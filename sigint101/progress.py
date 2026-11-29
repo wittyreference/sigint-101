@@ -1105,7 +1105,7 @@ class Progress:
         with self._lock:
             self._require_usable_unlocked()
             if self._closed:
-                return None
+                raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
             self._begin_immediate_clean_unlocked()
             try:
                 row = self._conn.execute(sql, (*params, *pass_params)).fetchone()
@@ -1173,7 +1173,7 @@ class Progress:
         with self._lock:
             self._require_usable_unlocked()
             if self._closed:
-                return False, None
+                raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
             self._begin_immediate_clean_unlocked()
             try:
                 row = self._conn.execute(sql, (*select_vals, *guard_vals)).fetchone()

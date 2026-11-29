@@ -825,12 +825,38 @@ def test_f1a_start_replay_owned_run_live_a_restart_and_opening_b_preservation(
             missing_decoder.start_replay(recording)
     assert registered == []
 
-    # 2. Live-A Restart test: supervisor MUST acquire _life before completing.
-    life_probe_taken = Event()
-    orig_observe_exit = replay.ReplayDecoder._observe_exit
+    # 2. Live-A Restart test: deterministic handshake at the supervisor's observation & reap
+    # points proving stop_run_id releases _life before waiting on physical teardown.
+    supervisor_observing = Event()
+    supervisor_reaping = Event()
+    life_held_during_reap: list[bool] = []
 
     child_a = Child(ARGV, said=LINE)
     decoder = _decoder(replay, lambda *a, **kw: child_a)
+    orig_statuses = decoder._statuses
+    orig_stop_run = decoder._stop_run
+
+    def traced_statuses(run):
+        res = orig_statuses(run)
+        if run is decoder._run:
+            supervisor_observing.set()
+        return res
+
+    def traced_stop_run(run, **kwargs):
+        if run is run_a:
+            # Supervisor reaches _stop_run only after taking _life in _observe_exit to observe
+            # run.cancel. Acquiring _life here with a bounded timeout while stop_run_id is still
+            # waiting on physical proves the caller's outer _life is genuinely released.
+            acquired = decoder._life.acquire(timeout=1.0)
+            if acquired:
+                decoder._life.release()
+            life_held_during_reap.append(not acquired)
+            supervisor_reaping.set()
+        return orig_stop_run(run, **kwargs)
+
+    run_a = None
+    decoder._statuses = traced_statuses
+    decoder._stop_run = traced_stop_run
     try:
         with owned_run_scope(registered.append):
             handle_a = decoder.start_replay(recording)
@@ -847,29 +873,17 @@ def test_f1a_start_replay_owned_run_live_a_restart_and_opening_b_preservation(
         snap_passive = decoder.snapshot(consume_error=False, include_run_id=True)
         assert snap_passive["run_id"] == handle_a.result.run_id
 
-        # Hold supervisor proof: stop_run_id MUST release _life so supervisor can acquire _life
-        # to observe cancel and reap A promptly (well under PHYSICAL_WAIT_S=7s).
         run_a = decoder._run
+        assert supervisor_observing.wait(timeout=2.0), "supervisor never entered _observe_exit"
 
-        def check_supervisor_acquires_life():
-            # Wait until A's cancel flag is set by stop_run_id, then confirm _life is NOT held!
-            if run_a.cancel.wait(timeout=2.0):
-                acquired = decoder._life.acquire(blocking=False)
-                if acquired:
-                    decoder._life.release()
-                    life_probe_taken.set()
-
-        probe_t = Thread(target=check_supervisor_acquires_life)
-        probe_t.start()
         t0 = time.monotonic()
         err = decoder.stop_run_id(handle_a.result.run_id)
         elapsed = time.monotonic() - t0
-        probe_t.join(timeout=2.0)
         assert err is None
+        assert supervisor_reaping.is_set(), "supervisor did not reach _stop_run"
+        assert life_held_during_reap == [False], "stop_run_id held outer _life during reap wait"
         assert child_a.sent == ["TERM"] and run_a.reaped is True
-        assert elapsed < 2.0, f"stop_run_id held _life during reap wait ({elapsed:.2f}s)"
-        assert life_probe_taken.is_set(), "stop_run_id kept _life locked after setting cancel"
-        assert orig_observe_exit is not None
+        assert elapsed < 2.0, f"stop_run_id timed out waiting for supervisor ({elapsed:.2f}s)"
 
         # 3. A-ready / B-opening: while _run still points at retired A and B's StartIntent is
         # paused inside spawn, handle_a.stop() and stop_run_id(A) leave B's intent and _control

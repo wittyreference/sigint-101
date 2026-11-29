@@ -4299,6 +4299,14 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         attempt_id = payload.get("attempt_id")
         run_id = payload.get("run_id")
         started_at = payload.get("started_at")
+        started_at_val: float | None = None
+        if type(started_at) in (int, float):
+            try:
+                candidate = float(started_at)
+            except OverflowError:
+                candidate = None
+            if candidate is not None and math.isfinite(candidate):
+                started_at_val = candidate
         valid_choices = {c.id: c for c in bench.choices}
         if (
             not isinstance(choice_id, str)
@@ -4307,8 +4315,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             or not attempt_id.strip()
             or not isinstance(run_id, str)
             or not run_id.strip()
-            or type(started_at) not in (int, float)
-            or not math.isfinite(started_at)
+            or started_at_val is None
         ):
             return _bench_response(
                 bench, status_code=400, error="invalid bench answer payload",
@@ -4325,7 +4332,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             attempt is None
             or attempt["attempt_id"] != attempt_id
             or attempt["replay_run_id"] != run_id
-            or float(attempt["started_at"]) != float(started_at)
+            or float(attempt["started_at"]) != started_at_val
         ):
             return _bench_response(
                 bench, status_code=409, saved=saved,
@@ -4380,7 +4387,9 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                     bench,
                     status_code=503,
                     state_override=(
-                        "unreadable" if app.state.progress.quarantined_reason else None
+                        "unreadable"
+                        if (app.state.progress.quarantined_reason or app.state.progress.closed)
+                        else None
                     ),
                     error=f"the bench answer could not be saved: {exc}",
                 )
@@ -4417,7 +4426,9 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                     bench,
                     status_code=503,
                     state_override=(
-                        "unreadable" if app.state.progress.quarantined_reason else None
+                        "unreadable"
+                        if (app.state.progress.quarantined_reason or app.state.progress.closed)
+                        else None
                     ),
                     error=save_err,
                 )

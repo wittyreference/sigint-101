@@ -8,8 +8,10 @@ import json
 import sqlite3
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from sigint101 import app as app_mod
@@ -227,6 +229,7 @@ def test_f1a_failed_bench_start_spares_intervening_ism_replay_and_leaks_zero_raw
     _write_bench_clip(rec_dir, stem="operate-ism-clip")
 
     with TestClient(app) as client:
+        assert client.get("/api/challenges/4/bench").status_code == 200
         orig_stage = app.state.progress.stage_attempt
 
         def parked_failing_stage(kind, *args, **kwargs):
@@ -291,6 +294,7 @@ def test_f1b_concurrent_bench_starts_older_start_cannot_overwrite_newer_attempt(
 
     app, _, _ = _make_bench_app(tmp_path, spawn_fn=spawn_fn)
     with TestClient(app) as client:
+        assert client.get("/api/challenges/4/bench").status_code == 200
         orig_start_replay = app_mod.start_replay
 
         def start_replay_with_park(state, rec):
@@ -564,6 +568,7 @@ def test_f3a_cancellation_after_spawn_with_unconfirmed_reap_writes_nothing(tmp_p
     app, _, data_dir = _make_bench_app(tmp_path, spawn_fn=spawn_fn)
 
     with TestClient(app) as client:
+        assert client.get("/api/challenges/4/bench").status_code == 200
         start_res: dict = {}
 
         def do_start():
@@ -881,8 +886,111 @@ def test_f4_answer_storage_failure_returns_503_never_409_and_log_failure_keeps_s
         assert app.state.progress.attempt(challenges.BENCH_KIND, 4)["passes"] == 1
 
 
-def test_f4_stale_tap_historical_passes_and_live_stamp_isolation(tmp_path):
-    now = [1000.0]
+@pytest.mark.parametrize("choice_kind", ["wrong", "right"])
+def test_r2_f1_store_closed_before_answer_write_returns_503_never_409(
+    tmp_path, monkeypatch, choice_kind,
+):
+    """F1: if Progress closes after Answer reads attempt/evidence and before the write takes
+    Progress._lock, both wrong and right answers return projected 503 with zero writes."""
+    app, _, data_dir = _make_bench_app(tmp_path)
+    bench = challenges.bench_for(4)
+    right_id = next(c.id for c in bench.choices if c.value == bench.expected_value)
+    wrong_id = next(c.id for c in bench.choices if c.value != bench.expected_value)
+    chosen_id = right_id if choice_kind == "right" else wrong_id
+
+    with TestClient(app) as client:
+        r1 = client.post("/api/challenges/4/bench/start")
+        assert r1.status_code == 200
+        att = r1.json()["attempt"]
+        _wait_until(lambda: client.get("/api/challenges/4/bench").json()["can_answer"] is True)
+
+        after_evidence = threading.Event()
+        resume_write = threading.Event()
+        orig_snap = app.state.replay.snapshot
+        park_next = {"armed": True}
+
+        def snap_then_park(*args, **kwargs):
+            res = orig_snap(*args, **kwargs)
+            if park_next["armed"]:
+                park_next["armed"] = False
+                after_evidence.set()
+                assert resume_write.wait(timeout=3.0)
+            return res
+
+        monkeypatch.setattr(app.state.replay, "snapshot", snap_then_park)
+
+        ans_box: dict = {}
+
+        def do_answer():
+            ans_box["resp"] = client.post(
+                "/api/challenges/4/bench/answer",
+                json={
+                    "choice": chosen_id,
+                    "attempt_id": att["attempt_id"],
+                    "run_id": att["run_id"],
+                    "started_at": att["started_at"],
+                },
+            )
+
+        t_ans = threading.Thread(target=do_answer)
+        t_ans.start()
+        assert after_evidence.wait(timeout=3.0)
+        # Close Progress before the Answer write branch acquires Progress._lock.
+        app.state.progress.close()
+        resume_write.set()
+        t_ans.join(timeout=3.0)
+        assert not t_ans.is_alive()
+
+        resp = ans_box["resp"]
+        assert resp.status_code == 503, (
+            f"closed store before {choice_kind} write returned {resp.status_code}: {resp.json()}"
+        )
+        body = resp.json()
+        _assert_projected_bench_body(body)
+        assert body["state"] == "unreadable"
+
+    reopened = Progress(data_dir / "progress.db")
+    try:
+        saved = reopened.attempt(challenges.BENCH_KIND, 4)
+        assert saved["attempt"]["tries"] == 0
+        assert saved["passes"] == 0
+    finally:
+        reopened.close()
+
+
+def test_r2_f2_oversized_started_at_integer_returns_projected_400_with_zero_writes(tmp_path):
+    """F2: a 351-digit integer started_at overflows float conversion and must return the
+    allowlisted 400 response with zero writes (never an unhandled OverflowError 500)."""
+    app, _, _ = _make_bench_app(tmp_path)
+    bench = challenges.bench_for(4)
+    right_id = next(c.id for c in bench.choices if c.value == bench.expected_value)
+
+    with TestClient(app) as client:
+        r1 = client.post("/api/challenges/4/bench/start")
+        assert r1.status_code == 200
+        att = r1.json()["attempt"]
+        _wait_until(lambda: client.get("/api/challenges/4/bench").json()["can_answer"] is True)
+
+        resp = client.post(
+            "/api/challenges/4/bench/answer",
+            json={
+                "choice": right_id,
+                "attempt_id": att["attempt_id"],
+                "run_id": att["run_id"],
+                "started_at": 10**350,
+            },
+        )
+        assert resp.status_code == 400
+        body = resp.json()
+        _assert_projected_bench_body(body)
+        assert body["error"]
+        saved = app.state.progress.attempt(challenges.BENCH_KIND, 4)
+        assert saved["attempt"]["tries"] == 0
+        assert saved["passes"] == 0
+
+
+def test_f4_stale_tap_historical_passes_and_live_stamp_isolation(tmp_path, monkeypatch):
+    now = [round(time.time(), 3)]
     app, _, data_dir = _make_bench_app(tmp_path, clock=lambda: now[0])
     bench = challenges.bench_for(4)
     right_id = next(c.id for c in bench.choices if c.value == bench.expected_value)
@@ -891,6 +999,7 @@ def test_f4_stale_tap_historical_passes_and_live_stamp_isolation(tmp_path):
         r1 = client.post("/api/challenges/4/bench/start")
         assert r1.status_code == 200
         att1 = r1.json()["attempt"]
+        assert att1["window_s"] == 900
         _wait_until(lambda: client.get("/api/challenges/4/bench").json()["can_answer"] is True)
 
         # Stale taps (wrong attempt_id, run_id, started_at) all return 409.
@@ -902,7 +1011,7 @@ def test_f4_stale_tap_historical_passes_and_live_stamp_isolation(tmp_path):
             resp = client.post("/api/challenges/4/bench/answer", json={"choice": right_id, **bad})
             assert resp.status_code == 409
 
-        # Pass #1 at same timestamp (tests composite PK (unit_id, attempt_id) even if clock stalls).
+        # Pass #1 at window_s=900 (tests composite PK (unit_id, attempt_id) even if clock stalls).
         p1 = client.post(
             "/api/challenges/4/bench/answer",
             json={"choice": right_id, "attempt_id": att1["attempt_id"],
@@ -911,11 +1020,14 @@ def test_f4_stale_tap_historical_passes_and_live_stamp_isolation(tmp_path):
         assert p1.status_code == 200
         assert p1.json()["pass_count"] == 1
 
-        # Second pass at the SAME clock value still creates a second historical pass row!
+        # Change Unit 4's catalog window to 600s for Pass #2 at the SAME clock value:
+        # both historical rows must preserve their own original window_s (900 and 600).
+        monkeypatch.setitem(challenges._BENCH_BY_UNIT, 4, replace(bench, window_s=600))
         r2 = client.post("/api/challenges/4/bench/start")
         assert r2.status_code == 200
         att2 = r2.json()["attempt"]
         assert att2["attempt_id"] != att1["attempt_id"]
+        assert att2["window_s"] == 600
         _wait_until(lambda: client.get("/api/challenges/4/bench").json()["can_answer"] is True)
         p2 = client.post(
             "/api/challenges/4/bench/answer",
@@ -924,27 +1036,60 @@ def test_f4_stale_tap_historical_passes_and_live_stamp_isolation(tmp_path):
         )
         assert p2.status_code == 200
         assert p2.json()["pass_count"] == 2
-        assert p2.json()["latest_pass"]["window_s"] == bench.window_s
+        assert p2.json()["latest_pass"]["window_s"] == 600
 
-        # Live stamps & Tier B challenges remain strictly zero!
+        with app.state.progress._lock:
+            pass_windows = {
+                row["attempt_id"]: row["window_s"]
+                for row in app.state.progress._conn.execute(
+                    "SELECT attempt_id, window_s FROM bench_challenge_passes WHERE unit_id=4"
+                ).fetchall()
+            }
+        assert pass_windows == {att1["attempt_id"]: 900, att2["attempt_id"]: 600}
+
+        # Live stamps & Tier B challenges remain strictly zero after bench passes!
         assert app.state.progress.stamps() == []
         assert app.state.progress.challenge(4)["passes"] == 0
 
+        # Reverse isolation control: open BOTH a live Tier B Unit 4 attempt AND a fresh Tier A
+        # bench attempt, then feed a real-shaped live ISM reception via decoder.on_reception ->
+        # live reception mints a live stamp & credits ONLY Tier B, never bench!
+        r3 = client.post("/api/challenges/4/bench/start")
+        assert r3.status_code == 200
+        live_start = client.post("/api/challenges/4/start")
+        assert live_start.status_code == 200
+        app.state.decoder.on_reception(
+            {
+                "model": "Acurite-Tower",
+                "mod": "ASK",
+                "readings": {"id": 12345, "channel": "A", "temperature_C": 16.0},
+            },
+            command="rtl_433 -f 433920000 -F json -d 0",
+            freq_hz=433_920_000,
+            radio={"kind": "rtl-sdr", "index": 0, "serial": None},
+        )
+        assert len(app.state.progress.stamps()) == 1
+        assert app.state.progress.stamps()[0]["instrument"] == "ism"
+        assert app.state.progress.challenge(4)["passes"] == 1
+        assert app.state.progress.attempt(challenges.BENCH_KIND, 4)["passes"] == 2
+        assert app.state.progress.attempt(challenges.BENCH_KIND, 4)["attempt_passes"] == []
+
     # Re-open app (triggers _backfill_stamps over events.jsonl containing bench_start/bench_pass):
-    # live stamps and Tier B challenges must STILL be zero!
+    # bench passes stay at 2 and never inflate live stamps or Tier B passes beyond the 1 live rx.
     app2, _, _ = _make_bench_app(tmp_path)
     with TestClient(app2):
-        assert app2.state.progress.stamps() == []
-        assert app2.state.progress.challenge(4)["passes"] == 0
+        assert len(app2.state.progress.stamps()) == 1
+        assert app2.state.progress.challenge(4)["passes"] == 1
         assert app2.state.progress.attempt(challenges.BENCH_KIND, 4)["passes"] == 2
 
 
 # --- F5: Full pair staleness on GET & Answer, one passive snapshot, zero digest calls ---------
 
 
-def test_f5_metadata_only_replacement_and_replace_after_get_stale_on_answer(tmp_path):
-    """Metadata-only .sigmf-meta replacement (same .sigmf-data) is stale on both GET and Answer;
-    replacing after GET and answering before next poll returns 409 with zero writes."""
+@pytest.mark.parametrize("swap_kind", ["meta", "data"])
+def test_f5_metadata_only_replacement_and_replace_after_get_stale_on_answer(tmp_path, swap_kind):
+    """Replacing either .sigmf-meta (metadata-only) or .sigmf-data after GET and answering
+    before the next poll returns 409 stale with zero writes; GET also hides rows."""
     app, rec_dir, _ = _make_bench_app(tmp_path)
     bench = challenges.bench_for(4)
     right_id = next(c.id for c in bench.choices if c.value == bench.expected_value)
@@ -956,11 +1101,18 @@ def test_f5_metadata_only_replacement_and_replace_after_get_stale_on_answer(tmp_
         att = r1.json()["attempt"]
         _wait_until(lambda: client.get("/api/challenges/4/bench").json()["can_answer"] is True)
 
-        # Replace ONLY .sigmf-meta (valid changed in-band freq 433930000; .sigmf-data untouched!).
-        meta_path = rec_dir / "u4-ism-bench.sigmf-meta"
-        tmp_meta = rec_dir / "u4-ism-bench.sigmf-meta.tmp"
-        tmp_meta.write_text(json.dumps(_bench_meta(freq=433930000)), encoding="utf-8")
-        tmp_meta.replace(meta_path)
+        if swap_kind == "meta":
+            # Replace ONLY .sigmf-meta (valid changed in-band freq; .sigmf-data untouched!).
+            meta_path = rec_dir / "u4-ism-bench.sigmf-meta"
+            tmp_meta = rec_dir / "u4-ism-bench.sigmf-meta.tmp"
+            tmp_meta.write_text(json.dumps(_bench_meta(freq=433930000)), encoding="utf-8")
+            tmp_meta.replace(meta_path)
+        else:
+            # Replace ONLY .sigmf-data (new bytes/inode; .sigmf-meta untouched!).
+            data_path = rec_dir / "u4-ism-bench.sigmf-data"
+            tmp_data = rec_dir / "u4-ism-bench.sigmf-data.tmp"
+            tmp_data.write_bytes(bytes((120, 121, 122, 123, 124, 125, 126, 127)))
+            tmp_data.replace(data_path)
 
         # Answer IMMEDIATELY without polling GET first -> 409 stale, zero tries, zero pass!
         ans_right = client.post(

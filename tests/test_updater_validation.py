@@ -1694,3 +1694,28 @@ def test_validate_saved_state_checks_bench_tables_shape_only(tmp_path):
     finally:
         prog.close()
         exam_store.close()
+
+    # Managed-reopen shape controls: missing or malformed bench table MUST be refused on open.
+    from sigint101.storage import SchemaError
+
+    missing_tbl = tmp_path / "missing_bench.db"
+    shutil.copy2(gen / "progress.db", missing_tbl)
+    conn = sqlite3.connect(missing_tbl)
+    try:
+        conn.execute("DROP TABLE bench_attempts")
+        conn.commit()
+    finally:
+        conn.close()
+    with pytest.raises(SchemaError):
+        Progress(missing_tbl, managed=True, read_only=True)
+
+    malformed_tbl = tmp_path / "malformed_bench.db"
+    shutil.copy2(gen / "progress.db", malformed_tbl)
+    conn = sqlite3.connect(malformed_tbl)
+    try:
+        conn.execute("ALTER TABLE bench_challenge_passes ADD COLUMN extra_bad TEXT")
+        conn.commit()
+    finally:
+        conn.close()
+    with pytest.raises(SchemaError):
+        Progress(malformed_tbl, managed=True, read_only=True)
