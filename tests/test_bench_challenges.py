@@ -8,6 +8,7 @@ import json
 import sqlite3
 import threading
 import time
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 
@@ -554,6 +555,149 @@ def test_f3a_phase_a2_failed_restart_handover_preserves_prior_attempt(tmp_path, 
         stubborn.unkillable = False
         stubborn.code = -9
         app.state.replay.stop()
+
+
+@pytest.fixture
+def running_bench(tmp_path):
+    children = []
+
+    def spawn(argv, **_kwargs):
+        child = Child(argv, said=BENCH_MATCH_LINE)
+        children.append(child)
+        return child
+
+    app, _, data_dir = _make_bench_app(tmp_path, spawn_fn=spawn)
+    events_path = data_dir / "events.jsonl"
+    with TestClient(app) as client:
+        first = client.post("/api/challenges/4/bench/start")
+        assert first.status_code == 200
+        assert len(children) == 1 and children[0].poll() is None
+        _wait_until(lambda: any(e["kind"] == "replay_start" for e in read_events(events_path)))
+        yield client, children, events_path
+
+
+@pytest.mark.parametrize("refusal", ["busy", "closing"])
+def test_bench_restart_arbiter_preflight_refusal_keeps_prior_run(
+    running_bench, monkeypatch, refusal,
+):
+    client, children, events_path = running_bench
+    state = client.app.state
+    arbiter = state.radio_arbiter
+    prior = state.progress.attempt(challenges.BENCH_KIND, 4)
+    events_before = read_events(events_path)
+    reservations = []
+    reserve = arbiter.reserve
+    releases = []
+
+    def observed_reserve(target, *args):
+        reservations.append(target)
+        return reserve(target, *args)
+
+    monkeypatch.setattr(app_mod, "CLAIM_QUEUE_WAIT_S", 0)
+    with ExitStack() as holder:
+        if refusal == "busy":
+            holder.enter_context(reserve("rds", AssertionError, float("inf")))
+        else:
+            arbiter.close()
+        monkeypatch.setattr(arbiter, "reserve", observed_reserve)
+        monkeypatch.setattr(state.decoder, "release", lambda: releases.append("release"))
+        refused = client.post("/api/challenges/4/bench/start")
+
+    assert refused.status_code == 409, (refused.json(), children[0].sent)
+    body = refused.json()
+    _assert_projected_bench_body(body)
+    assert body["error"] == "The bench replay is unavailable right now."
+    assert body["state"] == "replaying"
+    assert body["attempt"]["run_id"] == prior["attempt"]["replay_run_id"]
+    assert state.progress.attempt(challenges.BENCH_KIND, 4) == prior
+    assert len(children) == 1 and children[0].poll() is None and children[0].sent == []
+    assert reservations == releases == []
+    assert read_events(events_path) == events_before
+
+
+def test_bench_restart_waits_read_only_then_reserves_at_launch(running_bench, monkeypatch):
+    client, children, events_path = running_bench
+    state = client.app.state
+    arbiter = state.radio_arbiter
+    prior = state.progress.attempt(challenges.BENCH_KIND, 4)["attempt"]
+    steps = []
+    reserve = arbiter.reserve
+    stop_run_id = state.replay.stop_run_id
+    monkeypatch.setattr(app_mod, "CLAIM_QUEUE_WAIT_S", 10)
+
+    def observed_reserve(target, *args):
+        steps.append(("reserve", target))
+        return reserve(target, *args)
+
+    def observed_stop(run_id):
+        busy = arbiter.busy
+        steps.append(("stop", run_id, busy))
+        # A separate claim can still take and release the radio before replay launch.
+        if not busy:
+            with reserve("decoder", AssertionError, 0):
+                assert children[0].poll() is None
+        return stop_run_id(run_id)
+
+    with ExitStack() as holder:
+        holder.enter_context(reserve("rds", AssertionError, float("inf")))
+
+        def free_on_wait(_timeout):
+            steps.append(("holder frees", children[0].poll()))
+            holder.close()
+            return True
+
+        monkeypatch.setattr(arbiter._lock, "wait", free_on_wait)
+        monkeypatch.setattr(arbiter, "reserve", observed_reserve)
+        monkeypatch.setattr(state.replay, "stop_run_id", observed_stop)
+        restarted = client.post("/api/challenges/4/bench/start")
+
+    assert steps == [
+        ("holder frees", None), ("stop", prior["replay_run_id"], False), ("reserve", "replay"),
+    ]
+    assert restarted.status_code == 200
+    assert len(children) == 2 and children[0].sent == ["TERM"] and children[1].poll() is None
+    assert restarted.json()["attempt"]["attempt_id"] != prior["attempt_id"]
+    assert restarted.json()["attempt"]["run_id"] != prior["replay_run_id"]
+    assert [e["kind"] for e in read_events(events_path)].count("bench_start") == 2
+
+
+def test_bench_restart_arbiter_refusal_after_preflight_keeps_launch_outcome(
+    running_bench, monkeypatch,
+):
+    client, children, events_path = running_bench
+    state = client.app.state
+    arbiter = state.radio_arbiter
+    prior = state.progress.attempt(challenges.BENCH_KIND, 4)
+    before = read_events(events_path)
+    steps = []
+    wait_available = getattr(arbiter, "wait_available", None)
+    stop_run_id = state.replay.stop_run_id
+    reserve = arbiter.reserve
+
+    def observed_preflight(*args):
+        wait_available(*args)
+        steps.append("preflight passed")
+
+    def close_after_preflight(run_id):
+        steps.append("stop prior run")
+        arbiter.close()
+        return stop_run_id(run_id)
+
+    def observed_reserve(target, *args):
+        steps.append(f"reserve {target}")
+        return reserve(target, *args)
+
+    monkeypatch.setattr(arbiter, "wait_available", observed_preflight, raising=False)
+    monkeypatch.setattr(state.replay, "stop_run_id", close_after_preflight)
+    monkeypatch.setattr(arbiter, "reserve", observed_reserve)
+    refused = client.post("/api/challenges/4/bench/start")
+
+    assert refused.status_code == 503
+    assert refused.json()["error"] == "The bench replay could not start."
+    assert len(children) == 1 and children[0].sent == ["TERM"] and children[0].poll() is not None
+    assert state.progress.attempt(challenges.BENCH_KIND, 4) == prior
+    assert [e["kind"] for e in read_events(events_path)[len(before):]] == ["replay_end"]
+    assert steps == ["preflight passed", "stop prior run", "reserve replay"]
 
 
 def test_f3a_cancellation_after_spawn_with_unconfirmed_reap_writes_nothing(tmp_path, monkeypatch):

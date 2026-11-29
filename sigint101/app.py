@@ -4342,6 +4342,17 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 bench, status_code=503, saved=saved_prior, error=_BENCH_MSG_REPLAY_UNAVAIL,
             )
 
+        if prior_run_id:
+            # Let the current claim finish before stopping the prior replay. A later claim
+            # may still win the radio before start_replay takes its reservation.
+            deadline = time.monotonic() + CLAIM_QUEUE_WAIT_S
+            try:
+                app.state.radio_arbiter.wait_available(ReplayUnavailable, deadline)
+            except ReplayUnavailable:
+                return _bench_response(
+                    bench, status_code=409, saved=saved_prior, error=_BENCH_MSG_REPLAY_UNAVAIL,
+                )
+
         # Phase A2 + Phase B: exact-run Restart teardown, shared launch, and guarded persistence.
         def _launch_bench() -> OwnedRun:
             if prior_run_id:
