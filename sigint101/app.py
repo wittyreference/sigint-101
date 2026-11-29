@@ -44,6 +44,7 @@ from .bandmap import build_map as build_band_map
 from .battery import BatteryGauge
 from .capture import Capture, CaptureUnavailable
 from .challenges import (
+    BENCH_CATALOG,
     BENCH_KIND,
     CHALLENGE_KIND,
     RESERVED_EVENT_FLAGS,
@@ -1034,6 +1035,20 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "href": f"/unit/{unit.id}/challenge",
                 "find_state": find["state"],
                 "remaining_s": find["remaining_s"],
+            })
+        bench = bench_for(unit.id)
+        if tiles and bench is not None:
+            bench_data, bench_mark = _bench_view_payload(bench, include_snap=False)
+            tiles.append({
+                "kind": "bench",
+                "unit_id": unit.id,
+                "code": "BENCH",
+                "name": "Bench (replay)",
+                "glyph": "decode",
+                "status": "",
+                "href": f"/unit/{unit.id}/bench",
+                "bench_mark": bench_mark,
+                "clip_available": bench_data["clip_available"],
             })
         solo = _audited_solo_for_unit(unit.id)
         if tiles and solo is not None:
@@ -3948,10 +3963,28 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             if row["replayed"]:
                 row["first_seen"] = datetime.fromtimestamp(row["replayed"]["first_ts"],
                                                            tz=timezone.utc)
+        bench_passes = []
+        if not app.state.progress.quarantined_reason and not app.state.progress.closed:
+            for bench in BENCH_CATALOG:
+                try:
+                    saved_bench = app.state.progress.attempt(BENCH_KIND, bench.unit_id)
+                except (OSError, sqlite3.Error):
+                    continue
+                latest = saved_bench.get("latest_pass")
+                if latest and saved_bench.get("passes", 0) > 0:
+                    bench_passes.append({
+                        "unit_id": bench.unit_id,
+                        "recording": latest["recording"],
+                        "tries": latest["tries"],
+                        "passes": saved_bench["passes"],
+                        "latest_heard": datetime.fromtimestamp(
+                            latest["passed_at"], tz=timezone.utc
+                        ),
+                    })
         return templates.TemplateResponse(
             request=request, name="logbook.html",
             context={"title": "Logbook", "back_href": "/operate", "back_label": "Rack",
-                     "stamps": rows, "stamp_error": error},
+                     "stamps": rows, "stamp_error": error, "bench_passes": bench_passes},
         )
 
     def _read_field_sources():
@@ -3996,10 +4029,40 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         clip_stale = attempt is not None and attempt.get("recording_identity") != pair_id
         return recording, True, clip_stale
 
-    def _bench_response(
+    _BENCH_MSG_UNREADABLE = "The progress store is unreadable."
+    _BENCH_MSG_REPLAY_DOWN = "Replay is unavailable."
+    _BENCH_MSG_CLIP_MISSING = "The bench recording is missing."
+    _BENCH_MSG_CLIP_INVALID = "The bench recording could not be verified."
+    _BENCH_MSG_CLIP_MISMATCH = "The bench recording does not match this unit."
+    _BENCH_MSG_CLIP_CHANGED = "The bench recording changed on disk. Run the clip again."
+    _BENCH_MSG_BUSY = "Another replay is already running. Try again in a moment."
+    _BENCH_MSG_REPLAY_UNAVAIL = "The bench replay is unavailable right now."
+    _BENCH_MSG_START_FAILED = "The bench replay could not start."
+    _BENCH_MSG_STORE_START_FAILED = "The bench challenge could not be started."
+    _BENCH_MSG_SUPERSEDED = "Another bench run started first. Try again."
+    _BENCH_MSG_REPLAY_ERROR = "The bench replay stopped with an error."
+    _BENCH_MSG_BAD_ANSWER = "Choose one of the listed answers."
+    _BENCH_MSG_REPLACED = "This bench run was replaced. Run the clip again."
+    _BENCH_MSG_ALREADY_PASSED = "This bench run already passed."
+    _BENCH_MSG_NO_DECODE = "Wait for the matching sensor row to decode first."
+    _BENCH_MSG_ANSWER_SAVE_FAILED = "The bench answer could not be saved."
+    _BENCH_MSG_ANSWER_CONFLICT = "This bench run already passed or was replaced."
+    _BENCH_MSG_LOG_WARNING = "Practice saved, but the event log could not be written."
+
+    def _bench_mark_key(body: dict) -> str:
+        if body["state"] == "unreadable":
+            return "unreadable"
+        if body["passed_ever"] or body["practice_badge"] == "PRACTICE" or body["state"] == "passed":
+            return "passed"
+        if not body["clip_available"]:
+            return "no_clip"
+        if body["state"] == "replaying":
+            return "replaying"
+        return "idle"
+
+    def _bench_payload_dict(
         bench,
         *,
-        status_code: int = 200,
         state_override: str | None = None,
         error: str | None = None,
         save_warning: str | None = None,
@@ -4007,25 +4070,20 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         saved: dict | None = None,
         snap: dict | None = None,
         clip_info: tuple | None = None,
-    ) -> JSONResponse:
-        """Build every Tier A bench JSON reply through one strict allowlisted projection."""
+        fetch_snap: bool = True,
+    ) -> dict:
+        """Build the strict 18-key Tier A bench payload with fixed learner-safe messages."""
         store_unreadable = state_override == "unreadable"
         if saved is None and not store_unreadable:
-            if (q_reason := app.state.progress.quarantined_reason) is not None:
+            if app.state.progress.quarantined_reason is not None or app.state.progress.closed:
                 store_unreadable = True
-                error = error or f"the bench challenge state could not be read: {q_reason}"
-            elif app.state.progress.closed:
-                store_unreadable = True
-                error = (
-                    error
-                    or "the bench challenge state could not be read: progress store is closed"
-                )
+                error = error or _BENCH_MSG_UNREADABLE
             else:
                 try:
                     saved = app.state.progress.attempt(BENCH_KIND, bench.unit_id)
-                except (OSError, sqlite3.Error) as exc:
+                except (OSError, sqlite3.Error):
                     store_unreadable = True
-                    error = error or f"the bench challenge state could not be read: {exc}"
+                    error = error or _BENCH_MSG_UNREADABLE
 
         attempt = saved["attempt"] if saved is not None else None
         attempt_passed = bool(saved and saved["attempt_passes"])
@@ -4043,7 +4101,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         else:
             _, clip_available, clip_stale = clip_info
 
-        if snap is None and not store_unreadable and app.state.replay is not None:
+        if fetch_snap and snap is None and not store_unreadable and app.state.replay is not None:
             snap = app.state.replay.snapshot(consume_error=False, include_run_id=True)
 
         owned_snap = (
@@ -4078,18 +4136,18 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 else "error"
             )
             if state == "error" and error is None:
-                error = snap.get("reason")
+                error = _BENCH_MSG_REPLAY_ERROR
         else:
             state = "idle"
 
         if evidence_override is not None:
             evidence = evidence_override
         elif state == "unreadable":
-            evidence = "Progress store is unreadable."
+            evidence = _BENCH_MSG_UNREADABLE
         elif error:
             evidence = str(error)
         elif clip_stale:
-            evidence = "Clip changed on disk — run the clip again."
+            evidence = _BENCH_MSG_CLIP_CHANGED
         elif state == "passed" and latest_pass:
             tries_n = latest_pass["tries"]
             word = "try" if tries_n == 1 else "tries"
@@ -4098,7 +4156,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             ).strftime("%Y-%m-%d %H:%M:%S UTC")
             evidence = f"Practice passed in {tries_n} {word} · {ts_str}"
         elif not clip_available:
-            evidence = "Bench recording is missing."
+            evidence = _BENCH_MSG_CLIP_MISSING
         else:
             evidence = ""
 
@@ -4114,7 +4172,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             if attempt is not None
             else None
         )
-        body = {
+        return {
             "unit_id": bench.unit_id,
             "mode": "bench",
             "state": state,
@@ -4134,6 +4192,35 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             "error": str(error) if error is not None else None,
             "save_warning": str(save_warning) if save_warning is not None else None,
         }
+
+    def _bench_view_payload(bench, *, include_snap: bool = True) -> tuple[dict, str]:
+        """Strictly read-only bench state for HTML templates (/unit/4 tile and /unit/4/bench)."""
+        body = _bench_payload_dict(bench, fetch_snap=include_snap)
+        return body, _bench_mark_key(body)
+
+    def _bench_response(
+        bench,
+        *,
+        status_code: int = 200,
+        state_override: str | None = None,
+        error: str | None = None,
+        save_warning: str | None = None,
+        evidence_override: str | None = None,
+        saved: dict | None = None,
+        snap: dict | None = None,
+        clip_info: tuple | None = None,
+    ) -> JSONResponse:
+        """Build every Tier A bench JSON reply through one strict allowlisted projection."""
+        body = _bench_payload_dict(
+            bench,
+            state_override=state_override,
+            error=error,
+            save_warning=save_warning,
+            evidence_override=evidence_override,
+            saved=saved,
+            snap=snap,
+            clip_info=clip_info,
+        )
         return JSONResponse(status_code=status_code, content=body)
 
     def _require_bench_unit(unit_id: int):
@@ -4148,27 +4235,22 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     def bench_get(unit_id: int):
         """Strictly read-only state for one unit's Tier A bench challenge."""
         bench = _require_bench_unit(unit_id)
-        if (q_reason := app.state.progress.quarantined_reason) is not None:
+        if app.state.progress.quarantined_reason is not None or app.state.progress.closed:
             return _bench_response(
                 bench, status_code=503, state_override="unreadable",
-                error=f"the bench challenge state could not be read: {q_reason}",
-            )
-        if app.state.progress.closed:
-            return _bench_response(
-                bench, status_code=503, state_override="unreadable",
-                error="the bench challenge state could not be read: progress store is closed",
+                error=_BENCH_MSG_UNREADABLE,
             )
         if app.state.replay is None:
             return _bench_response(
                 bench, status_code=503, state_override="error",
-                error="replay is unavailable",
+                error=_BENCH_MSG_REPLAY_DOWN,
             )
         try:
             saved = app.state.progress.attempt(BENCH_KIND, unit_id)
-        except (OSError, sqlite3.Error) as exc:
+        except (OSError, sqlite3.Error):
             return _bench_response(
                 bench, status_code=503, state_override="unreadable",
-                error=f"the bench challenge state could not be read: {exc}",
+                error=_BENCH_MSG_UNREADABLE,
             )
         clip_info = _bench_recording_state(bench, saved["attempt"])
         snap = app.state.replay.snapshot(consume_error=False, include_run_id=True)
@@ -4180,27 +4262,22 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     def bench_start(unit_id: int):
         """Start or restart one unit's Tier A bench challenge (Phase A1 -> A2 -> B)."""
         bench = _require_bench_unit(unit_id)
-        if (q_reason := app.state.progress.quarantined_reason) is not None:
+        if app.state.progress.quarantined_reason is not None or app.state.progress.closed:
             return _bench_response(
                 bench, status_code=503, state_override="unreadable",
-                error=f"the bench challenge could not be started: {q_reason}",
-            )
-        if app.state.progress.closed:
-            return _bench_response(
-                bench, status_code=503, state_override="unreadable",
-                error="the bench challenge store is closed",
+                error=_BENCH_MSG_UNREADABLE,
             )
         if app.state.replay is None:
             return _bench_response(
                 bench, status_code=503, state_override="error",
-                error="replay is unavailable",
+                error=_BENCH_MSG_REPLAY_DOWN,
             )
         try:
             saved_prior = app.state.progress.attempt(BENCH_KIND, unit_id)
-        except (OSError, sqlite3.Error) as exc:
+        except (OSError, sqlite3.Error):
             return _bench_response(
                 bench, status_code=503, state_override="unreadable",
-                error=f"the bench challenge state could not be read: {exc}",
+                error=_BENCH_MSG_UNREADABLE,
             )
         prior = saved_prior["attempt"]
         expected_prior_id = prior["attempt_id"] if prior is not None else None
@@ -4209,24 +4286,31 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         # Phase A1: non-mutating clip + replay preflight before any stand-down or stop.
         try:
             recording = load_recording(recordings_dir, bench.recording)
-        except (RecordingNotFound, RecordingRefused) as exc:
+        except RecordingNotFound:
             return _bench_response(
-                bench, status_code=409, saved=saved_prior, error=str(exc),
+                bench, status_code=409, saved=saved_prior, error=_BENCH_MSG_CLIP_MISSING,
+            )
+        except RecordingRefused:
+            return _bench_response(
+                bench, status_code=409, saved=saved_prior, error=_BENCH_MSG_CLIP_INVALID,
             )
         if recording.instrument != bench.instrument:
             return _bench_response(
-                bench, status_code=409, saved=saved_prior,
-                error="the bench recording instrument does not match this unit",
+                bench, status_code=409, saved=saved_prior, error=_BENCH_MSG_CLIP_MISMATCH,
             )
         try:
             app.state.replay.preflight_replay(recording, allow_run_id=prior_run_id)
-        except (RecordingRefused, ReplayBusy) as exc:
+        except RecordingRefused:
             return _bench_response(
-                bench, status_code=409, saved=saved_prior, error=str(exc),
+                bench, status_code=409, saved=saved_prior, error=_BENCH_MSG_CLIP_INVALID,
             )
-        except ReplayUnavailable as exc:
+        except ReplayBusy:
             return _bench_response(
-                bench, status_code=503, saved=saved_prior, error=str(exc),
+                bench, status_code=409, saved=saved_prior, error=_BENCH_MSG_BUSY,
+            )
+        except ReplayUnavailable:
+            return _bench_response(
+                bench, status_code=503, saved=saved_prior, error=_BENCH_MSG_REPLAY_UNAVAIL,
             )
 
         # Phase A2 + Phase B: exact-run Restart teardown, shared launch, and guarded persistence.
@@ -4261,39 +4345,37 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         if outcome.failure_kind is None:
             return _bench_response(bench, status_code=200)
         if outcome.failure_kind == "superseded":
-            return _bench_response(bench, status_code=409, error=outcome.error)
+            return _bench_response(bench, status_code=409, error=_BENCH_MSG_SUPERSEDED)
         if outcome.failure_kind == "quarantined":
             return _bench_response(
-                bench, status_code=503, state_override="unreadable", error=outcome.error,
+                bench, status_code=503, state_override="unreadable",
+                error=_BENCH_MSG_UNREADABLE,
             )
         if outcome.failure_kind == "launch":
-            if isinstance(outcome.failure_exc, (RecordingRefused, ReplayBusy)):
-                return _bench_response(bench, status_code=409, error=outcome.error)
-            return _bench_response(bench, status_code=503, error=outcome.error)
-        return _bench_response(bench, status_code=503, error=outcome.error)
+            if isinstance(outcome.failure_exc, RecordingRefused):
+                return _bench_response(bench, status_code=409, error=_BENCH_MSG_CLIP_CHANGED)
+            if isinstance(outcome.failure_exc, ReplayBusy):
+                return _bench_response(bench, status_code=409, error=_BENCH_MSG_BUSY)
+            return _bench_response(bench, status_code=503, error=_BENCH_MSG_START_FAILED)
+        return _bench_response(bench, status_code=503, error=_BENCH_MSG_STORE_START_FAILED)
 
     @app.post("/api/challenges/{unit_id}/bench/answer")
     def bench_answer(unit_id: int, payload: object = Body(default=None)):
         """Score one bench answer against the owned replay run and record PRACTICE on pass."""
         bench = _require_bench_unit(unit_id)
-        if (q_reason := app.state.progress.quarantined_reason) is not None:
+        if app.state.progress.quarantined_reason is not None or app.state.progress.closed:
             return _bench_response(
                 bench, status_code=503, state_override="unreadable",
-                error=f"the bench answer could not be saved: {q_reason}",
-            )
-        if app.state.progress.closed:
-            return _bench_response(
-                bench, status_code=503, state_override="unreadable",
-                error="the bench challenge store is closed",
+                error=_BENCH_MSG_UNREADABLE,
             )
         if app.state.replay is None:
             return _bench_response(
                 bench, status_code=503, state_override="error",
-                error="replay is unavailable",
+                error=_BENCH_MSG_REPLAY_DOWN,
             )
         if not isinstance(payload, dict):
             return _bench_response(
-                bench, status_code=400, error="answer body must be a JSON object",
+                bench, status_code=400, error=_BENCH_MSG_BAD_ANSWER,
             )
         choice_id = payload.get("choice")
         attempt_id = payload.get("attempt_id")
@@ -4318,14 +4400,14 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             or started_at_val is None
         ):
             return _bench_response(
-                bench, status_code=400, error="invalid bench answer payload",
+                bench, status_code=400, error=_BENCH_MSG_BAD_ANSWER,
             )
         try:
             saved = app.state.progress.attempt(BENCH_KIND, unit_id)
-        except (OSError, sqlite3.Error) as exc:
+        except (OSError, sqlite3.Error):
             return _bench_response(
                 bench, status_code=503, state_override="unreadable",
-                error=f"the bench challenge state could not be read: {exc}",
+                error=_BENCH_MSG_UNREADABLE,
             )
         attempt = saved["attempt"]
         if (
@@ -4335,20 +4417,18 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             or float(attempt["started_at"]) != started_at_val
         ):
             return _bench_response(
-                bench, status_code=409, saved=saved,
-                error="this bench attempt was replaced; run the clip again",
+                bench, status_code=409, saved=saved, error=_BENCH_MSG_REPLACED,
             )
         if saved["attempt_passes"]:
             return _bench_response(
-                bench, status_code=409, saved=saved,
-                error="this bench attempt already passed",
+                bench, status_code=409, saved=saved, error=_BENCH_MSG_ALREADY_PASSED,
             )
         clip_info = _bench_recording_state(bench, attempt)
         _, clip_available, clip_stale = clip_info
         if not clip_available or clip_stale:
             return _bench_response(
                 bench, status_code=409, saved=saved, clip_info=clip_info,
-                error="the bench clip changed on disk; run the clip again",
+                error=_BENCH_MSG_CLIP_CHANGED,
             )
         snap = app.state.replay.snapshot(consume_error=False, include_run_id=True)
         owned_rows = (
@@ -4363,7 +4443,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         if not any(matches_bench_decode(bench, row) for row in owned_rows):
             return _bench_response(
                 bench, status_code=409, saved=saved, snap=snap, clip_info=clip_info,
-                error="no matching decoded row observed on this replay run",
+                error=_BENCH_MSG_NO_DECODE,
             )
         chosen = valid_choices[choice_id]
         is_correct = (
@@ -4382,21 +4462,19 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                         "digest": attempt["digest"],
                     },
                 )
-            except (OSError, sqlite3.Error) as exc:
+            except (OSError, sqlite3.Error):
+                unreadable = bool(
+                    app.state.progress.quarantined_reason or app.state.progress.closed
+                )
                 return _bench_response(
                     bench,
                     status_code=503,
-                    state_override=(
-                        "unreadable"
-                        if (app.state.progress.quarantined_reason or app.state.progress.closed)
-                        else None
-                    ),
-                    error=f"the bench answer could not be saved: {exc}",
+                    state_override="unreadable" if unreadable else None,
+                    error=_BENCH_MSG_UNREADABLE if unreadable else _BENCH_MSG_ANSWER_SAVE_FAILED,
                 )
             if new_tries is None:
                 return _bench_response(
-                    bench, status_code=409,
-                    error="this bench attempt was already passed or replaced",
+                    bench, status_code=409, error=_BENCH_MSG_ANSWER_CONFLICT,
                 )
             return _bench_response(
                 bench, status_code=200,
@@ -4422,21 +4500,48 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         )
         if not inserted:
             if save_err is not None:
+                unreadable = bool(
+                    app.state.progress.quarantined_reason or app.state.progress.closed
+                )
                 return _bench_response(
                     bench,
                     status_code=503,
-                    state_override=(
-                        "unreadable"
-                        if (app.state.progress.quarantined_reason or app.state.progress.closed)
-                        else None
-                    ),
-                    error=save_err,
+                    state_override="unreadable" if unreadable else None,
+                    error=_BENCH_MSG_UNREADABLE if unreadable else _BENCH_MSG_ANSWER_SAVE_FAILED,
                 )
             return _bench_response(
-                bench, status_code=409,
-                error="this bench attempt was already passed or replaced",
+                bench, status_code=409, error=_BENCH_MSG_ANSWER_CONFLICT,
             )
-        return _bench_response(bench, status_code=200, save_warning=save_err)
+        return _bench_response(
+            bench,
+            status_code=200,
+            save_warning=_BENCH_MSG_LOG_WARNING if save_err is not None else None,
+        )
+
+    @app.get("/unit/{unit_id}/bench", response_class=HTMLResponse)
+    def bench_view(request: Request, unit_id: int):
+        """Interactive Tier A bench (recorded-replay) challenge screen reusing challenge.html."""
+        unit = get_unit(unit_id)
+        bench = bench_for(unit_id)
+        if unit is None or bench is None:
+            raise HTTPException(
+                status_code=404, detail=f"No bench challenge for unit {unit_id}",
+            )
+        bench_payload, bench_mark = _bench_view_payload(bench, include_snap=True)
+        return templates.TemplateResponse(
+            request=request,
+            name="challenge.html",
+            status_code=503 if bench_payload["state"] == "unreadable" else 200,
+            context={
+                "title": f"Unit {unit.id} · Bench (replay)",
+                "back_href": f"/unit/{unit.id}",
+                "back_label": f"Unit {unit.id}",
+                "unit": unit,
+                "mode": "bench",
+                "bench": bench_payload,
+                "bench_mark": bench_mark,
+            },
+        )
 
     @app.get("/api/challenges/{unit_id}")
     def challenge_get(unit_id: int):

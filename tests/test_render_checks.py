@@ -3025,3 +3025,146 @@ def test_meteor_render_fails_on_layout_clip_font_or_filter_defects(devtools, def
     proc = run(render_tool("meteor"), "http://127.0.0.1:9", port=port)
     assert proc.returncode == 1, (proc.stdout, proc.stderr)
     assert _verdicts(proc)[-1] == "VERDICT: FAIL - meteor red-night"
+
+
+# --- Tier A bench C87 render check (Slice 3) --------------------------------------------------
+
+BENCH_TILE_OK = {
+    "doc": [800, 480],
+    "back": True,
+    "hasBenchTile": True,
+    "tileName": "Bench (replay)",
+    "markText": "NO CLIP",
+    "scrolls": True,
+    "tilesWithClippedMeta": 0,
+}
+
+BENCH_SCREEN_OK = {
+    "doc": [800, 480],
+    "back": True,
+    "missingRunDisabled": True,
+    "missingChipsDisabled": True,
+    "listScrolls": True,
+    "replayBadgePx": 18,
+    "decodedValueVisible": True,
+    "chipsEnabledAfterDecode": True,
+    "runHeight": 76,
+    "minChipHeight": 74,
+    "controlsFit": True,
+    "practiceHollow": True,
+    "practiceBorderStyle": "dashed",
+    "practiceContrast": 8.5,
+    "evidenceFits": True,
+    "warningFits": True,
+}
+
+BENCH_LOGBOOK_OK = {
+    "doc": [800, 480],
+    "back": True,
+    "scrolls": True,
+    "hasPracticeRow": True,
+    "distinctMarks": True,
+    "practiceFontPx": 18,
+    "practiceContrast": 8.5,
+}
+
+
+def _bench_pages(*, defect_kind=None, defect=None):
+    pages = {}
+    for theme in THEMES:
+        tile = {**BENCH_TILE_OK, "theme": theme}
+        screen = {**BENCH_SCREEN_OK, "theme": theme}
+        book = {**BENCH_LOGBOOK_OK, "theme": theme}
+        if theme == "red-night" and defect:
+            if defect_kind == "tile":
+                tile.update(defect)
+            elif defect_kind == "screen":
+                screen.update(defect)
+            elif defect_kind == "logbook":
+                book.update(defect)
+        pages[f"measureBenchTile({json.dumps(theme)},"] = tile
+        pages[f"measureBenchScreen({json.dumps(theme)},"] = screen
+        pages[f"measureBenchLogbook({json.dumps(theme)},"] = book
+    return pages
+
+
+def test_bench_render_check_is_discovered_by_c87():
+    checks = {c.name: c for c in discover_checks(RENDER_DIR)}
+    assert "bench" in checks
+    bench_check = checks["bench"]
+    assert bench_check.pages == ("/unit/4", "/unit/4/bench", "/logbook")
+    assert bench_check.scratch is False
+    assert bench_check.order == 135
+    assert "/unit/4/bench" in RENDER_CHECK_PAGES
+
+
+def test_bench_render_checks_all_three_pages_in_all_three_themes_with_zero_api_calls(devtools):
+    api_hits: list[str] = []
+
+    class RecordingConsole(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.startswith("/api/"):
+                api_hits.append(f"GET {self.path}")
+                self.send_response(403)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"<html></html>")
+
+        def do_POST(self):
+            api_hits.append(f"POST {self.path}")
+            self.send_response(403)
+            self.end_headers()
+
+        def log_message(self, *_args):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), RecordingConsole)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        port = devtools(_bench_pages())
+        proc = run(render_tool("bench"), f"http://127.0.0.1:{srv.server_port}", port=port)
+        assert proc.returncode == 0, (proc.stdout, proc.stderr)
+        expected = [
+            f"VERDICT: PASS - bench {part} {theme}"
+            for theme in THEMES
+            for part in ("tile", "screen", "logbook")
+        ]
+        assert _verdicts(proc) == expected
+        assert api_hits == [], f"render_bench hit target console API: {api_hits}"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+@pytest.mark.parametrize(("defect_kind", "defect", "expected_fail"), [
+    ("tile", {"markText": "READY"}, "VERDICT: FAIL - bench tile red-night"),
+    ("tile", {"tilesWithClippedMeta": 1}, "VERDICT: FAIL - bench tile red-night"),
+    ("screen", {"decodedValueVisible": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"chipsEnabledAfterDecode": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"controlsFit": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"practiceHollow": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"warningFits": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("logbook", {"distinctMarks": False}, "VERDICT: FAIL - bench logbook red-night"),
+    ("logbook", {"practiceContrast": 3.2}, "VERDICT: FAIL - bench logbook red-night"),
+])
+def test_bench_render_fails_on_tile_screen_or_logbook_defects(
+    devtools, defect_kind, defect, expected_fail,
+):
+    port = devtools(_bench_pages(defect_kind=defect_kind, defect=defect))
+    proc = run(render_tool("bench"), "http://127.0.0.1:9", port=port)
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert expected_fail in _verdicts(proc)
+
+
+def test_bench_missing_clip_fixture_is_deterministic_even_when_target_has_clip(tmp_path):
+    """Codex F6: missing_clip_unit_html uses an explicitly empty recordings_dir so NO CLIP
+    renders deterministically even when another recordings dir has u4-ism-bench."""
+    import importlib
+    render_bench = importlib.import_module("tools.render.render_bench")
+    html = render_bench.missing_clip_unit_html(tmp_path)
+    assert "Bench (replay)" in html
+    assert "NO CLIP" in html
+    assert "bench-mark--no_clip" in html

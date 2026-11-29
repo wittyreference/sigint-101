@@ -537,7 +537,8 @@ def test_f3a_phase_a2_failed_restart_handover_preserves_prior_attempt(tmp_path, 
         unconfirmed_resp = client.post("/api/challenges/4/bench/start")
         assert unconfirmed_resp.status_code == 503
         _assert_projected_bench_body(unconfirmed_resp.json())
-        assert "survived kill" in (unconfirmed_resp.json()["error"] or "")
+        assert unconfirmed_resp.json()["error"] == "The bench replay could not start."
+        assert app.state.replay.release_failure(pending=True) is not None
         assert extra_spawns == []
         assert app.state.progress.attempt(challenges.BENCH_KIND, 4)["attempt"]["attempt_id"] == (
             live_prior_id
@@ -598,7 +599,8 @@ def test_f3a_cancellation_after_spawn_with_unconfirmed_reap_writes_nothing(tmp_p
         assert resp.status_code == 503
         body = resp.json()
         _assert_projected_bench_body(body)
-        assert body["error"] and "survived kill" in body["error"]
+        assert body["error"] == "The bench replay could not start."
+        assert app.state.replay.release_failure(pending=True) is not None
         assert app.state.progress.attempt(challenges.BENCH_KIND, 4)["attempt"] is None
         ev_kinds = [ev["kind"] for ev in read_events(data_dir / "events.jsonl")]
         assert "bench_start" not in ev_kinds
@@ -666,8 +668,9 @@ def test_f3b_rollback_failure_surfaces_both_errors_and_quarantines_subsequent_st
         body2 = second.json()
         _assert_projected_bench_body(body2)
         assert body2["state"] == "unreadable"
-        assert "injected rollback failure" in (body2["error"] or "")
-        assert "injected events write failure" in (body2["error"] or "")
+        assert body2["error"] == "The progress store is unreadable."
+        assert "injected rollback failure" not in (body2["error"] or "")
+        assert "injected events write failure" not in (body2["error"] or "")
         assert app.state.progress.quarantined_reason is not None
         assert "injected rollback failure" in app.state.progress.quarantined_reason
         assert "injected events write failure" in app.state.progress.quarantined_reason
@@ -851,7 +854,8 @@ def test_f4_answer_storage_failure_returns_503_never_409_and_log_failure_keeps_s
         w_err = client.post("/api/challenges/4/bench/answer", json=payload_wrong)
         assert w_err.status_code == 503
         _assert_projected_bench_body(w_err.json())
-        assert "db locked" in (w_err.json()["error"] or "")
+        assert w_err.json()["error"] == "The bench answer could not be saved."
+        assert "db locked" not in (w_err.json()["error"] or "")
         monkeypatch.setattr(app.state.progress, "increment_attempt_tries", orig_inc)
 
         # 2. Storage failure on right tap -> 503, never 409.
@@ -864,7 +868,8 @@ def test_f4_answer_storage_failure_returns_503_never_409_and_log_failure_keeps_s
         r_err = client.post("/api/challenges/4/bench/answer", json=payload_right)
         assert r_err.status_code == 503
         _assert_projected_bench_body(r_err.json())
-        assert "disk I/O error" in (r_err.json()["error"] or "")
+        assert r_err.json()["error"] == "The bench answer could not be saved."
+        assert "disk I/O error" not in (r_err.json()["error"] or "")
         monkeypatch.setattr(app.state.progress, "record_attempt_pass", orig_pass)
 
         # 3. Successful SQLite insert + events.jsonl OSError -> 200 PRACTICE + save_warning.
@@ -882,7 +887,8 @@ def test_f4_answer_storage_failure_returns_503_never_409_and_log_failure_keeps_s
         _assert_projected_bench_body(body)
         assert body["state"] == "passed"
         assert body["practice_badge"] == "PRACTICE"
-        assert body["save_warning"] and "log disk full" in body["save_warning"]
+        assert body["save_warning"] == "Practice saved, but the event log could not be written."
+        assert "log disk full" not in body["save_warning"]
         assert app.state.progress.attempt(challenges.BENCH_KIND, 4)["passes"] == 1
 
 

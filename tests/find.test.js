@@ -266,3 +266,318 @@ test("unreadable state renders UNREADABLE from markFor and 503 poll without rese
     "the live find state could not be read: progress store quarantined"
   );
 });
+
+test("bench mode renders decoded showField before chips enable, sends exact payload, keeps chips unlocked on wrong tap, shows PRACTICE + save_warning, and drops stale polls", async () => {
+  const decodeMod = require("../sigint101/static/decode.js");
+  const fixtureLine = readFileSync(
+    require.resolve("../tests/fixtures/rtl_433/acurite-tower-repeats.txt"),
+    "utf8",
+  ).trim().split("\n")[0];
+  const raw = JSON.parse(fixtureLine.slice(fixtureLine.indexOf("{")));
+  const decodedRow = {
+    ts: raw.time,
+    model: raw.model,
+    mod: raw.mod,
+    freq_hz: Math.round(raw.freq * 1e6),
+    freq2_hz: null,
+    snr_db: raw.snr,
+    readings: {
+      id: raw.id,
+      channel: raw.channel,
+      temperature_C: raw.temperature_C,
+      humidity: raw.humidity,
+    },
+  };
+
+  const makeEl = (tag) => ({
+    tag,
+    className: "",
+    textContent: "",
+    hidden: false,
+    disabled: false,
+    children: [],
+    listeners: {},
+    attrs: {},
+    appendChild(child) {
+      this.children.push(child);
+    },
+    replaceChildren() {
+      this.children = [];
+    },
+    addEventListener(type, fn) {
+      this.listeners[type] = fn;
+    },
+    getAttribute(name) {
+      return this.attrs[name] || null;
+    },
+  });
+
+  const markEl = makeEl("span");
+  const runBtn = makeEl("button");
+  const listEl = makeEl("ul");
+  const emptyEl = makeEl("p");
+  const evidenceEl = makeEl("p");
+  const replayMark = {
+    content: {
+      cloneNode: () => ({
+        className: "logbook-mark logbook-mark--replay",
+        textContent: "REPLAY",
+      }),
+    },
+  };
+  const choices = ["id-12345", "id-24680", "id-54321"].map((cid) => {
+    const btn = makeEl("button");
+    btn.disabled = true;
+    btn.attrs["data-bench-choice"] = cid;
+    return btn;
+  });
+
+  // Track order: decoded value must already be painted inside listEl when any chip unlocks.
+  let valueVisibleBeforeUnlock = false;
+  choices.forEach((btn) => {
+    let disabledState = true;
+    Object.defineProperty(btn, "disabled", {
+      get() {
+        return disabledState;
+      },
+      set(val) {
+        if (val === false && disabledState === true) {
+          const allText = listEl.children
+            .map((li) => li.children.map((c) => c.textContent).join(" "))
+            .join("\n");
+          valueVisibleBeforeUnlock = allText.includes("id: 12345");
+        }
+        disabledState = val;
+      },
+    });
+  });
+
+  const benchScreen = {
+    attrs: { "data-unit-id": "4", "data-display-field": "id" },
+    getAttribute(name) {
+      return this.attrs[name] || null;
+    },
+    querySelector(sel) {
+      return {
+        "[data-bench-mark]": markEl,
+        "[data-bench-run]": runBtn,
+        "[data-bench-list]": listEl,
+        "[data-bench-empty]": emptyEl,
+        "[data-bench-evidence]": evidenceEl,
+        "[data-replay-mark]": replayMark,
+      }[sel] || null;
+    },
+    querySelectorAll(sel) {
+      return sel === "[data-bench-choice]" ? choices : [];
+    },
+  };
+
+  const pending = [];
+  const fetches = [];
+  const timers = [];
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/find.js"), "utf8"), {
+    document: {
+      createElement: makeEl,
+      querySelector: (sel) => (sel === "[data-bench-screen]" ? benchScreen : null),
+      querySelectorAll: () => [],
+    },
+    window: { DecodePanel: { renderRow: decodeMod.renderRow, summarizeReadings: decodeMod.summarizeReadings } },
+    DecodePanel: { renderRow: decodeMod.renderRow, summarizeReadings: decodeMod.summarizeReadings },
+    setTimeout: (fn) => {
+      timers.push(fn);
+      return timers.length;
+    },
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    fetch: (url, init) => {
+      const method = (init && init.method) || "GET";
+      const entry = { url, method, body: init && init.body ? JSON.parse(init.body) : null };
+      fetches.push(entry);
+      return new Promise((resolve) => {
+        pending.push({ ...entry, resolve });
+      });
+    },
+  });
+
+  const settle = () => new Promise((r) => setImmediate(r));
+  const take = (path, method = "GET") => {
+    const idx = pending.findIndex((p) => p.url === path && p.method === method);
+    assert.ok(idx >= 0, `missing ${method} ${path}`);
+    return pending.splice(idx, 1)[0];
+  };
+
+  // Initial GET poll stays in flight while learner taps Run clip.
+  const staleGet = take("/api/challenges/4/bench", "GET");
+  runBtn.listeners.click();
+  const startReq = take("/api/challenges/4/bench/start", "POST");
+
+  const attempt = {
+    attempt_id: "att-1",
+    run_id: "run-1",
+    started_at: 1000.5,
+    window_s: 900,
+    tries: 0,
+    passed: false,
+  };
+  startReq.resolve({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      unit_id: 4,
+      mode: "bench",
+      state: "finished",
+      display_field: "id",
+      clip_available: true,
+      clip_stale: false,
+      can_answer: true,
+      attempt,
+      decodes: [decodedRow],
+      passed_ever: false,
+      pass_count: 0,
+      latest_pass: null,
+      practice_badge: null,
+      evidence: "",
+      error: null,
+      save_warning: null,
+    }),
+  });
+  await settle();
+
+  assert.equal(valueVisibleBeforeUnlock, true, "id: 12345 must be visible before chips unlock");
+  assert.equal(choices.every((c) => c.disabled === false), true);
+  assert.equal(emptyEl.hidden, true);
+
+  // Stale pre-Start GET resolves with idle & empty rows — MUST be dropped!
+  staleGet.resolve({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      unit_id: 4,
+      mode: "bench",
+      state: "idle",
+      display_field: "id",
+      clip_available: true,
+      clip_stale: false,
+      can_answer: false,
+      attempt: null,
+      decodes: [],
+      passed_ever: false,
+      pass_count: 0,
+      latest_pass: null,
+      practice_badge: null,
+      evidence: "",
+      error: null,
+      save_warning: null,
+    }),
+  });
+  await settle();
+  assert.equal(choices.every((c) => c.disabled === false), true, "stale poll disabled chips");
+  assert.equal(listEl.children.length, 1, "stale poll cleared decoded rows");
+
+  // Tap wrong choice -> sends exact { choice, attempt_id, run_id, started_at } and keeps chips unlocked.
+  choices[1].listeners.click();
+  const wrongReq = take("/api/challenges/4/bench/answer", "POST");
+  assert.deepEqual(wrongReq.body, {
+    choice: "id-24680",
+    attempt_id: "att-1",
+    run_id: "run-1",
+    started_at: 1000.5,
+  });
+  wrongReq.resolve({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      unit_id: 4,
+      mode: "bench",
+      state: "finished",
+      display_field: "id",
+      clip_available: true,
+      clip_stale: false,
+      can_answer: true,
+      attempt: { ...attempt, tries: 1 },
+      decodes: [decodedRow],
+      passed_ever: false,
+      pass_count: 0,
+      latest_pass: null,
+      practice_badge: null,
+      evidence: "Not quite — check the decoded row and try again.",
+      error: null,
+      save_warning: null,
+    }),
+  });
+  await settle();
+  assert.equal(choices.every((c) => c.disabled === false), true, "wrong tap must not lock chips");
+  assert.match(evidenceEl.textContent, /Not quite/);
+
+  // Tap right choice -> saved pass with save_warning displays PRACTICE + save_warning!
+  choices[0].listeners.click();
+  const rightReq = take("/api/challenges/4/bench/answer", "POST");
+  assert.deepEqual(rightReq.body, {
+    choice: "id-12345",
+    attempt_id: "att-1",
+    run_id: "run-1",
+    started_at: 1000.5,
+  });
+  rightReq.resolve({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      unit_id: 4,
+      mode: "bench",
+      state: "passed",
+      display_field: "id",
+      clip_available: true,
+      clip_stale: false,
+      can_answer: false,
+      attempt: { ...attempt, tries: 2, passed: true },
+      decodes: [decodedRow],
+      passed_ever: true,
+      pass_count: 1,
+      latest_pass: { tries: 2, passed_at: 1010.0 },
+      practice_badge: "PRACTICE",
+      evidence: "Practice passed in 2 tries",
+      error: null,
+      save_warning: "Practice saved, but the event log could not be written.",
+    }),
+  });
+  await settle();
+  assert.equal(markEl.textContent, "PRACTICE");
+  assert.match(markEl.className, /bench-mark--passed/);
+  assert.equal(evidenceEl.textContent, "Practice saved, but the event log could not be written.");
+  assert.equal(choices.every((c) => c.disabled === true), true);
+
+  // A subsequent GET poll for the same passed attempt (where save_warning is null) must keep
+  // showing the save_warning until the learner starts a fresh clip run.
+  assert.equal(timers.length > 0, true);
+  timers.pop()();
+  const afterPassPoll = take("/api/challenges/4/bench", "GET");
+  afterPassPoll.resolve({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      unit_id: 4,
+      mode: "bench",
+      state: "passed",
+      display_field: "id",
+      clip_available: true,
+      clip_stale: false,
+      can_answer: false,
+      attempt: { ...attempt, tries: 2, passed: true },
+      decodes: [decodedRow],
+      passed_ever: true,
+      pass_count: 1,
+      latest_pass: { tries: 2, passed_at: 1010.0 },
+      practice_badge: "PRACTICE",
+      evidence: "Practice passed in 2 tries",
+      error: null,
+      save_warning: null,
+    }),
+  });
+  await settle();
+  assert.equal(
+    evidenceEl.textContent,
+    "Practice saved, but the event log could not be written.",
+    "subsequent GET poll must not wipe save_warning on the same attempt",
+  );
+});

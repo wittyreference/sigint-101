@@ -99,11 +99,52 @@
     return "";
   }
 
+  function benchMarkFor(body) {
+    if (!body || typeof body !== "object") {
+      return { word: "UNREADABLE", cls: "bench-mark bench-mark--unreadable" };
+    }
+    if (body.state === "unreadable") {
+      return { word: "UNREADABLE", cls: "bench-mark bench-mark--unreadable" };
+    }
+    if (body.passed_ever || body.practice_badge === "PRACTICE" || body.state === "passed") {
+      return { word: "PRACTICE", cls: "bench-mark bench-mark--passed" };
+    }
+    if (body.clip_available === false) {
+      return { word: "NO CLIP", cls: "bench-mark bench-mark--no_clip" };
+    }
+    if (body.state === "replaying") {
+      return { word: "REPLAYING", cls: "bench-mark bench-mark--replaying" };
+    }
+    return { word: "READY", cls: "bench-mark bench-mark--idle" };
+  }
+
+  function benchEvidenceLine(body) {
+    if (!body || typeof body !== "object") return "";
+    if (body.save_warning) return String(body.save_warning);
+    if (body.error) return String(body.error);
+    if (body.evidence) return String(body.evidence);
+    return "";
+  }
+
+  function benchAnswerPayload(choiceId, body) {
+    var attempt = body && body.attempt;
+    if (!attempt) return null;
+    return {
+      choice: choiceId,
+      attempt_id: attempt.attempt_id,
+      run_id: attempt.run_id,
+      started_at: attempt.started_at,
+    };
+  }
+
   var api = {
     markFor: markFor,
     startLabel: startLabel,
     clock: clock,
     evidenceLine: evidenceLine,
+    benchMarkFor: benchMarkFor,
+    benchEvidenceLine: benchEvidenceLine,
+    benchAnswerPayload: benchAnswerPayload,
   };
 
   if (typeof module !== "undefined" && module.exports) {
@@ -200,11 +241,234 @@
     poll();
   }
 
+  function _nodeText(el) {
+    if (!el) return "";
+    if (el.children && el.children.length) {
+      var parts = [];
+      for (var idx = 0; idx < el.children.length; idx += 1) {
+        parts.push(_nodeText(el.children[idx]));
+      }
+      return parts.join(" ");
+    }
+    return el.textContent ? String(el.textContent) : "";
+  }
+
+  function bindBenchTile(el) {
+    var unitId = el.getAttribute("data-unit-id");
+    if (!unitId) return;
+    var markEl = el.querySelector("[data-bench-mark]");
+    var generation = 0;
+
+    function poll() {
+      var myGen = generation;
+      fetch("/api/challenges/" + unitId + "/bench")
+        .then(function (resp) {
+          if (!resp) return null;
+          if (!resp.ok && resp.status !== 503) return null;
+          return resp.json().catch(function () { return null; });
+        })
+        .then(function (body) {
+          if (myGen !== generation || !body || !markEl) return;
+          var mark = benchMarkFor(body);
+          markEl.textContent = mark.word;
+          markEl.className = mark.cls;
+        })
+        .catch(function () {})
+        .finally(function () { setTimeout(poll, 2000); });
+    }
+
+    poll();
+  }
+
+  function bindBenchScreen(el) {
+    var unitId = el.getAttribute("data-unit-id");
+    if (!unitId) return;
+    var defaultDisplayField = el.getAttribute("data-display-field") || "";
+    var markEl = el.querySelector("[data-bench-mark]");
+    var runBtn = el.querySelector("[data-bench-run]");
+    var listEl = el.querySelector("[data-bench-list]");
+    var emptyEl = el.querySelector("[data-bench-empty]");
+    var evidenceEl = el.querySelector("[data-bench-evidence]");
+    var replayMark = el.querySelector("[data-replay-mark]");
+    var choiceBtns = Array.prototype.slice.call(el.querySelectorAll("[data-bench-choice]") || []);
+
+    var generation = 0;
+    var latestBody = null;
+    var busy = false;
+    var currentState = "idle";
+    var stickyFeedback = null;
+
+    function render(body) {
+      if (!body || typeof body !== "object") return;
+      latestBody = body;
+      currentState = body.state || "idle";
+      var attemptId = body.attempt ? body.attempt.attempt_id : null;
+      var tries = body.attempt && typeof body.attempt.tries === "number" ? body.attempt.tries : 0;
+      if (stickyFeedback && stickyFeedback.attemptId !== attemptId) {
+        stickyFeedback = null;
+      }
+      if (body.save_warning) {
+        stickyFeedback = { attemptId: attemptId, tries: tries, kind: "warning", text: String(body.save_warning) };
+      } else if (body.state === "passed") {
+        if (stickyFeedback && stickyFeedback.kind === "miss") stickyFeedback = null;
+      } else if (body.evidence && body.can_answer && !body.error) {
+        stickyFeedback = { attemptId: attemptId, tries: tries, kind: "miss", text: String(body.evidence) };
+      } else if (stickyFeedback && stickyFeedback.kind === "miss" && stickyFeedback.tries !== tries) {
+        stickyFeedback = null;
+      }
+      var displayField = body.display_field || defaultDisplayField;
+      var mark = benchMarkFor(body);
+      if (markEl) {
+        markEl.textContent = mark.word;
+        markEl.className = mark.cls;
+      }
+      if (runBtn) {
+        runBtn.textContent = body.attempt && !body.clip_stale ? "Re-run clip" : "Run clip";
+        runBtn.disabled = busy || !body.clip_available || currentState === "unreadable";
+      }
+
+      // Render owned decoded rows with opt-in showField BEFORE enabling any answer chip.
+      var rows = Array.isArray(body.decodes) ? body.decodes : [];
+      var renderedShowsField = false;
+      var fieldNeedle = displayField ? displayField + ": " : "";
+      if (listEl) {
+        listEl.replaceChildren();
+        var renderer = (typeof window !== "undefined" && window.DecodePanel && window.DecodePanel.renderRow)
+          ? window.DecodePanel.renderRow
+          : (typeof DecodePanel !== "undefined" && DecodePanel.renderRow ? DecodePanel.renderRow : null);
+        for (var i = 0; i < rows.length; i += 1) {
+          if (renderer) {
+            var li = renderer(document, rows[i], replayMark, { showField: displayField });
+            listEl.appendChild(li);
+            if (!fieldNeedle || _nodeText(li).indexOf(fieldNeedle) !== -1) {
+              renderedShowsField = true;
+            }
+          }
+        }
+      }
+      if (emptyEl) {
+        emptyEl.hidden = rows.length > 0;
+        if (!emptyEl.hidden) {
+          emptyEl.textContent = !body.clip_available
+            ? "Bench recording is missing."
+            : body.clip_stale
+              ? "Clip changed on disk — run the clip again."
+              : currentState === "replaying"
+                ? "Decoding recorded clip…"
+                : "Run the clip to decode a sensor burst.";
+        }
+      }
+      var allowAnswer = Boolean(
+        !busy &&
+        body.can_answer === true &&
+        !body.clip_stale &&
+        body.attempt &&
+        rows.length > 0 &&
+        renderedShowsField
+      );
+      for (var c = 0; c < choiceBtns.length; c += 1) {
+        choiceBtns[c].disabled = !allowAnswer;
+      }
+      if (evidenceEl) {
+        var line = benchEvidenceLine(body);
+        if (!body.save_warning && !body.error && stickyFeedback && stickyFeedback.attemptId === attemptId) {
+          if (stickyFeedback.kind === "warning" || !line) {
+            line = stickyFeedback.text;
+          }
+        }
+        evidenceEl.textContent = line;
+      }
+    }
+
+    function schedulePoll() {
+      setTimeout(poll, currentState === "replaying" ? 500 : 2000);
+    }
+
+    function poll() {
+      var myGen = generation;
+      fetch("/api/challenges/" + unitId + "/bench")
+        .then(function (resp) {
+          if (!resp) return null;
+          if (!resp.ok && resp.status !== 503 && resp.status !== 409) return null;
+          return resp.json().catch(function () { return null; });
+        })
+        .then(function (body) {
+          if (myGen !== generation) return;
+          if (body && body.state) render(body);
+        })
+        .catch(function () {})
+        .finally(schedulePoll);
+    }
+
+    if (runBtn) {
+      runBtn.addEventListener("click", function () {
+        if (busy) return;
+        stickyFeedback = null;
+        generation += 1;
+        var postGen = generation;
+        busy = true;
+        runBtn.disabled = true;
+        fetch("/api/challenges/" + unitId + "/bench/start", { method: "POST" })
+          .then(function (resp) {
+            if (!resp) return null;
+            return resp.json().catch(function () { return null; });
+          })
+          .then(function (body) {
+            if (postGen !== generation) return;
+            busy = false;
+            if (body) render(body);
+          })
+          .catch(function () {
+            if (postGen === generation) busy = false;
+          });
+      });
+    }
+
+    choiceBtns.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (busy || btn.disabled) return;
+        var choiceId = btn.getAttribute("data-bench-choice");
+        var payload = benchAnswerPayload(choiceId, latestBody);
+        if (!choiceId || !payload) return;
+        generation += 1;
+        var postGen = generation;
+        busy = true;
+        fetch("/api/challenges/" + unitId + "/bench/answer", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        })
+          .then(function (resp) {
+            if (!resp) return null;
+            return resp.json().catch(function () { return null; });
+          })
+          .then(function (body) {
+            if (postGen !== generation) return;
+            busy = false;
+            if (body) render(body);
+          })
+          .catch(function () {
+            if (postGen === generation) busy = false;
+          });
+      });
+    });
+
+    poll();
+  }
+
   var screen = document.querySelector("[data-find-screen]");
   if (screen) bindWidget(screen, true);
+
+  var benchScreen = document.querySelector("[data-bench-screen]");
+  if (benchScreen) bindBenchScreen(benchScreen);
 
   var tiles = document.querySelectorAll("[data-find-tile]");
   for (var i = 0; i < tiles.length; i += 1) {
     bindWidget(tiles[i], false);
+  }
+
+  var benchTiles = document.querySelectorAll("[data-bench-tile]");
+  for (var j = 0; j < benchTiles.length; j += 1) {
+    bindBenchTile(benchTiles[j]);
   }
 })();
