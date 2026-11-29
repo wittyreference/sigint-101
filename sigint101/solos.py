@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 from . import operate
@@ -493,6 +493,25 @@ SOLO_AUDITS: dict[str, SoloAuditRecord] = {
         item_revision="rev-u9-2",
     ),
 }
+
+
+def _capstone_from_units(unit_solos: tuple[Solo, ...]) -> Solo:
+    """Compose the 3-leg capstone by reusing each unit solo's reviewed leg unchanged."""
+    by_id = {solo.id: solo for solo in unit_solos}
+    return Solo(
+        id="capstone-4-9",
+        unit_id=None,
+        title="Three-band solo capstone",
+        window_s=2700,
+        legs=(
+            replace(by_id["u4-solo"].legs[0], slot=0, audit_id="audit-capstone-4-9-0"),
+            replace(by_id["u5-solo"].legs[0], slot=1, audit_id="audit-capstone-4-9-1"),
+            replace(by_id["u9-solo"].legs[0], slot=2, audit_id="audit-capstone-4-9-2"),
+        ),
+    )
+
+
+SOLOS = (*SOLOS, _capstone_from_units(SOLOS))
 
 
 def forbidden_leak_words() -> tuple[str, ...]:

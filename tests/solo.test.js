@@ -75,3 +75,32 @@ test("solo reuses LiveFind.clock for countdown formatting", () => {
   assert.equal(solo.clock(0), "00:00");
   assert.equal(solo.clock(-5), "00:00");
 });
+
+test("multi-leg capstone helpers pick the pending uncalled leg and prioritize a missed result", () => {
+  const body = {
+    legs: [
+      { slot: 0, passed: true, called: true, call_result: { legal_passed: true } },
+      { slot: 1, passed: true, called: false },
+      { slot: 2, passed: false, called: false },
+    ],
+  };
+  assert.equal(solo.activeCallLeg(body).slot, 1);
+
+  const missedBody = {
+    legs: [
+      { slot: 0, passed: true, called: true, call_result: { legal_passed: true } },
+      { slot: 1, passed: true, called: true, call_result: { legal_passed: false } },
+      { slot: 2, passed: true, called: true, call_result: { legal_passed: true } },
+    ],
+  };
+  assert.equal(solo.latestResultLeg(missedBody).slot, 1);
+
+  const passedBody = {
+    legs: [
+      { slot: 0, passed: true, called: true, call_result: { legal_passed: true } },
+      { slot: 1, passed: true, called: true, call_result: { legal_passed: true } },
+      { slot: 2, passed: true, called: true, call_result: { legal_passed: true } },
+    ],
+  };
+  assert.equal(solo.latestResultLeg(passedBody).slot, 2);
+});

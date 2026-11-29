@@ -966,6 +966,21 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         to practise on a trainer that is off.
         """
         tiles = _unit_tiles(app.state.lessons, app.state.progress)
+        capstone = _audited_capstone()
+        if capstone is not None:
+            cap_state = _solo_payload(capstone)
+            tiles.append({
+                "kind": "solo",
+                "solo_id": capstone.id,
+                "unit_id": None,
+                "code": "CAPSTONE",
+                "name": "Solo capstone",
+                "glyph": "decode",
+                "status": "",
+                "href": "/capstone",
+                "solo_state": cap_state["state"],
+                "remaining_s": cap_state["remaining_s"],
+            })
         return templates.TemplateResponse(
             request=request,
             name="home.html",
