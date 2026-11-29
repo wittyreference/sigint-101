@@ -1,4 +1,4 @@
-# ABOUTME: Reads receptions and routes rack send reports from the local meshtasticd API.
+# ABOUTME: Reads receptions and routes send reports from the local meshtasticd API.
 # ABOUTME: Keeps radio settings and routing outcomes tied to the current local interface.
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from .receiver_lifecycle import bind_receiver_run
-from .safety import ANTENNA_NOTICE, LoRaQueueFull, connect_lora, require_rack_send, send_lora_text
+from .safety import ANTENNA_NOTICE, LoRaQueueFull, connect_lora, require_lora_send, send_lora_text
 
 # meshtasticd's default TCP API. The Nomad's own LoRa radio (a MeshAdv sx1262) is driven by the
 # meshtasticd service; the console uses its API and does not claim an SDR device.
@@ -305,7 +305,7 @@ class LoRaListener:
         if record["status"] != "handed":
             return None
         record.update(status=outcome["status"], reason=outcome["reason"])
-        return {**outcome, "text": record["text"]}
+        return {**outcome, "text": record["text"], "surface": record["surface"]}
 
     def _report(self, kind, payload):
         if self.on_transmission is not None:
@@ -316,9 +316,9 @@ class LoRaListener:
             return {"radio": radio_settings(self._interface if self.running else None),
                     "sends": [dict(row) for _, row in self._sends]}
 
-    def send(self, text: str) -> dict:
+    def send(self, text: str, *, destination="^all") -> dict:
         """Hand one text to the current connection and keep its terminal report when it arrives."""
-        require_rack_send()
+        surface = require_lora_send(destination)
         from meshtastic.mesh_interface import MeshInterface
 
         with self._operation():
@@ -330,10 +330,10 @@ class LoRaListener:
             with self._lock:
                 self._early = []
             record = {"packet_id": None, "text": text, "status": "handed", "reason": None,
-                      "channel": 0, "destination": "^all", "want_ack": True,
-                      "notice": ANTENNA_NOTICE, "radio": settings}
+                      "channel": 0, "destination": destination, "want_ack": True,
+                      "notice": ANTENNA_NOTICE, "radio": settings, "surface": surface}
             try:
-                record.update(send_lora_text(iface, text))
+                record.update(send_lora_text(iface, text, destination=destination))
             except LoRaQueueFull as exc:
                 raise LoRaUnavailable(str(exc)) from exc
             except (OSError, RuntimeError, MeshInterface.MeshInterfaceError) as exc:

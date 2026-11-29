@@ -309,12 +309,12 @@ def test_transmit_verbs_appear_only_in_safety_module():
     )
 
 
-def test_only_the_rack_route_reaches_the_transmit_boundary():
+def test_only_the_send_route_reaches_the_transmit_boundary():
     expected = {
         "sendText": [("safety.py", "send_lora_text")],
         "send_lora_text": [("lora.py", "send")],
         "app.state.lora.send": [("app.py", "lora_send")],
-        "rack_lora_send": [("app.py", "lora_send")],
+        "lora_send_request": [("app.py", "lora_send")],
     }
     actual = {name: [] for name in expected}
 
@@ -342,8 +342,17 @@ def test_only_the_rack_route_reaches_the_transmit_boundary():
         CallSites(path).visit(ast.parse(path.read_text(encoding="utf-8")))
     assert actual == expected
     js = (STATIC_DIR / "lora.js").read_text(encoding="utf-8")
-    click = js.split('addEventListener("click"', 1)[1].split("\n    });", 1)[0]
+    click = js.split('querySelector("[data-lora-send]").addEventListener("click"', 1)[1]
+    click = click.split("\n    });", 1)[0]
     assert 'fetch("/api/lora/send"' in click
     assert js.count("/api/lora/send") == 1
     assert not any("/api/lora/send" in path.read_text(encoding="utf-8")
                    for path in STATIC_DIR.rglob("*.js") if path.name != "lora.js")
+
+    templates = PKG_DIR / "templates"
+    panel = (templates / "_panels.html").read_text(encoding="utf-8")
+    assert panel.count('data-lora-send-permit=') == panel.count('data-lora-send>') == 1
+    assert {path.name: count for path in templates.glob("*.html")
+            if (count := path.read_text(encoding="utf-8").count("panels.lora_send("))} == {
+                "console.html": 1, "operate.html": 1,
+            }

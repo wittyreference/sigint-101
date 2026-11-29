@@ -57,6 +57,7 @@
     outcome.dataset.state = send.status;
     outcome.hidden = false;
     sendStrip.querySelector("[data-lora-no-repeat]").hidden = send.status !== "no-repeat";
+    sendStrip.querySelector("[data-lora-repeat]").hidden = send.status !== "repeated";
   }
 
   function showSendState(body) {
@@ -73,6 +74,7 @@
 
   if (sendStrip) {
     sendStrip.querySelector("[data-lora-send]").addEventListener("click", function () {
+      if (sendStrip.closest("[hidden]")) return;
       var tap = ++sendNumber;
       currentSend = null;
       showOutcome({ status: "pending", reason: "Sending…" });

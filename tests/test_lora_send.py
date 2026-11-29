@@ -75,13 +75,87 @@ def events(tmp_path):
             if event["kind"] in ("transmission", "transmission_outcome", "reception")]
 
 
+def test_m28_try_can_send_one_fixed_test_with_the_antenna_notice(tmp_path):
+    radio = Radio()
+    with console(tmp_path, lambda *_: radio) as client:
+        before = client.get("/lesson/28").text
+        assert not re.search(r'<section class="stage-panel[^"\n]*" data-stage="observe"', before)
+        assert client.post("/api/predict?lesson_id=28", data={"prediction": "relayed"},
+                           follow_redirects=False).status_code == 303
+        page = client.get("/lesson/28").text
+        stages = dict(re.findall(r'<section class="stage-panel[^"\n]*" data-stage="([^"]+)"'
+                                r'[^>]*>(.*?)</section>', page, re.S))
+        assert page.count('data-lora-send-permit=') == 1, "lesson 28 has no shared Send strip"
+        assert page.count('data-lora-send>') == stages["try"].count('data-lora-send>') == 1
+        strip = stages["try"].split('data-lora-send-permit=', 1)[1]
+        assert stages["try"].count('data-safety-notice') == strip.count('data-safety-notice') == 1
+        assert safety.ANTENNA_NOTICE in strip
+        for stage in ("demo", "predict", "observe"):
+            assert 'data-lora-send' not in stages[stage]
+            assert safety.ANTENNA_NOTICE in stages[stage]
+        assert 'data-lora-send' not in client.get("/lesson/11").text
+        assert not radio.calls, "navigation and prediction must not send"
+
+        permit = re.search(r'^"([^"]+)"', strip)[1]
+        assert permit != rack_headers(client)["X-LoRa-Send"]
+        result = client.post(SEND, headers={"X-LoRa-Send": permit})
+        assert result.status_code == 200, result.text
+        assert result.json()["send"]["status"] == "handed"
+        assert client.post("/api/complete?lesson_id=28").json()["completed"] is True
+        radio.routing(1)
+
+    [(text, kwargs)] = radio.calls
+    assert re.fullmatch(r"SIGINT 101 test [0-9a-f]{4}", text)
+    assert kwargs == {"destinationId": "^all", "wantAck": True, "channelIndex": 0}
+    logged = events(tmp_path)
+    assert [event["kind"] for event in logged] == ["transmission", "transmission_outcome"]
+    assert [event["payload"]["surface"] for event in logged] == ["lesson-28", "lesson-28"]
+    assert logged[-1]["payload"]["status"] == "repeated"
+
+
+@pytest.mark.parametrize("destination", ["!0000007c", 124, None, "all"])
+def test_m28_permit_refuses_a_non_broadcast_destination_before_sdk_write(tmp_path, destination):
+    radio = Radio()
+    connections = []
+
+    def connect(*args):
+        connections.append(args)
+        return radio
+
+    with console(tmp_path, connect) as client:
+        lesson = client.get("/lesson/28").text
+        permit = re.search(r'data-lora-send-permit="([^"]+)"', lesson)
+        # Main has only a rack permit. Exercise its legacy handler instead of failing again
+        # on the strip's absence, so this test detects a direct request turning into a broadcast.
+        headers = {"X-LoRa-Send": permit[1]} if permit else rack_headers(client)
+        result = client.post(SEND, headers=headers, json={"destination": destination})
+        assert not radio.calls, "a non-broadcast request reached the SDK"
+        assert not connections, "a refused send must not start the radio connection"
+        assert result.status_code == 422
+        reason = result.json()["reason"]
+        assert "broadcast" in reason.lower()
+
+    assert not events(tmp_path)
+    refusals = [event["payload"] for event in read_events(tmp_path / "events.jsonl")
+                if event["kind"] == "transmission_refused"]
+    assert refusals == [{"surface": "lesson-28", "reason": reason}]
+
+
+def test_send_rejects_client_supplied_surface(tmp_path):
+    radio = Radio()
+    with console(tmp_path, lambda *_: radio) as client:
+        headers = rack_headers(client)
+        assert client.post(SEND, headers=headers, json={"surface": "lesson-28"}).status_code == 422
+        assert client.post(SEND, headers={"X-LoRa-Send": "invalid"}).status_code == 403
+    assert not radio.calls and not events(tmp_path)
+
+
 def test_rack_taps_send_exactly_one_fixed_broadcast_each(tmp_path):
     radio = Radio()
     with console(tmp_path, lambda *_: radio) as client:
         headers = rack_headers(client)
         assert client.post(SEND).status_code == 403
         assert 'data-lora-send-permit' not in client.get("/operate/ism").text
-        assert 'data-lora-send-permit' not in client.get("/lesson/28").text
         for _ in range(25):
             result = client.post(SEND, json={"text": "overridden"}, headers=headers)
             assert result.status_code == 200, result.text
@@ -96,7 +170,8 @@ def test_rack_taps_send_exactly_one_fixed_broadcast_each(tmp_path):
     assert [event["kind"] for event in logged] == ["transmission"] * 25
     first = logged[0]["payload"]
     assert set(first) == {"packet_id", "text", "status", "reason", "channel", "destination",
-                          "want_ack", "notice", "radio"}
+                          "want_ack", "notice", "radio", "surface"}
+    assert all(event["payload"]["surface"] == "rack" for event in logged)
     assert all(value is None for key, value in first["radio"].items() if key != "settings_read")
     assert first["radio"]["settings_read"] is False
 
@@ -145,7 +220,8 @@ def test_wire_outcome_matches_connection_request_and_local_node(tmp_path, reason
     assert [event["kind"] for event in logged] == [
         "transmission", "reception", "reception", "reception", "transmission_outcome"]
     assert logged[-1]["payload"] == {"packet_id": 1, "reason": reason, "status": status,
-                                     "sender_node_num": NODE, "text": logged[0]["payload"]["text"]}
+                                     "sender_node_num": NODE, "text": logged[0]["payload"]["text"],
+                                     "surface": "rack"}
 
 
 def test_fast_routing_reply_is_not_lost_before_send_returns(tmp_path):

@@ -158,7 +158,7 @@ from .replay import (
 )
 from .retrieval import MAX_CARDS
 from .retrieval import due as recall_due
-from .safety import notice_for, rack_lora_send
+from .safety import LoRaDestinationRefused, lora_send_request, notice_for
 from .solos import (
     SOLO_AUDITS,
     SOLO_KIND,
@@ -833,7 +833,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         flipper_factory=flipper_factory,
         survey_factory=survey_factory,
     )
-    lora_send_permit = token_urlsafe(24)
+    lora_send_permits = {surface: token_urlsafe(24) for surface in ("rack", "lesson-28")}
 
     def record_transmission(kind, payload):
         try:
@@ -1310,6 +1310,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             "revealed": revealed,
             "safety_notice": notice_for(lesson=lesson),
         }
+        if lesson.id == 28 and lesson.requires_tx and lesson.uses_lora:
+            context["lora_send_permit"] = lora_send_permits["lesson-28"]
         # A lesson with a check: where its answer posts, and once answered, the feedback to show.
         # The check is sealed with the rest of the reveal, so none of this is read before a commit.
         if lesson.check and committed:
@@ -2471,11 +2473,19 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         }
 
     @app.post("/api/lora/send")
-    def lora_send(request: Request):
-        """One explicit rack tap hands one fixed test text to the local radio."""
+    def lora_send(request: Request, payload: dict = Body(default={})):
+        """One explicit Send tap hands one fixed broadcast text to the local radio."""
         try:
-            with rack_lora_send(request, lora_send_permit):
-                send = app.state.lora.send(f"SIGINT 101 test {token_hex(2)}")
+            with lora_send_request(request, lora_send_permits) as surface:
+                if "surface" in payload:
+                    return JSONResponse(status_code=422, content={
+                        "reason": "The send permit determines the surface."})
+                send = app.state.lora.send(f"SIGINT 101 test {token_hex(2)}",
+                                          destination=payload.get("destination", "^all"))
+        except LoRaDestinationRefused as exc:
+            reason = str(exc)
+            record_transmission("transmission_refused", {"surface": surface, "reason": reason})
+            return JSONResponse(status_code=422, content={"reason": reason})
         except PermissionError as exc:
             return JSONResponse(status_code=403, content={"reason": str(exc)})
         except LoRaTxDisabled as exc:
@@ -4890,7 +4900,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                      "instruments": INSTRUMENTS, "inst": inst, "freq_hz": freq_hz,
                      # The pager shows framing only wherever it is tuned; its dial says so.
                      "text_withheld": inst.key == "pager",
-                     "lora_send_permit": lora_send_permit if inst.key == "lora" else None,
+                     "lora_send_permit": lora_send_permits["rack"] if inst.key == "lora" else None,
                      "safety_notice": notice_for(instrument=inst)},
         )
 

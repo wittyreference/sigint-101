@@ -1745,7 +1745,8 @@ RACK_FITS = {"doc": [800, 480], "visible": True, "stripVisible": True, "target":
 THEMES = ("dark", "sunlight", "red-night")
 
 
-@pytest.mark.parametrize("defect", [None, "notice", "refusal"])
+@pytest.mark.parametrize("defect",
+                         [None, "notice", "refusal", "commit", "narration", "hidden send"])
 def test_lora_render_checks_send_and_notice_in_all_themes(devtools, defect):
     answers = {
         f"measureLoRa({json.dumps(theme)}": {
@@ -1755,11 +1756,26 @@ def test_lora_render_checks_send_and_notice_in_all_themes(devtools, defect):
         }
         for theme in THEMES
     }
+    for theme in THEMES:
+        answers[f"measurePredict({json.dumps(theme)}"] = {
+            "theme": theme, "doc": [800, 480], "sealed": True,
+            "fits": not (defect == "commit" and theme == "red-night"),
+        }
+        answers[f"measureTry({json.dumps(theme)}"] = {
+            "theme": theme, "doc": [800, 480], "send": [76, 72],
+            "visible": True, "refusalVisible": True, "shapes": True,
+            "narrationFits": not (defect == "narration" and theme == "red-night"),
+            "explicitSendOnly": not (defect == "hidden send" and theme == "red-night"),
+        }
     proc = run(render_tool("lora"), "http://127.0.0.1:9", port=devtools(answers))
     assert proc.returncode == int(defect is not None), (proc.stdout, proc.stderr)
     assert _verdicts(proc) == [
-        f"VERDICT: {'FAIL' if defect and theme == 'red-night' else 'PASS'} - LoRa send {theme}"
+        f"VERDICT: {'FAIL' if defect in breakages and theme == 'red-night' else 'PASS'}"
+        f" - {label} {theme}"
         for theme in THEMES
+        for label, breakages in (("LoRa rack", {"notice", "refusal"}),
+                                 ("M28 Predict", {"commit"}),
+                                 ("M28 Try", {"narration", "hidden send"}))
     ]
 
 

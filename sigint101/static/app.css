@@ -2912,37 +2912,55 @@ body {
 .rack__tune {
   gap: 8px;
 }
-.rack-lora {
+/* Leave two lines of Try narration even when the Send readout wraps. */
+.instrument--lora-send {
+  gap: 6px;
+}
+.instrument--lora-send > .decoder {
+  height: 108px;
+}
+.instrument--lora-send .lora-send__action {
+  gap: 4px;
+}
+.instrument--lora-send .stage-panel__body {
+  max-width: none;
+}
+.lora-send {
   flex: none;
   min-width: 0;
 }
-.rack-lora__action {
+.lora-send__action {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 4px;
+  margin-top: 4px;
 }
-.rack-lora__action > button {
+.lora-send__action > [data-lora-send] {
   flex: 0 0 76px;
   height: 72px;
   font-size: 20px;
 }
-.rack-lora__readout {
+.lora-send__action > [data-nav] {
+  min-width: var(--touch);
+  padding-inline: 7px;
+}
+.lora-send__readout {
+  flex: 1 1 auto;
   min-width: 0;
   font-size: 18px;
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
-.rack-lora__outcome {
+.lora-send__outcome {
   border-left: 3px dashed var(--fg);
   padding-left: 6px;
 }
-.rack-lora__outcome[data-state="repeated"] {
+.lora-send__outcome[data-state="repeated"] {
   border-left-style: solid;
 }
-.rack-lora__outcome[data-state="no-repeat"],
-.rack-lora__outcome[data-state="error"],
-.rack-lora__outcome[data-state="lost"] {
+.lora-send__outcome[data-state="no-repeat"],
+.lora-send__outcome[data-state="error"],
+.lora-send__outcome[data-state="lost"] {
   border-left: 4px double var(--fg);
 }
 .rack__tune .tune-btn {

@@ -1,5 +1,5 @@
 # ABOUTME: Holds the course's one hardware-protection notice (antenna or 50-ohm load before TX).
-# ABOUTME: Keeps the notice non-blocking and authorizes one radio call per rack Send request.
+# ABOUTME: Keeps the notice non-blocking and authorizes one radio call per Send request.
 
 from __future__ import annotations
 
@@ -18,26 +18,42 @@ ANTENNA_NOTICE = (
 
 # Lessons where the learner swaps antennas on the SDR jack (M6 Resonance, M7 Build, Aim & Clean Up).
 ANTENNA_LESSONS = frozenset({6, 7})
-_rack_authorized = ContextVar("rack_lora_authorized", default=False)
+_send_surface = ContextVar("lora_send_surface", default=None)
+_SEND_REQUIRED = "Use Send in the LoRa rack or Lesson 28."
 
 
 @contextmanager
-def rack_lora_send(request, permit):
-    """Authorize one call in the rack POST's request context."""
-    supplied = request.headers.get("X-LoRa-Send", "")
-    if (request.method != "POST" or getattr(request.scope.get("route"), "name", None) != "lora_send"
-            or not compare_digest(supplied.encode(), permit.encode())):
-        raise PermissionError("Use Send in the LoRa rack.")
-    token = _rack_authorized.set(True)
+def lora_send_request(request, permits):
+    """Authorize one call and bind it to the surface identified by the permit."""
+    if request.method != "POST" or getattr(request.scope.get("route"), "name", None) != "lora_send":
+        raise PermissionError(_SEND_REQUIRED)
+    supplied = request.headers.get("X-LoRa-Send", "").encode()
+    surface = None
+    for name, permit in permits.items():
+        if compare_digest(supplied, permit.encode()):
+            surface = name
+    if surface is None:
+        raise PermissionError(_SEND_REQUIRED)
+    token = _send_surface.set(surface)
     try:
-        yield
+        yield surface
     finally:
-        _rack_authorized.reset(token)
+        _send_surface.reset(token)
 
 
-def require_rack_send() -> None:
-    if not _rack_authorized.get():
-        raise PermissionError("Use Send in the LoRa rack.")
+class LoRaDestinationRefused(ValueError):
+    """The requested destination is outside the send surface's scope."""
+
+
+def require_lora_send(destination) -> str:
+    """Check the destination before starting the link and again before the SDK write."""
+    surface = _send_surface.get()
+    if surface is None:
+        raise PermissionError(_SEND_REQUIRED)
+    if destination != "^all":
+        raise LoRaDestinationRefused("Lesson 28 sends broadcast only." if surface == "lesson-28"
+                                     else "The LoRa rack sends broadcast only.")
+    return surface
 
 
 class LoRaQueueFull(RuntimeError):
@@ -62,7 +78,7 @@ def _queue_slot(interface):
 
 
 class _BoundedTCP:
-    """Use the SDK's framing, with one immediate, verifiable write per rack tap."""
+    """Use the SDK's framing, with one immediate, verifiable write per Send tap."""
 
     def __init__(self, **kwargs):
         self._wire = threading.Lock()
@@ -95,7 +111,7 @@ class _BoundedTCP:
         if frame.HasField("packet"):
             receipt = _write_receipt.get()
             if receipt is None or receipt.interface is not self or receipt.packet_id is not None:
-                raise PermissionError("Use Send in the LoRa rack.")
+                raise PermissionError(_SEND_REQUIRED)
             status = _queue_slot(self)
             if status is not None:
                 status.free -= 1
@@ -152,17 +168,17 @@ def connect_lora(host, port):
     return RadioTCP(hostname=host, portNumber=port, timeout=_RADIO_TIMEOUT_S)
 
 
-def send_lora_text(interface, text: str) -> dict:
+def send_lora_text(interface, text: str, *, destination="^all") -> dict:
     """Hand one valid UTF-8 text to the radio, requesting its broadcast acknowledgement."""
     if not 1 <= len(text.encode("utf-8")) <= 233:
         raise ValueError("LoRa text must be 1 to 233 UTF-8 bytes.")
-    require_rack_send()
-    _rack_authorized.set(False)
+    require_lora_send(destination)
+    _send_surface.set(None)
     _queue_slot(interface)
     receipt = _WriteReceipt(interface)
     token = _write_receipt.set(receipt)
     try:
-        packet = interface.sendText(text, destinationId="^all", wantAck=True, channelIndex=0)
+        packet = interface.sendText(text, destinationId=destination, wantAck=True, channelIndex=0)
         if isinstance(interface, _BoundedTCP) and receipt.packet_id != packet.id:
             raise ConnectionError("The radio connection did not write the frame.")
         return {"packet_id": packet.id, "notice": ANTENNA_NOTICE}

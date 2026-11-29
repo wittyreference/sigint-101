@@ -12,7 +12,7 @@ concept: >-
   far beyond your own range. meshtasticd already runs on the Nomad's LoRa radio; the lora panel lists
   what it received — each node the Nomad heard, the SNR it arrived at, and its text or an honest
   encrypted note — without ever touching the SDR.
-requires_tx: false
+requires_tx: true
 hardware: [lora]
 panels: [lora]
 
@@ -29,8 +29,8 @@ stages:
     Watch — hands off. The Nomad's LoRa radio runs meshtasticd: node id, SNR, and text — or
     "(encrypted — not on our channel)". Empty? A mesh of one hears nothing.
   try: >-
-    Read, not key, comrade: text means the node shares Long Turbo; encrypted means another. Empty
-    until a second node sends on Long Turbo (antenna always on, region).
+    Tap Send, comrade. Read the report. A repeat's a bonus. On a second node match region and
+    Long Turbo, antenna always on.
   predict: >-
     A node too far to hear you directly, one node between. What happens to your text? Lock it in.
   observe: >-
