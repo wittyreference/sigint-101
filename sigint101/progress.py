@@ -296,20 +296,28 @@ class Progress:
             return
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(self.db_path, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
-        with self._lock:
-            self._conn.execute("PRAGMA synchronous=FULL")
-            self._conn.executescript(SCHEMA)
-            with self._conn:
-                self._conn.execute("BEGIN IMMEDIATE")
-                _add_correct_column(self._conn)
-                steps = challenge_identity_steps(
-                    lambda table: {col[1] for col in self._conn.execute(
-                        f"PRAGMA table_info({table})"
-                    )}
-                )
-                for stmt in steps:
-                    self._conn.execute(stmt)
+        try:
+            self._conn.row_factory = sqlite3.Row
+            with self._lock:
+                self._conn.execute("PRAGMA synchronous=FULL")
+                self._conn.executescript(SCHEMA)
+                with self._conn:
+                    self._conn.execute("BEGIN IMMEDIATE")
+                    _add_correct_column(self._conn)
+                    steps = challenge_identity_steps(
+                        lambda table: {col[1] for col in self._conn.execute(
+                            f"PRAGMA table_info({table})"
+                        )}
+                    )
+                    for stmt in steps:
+                        self._conn.execute(stmt)
+        except BaseException:
+            self._closed = True
+            try:
+                self._conn.close()
+            except sqlite3.Error:
+                pass
+            raise
 
     def mark_opened(self, lesson_id: int, *, clock=None) -> None:
         """Note that the learner has looked at a lesson, without claiming they did it."""

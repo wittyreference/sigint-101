@@ -3354,8 +3354,18 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                             start_error = f"the {label} could not be started: {exc}"
                         if saved:
                             try:
-                                _log_start()
-                            except OSError as exc:
+                                current = app.state.progress.challenge(key)["attempt"]
+                                issued_id = (
+                                    (current.get(kind.identity_column) or None)
+                                    if (
+                                        current is not None
+                                        and current != previous
+                                        and kind.identity_column is not None
+                                    )
+                                    else None
+                                )
+                                _log_start(issued_id)
+                            except (OSError, sqlite3.Error) as exc:
                                 failure_kind = "storage"
                                 failure_exc = exc
                                 start_error = f"the {label} start could not be logged: {exc}"
