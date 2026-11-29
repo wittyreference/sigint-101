@@ -38,12 +38,11 @@ LEGACY_INSTALLED_FILES: tuple[tuple[str, str, str, str], ...] = (
         "deploy/kiosk/start-kiosk.sh",
         "sysroot",
         "usr/local/bin/sigint101-course",
-        # Refrozen for Slice A round 3 legacy admission gate (reviewed legacy deploy change):
-        # desktop Open opens or creates ~/.cache/sigint101/install.lock under 0700 checks,
-        # queues exclusively on fd 7 through Exit-flag removal, launch, and bounded Chromium
-        # startup acknowledgement (closing fd 7 in Chromium and polls), and classifies the
-        # canonical updater selector via non-following stat.
-        "7505302755423ace1fc371250ade5be5a661bc9ac594ee8a090ce0fe5b1bf8b3",
+        # Refrozen for C102 (Slice A Sonnet safety review follow-up): desktop Open stats the
+        # canonical updater selector before touching ~/.cache (so an enrolled kit never gets a new
+        # ~/.cache/sigint101), names the ~/.cache symlink refusal clearly, then locks exclusively
+        # on fd 7, rechecks under the lock, and holds fd 7 through bounded Chromium startup polling.
+        "3d7e0f813203793097377612aa7e4959bffb64189545bd236f845cf775c81172",
     ),
     (
         "deploy/kiosk/sigint101.svg",

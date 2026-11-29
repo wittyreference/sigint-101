@@ -239,7 +239,7 @@ def test_first_desktop_open_with_missing_lock_creates_locks_keeps_parent_fd_and_
     tmp_path,
 ):
     """Red 3 on main: first desktop Open with lock missing clears Exit flag and opens Chromium."""
-    # (A) Missing lock on an enrolled root: must create/validate lock, detect enrollment, refuse!
+    # (A) Missing lock on an enrolled root: refuses before creating ~/.cache/sigint101!
     enrolled_box = Box(_subdir(tmp_path, "open-enrolled"))
     try:
         enrolled_box.flag.write_text("exit requested\n", encoding="utf-8")
@@ -250,9 +250,9 @@ def test_first_desktop_open_with_missing_lock_creates_locks_keeps_parent_fd_and_
         res_enr = enrolled_box.run(LAUNCHER, "open")
         assert enrolled_box.flag.exists(), "desktop Open cleared Exit flag on an enrolled root"
         assert res_enr.returncode == 1, (res_enr.stdout, res_enr.stderr)
-        assert lock_path.is_file() and not lock_path.is_symlink()
-        assert (lock_path.parent.stat().st_mode & 0o7777) == 0o700
-        assert enrolled_box.flag.exists(), "desktop Open cleared Exit flag on an enrolled root"
+        assert not (enrolled_box.home / ".cache" / "sigint101").exists(), (
+            "refused enrolled Open created ~/.cache/sigint101"
+        )
         assert enrolled_box.calls("systemctl") == []
         assert enrolled_box.launches(wait=0.2) == []
     finally:
@@ -1563,3 +1563,192 @@ def test_desktop_open_holds_gate_until_browser_visible_for_exit_and_bounds_wait(
             fcntl.flock(fh, fcntl.LOCK_UN)
     finally:
         bound_box.close()
+
+
+def test_provision_refuses_installer_stub_mentioning_handoff_only_in_comment(tmp_path):
+    """C102 Fix 1: provision probes install.sh --handoff-version rather than grepping a comment."""
+    # (A) Real deploy/install.sh --handoff-version reports version read-only without writing cache.
+    probe_box = Box(_subdir(tmp_path, "probe-home"))
+    try:
+        res_probe = probe_box.run(INSTALL, "--handoff-version")
+        assert res_probe.returncode == 0, (res_probe.stdout, res_probe.stderr)
+        assert res_probe.stdout.strip() == "sigint101-install-handoff-v1", res_probe.stdout
+        assert not (probe_box.home / ".cache").exists(), "--handoff-version created ~/.cache"
+        assert probe_box.calls("systemctl") == [] and probe_box.calls("sudo") == []
+    finally:
+        probe_box.close()
+
+    # (B) Stub mentioning SIGINT101_INSTALL_LOCK_INHERITED only in a comment is refused early.
+    comment_box = ProvisionBox(_subdir(tmp_path, "comment-stub"))
+    stub = comment_box.home / "sigint-101" / "deploy" / "install.sh"
+    stub.write_text("#!/bin/bash\n# SIGINT101_INSTALL_LOCK_INHERITED\nexit 0\n", encoding="utf-8")
+    stub.chmod(0o755)
+    markers = _wire_early_mutation_markers(comment_box)
+
+    res_comment = subprocess.run(
+        [BASH, str(PROVISION)],
+        env={**comment_box.env, "SIGINT101_TESTING": "1", "SIGINT101_TEST_INSTALL_WAIT_S": "2"},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert res_comment.returncode == 1, (res_comment.stdout, res_comment.stderr)
+    assert "handoff" in res_comment.stderr.lower(), res_comment.stderr
+    assert "update" in res_comment.stderr.lower(), res_comment.stderr
+    for name, marker in markers.items():
+        assert not marker.exists(), f"comment-only stub ran {name} before being refused"
+
+    # (C) Stub mentioning --handoff-version in a comment (or returning wrong version) is refused.
+    wrong_box = ProvisionBox(_subdir(tmp_path, "wrong-ver-stub"))
+    wrong_stub = wrong_box.home / "sigint-101" / "deploy" / "install.sh"
+    wrong_stub.write_text(
+        "#!/bin/bash\n"
+        "# SIGINT101_INSTALL_LOCK_INHERITED --handoff-version\n"
+        "echo sigint101-install-handoff-v0\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    wrong_stub.chmod(0o755)
+    wrong_markers = _wire_early_mutation_markers(wrong_box)
+
+    res_wrong = subprocess.run(
+        [BASH, str(PROVISION)],
+        env={**wrong_box.env, "SIGINT101_TESTING": "1", "SIGINT101_TEST_INSTALL_WAIT_S": "2"},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert res_wrong.returncode == 1, (res_wrong.stdout, res_wrong.stderr)
+    assert "handoff" in res_wrong.stderr.lower(), res_wrong.stderr
+    for name, marker in wrong_markers.items():
+        assert not marker.exists(), f"wrong-version stub ran {name} before being refused"
+
+
+def test_enrolled_exit_and_open_do_not_create_cache_dir(tmp_path, monkeypatch):
+    """C102 Nit 3: enrolled kit refused by Exit or Open without creating ~/.cache/sigint101."""
+    # (A) Refused desktop Open on an enrolled kit with no ~/.cache must not create ~/.cache.
+    open_box = Box(_subdir(tmp_path, "nit3-open"))
+    try:
+        open_box.flag.write_text("exit requested\n", encoding="utf-8")
+        _make_enrolled_root(open_box.home)
+        assert not (open_box.home / ".cache").exists()
+        res_open = open_box.run(LAUNCHER, "open")
+        assert res_open.returncode == 1, (res_open.stdout, res_open.stderr)
+        assert open_box.flag.exists()
+        assert not (open_box.home / ".cache" / "sigint101").exists(), (
+            "refused enrolled Open created ~/.cache/sigint101"
+        )
+        assert not (open_box.home / ".cache").exists(), "refused enrolled Open created ~/.cache"
+    finally:
+        open_box.close()
+
+    # (B) Refused legacy Exit on an enrolled kit with no ~/.cache must not create ~/.cache.
+    exit_home = _subdir(tmp_path, "nit3-exit-home")
+    exit_rt = _subdir(tmp_path, "nit3-exit-rt")
+    exit_data = _subdir(tmp_path, "nit3-exit-data")
+    _make_enrolled_root(exit_home)
+    assert not (exit_home / ".cache").exists()
+
+    signals_sent: list[tuple[int, int]] = []
+    app = create_app(
+        pack_dir=REPO / "tests" / "fixtures" / "lesson_packs",
+        data_dir=exit_data,
+        probe=lambda: RadioProbe(False, "lsusb", "no radio"),
+        kiosk_exit=lambda: kiosk.request_exit(
+            runtime_dir=exit_rt,
+            home=exit_home,
+            processes=lambda: [
+                (
+                    101,
+                    [
+                        "/usr/lib/chromium/chromium",
+                        f"--user-data-dir={exit_home / kiosk.KIOSK_PROFILE}",
+                    ],
+                )
+            ],
+            send_signal=lambda pid, sig: signals_sent.append((pid, sig)),
+        ),
+        kiosk_home=exit_home,
+        managed=False,
+    )
+    with TestClient(app) as client:
+        resp = client.post("/api/kiosk/exit")
+    assert resp.status_code == 409, resp.text
+    assert signals_sent == []
+    assert not (exit_rt / kiosk.EXIT_FLAG_NAME).exists()
+    assert not (exit_home / ".cache" / "sigint101").exists(), (
+        "refused enrolled Exit created ~/.cache/sigint101"
+    )
+    assert not (exit_home / ".cache").exists(), "refused enrolled Exit created ~/.cache"
+
+
+def test_symlinked_dot_cache_refusal_names_cache_symlink(tmp_path):
+    """C102 Nit 5: every admission gate names the ~/.cache symlink case when refusing."""
+    real_cache = _subdir(tmp_path, "real-cache")
+
+    # (A) deploy/provision.sh
+    prov_box = ProvisionBox(_subdir(tmp_path, "sym-cache-prov"))
+    (prov_box.home / ".cache").symlink_to(real_cache)
+    res_prov = subprocess.run(
+        [BASH, str(PROVISION)],
+        env={**prov_box.env, "SIGINT101_TESTING": "1", "SIGINT101_TEST_INSTALL_WAIT_S": "2"},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert res_prov.returncode == 1, (res_prov.stdout, res_prov.stderr)
+    prov_msg = res_prov.stderr.replace(str(tmp_path), "").lower()
+    assert ".cache" in prov_msg and "symlink" in prov_msg, res_prov.stderr
+
+    # (B) deploy/install.sh
+    inst_box = Box(_subdir(tmp_path, "sym-cache-inst"))
+    try:
+        (inst_box.home / ".cache").symlink_to(real_cache)
+        res_inst = subprocess.run(
+            [BASH, str(INSTALL)],
+            env=inst_box.env(SIGINT101_TESTING="1", SIGINT101_TEST_INSTALL_WAIT_S="2"),
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        assert res_inst.returncode == 1, (res_inst.stdout, res_inst.stderr)
+        inst_msg = res_inst.stderr.replace(str(tmp_path), "").lower()
+        assert ".cache" in inst_msg and "symlink" in inst_msg, res_inst.stderr
+
+        # (C) deploy/kiosk/start-kiosk.sh open
+        inst_box.flag.write_text("exit requested\n", encoding="utf-8")
+        res_open = subprocess.run(
+            [BASH, str(LAUNCHER), "open"],
+            env=inst_box.env(SIGINT101_TESTING="1", SIGINT101_TEST_INSTALL_WAIT_S="2"),
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        assert res_open.returncode == 1, (res_open.stdout, res_open.stderr)
+        open_msg = res_open.stderr.replace(str(tmp_path), "").lower()
+        assert ".cache" in open_msg and "symlink" in open_msg, res_open.stderr
+        assert inst_box.flag.exists()
+    finally:
+        inst_box.close()
+
+    # (D) legacy POST /api/kiosk/exit
+    exit_home = _subdir(tmp_path, "sym-cache-exit-home")
+    (exit_home / ".cache").symlink_to(real_cache)
+    app = create_app(
+        pack_dir=REPO / "tests" / "fixtures" / "lesson_packs",
+        data_dir=_subdir(tmp_path, "sym-cache-exit-data"),
+        probe=lambda: RadioProbe(False, "lsusb", "no radio"),
+        kiosk_exit=lambda: kiosk.request_exit(
+            runtime_dir=_subdir(tmp_path, "sym-cache-exit-rt"),
+            home=exit_home,
+            processes=lambda: [],
+            send_signal=lambda *_: None,
+        ),
+        kiosk_home=exit_home,
+        managed=False,
+    )
+    with TestClient(app) as client:
+        resp = client.post("/api/kiosk/exit")
+    assert resp.status_code == 503, resp.text
+    reason = resp.json()["reason"]
+    assert ".cache" in reason and "symlink" in reason.lower(), reason

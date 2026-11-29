@@ -72,7 +72,12 @@ class ProvisionBox:
         (course / "deploy").mkdir()
         _stub(
             course / "deploy" / "install.sh",
-            f'# SIGINT101_INSTALL_LOCK_INHERITED\necho "install.sh $*" >> "{self.log}"\nexit 0',
+            'if [ "${1:-}" = "--handoff-version" ]; then\n'
+            '  echo sigint101-install-handoff-v1\n'
+            '  exit 0\n'
+            'fi\n'
+            f'echo "install.sh $*" >> "{self.log}"\n'
+            'exit 0',
         )
 
         # System boundary stubs.

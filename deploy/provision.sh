@@ -84,7 +84,10 @@ warn()  { printf '  WARN   %s\n' "$*"; WARNINGS=$((WARNINGS + 1)); }
 die()   { printf 'provision: %s\n' "$*" >&2; exit 1; }
 
 # apply "what" command... — in --check say what would happen; otherwise do it and say so.
-# Closes fd 7 on spawned commands so no child inherits the shared admission lock.
+# Closes fd 7 on spawned commands so no child inherits the shared admission lock. Synchronous
+# foreground probes and build helpers outside apply() (git, make, meson, systemctl --user) inherit
+# fd 7 only for their own execution and never outlive provision.sh; sudo closes non-stdio fds, and
+# step_kiosk hands fd 7 only to deploy/install.sh (which closes it in its lasting watchdog).
 apply() {
   local what="$1"
   shift
@@ -166,13 +169,22 @@ finally:
 PY
 }
 
-# Verify the on-disk deploy/install.sh exists as a plain file supporting the fd 7 lock handoff
-# so provision.sh cannot deadlock waiting on its own held install.lock.
+# Verify the on-disk deploy/install.sh is an executable plain file that answers the read-only
+# --handoff-version probe with sigint101-install-handoff-v1, so provision.sh cannot deadlock
+# waiting on its own held install.lock. Static pre-check for --handoff-version avoids running
+# pre-handoff installers that ignore CLI flags; bounded execution with fd 7 closed rejects
+# comment-only stubs or mismatched versions.
 check_local_installer_handoff_support() {
   local phase="${1:-early}"
   local install="$COURSE_DIR/deploy/install.sh"
-  if [ -L "$install" ] || [ ! -f "$install" ] ||
-    ! grep -qF "SIGINT101_INSTALL_LOCK_INHERITED" "$install" 2>/dev/null; then
+  local handoff_ver=""
+  if [ ! -L "$install" ] && [ -f "$install" ] && [ -x "$install" ] &&
+    grep -qF -- "--handoff-version" "$install" 2>/dev/null; then
+    if ! handoff_ver="$(timeout -k 2 5 "$install" --handoff-version </dev/null 7>&- 2>/dev/null)"; then
+      handoff_ver=""
+    fi
+  fi
+  if [ "$handoff_ver" != "sigint101-install-handoff-v1" ]; then
     { exec 7>&-; } 2>/dev/null || true
     if [ "$phase" = "final" ]; then
       die "stopped: $install is missing or does not support the fd 7 lock handoff; update the checkout ($COURSE_DIR) first and re-run provision.sh"
@@ -204,7 +216,7 @@ acquire_legacy_admission_lock() {
     wait_s="$SIGINT101_TEST_INSTALL_WAIT_S"
   fi
   if [ -L "$cache_dir" ] || { [ -e "$cache_dir" ] && [ ! -d "$cache_dir" ]; }; then
-    die "stopped: $lock_file must be a plain file of yours in a 0700 directory ($cache_dir invalid); nothing was changed"
+    die "stopped: $cache_dir (~/.cache) cannot be a symlink or non-directory; replace it with a real directory; nothing was changed"
   fi
   mkdir -p "$cache_dir"
   mkdir -m 0700 "$lock_dir" 2>/dev/null || true

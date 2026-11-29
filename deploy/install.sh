@@ -2,6 +2,12 @@
 # ABOUTME: Box setup: the lesson server as a boot service, the course full-screen on the Pi desktop
 # ABOUTME: (watchdog, icon, menu entry), and a persistent journal. Idempotent; safe to re-run.
 set -euo pipefail
+# Read-only capability probe for provision.sh: report the fd 7 lock handoff version and exit
+# without touching ~/.cache, enrollment state, or any system path.
+if [ "${1:-}" = "--handoff-version" ] && [ "$#" -eq 1 ]; then
+  printf 'sigint101-install-handoff-v1\n'
+  exit 0
+fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # The console kiosk's ~/.profile hook, which this retires.
 MARK_BEGIN="# >>> sigint101 kiosk >>>"
@@ -39,7 +45,7 @@ lock_path_refused() {
 # directory, and the lock, wherever it points.
 if [ -L "$INSTALL_CACHE_DIR" ] || { [ -e "$INSTALL_CACHE_DIR" ] && [ ! -d "$INSTALL_CACHE_DIR" ]; }
 then
-  lock_path_refused "$INSTALL_CACHE_DIR is a symlink or not a directory"
+  lock_path_refused "$INSTALL_CACHE_DIR (~/.cache) cannot be a symlink or non-directory; replace it with a real directory"
 fi
 # Two installs may get here at once, so "already there" is no error; the checks below decide.
 mkdir -p "$INSTALL_CACHE_DIR"

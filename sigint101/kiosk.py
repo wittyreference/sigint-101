@@ -99,11 +99,26 @@ def legacy_exit_gate(*, home=None, wait_s: float | None = None):
     if not home_raw:
         raise KioskExitBlocked("HOME is unset", status=503)
     home_real = os.path.realpath(home_raw)
+    # Check canonical selector before touching ~/.cache so an enrolled kit never gets a new
+    # ~/.cache/sigint101 directory from a refused legacy Exit; recheck below after locking.
+    _check_canonical_selector_absent(home_real)
     euid = os.geteuid()
     home_fd = cache_fd = lock_dir_fd = lock_fd = None
     try:
         try:
             home_fd = os.open(home_real, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+            try:
+                cache_pre = os.stat(".cache", dir_fd=home_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                cache_pre = None
+            if cache_pre is not None:
+                if stat.S_ISLNK(cache_pre.st_mode):
+                    raise KioskExitBlocked(
+                        "~/.cache cannot be a symlink; replace it with a real user-owned directory",
+                        status=503,
+                    )
+                if not stat.S_ISDIR(cache_pre.st_mode) or cache_pre.st_uid != euid:
+                    raise KioskExitBlocked("~/.cache is not a user-owned directory", status=503)
             try:
                 os.mkdir(".cache", 0o700, dir_fd=home_fd)
             except FileExistsError:

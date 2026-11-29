@@ -4,8 +4,73 @@
 set -u
 # >>> legacy-admission-gate >>>
 # Shared admission lock (~/.cache/sigint101/install.lock on fd 7) used by legacy desktop Open.
-# Always opens or creates the validated lock file, queues exclusively (bounded), and refuses enrolled.
+# Stats the canonical updater selector first (so an enrolled kit never gets a new ~/.cache),
+# then opens or creates the validated lock, queues exclusively (bounded), and rechecks under lock.
+check_canonical_updater_selector() {
+  if [ ! -x /usr/bin/python3 ]; then
+    echo "sigint101-course: stopped: /usr/bin/python3 is missing to check enrollment state" >&2
+    return 1
+  fi
+  if ! /usr/bin/python3 -I -S -B - "$HOME" 7>&- 9>&- <<'PY'
+import os, stat, sys
+
+home_raw = sys.argv[1] if len(sys.argv) > 1 else ""
+if not home_raw:
+    print("HOME is unset", file=sys.stderr)
+    sys.exit(2)
+try:
+    home_real = os.path.realpath(home_raw)
+    cur_fd = os.open(home_real, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+except OSError as exc:
+    print(f"cannot open home directory: {exc}", file=sys.stderr)
+    sys.exit(2)
+euid = os.geteuid()
+try:
+    for part in (".local", "state", "sigint101-updater"):
+        try:
+            nxt = os.open(
+                part,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                dir_fd=cur_fd,
+            )
+        except FileNotFoundError:
+            sys.exit(0)
+        except OSError as exc:
+            print(f"cannot verify updater root ({part}): {exc}", file=sys.stderr)
+            sys.exit(2)
+        os.close(cur_fd)
+        cur_fd = nxt
+        st = os.fstat(cur_fd)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != euid:
+            print(f"untrusted updater path ({part})", file=sys.stderr)
+            sys.exit(2)
+        if part == "sigint101-updater" and (st.st_mode & 0o002):
+            print("untrusted updater root permissions", file=sys.stderr)
+            sys.exit(2)
+    try:
+        sel_st = os.stat("current.json", dir_fd=cur_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        sys.exit(0)
+    except OSError as exc:
+        print(f"cannot verify updater selector (current.json): {exc}", file=sys.stderr)
+        sys.exit(2)
+    if not stat.S_ISREG(sel_st.st_mode) or sel_st.st_uid != euid:
+        print("untrusted or nonregular updater selector (current.json)", file=sys.stderr)
+        sys.exit(2)
+    print("root is enrolled (current.json present)", file=sys.stderr)
+    sys.exit(1)
+finally:
+    os.close(cur_fd)
+PY
+  then
+    echo "sigint101-course: stopped: root is enrolled (or selector unreadable)" >&2
+    return 1
+  fi
+  return 0
+}
+
 acquire_legacy_open_gate() {
+  check_canonical_updater_selector || return 1
   local lock_dir="$HOME/.cache/sigint101"
   local lock_file="$lock_dir/install.lock"
   local cache_dir="${lock_dir%/*}"
@@ -15,7 +80,7 @@ acquire_legacy_open_gate() {
     wait_s="$SIGINT101_TEST_INSTALL_WAIT_S"
   fi
   if [ -L "$cache_dir" ] || { [ -e "$cache_dir" ] && [ ! -d "$cache_dir" ]; }; then
-    echo "sigint101-course: stopped: $cache_dir is a symlink or not a directory" >&2
+    echo "sigint101-course: stopped: $cache_dir (~/.cache) cannot be a symlink or non-directory; replace it with a real directory" >&2
     return 1
   fi
   mkdir -p "$cache_dir" 2>/dev/null || {
@@ -89,65 +154,8 @@ acquire_legacy_open_gate() {
       return 75
     fi
   fi
-  if [ ! -x /usr/bin/python3 ]; then
+  if ! check_canonical_updater_selector; then
     exec 7>&-
-    echo "sigint101-course: stopped: /usr/bin/python3 is missing to check enrollment state" >&2
-    return 1
-  fi
-  if ! /usr/bin/python3 -I -S -B - "$HOME" 7>&- 9>&- <<'PY'
-import os, stat, sys
-
-home_raw = sys.argv[1] if len(sys.argv) > 1 else ""
-if not home_raw:
-    print("HOME is unset", file=sys.stderr)
-    sys.exit(2)
-try:
-    home_real = os.path.realpath(home_raw)
-    cur_fd = os.open(home_real, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-except OSError as exc:
-    print(f"cannot open home directory: {exc}", file=sys.stderr)
-    sys.exit(2)
-euid = os.geteuid()
-try:
-    for part in (".local", "state", "sigint101-updater"):
-        try:
-            nxt = os.open(
-                part,
-                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
-                dir_fd=cur_fd,
-            )
-        except FileNotFoundError:
-            sys.exit(0)
-        except OSError as exc:
-            print(f"cannot verify updater root ({part}): {exc}", file=sys.stderr)
-            sys.exit(2)
-        os.close(cur_fd)
-        cur_fd = nxt
-        st = os.fstat(cur_fd)
-        if not stat.S_ISDIR(st.st_mode) or st.st_uid != euid:
-            print(f"untrusted updater path ({part})", file=sys.stderr)
-            sys.exit(2)
-        if part == "sigint101-updater" and (st.st_mode & 0o002):
-            print("untrusted updater root permissions", file=sys.stderr)
-            sys.exit(2)
-    try:
-        sel_st = os.stat("current.json", dir_fd=cur_fd, follow_symlinks=False)
-    except FileNotFoundError:
-        sys.exit(0)
-    except OSError as exc:
-        print(f"cannot verify updater selector (current.json): {exc}", file=sys.stderr)
-        sys.exit(2)
-    if not stat.S_ISREG(sel_st.st_mode) or sel_st.st_uid != euid:
-        print("untrusted or nonregular updater selector (current.json)", file=sys.stderr)
-        sys.exit(2)
-    print("root is enrolled (current.json present)", file=sys.stderr)
-    sys.exit(1)
-finally:
-    os.close(cur_fd)
-PY
-  then
-    exec 7>&-
-    echo "sigint101-course: stopped: root is enrolled (or selector unreadable)" >&2
     return 1
   fi
   return 0
