@@ -122,13 +122,18 @@ function measurePredict(expectedTheme) {
   if (predict?.dataset.stage !== 'predict') return {};
   const form = predict.querySelector('form[data-choice-commit]');
   const commit = form?.querySelector('.btn-commit');
+  const next = predict.querySelector('[data-nav="next"]');
   const choices = [...predict.querySelectorAll('.predict-chip')];
-  if (!commit || !choices.length) return {};
+  if (!commit || !next || !choices.length) return {};
+  const hiddenAfter = ['observe', 'explain'].every(st => {
+    const panel = document.querySelector(`.stage-panel[data-stage="${st}"]`);
+    return panel && panel.hidden;
+  });
   const sealed = commit.disabled && form.getAttribute('action') === '/api/predict?lesson_id=28' &&
-    !document.querySelector('.stage-panel:is([data-stage="observe"], [data-stage="explain"])');
+    hiddenAfter;
   choices[0].click();
   const controls = [document.querySelector('.btn-back'), predict.querySelector('[data-nav="prev"]'),
-                    commit];
+                    next, commit];
   return {
     ...viewport(), sealed, commit: bounds(commit),
     fits: visible(predict.querySelector('.safety-notice')) &&

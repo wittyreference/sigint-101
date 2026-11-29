@@ -1304,7 +1304,7 @@ def test_events_dir_synced_after_unfenced_create_or_rotation(tmp_path, monkeypat
     events_mod.log_event(retry_log, "prediction", {"lesson": 1}, sync=True)
     assert calls == [("file", "events.jsonl"), ("dir", "f5_retry")]
 
-    # 4) End-to-end managed app: refused completion (unfenced create) followed by /api/predict.
+    # 4) End-to-end managed app: blank prediction refusal (unfenced create) then /api/predict.
     gen_dir = tmp_path / "f5_gen"
     gen_dir.mkdir()
     migrate_store_copy(tmp_path / "p.db", gen_dir / "progress.db",
@@ -1316,7 +1316,7 @@ def test_events_dir_synced_after_unfenced_create_or_rotation(tmp_path, monkeypat
     app = create_app(data_dir=gen_dir, probe=_absent, managed=True)
     with TestClient(app) as client:
         calls.clear()
-        refused = client.post("/api/complete?lesson_id=1")
+        refused = client.post("/api/predict?lesson_id=1", data={"prediction": "   "})
         assert refused.status_code == 400
         assert calls == []
         assert (gen_dir / "events.jsonl").is_file()

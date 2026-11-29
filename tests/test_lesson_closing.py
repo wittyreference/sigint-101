@@ -259,13 +259,19 @@ def _open_unsealed_closing(client) -> str:
     return page.text
 
 
-def test_closing_lesson_seals_operate_before_predict_and_completes_by_self_report(tmp_path):
+def test_closing_lesson_opens_operate_before_predict_and_completes_by_self_report(tmp_path):
     with _closing_client(tmp_path) as client:
-        sealed = client.get("/lesson/40")
-        assert sealed.status_code == 200
-        assert 'data-field-lesson="ism"' not in sealed.text
-        assert 'stage-panel" data-stage="operate"' not in sealed.text
-        assert STOP_CMD not in sealed.text
+        first_load = client.get("/lesson/40")
+        assert first_load.status_code == 200
+        assert 'data-field-lesson="ism"' in first_load.text
+        assert 'stage-panel" data-stage="operate" hidden' in first_load.text
+        assert STOP_CMD in first_load.text
+        assert 'data-complete data-lesson="40"' in first_load.text
+
+        # Completing before predicting is allowed and records honestly.
+        done_early = client.post("/api/complete?lesson_id=40")
+        assert done_early.status_code == 200
+        assert done_early.json()["completed"] is True
 
         unsealed = _open_unsealed_closing(client)
         assert 'data-field-lesson="ism"' in unsealed

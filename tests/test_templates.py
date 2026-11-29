@@ -379,13 +379,17 @@ def test_predict_commit_is_a_single_tap_control():
 # --- commit-before-reveal (both pack shapes) ----------------------------------
 
 
-def test_consolidation_seal_hides_every_post_predict_stage_until_commit():
-    sealed = _console(prediction_committed=False)
-    assert "OPERATE_BODY_marker" not in sealed
-    assert "OBSERVE_BODY_marker" not in sealed
-    assert "EXPLAIN_BODY_marker" not in sealed
-    # predict itself is always available.
-    assert "What happens to the gap" in sealed
+def test_consolidation_renders_post_predict_stages_hidden_until_stepped():
+    first = _console(prediction_committed=False)
+    assert "OPERATE_BODY_marker" in first
+    assert "OBSERVE_BODY_marker" in first
+    assert "EXPLAIN_BODY_marker" in first
+    assert 'data-stage="operate" hidden' in first
+    assert 'data-stage="observe" hidden' in first
+    assert 'data-stage="explain" hidden' in first
+    # predict itself is active and offers Next step beside Lock it in.
+    assert "What happens to the gap" in first
+    assert 'data-nav="next"' in _section(first, "predict")
 
 
 def test_consolidation_reveal_appears_once_committed():
@@ -397,16 +401,17 @@ def test_consolidation_reveal_appears_once_committed():
     assert "EXPLAIN_BODY_marker" in revealed
 
 
-def test_intro_shows_frame_demo_try_before_the_gate_but_seals_the_rest():
+def test_intro_renders_all_stages_before_commit_with_post_predict_hidden():
     lesson = _intro_lesson()
-    sealed = _console(lesson=lesson, current_stage="demo", prediction_committed=False)
-    # frame/demo/try precede predict, so they are open from the start.
-    assert "FRAME_BODY_marker" in sealed
-    assert "DEMO_BODY_marker" in sealed
-    assert "TRY_BODY_marker" in sealed
-    # observe/explain still sit behind the predict gate.
-    assert "OBSERVE_INTRO_marker" not in sealed
-    assert "EXPLAIN_INTRO_marker" not in sealed
+    first = _console(lesson=lesson, current_stage="demo", prediction_committed=False)
+    # frame/demo/try precede predict, and observe/explain render hidden until stepped.
+    assert "FRAME_BODY_marker" in first
+    assert "DEMO_BODY_marker" in first
+    assert "TRY_BODY_marker" in first
+    assert "OBSERVE_INTRO_marker" in first
+    assert "EXPLAIN_INTRO_marker" in first
+    assert 'data-stage="observe" hidden' in first
+    assert 'data-stage="explain" hidden' in first
 
 
 def test_intro_reveal_appears_once_committed():
@@ -418,10 +423,10 @@ def test_intro_reveal_appears_once_committed():
     assert "EXPLAIN_INTRO_marker" in revealed
 
 
-def test_a_sealed_stage_requested_without_a_commit_stays_sealed():
-    # Even if a caller points current_stage past the gate, the body must not leak.
-    leaked = _console(current_stage="observe", prediction_committed=False)
-    assert "OBSERVE_BODY_marker" not in leaked
+def test_a_post_predict_stage_requested_without_a_commit_opens_directly():
+    opened = _console(current_stage="observe", prediction_committed=False)
+    assert "OBSERVE_BODY_marker" in opened
+    assert 'data-stage="observe">' in opened
 
 
 # --- the explain verdict (a scored predict gate) ------------------------------
@@ -493,10 +498,13 @@ def test_the_predict_reveal_never_scores_the_guess(choice):
         assert score_word not in block
 
 
-def test_the_verdict_stays_sealed_until_a_commit():
+def test_the_verdict_is_omitted_without_a_commit_and_explain_nudges():
     html = _console(lesson=_scored_lesson(), prediction_committed=False)
     assert "VERDICT_marker" not in html
     assert 'class="verdict' not in html
+    assert "Your call:" not in html
+    explain = _section(html, "explain")
+    assert "No prediction logged" in explain
 
 
 def test_an_unscored_lesson_renders_no_verdict_header():
@@ -573,18 +581,22 @@ def test_observe_shows_the_learners_sealed_call_without_revealing_the_answer(har
 
 
 def test_predict_gate_uses_lock_verb_consistently():
-    sealed = _console(lesson=_scored_lesson(hardware=["rtl-sdr"]), prediction_committed=False,
-                      current_stage="predict")
-    assert '<span class="rail__gate">Locked until you predict</span>' in sealed
-    predict = _section(sealed, "predict")
+    uncommitted = _console(lesson=_scored_lesson(hardware=["rtl-sdr"]), prediction_committed=False,
+                           current_stage="predict")
+    assert '<span class="rail__gate">Predict first &mdash; it sticks</span>' in uncommitted
+    predict = _section(uncommitted, "predict")
     assert ">Lock it in</button>" in predict
     assert "Commit prediction" not in predict
-    assert 'data-ready-text="Choice set. Lock it in to unlock."' in predict
+    assert 'data-ready-text="Choice set. Ready to lock in."' in predict
+    assert 'data-nav="next"' in predict
 
     opened = _console(lesson=_scored_lesson(hardware=["rtl-sdr"]), prediction_committed=True,
                       current_stage="predict", committed_choice="a")
     predict_open = _section(opened, "predict")
-    assert "Locked in" in predict_open
+    assert "First call stays on record" in predict_open
+    assert ">Update call</button>" in predict_open
+    assert 'data-nav="next"' in predict_open
+    assert "Locked in" not in predict_open
     assert "Prediction committed" not in predict_open
 
 
@@ -621,12 +633,16 @@ def test_every_eyebrow_is_the_step_and_stage_only(lesson_fn):
         assert eyebrow == f"Step {n} of {len(lesson.stage_order)} &middot; {stage.upper()}"
 
 
-def test_the_concept_never_shows_before_the_commit():
-    # On most lessons the concept states the predict answer (curriculum verify §6a), so nothing
-    # before the gate may carry it — not the frame, not an eyebrow.
+def test_the_concept_never_shows_in_frame_or_eyebrows_and_lives_once_in_explain():
+    # On most lessons the concept states the predict answer, so frame and every eyebrow stay free
+    # of it, and it appears once inside the explain takeaway.
     lesson = _intro_lesson()
     html = _console(lesson=lesson, current_stage="frame", prediction_committed=False)
-    assert lesson.concept not in html
+    assert lesson.concept not in _section(html, "frame")
+    for stage in lesson.stage_order:
+        assert lesson.concept not in _eyebrow_for(html, stage)
+    assert html.count(lesson.concept) == 1
+    assert lesson.concept in _section(html, "explain")
 
 
 def test_the_explain_stage_carries_the_concept_once_inside_its_scrolling_body():
@@ -648,13 +664,16 @@ def test_every_stage_but_the_first_offers_a_previous_step():
         assert ('data-nav="prev"' in _section(html, stage)) == (stage != "frame"), stage
 
 
-def test_a_committed_predict_screen_steps_on_instead_of_committing_again():
-    # Going back to predict after the commit shows the locked-in choice; Next carries on from it.
+def test_a_committed_predict_screen_keeps_chips_interactive_beside_next_step():
+    # Going back to predict after the commit keeps chips interactive for updating beside Next step.
     html = _console(lesson=_intro_lesson(), current_stage="predict", prediction_committed=True,
                     committed_choice="a")
     predict = _section(html, "predict")
     assert 'data-nav="next"' in predict
-    assert "btn-commit" not in predict
+    assert "btn-commit" in predict
+    assert ">Update call</button>" in predict
+    assert "disabled" not in re.search(r'<fieldset class="predict-chips">.*?</fieldset>',
+                                       predict, re.S).group(0)
 
 
 def test_only_a_radio_lessons_hands_on_stages_are_instrument_panels():

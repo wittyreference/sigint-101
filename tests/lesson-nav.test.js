@@ -19,27 +19,34 @@ test("a step off either end lands nowhere", () => {
 });
 
 test("the open stage reads active", () => {
-  assert.equal(nav.pipState(2, 2, 4, false), "active");
+  assert.equal(nav.pipState(2, 2, 4), "active");
 });
 
 test("every stage reached before, behind or ahead of the open one, reads done", () => {
-  assert.equal(nav.pipState(0, 2, 4, false), "done");   // went back past it
-  assert.equal(nav.pipState(4, 2, 4, false), "done");   // reached, then stepped back from
+  assert.equal(nav.pipState(0, 2, 4), "done");   // went back past it
+  assert.equal(nav.pipState(4, 2, 4), "done");   // reached, then stepped back from
 });
 
 test("a stage not reached yet waits", () => {
-  assert.equal(nav.pipState(5, 2, 4, false), "ahead");
+  assert.equal(nav.pipState(5, 2, 4), "ahead");
 });
 
-test("a sealed stage stays locked whatever the walk says", () => {
-  // Before the commit the sealed stages are not rendered at all; nothing about the walk opens them.
-  assert.equal(nav.pipState(4, 3, 5, true), "locked");
-  assert.equal(nav.pipState(4, 4, 5, true), "locked");
+test("revealStorageKey and read/writeRevealMark persist the lesson reveal mark", () => {
+  assert.equal(nav.revealStorageKey("4"), "sigint101.revealed.4");
+  const backing = new Map();
+  const storage = {
+    getItem: k => (backing.has(k) ? backing.get(k) : null),
+    setItem: (k, v) => { backing.set(k, String(v)); },
+  };
+  assert.equal(nav.readRevealMark(storage, "4"), false);
+  assert.equal(nav.writeRevealMark(storage, "4"), true);
+  assert.equal(backing.get("sigint101.revealed.4"), "1");
+  assert.equal(nav.readRevealMark(storage, "4"), true);
 });
 
-test("Next and Prev update the progress line and leave sealed steps locked", () => {
+test("Next and Prev walk all stages and await stage save before unhiding post-predict", async () => {
   const stages = ["frame", "demo", "predict", "observe"];
-  const states = ["active", "ahead", "ahead", "locked"];
+  const states = ["active", "ahead", "ahead", "ahead"];
   const pips = stages.map((name, i) => {
     const classes = new Set(["rail-pip--" + states[i]]);
     const attributes = new Map([["data-stage", name]]);
@@ -54,43 +61,202 @@ test("Next and Prev update the progress line and leave sealed steps locked", () 
       },
     };
   });
-  const panels = stages.slice(0, -1).map((name, i) => ({
-    hidden: i !== 0,
-    getAttribute: key => key === "data-stage" ? name : null,
-  }));
+  const timeline = [];
+  const backing = new Map();
+  const storage = {
+    getItem: k => (backing.has(k) ? backing.get(k) : null),
+    setItem: (k, v) => {
+      timeline.push("storage:" + k + "=" + v);
+      backing.set(k, String(v));
+    },
+  };
+  const panels = stages.map((name, i) => {
+    let _hidden = i !== 0;
+    return {
+      get hidden() { return _hidden; },
+      set hidden(v) {
+        if (name === "observe" && _hidden && !v) timeline.push("unhide:observe");
+        _hidden = v;
+      },
+      getAttribute: key => key === "data-stage" ? name : null,
+    };
+  });
+  const revealInput = { value: "" };
   const move = {};
   const navButton = direction => ({ addEventListener: (_, handler) => { move[direction] = handler; } });
   const saved = [];
+  let resolveObserve;
   runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
+    localStorage: storage,
+    window: { addEventListener: () => {} },
     document: {
-      querySelector: () => ({ getAttribute: key => key === "data-lesson-id" ? "1" : "0" }),
+      querySelector: s => s === ".stage"
+        ? { getAttribute: key => ({ "data-lesson-id": "1", "data-reached": "0", "data-reveal-exposed": "0" }[key] ?? null) }
+        : null,
       querySelectorAll: selector => ({
         ".stage-panel": panels,
         ".rail-pip": pips,
         "[data-nav='next']": [navButton("next")],
         "[data-nav='prev']": [navButton("prev")],
+        "input[data-reveal-mark]": [revealInput],
       }[selector] || []),
     },
     fetch: (url, options) => {
-      if (!url.startsWith("/api/opened")) saved.push(options.body);   // the open has its own test
-      return Promise.resolve();
+      if (url.startsWith("/api/opened")) return Promise.resolve({ ok: true, status: 200 });
+      saved.push(options.body);
+      if (options.body === "stage=observe") {
+        return new Promise(resolve => { resolveObserve = () => resolve({ ok: true, status: 200 }); });
+      }
+      return Promise.resolve({ ok: true, status: 200 });
     },
   });
   function check(current, expected) {
     assert.equal(panels.findIndex(panel => !panel.hidden), current);
     pips.forEach((pip, i) => {
-      const visible = ["active", "done", "ahead", "locked"]
+      const visible = ["active", "done", "ahead"]
         .filter(state => pip.classList.contains("rail-pip--" + state));
       assert.deepEqual(visible, [expected[i]], stages[i]);
       assert.equal(pip.getAttribute("aria-current"), i === current ? "step" : undefined);
     });
   }
-  move.next();
-  check(1, ["done", "active", "ahead", "locked"]);
+  let prevented = 0;
+  move.next({ preventDefault() { prevented++; } });
+  assert.equal(prevented, 1, "Next click prevents native submit when JS is active");
+  check(1, ["done", "active", "ahead", "ahead"]);
   move.prev();
-  check(0, ["active", "done", "ahead", "locked"]);
-  assert.deepEqual(saved, ["stage=demo", "stage=frame"]);
+  check(0, ["active", "done", "ahead", "ahead"]);
+  move.next();
+  move.next();
+  check(2, ["done", "done", "active", "ahead"]);
+
+  // Stepping across predict -> observe waits for POST /api/stage before unhiding observe.
+  move.next();
+  assert.equal(panels[3].hidden, true, "observe stays hidden until stage save settles");
+  resolveObserve();
+  await new Promise(setImmediate);
+  check(3, ["done", "done", "done", "active"]);
+  assert.equal(backing.get("sigint101.revealed.1"), "1");
+  assert.equal(revealInput.value, "1");
+  assert.deepEqual(timeline, ["storage:sigint101.revealed.1=1", "unhide:observe"],
+                   "localStorage reveal mark must be written synchronously before observe unhides");
+  assert.deepEqual(saved, ["stage=demo", "stage=frame", "stage=demo", "stage=predict", "stage=observe"]);
 });
+
+for (const [label, failStage] of [
+  ["HTTP 503", () => Promise.resolve({ ok: false, status: 503 })],
+  ["network error", () => Promise.reject(new Error("offline"))],
+]) {
+  test("stage save failure (" + label + ") writes reveal mark before paint and survives Back + reload", async () => {
+    const backing = new Map();
+    const storage = {
+      getItem: k => (backing.has(k) ? backing.get(k) : null),
+      setItem: (k, v) => { backing.set(k, String(v)); },
+    };
+
+    function bootPage(initialStageIndex, fetchImpl) {
+      const stages = ["predict", "observe", "explain"];
+      const timeline = [];
+      const panels = stages.map((name, i) => {
+        let _hidden = i !== initialStageIndex;
+        return {
+          get hidden() { return _hidden; },
+          set hidden(v) {
+            if (name === "observe" && _hidden && !v) {
+              timeline.push("unhide:observe:mark=" + storage.getItem("sigint101.revealed.7"));
+            }
+            _hidden = v;
+          },
+          getAttribute: key => key === "data-stage" ? name : null,
+        };
+      });
+      const pips = stages.map(name => {
+        const classes = new Set(["rail-pip--ahead"]);
+        const attrs = new Map([["data-stage", name]]);
+        return {
+          getAttribute: key => attrs.get(key),
+          setAttribute: (key, value) => attrs.set(key, value),
+          removeAttribute: key => attrs.delete(key),
+          classList: {
+            contains: key => classes.has(key),
+            toggle: (key, on) => on ? classes.add(key) : classes.delete(key),
+          },
+        };
+      });
+      const notice = { textContent: "", hidden: true };
+      const status = { textContent: "Choose one, comrade", getAttribute: () => null };
+      const submit = {
+        disabled: true,
+        classList: { contains: name => name === "btn-commit" },
+        parentElement: { querySelector: s => s === "[data-choice-status]" ? status : null },
+      };
+      const revealInput = { value: "" };
+      const radio = { checked: true };
+      const formHandlers = {};
+      const form = {
+        elements: [submit],
+        querySelector: s => {
+          if (s === 'input[type="radio"]:checked:not(:disabled)') return radio.checked ? radio : null;
+          if (s === "input[data-reveal-mark]") return revealInput;
+          return null;
+        },
+        addEventListener: (event, handler) => { formHandlers[event] = handler; },
+      };
+      const nav = {};
+      const winHandlers = {};
+      runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
+        localStorage: storage,
+        window: { addEventListener: (ev, fn) => { winHandlers[ev] = fn; } },
+        document: {
+          querySelector: s => s === ".stage"
+            ? { getAttribute: key => ({ "data-lesson-id": "7", "data-reached": "0", "data-reveal-exposed": "0" }[key] ?? null) }
+            : null,
+          querySelectorAll: selector => ({
+            "form[data-choice-commit]": [form],
+            ".stage-panel": panels,
+            ".rail-pip": pips,
+            "[data-nav='next']": [{ addEventListener: (_, h) => { nav.next = h; } }],
+            "[data-nav='prev']": [{ addEventListener: (_, h) => { nav.prev = h; } }],
+            "[data-exposure-notice]": [notice],
+            "[data-choice-status]": [status],
+            "input[data-reveal-mark]": [revealInput],
+          }[selector] || []),
+        },
+        fetch: fetchImpl,
+      });
+      return { panels, notice, status, revealInput, formHandlers, winHandlers, nav, timeline };
+    }
+
+    // 1. Stage save fails when stepping from predict -> observe.
+    const first = bootPage(0, url => url.startsWith("/api/opened")
+      ? Promise.resolve({ ok: true })
+      : failStage());
+    first.nav.next();
+    await new Promise(setImmediate);
+    assert.equal(first.panels[1].hidden, false, "learner is never blocked on failed stage save");
+    assert.deepEqual(first.timeline, ["unhide:observe:mark=1"],
+                     "localStorage mark must be written synchronously before observe paints");
+    assert.equal(first.notice.hidden, false);
+    assert.match(first.notice.textContent, /unscored/i);
+    assert.equal(first.revealInput.value, "1");
+
+    // 2. Same-document Prev back to predict keeps mark set.
+    first.nav.prev();
+    assert.equal(first.panels[0].hidden, false);
+    assert.equal(first.revealInput.value, "1");
+
+    // 3. Simulated Browser Back + bfcache re-entry (pageshow) keeps mark set even if input cleared.
+    first.revealInput.value = "";
+    first.winHandlers.pageshow();
+    assert.equal(first.revealInput.value, "1");
+
+    // 4. Full page reload after server recovers (fresh DOM with data-reveal-exposed=0).
+    const reloaded = bootPage(0, () => Promise.resolve({ ok: true, status: 200 }));
+    assert.equal(reloaded.revealInput.value, "1", "reload restores reveal mark from localStorage");
+    reloaded.revealInput.value = "";
+    reloaded.formHandlers.submit({ submitter: null, preventDefault() {} });
+    assert.equal(reloaded.revealInput.value, "1", "submit re-syncs reveal mark before posting");
+  });
+}
 
 for (const [failure, failSave] of [
   ["an HTTP refusal", () => Promise.resolve({ ok: false, status: 400 })],
@@ -214,7 +380,7 @@ test("Commit follows radio selection and a submit without a choice is blocked ex
     window: { addEventListener: () => {} },
   });
   assert.equal(submit.disabled, false, "a restored selection should be ready at startup");
-  assert.equal(status.textContent, "Choice set. Lock it in to unlock.");
+  assert.equal(status.textContent, "Choice set. Ready to lock in.");
 
   readyAttr = "Choice set. Ready to commit.";
   handlers.change();

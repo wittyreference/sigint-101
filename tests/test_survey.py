@@ -596,16 +596,21 @@ def test_m39_pack_is_a_valid_unit_5_consolidation_lesson_with_survey_panel():
     assert teaching_position(39) == 19
 
 
-def test_m39_renders_sealed_predict_then_survey_panel_without_payload_field(tmp_path):
+def test_m39_renders_predict_then_survey_panel_without_payload_field(tmp_path):
     with _client(tmp_path, pack_dir=PACK_M39.parent) as client:
         unit_html = client.get("/unit/5").text
         assert 'href="/lesson/39"' in unit_html
         assert re.search(r'tile__code">\s*L19\s*<', unit_html)
 
-        sealed = client.get("/lesson/39").text
-        assert "CENSUS HIDDEN" in sealed
-        assert "waterfall-wrap--frozen" not in sealed
-        assert "746 F.3d 920" not in sealed  # explain stays sealed before prediction
+        first = client.get("/lesson/39").text
+        assert "CENSUS HIDDEN" in first
+        assert "waterfall-wrap--frozen" not in first
+        # Post-predict stages render hidden on first load so the learner can step on without block.
+        assert 'data-stage="operate" hidden' in first
+        assert 'data-stage="explain" hidden' in first
+        assert "data-survey-panel" in first
+        assert "data-survey-payload" not in first
+        assert "746 F.3d 920" in first
 
         commit = client.post(
             "/api/predict?lesson_id=39",

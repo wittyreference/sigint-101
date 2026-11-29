@@ -9,7 +9,6 @@ from sigint101.lessons import (
     DEFAULT_TYPE,
     REQUIRED_STAGES,
     LessonError,
-    RevealLockedError,
     load_lessons,
     parse_lesson,
 )
@@ -104,7 +103,7 @@ def test_an_unknown_type_is_refused():
 # --- commit-before-reveal gate ------------------------------------------------
 
 
-def test_consolidation_reveal_is_sealed_until_a_prediction_is_committed():
+def test_consolidation_reveal_is_available_before_and_after_prediction():
     lesson = parse_lesson(
         _consolidation(
             hints=["listen wide first", "watch the noise floor", "it is near 100 MHz"],
@@ -112,30 +111,33 @@ def test_consolidation_reveal_is_sealed_until_a_prediction_is_committed():
             artifact="waterfall.png",
         )
     )
-    # Nothing past predict is available before the learner commits a guess.
-    with pytest.raises(RevealLockedError):
-        lesson.reveal(prediction_committed=False)
-    # Once committed, the sealed material unlocks: later stages, hints, quiz, artifact.
+    # Post-predict material is never blocked; `predicted` records whether a call was made.
+    unpredicted = lesson.reveal(prediction_committed=False)
+    assert unpredicted["predicted"] is False
+    assert unpredicted["stages"] == {"operate": "o", "observe": "b", "explain": "e"}
+    assert "predict" not in unpredicted["stages"]
+    assert unpredicted["hints"] == [
+        "listen wide first", "watch the noise floor", "it is near 100 MHz",
+    ]
+    assert unpredicted["quiz"] == [{"q": "what band?", "a": "FM broadcast"}]
+    assert unpredicted["artifact"] == "waterfall.png"
+
     revealed = lesson.reveal(prediction_committed=True)
+    assert revealed["predicted"] is True
     assert revealed["stages"] == {"operate": "o", "observe": "b", "explain": "e"}
-    assert "predict" not in revealed["stages"]
-    assert revealed["hints"] == ["listen wide first", "watch the noise floor", "it is near 100 MHz"]
-    assert revealed["quiz"] == [{"q": "what band?", "a": "FM broadcast"}]
-    assert revealed["artifact"] == "waterfall.png"
 
 
-def test_intro_reveal_is_sealed_until_a_prediction_is_committed():
+def test_intro_reveal_is_available_before_and_after_prediction():
     lesson = parse_lesson(
         _intro(hints=["start at the top of the dial"], quiz=[{"q": "?", "a": "!"}])
     )
-    with pytest.raises(RevealLockedError):
-        lesson.reveal(prediction_committed=False)
-    revealed = lesson.reveal(prediction_committed=True)
-    # Intro puts predict after frame/demo/try, so only observe and explain are sealed.
-    assert revealed["stages"] == {"observe": "b", "explain": "e"}
-    assert "frame" not in revealed["stages"]
-    assert "try" not in revealed["stages"]
-    assert revealed["hints"] == ["start at the top of the dial"]
+    unpredicted = lesson.reveal(prediction_committed=False)
+    assert unpredicted["predicted"] is False
+    assert unpredicted["stages"] == {"observe": "b", "explain": "e"}
+    assert "frame" not in unpredicted["stages"]
+    assert "try" not in unpredicted["stages"]
+    assert unpredicted["hints"] == ["start at the top of the dial"]
+    assert lesson.reveal(prediction_committed=True)["predicted"] is True
 
 
 def test_sealed_stages_are_everything_past_predict_for_each_type():
@@ -601,11 +603,14 @@ def test_an_unknown_predict_kind_is_refused():
         parse_lesson(_consolidation(predict_kind="trivia"))
 
 
-def test_the_answer_rides_the_sealed_reveal():
+def test_the_answer_rides_the_reveal_with_predicted_flag():
     lesson = parse_lesson(_intro(choices=_CHIPS, answer=["same"], verdict="Same width."))
-    with pytest.raises(RevealLockedError):
-        lesson.reveal(prediction_committed=False)
+    unpredicted = lesson.reveal(prediction_committed=False)
+    assert unpredicted["predicted"] is False
+    assert unpredicted["answer"] == ["same"]
+    assert unpredicted["verdict"] == "Same width."
     revealed = lesson.reveal(prediction_committed=True)
+    assert revealed["predicted"] is True
     assert revealed["answer"] == ["same"]
     assert revealed["verdict"] == "Same width."
 

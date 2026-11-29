@@ -861,24 +861,28 @@ def test_home_links_to_the_exam_trainer(tmp_path):
 # --- commit-before-reveal (the whole point, enforced server-side) -------------
 
 
-def test_a_lesson_seals_every_post_predict_stage_before_a_commit(tmp_path):
+def test_a_lesson_renders_every_stage_before_a_prediction_with_nudge(tmp_path):
     with _client(tmp_path) as client:
         resp = client.get("/lesson/1")
     assert resp.status_code == 200
-    # The predict gate is shown...
     assert "What happens to the gap" in resp.text
-    # ...but nothing past it is in the HTML at all — not merely hidden, absent.
-    assert "OPERATE_SENTINEL" not in resp.text
-    assert "OBSERVE_SENTINEL" not in resp.text
-    assert "EXPLAIN_SENTINEL" not in resp.text
+    assert "OPERATE_SENTINEL" in resp.text
+    assert "OBSERVE_SENTINEL" in resp.text
+    assert "EXPLAIN_SENTINEL" in resp.text
+    assert 'data-stage="operate" hidden' in resp.text
+    assert 'data-stage="observe" hidden' in resp.text
+    assert 'data-stage="explain" hidden' in resp.text
+    assert 'formaction="/api/stage?lesson_id=1&amp;redirect=1"' in resp.text
+    assert "Predict first &mdash; it sticks" in resp.text
 
 
-def test_recording_a_prediction_unseals_the_rest_of_the_lesson(tmp_path):
+def test_recording_a_prediction_records_call_and_opens_first_post_predict_stage(tmp_path):
     with _client(tmp_path) as client:
         posted = client.post("/api/predict?lesson_id=1", data={"prediction": "a"},
                              follow_redirects=False)
         assert posted.status_code == 303
         resp = client.get("/lesson/1")
+    assert _shown_stage(resp.text) == "operate"
     assert "OPERATE_SENTINEL" in resp.text
     assert "OBSERVE_SENTINEL" in resp.text
     assert "EXPLAIN_SENTINEL" in resp.text
@@ -911,26 +915,29 @@ def test_a_committed_prediction_is_scored_against_the_pack_answer(tmp_path):
         assert progress.get_correct(2) is None
 
 
-def test_a_second_commit_is_refused_and_the_first_prediction_stands(tmp_path):
+def test_a_second_prediction_is_accepted_after_reveal_without_overwriting_the_fresh_call(tmp_path):
     with _client(tmp_path) as client:
         first = client.post("/api/predict?lesson_id=1", data={"prediction": "a"},
                             follow_redirects=False)
         assert first.status_code == 303
         second = client.post("/api/predict?lesson_id=1", data={"prediction": "c"},
                              follow_redirects=False)
-        assert second.status_code == 409
-        assert second.json()["recorded"] is False
-        assert "already" in second.json()["reason"]
+        assert second.status_code == 303
         progress = client.app.state.progress
         assert progress.get_prediction(1) == "a"
         assert progress.get_correct(1) is False
+        assert progress.get_latest_prediction(1)["choice"] == "c"
+        assert progress.get_latest_prediction(1)["revised"] is True
+        html = client.get("/lesson/1").text
+    assert "Your call (revised): <b>The gap shrinks past a point</b>" in html
 
 
 def test_the_explain_header_shows_the_scored_call_after_a_commit(tmp_path):
     with _client(tmp_path) as client:
-        sealed = client.get("/lesson/1").text
-        assert "Your call:" not in sealed
-        assert "VERDICT_SENTINEL" not in sealed
+        before = client.get("/lesson/1").text
+        assert "Your call:" not in before
+        assert "VERDICT_SENTINEL" not in before
+        assert "No prediction logged" in before
         client.post("/api/predict?lesson_id=1", data={"prediction": "a"}, follow_redirects=False)
         html = client.get("/lesson/1").text
     assert "Your call: <b>The gap grows</b>" in html
@@ -994,21 +1001,30 @@ def test_a_client_that_does_not_ask_for_html_still_gets_json(tmp_path):
 # --- complete -----------------------------------------------------------------
 
 
-def test_complete_is_refused_without_a_prediction(tmp_path):
+def test_complete_succeeds_without_a_prediction_and_records_predicted_false(tmp_path):
+    from sigint101.events import read_events
+
     with _client(tmp_path) as client:
         resp = client.post("/api/complete?lesson_id=1")
-    assert resp.status_code == 400
-    assert resp.json()["completed"] is False
-    assert "predict" in resp.json()["reason"]
+    assert resp.status_code == 200
+    assert resp.json() == {"completed": True, "lesson": 1}
+    events = read_events(tmp_path / "events.jsonl")
+    assert not any(e["kind"] == "completion_refused" for e in events)
+    completed = [e for e in events if e["kind"] == "completed"]
+    assert completed[-1]["payload"] == {"lesson": 1, "predicted": False}
 
 
 def test_complete_succeeds_after_a_prediction(tmp_path):
+    from sigint101.events import read_events
+
     with _client(tmp_path) as client:
         client.post("/api/predict?lesson_id=1", data={"prediction": "b"},
                     follow_redirects=False)
         resp = client.post("/api/complete?lesson_id=1")
     assert resp.status_code == 200
     assert resp.json()["completed"] is True
+    completed = [e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "completed"]
+    assert completed[-1]["payload"] == {"lesson": 1, "predicted": True}
 
 
 def test_complete_on_an_unknown_lesson_is_404(tmp_path):
@@ -1270,6 +1286,54 @@ def test_completing_a_check_lesson_enrols_it_for_recall(tmp_path):
         assert row["box"] == 1 and row["seen"] == 0
 
 
+def test_completing_a_check_lesson_without_predict_or_check_enrols_and_scores_recall(tmp_path):
+    now = [1_000_000.0]
+    app = create_app(data_dir=tmp_path, probe=_absent, clock=lambda: now[0])
+    with TestClient(app) as client:
+        source, _ = _check_lesson(app)
+        other = next(lid for lid in sorted(app.state.lessons) if lid != source)
+        assert client.post(f"/api/complete?lesson_id={source}").status_code == 200
+        row = app.state.progress.get_retrieval([source])[source]
+        assert row["box"] == 1 and row["seen"] == 0
+        assert app.state.progress.get_prediction(source) is None
+        assert app.state.progress.get_check(source) is None
+
+        # Advance past the box-1 interval: opening another unopened lesson serves the due card.
+        now[0] += 86_400.0 * 2
+        recall_html = client.get(f"/lesson/{other}").text
+        answer_key = app.state.lessons[source].check["answer"]
+        assert f"/api/recall?lesson_id={other}&amp;source={source}&amp;card=1" in recall_html
+        answered = client.post(
+            f"/api/recall?lesson_id={other}&source={source}&card=1",
+            data={"choice": answer_key},
+            follow_redirects=False,
+        )
+        assert answered.status_code == 303
+        updated = app.state.progress.get_retrieval([source])[source]
+        assert updated["box"] == 2 and updated["seen"] == 1 and updated["correct"] == 1
+        # Recall stays isolated from the lesson's own responses table.
+        assert app.state.progress.get_check(source) is None
+
+
+def test_late_prediction_alone_prevents_pre_lesson_recall_interception(tmp_path):
+    now = [1_000_000.0]
+    app = create_app(data_dir=tmp_path, probe=_absent, clock=lambda: now[0])
+    with TestClient(app) as client:
+        source, _ = _check_lesson(app)
+        other = next(lid for lid in sorted(app.state.lessons) if lid != source)
+        assert client.post(f"/api/complete?lesson_id={source}").status_code == 200
+        now[0] += 86_400.0 * 2
+        other_choice = app.state.lessons[other].choices[0]["key"]
+        app.state.progress.record_prediction(
+            other, other_choice, correct=True, exposure_unverified=True
+        )
+        assert app.state.progress.get_stage(other) is None
+        assert app.state.progress.get_prediction(other) is None
+        html = client.get(f"/lesson/{other}").text
+        assert f'data-lesson-id="{other}"' in html
+        assert "/api/recall?" not in html
+
+
 def test_a_completion_without_a_check_enrols_nothing(tmp_path):
     app = create_app(data_dir=tmp_path, probe=_absent)
     with TestClient(app) as client:
@@ -1328,7 +1392,9 @@ def test_reopening_a_lesson_resumes_the_stage_the_learner_left(tmp_path):
         assert _shown_stage(client.get("/lesson/1").text) == "frame"
         resp = _stage(client, 1, "try")
         assert resp.status_code == 200
-        assert resp.json() == {"recorded": True, "stage": "try", "furthest": 2}
+        assert resp.json() == {
+            "recorded": True, "stage": "try", "furthest": 2, "reveal_exposed": False,
+        }
         assert _shown_stage(client.get("/lesson/1").text) == "try"
 
 
@@ -1351,15 +1417,195 @@ def test_after_a_commit_the_learner_may_go_back_and_resume_there(tmp_path):
     assert "STAGE_explain" in html          # the reveal stays unsealed after going back
 
 
-def test_a_sealed_stage_cannot_be_recorded_before_the_commit(tmp_path):
-    """Commit-before-reveal: no stage past predict can be reached, or resumed, without a guess."""
+def test_a_post_predict_stage_can_be_recorded_and_resumed_before_predicting(tmp_path):
     with _client_with_packs(tmp_path, (1, {"intro": True})) as client:
         resp = _stage(client, 1, "observe")
-        assert resp.status_code == 400
-        assert resp.json()["recorded"] is False
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "recorded": True, "stage": "observe", "furthest": 4, "reveal_exposed": True,
+        }
         html = client.get("/lesson/1").text
-    assert _shown_stage(html) == "frame"
-    assert "STAGE_observe" not in html
+    assert _shown_stage(html) == "observe"
+    assert 'data-reveal-exposed="1"' in html
+    assert "STAGE_observe" in html
+
+
+def test_native_no_js_next_succeeds_and_marks_exposure_durably(tmp_path):
+    with _client_with_packs(tmp_path, (1, {"intro": True})) as client:
+        resp = client.post(
+            "/api/stage?lesson_id=1&redirect=1",
+            data={"stage": "observe"},
+            follow_redirects=False,
+        )
+        assert resp.status_code == 303
+        assert resp.headers["location"] == "/lesson/1"
+        html = client.get("/lesson/1").text
+        assert _shown_stage(html) == "observe"
+        assert 'data-reveal-exposed="1"' in html
+
+        # Predicting afterward classifies as after_reveal (never fresh).
+        pred = client.post(
+            "/api/predict?lesson_id=1", data={"prediction": "a"}, follow_redirects=False
+        )
+        assert pred.status_code == 303
+        prog = client.app.state.progress
+        assert prog.get_prediction(1) is None
+        assert prog.get_latest_prediction(1)["after_reveal"] is True
+
+
+def test_native_no_js_next_failed_save_renders_readable_unscored_page(tmp_path, monkeypatch):
+    import sqlite3
+
+    with _client_with_packs(tmp_path, (1, {"intro": True})) as client:
+        def boom(*_args, **_kwargs):
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(client.app.state.progress, "record_stage", boom)
+        resp = client.post(
+            "/api/stage?lesson_id=1&redirect=1",
+            data={"stage": "observe"},
+            follow_redirects=False,
+        )
+        assert resp.status_code == 200
+        assert resp.headers["content-type"].startswith("text/html")
+        assert _shown_stage(resp.text) == "observe"
+        assert "Saved progress unavailable" in resp.text
+        assert 'data-exposure-unverified="1"' in resp.text
+        assert 'name="exposure_unverified"' in resp.text
+        assert 'value="1"' in resp.text
+
+
+def test_stage_save_failure_then_reveal_mark_submit_never_scores_fresh(tmp_path, monkeypatch):
+    import sqlite3
+
+    from sigint101.events import read_events
+
+    with _client(tmp_path) as client:
+        orig_record_stage = client.app.state.progress.record_stage
+
+        def boom(*_args, **_kwargs):
+            raise sqlite3.OperationalError("disk full")
+
+        monkeypatch.setattr(client.app.state.progress, "record_stage", boom)
+        failed = client.post("/api/stage?lesson_id=1", data={"stage": "operate"})
+        assert failed.status_code == 503
+        assert failed.json()["recorded"] is False
+
+        # Storage recovers; learner navigates back/reloads and submits carrying browser reveal mark.
+        monkeypatch.setattr(client.app.state.progress, "record_stage", orig_record_stage)
+        first_late = client.post(
+            "/api/predict?lesson_id=1",
+            data={"prediction": "c", "exposure_unverified": "1"},
+            follow_redirects=False,
+        )
+        assert first_late.status_code == 303
+        prog = client.app.state.progress
+        assert prog.get_prediction(1) is None
+        assert prog.get_correct(1) is None
+        assert prog.get_latest_prediction(1)["choice"] == "c"
+        assert prog.get_latest_prediction(1)["after_reveal"] is True
+        assert prog.get_latest_prediction(1)["revised"] is False
+        html = client.get("/lesson/1").text
+        assert "Your call (after reveal): <b>The gap shrinks past a point</b>" in html
+
+        # Repeating that first late call logs revised=True and still never writes fresh.
+        repeat_late = client.post(
+            "/api/predict?lesson_id=1",
+            data={"prediction": "c", "exposure_unverified": "1"},
+            follow_redirects=False,
+        )
+        assert repeat_late.status_code == 303
+        assert prog.get_prediction(1) is None
+        pred_events = [
+            e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "prediction"
+        ]
+        assert pred_events[-2]["payload"]["after_reveal"] is True
+        assert pred_events[-2]["payload"]["revised"] is False
+        assert pred_events[-1]["payload"]["after_reveal"] is True
+        assert pred_events[-1]["payload"]["revised"] is True
+
+
+def test_restart_after_first_reveal_paints_preserves_late_classification(tmp_path):
+    with _client(tmp_path) as first_boot:
+        step = first_boot.post("/api/stage?lesson_id=1", data={"stage": "operate"})
+        assert step.status_code == 200
+        assert step.json()["reveal_exposed"] is True
+
+    # Simulate power cut / server restart reopening progress.db from disk.
+    with _client(tmp_path) as rebooted:
+        assert rebooted.app.state.progress.get_stage(1)["furthest"] == 1
+        # Even without any client reveal mark, durable furthest > predict classifies as late.
+        pred = rebooted.post(
+            "/api/predict?lesson_id=1", data={"prediction": "c"}, follow_redirects=False
+        )
+        assert pred.status_code == 303
+        assert rebooted.app.state.progress.get_prediction(1) is None
+        assert rebooted.app.state.progress.get_correct(1) is None
+        assert rebooted.app.state.progress.get_latest_prediction(1)["choice"] == "c"
+        assert rebooted.app.state.progress.get_latest_prediction(1)["after_reveal"] is True
+
+
+def test_failed_log_event_preserves_fresh_prediction_and_recovers(tmp_path, monkeypatch):
+    from sigint101.events import read_events
+    from sigint101.migrations import migrate_store_copy
+
+    gen_dir = tmp_path / "gen"
+    gen_dir.mkdir()
+    migrate_store_copy(tmp_path / "p.db", gen_dir / "progress.db",
+                       store="progress", allow_missing_source=True,
+                       scratch_dir=tmp_path / "sp")
+    migrate_store_copy(tmp_path / "e.db", gen_dir / "exam.db",
+                       store="exam", allow_missing_source=True,
+                       scratch_dir=tmp_path / "se")
+
+    app = create_app(pack_dir=FIXTURE_PACKS, data_dir=gen_dir, probe=_absent, managed=True)
+    with TestClient(app) as client:
+        orig_log = __import__("sigint101.app", fromlist=["log_event"]).log_event
+
+        def boom(*_args, **_kwargs):
+            raise OSError("No space left on device")
+
+        monkeypatch.setattr("sigint101.app.log_event", boom)
+        failed = client.post(
+            "/api/predict?lesson_id=1", data={"prediction": "a"}, follow_redirects=False
+        )
+        assert failed.status_code == 500
+        # Fresh prediction is saved, stages.furthest has NOT advanced, and GET stays on predict.
+        assert client.app.state.progress.get_prediction(1) == "a"
+        assert client.app.state.progress.get_stage(1) is None
+        assert _shown_stage(client.get("/lesson/1").text) == "predict"
+
+        # Retry with the same choice recovers idempotently without writing a late row.
+        monkeypatch.setattr("sigint101.app.log_event", orig_log)
+        retry = client.post(
+            "/api/predict?lesson_id=1", data={"prediction": "a"}, follow_redirects=False
+        )
+        assert retry.status_code == 303
+        assert client.app.state.progress.get_prediction(1) == "a"
+        assert client.app.state.progress.get_latest_prediction(1)["revised"] is False
+        assert _shown_stage(client.get("/lesson/1").text) == "operate"
+        pred_events = [
+            e for e in read_events(gen_dir / "events.jsonl") if e["kind"] == "prediction"
+        ]
+        assert pred_events[-1]["payload"]["after_reveal"] is False
+        assert pred_events[-1]["payload"]["revised"] is False
+
+
+def test_unreadable_progress_renders_unscored_mode_and_predict_fails_closed(tmp_path):
+    with _client(tmp_path) as client:
+        client.app.state.progress._conn.execute("DROP TABLE stages")
+        client.app.state.progress._conn.commit()
+        page = client.get("/lesson/1")
+        assert page.status_code == 200
+        assert "Saved progress unavailable" in page.text
+        assert 'data-exposure-unverified="1"' in page.text
+        assert 'name="exposure_unverified"' in page.text
+
+        pred = client.post(
+            "/api/predict?lesson_id=1", data={"prediction": "a"}, follow_redirects=False
+        )
+        assert pred.status_code == 503
+        assert client.app.state.progress.get_prediction(1) is None
 
 
 def test_a_stage_the_lesson_does_not_have_is_refused(tmp_path):
@@ -1386,7 +1632,7 @@ def test_the_rail_reports_each_stage_state_without_jump_targets(tmp_path):
         html = client.get("/lesson/1").text
     assert 'data-nav="goto"' not in html
     expected = {"frame": "done", "demo": "active", "try": "done",
-                "predict": "ahead", "observe": "locked", "explain": "locked"}
+                "predict": "ahead", "observe": "ahead", "explain": "ahead"}
     for stage, state in expected.items():
         pip = _pip(html, stage)
         assert pip.startswith("<li ") and "disabled" not in pip

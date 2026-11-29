@@ -375,23 +375,15 @@ class Lesson:
         order = self.stage_order
         return order[order.index(COMMIT_STAGE) + 1:]
 
-    def reveal(self, *, prediction_committed: bool) -> dict:
-        """Hand back everything sealed behind the predict gate — only once committed.
+    def reveal(self, *, prediction_committed: bool = False) -> dict:
+        """Hand back the post-predict material for this lesson, noting whether a call was made.
 
-        Commit-before-reveal is the rule the whole console is built to keep: the
-        explanation, the stages after predict, the tiered hints, the quiz and the captured
-        artifact (the waterfall a learner produces) stay out of reach until a prediction is
-        written down. This refuses rather than returning an empty view, mirroring how the
-        console declines to complete a lesson whose prediction was never made, so a
-        mis-ordered caller breaks loudly instead of spoiling the answer. The raw `stages`
-        map still holds the full curriculum; this method is the gate the console routes the
-        reveal through, for both the four-stage and six-stage pack shapes.
+        The console nudges the learner to predict first and never blocks stepping ahead;
+        `predicted` records whether a prediction was committed so callers can render the
+        appropriate call summary or nudge.
         """
-        if not prediction_committed:
-            raise RevealLockedError(
-                f"lesson {self.id}: the reveal stays sealed until a prediction is committed"
-            )
         return {
+            "predicted": bool(prediction_committed),
             "stages": {stage: self.stages[stage] for stage in self.sealed_stages
                        if stage != CHECK_STAGE},
             "hints": list(self.hints),

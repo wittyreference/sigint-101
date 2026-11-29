@@ -188,7 +188,6 @@ def test_frozen_panels_and_rail_never_dim_text_below_wcag_aa(theme):
                                            ".waterfall-wrap--frozen .waterfall__empty",
                                            ".waterfall__sealed")),
         (".rail-pip", "--surface-2", (".rail-pip", "button.rail-pip:disabled")),
-        (".rail-pip--locked", "--surface-2", (".rail-pip", ".rail-pip--locked")),
         (".rail__gate", "--surface", (".rail__gate",)),
         (".readout__label", "--surface", (".readout__label",)),
     ]
