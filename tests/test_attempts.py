@@ -3097,3 +3097,121 @@ def test_f6_r5_unconfirmed_emergency_reap_fails_closed_until_restart(tmp_path, m
         assert len(restarted_children) == 1
         assert rtl2.running
         assert rtl2.release_failure() is None
+
+
+def test_f1b_and_f3b_and_f4_shared_attempt_extensions(tmp_path):
+    """F1b: dynamic extra_from_launch vs early static validation + expected_prior_id supersession;
+    F3b: RollbackQuarantineError preserves both errors; F4: atomic tries & tries_from_attempt."""
+    from sigint101.progress import AttemptSuperseded, RollbackQuarantineError
+    from sigint101.receiver_lifecycle import OwnedRun
+
+    db = tmp_path / "progress.db"
+    prog = Progress(db)
+    try:
+        # 1. expected_prior_id detects supersession cleanly without advancing places.
+        extra1 = {
+            "replay_run_id": "run-1",
+            "recording": "u4-ism-bench",
+            "digest": "aa" * 32,
+            "recording_identity": '{"data":[1],"meta":[2],"root":[3]}',
+            "tries": 0,
+        }
+        assert prog.stage_attempt(
+            challenges.BENCH_KIND, 4, 100.0, 900, extra=extra1, expected_prior_id=None,
+        )
+        aid1 = prog.attempt(challenges.BENCH_KIND, 4)["attempt"]["attempt_id"]
+        seq_before = prog.get_place("__attempt_seq__")
+        with pytest.raises(AttemptSuperseded):
+            prog.stage_attempt(
+                challenges.BENCH_KIND, 4, 101.0, 900,
+                extra={**extra1, "replay_run_id": "run-stale"},
+                expected_prior_id=None,
+            )
+        assert prog.attempt(challenges.BENCH_KIND, 4)["attempt"]["attempt_id"] == aid1
+        assert prog.get_place("__attempt_seq__") == seq_before
+
+        # 2. Atomic increment_attempt_tries & tries_from_attempt pass insert.
+        assert prog.increment_attempt_tries(
+            challenges.BENCH_KIND, 4, 100.0, attempt_id=aid1,
+            replay_binding={"recording": "u4-ism-bench", "digest": "aa" * 32},
+        ) == 1
+        inserted, tries = prog.record_attempt_pass(
+            challenges.BENCH_KIND, 4, 100.0, None,
+            {
+                "passed_at": 105.0,
+                "window_s": 900,
+                "recording": "u4-ism-bench",
+                "digest": "aa" * 32,
+                "answer_field": "id",
+                "choice": "id-12345",
+            },
+            attempt_id=aid1,
+            tries_from_attempt=True,
+        )
+        assert inserted is True and tries == 2
+        # Wrong tap after pass MUST return None and never bump tries.
+        assert prog.increment_attempt_tries(
+            challenges.BENCH_KIND, 4, 100.0, attempt_id=aid1,
+            replay_binding={"recording": "u4-ism-bench", "digest": "aa" * 32},
+        ) is None
+        assert prog.attempt(challenges.BENCH_KIND, 4)["attempt"]["tries"] == 2
+
+        # 3. RollbackQuarantineError preserves both original and rollback errors.
+        real_conn = prog._conn
+
+        class BadRollback:
+            def __getattr__(self, name):
+                return getattr(real_conn, name)
+
+            def __enter__(self):
+                return real_conn.__enter__()
+
+            def __exit__(self, *exc_info):
+                return real_conn.__exit__(*exc_info)
+
+            def rollback(self):
+                raise sqlite3.OperationalError("rb boom")
+
+        prog._conn = BadRollback()
+        with pytest.raises(RollbackQuarantineError) as exc_info:
+            prog.stage_attempt(
+                challenges.BENCH_KIND, 4, 110.0, 900,
+                extra={**extra1, "replay_run_id": "run-2"},
+                on_staged=lambda _aid: (_ for _ in ()).throw(OSError("ev boom")),
+            )
+        assert "ev boom" in str(exc_info.value)
+        assert "rb boom" in str(exc_info.value)
+        assert isinstance(exc_info.value.original_error, OSError)
+        assert isinstance(exc_info.value.rollback_error, sqlite3.OperationalError)
+        assert prog.quarantined_reason is not None
+        assert prog.closed is True
+    finally:
+        prog.close()
+
+    # 4. _start_attempt: early static validation runs before launch; extra_from_launch runs
+    # inside cleanup boundary so bad derived columns stop the OwnedRun.
+    app = app_mod.create_app(data_dir=tmp_path / "app")
+    with TestClient(app):
+        called = []
+        with pytest.raises(ValueError, match="attempt columns mismatch"):
+            app.state.start_attempt(
+                challenges.BENCH_KIND, 4, 900,
+                extra={"wrong": 1},
+                launch=lambda: called.append("launched"),
+            )
+        assert called == []
+
+        stopped = []
+
+        def fake_launch():
+            return OwnedRun(name="replay", run_id="r1", stop=lambda: stopped.append("stopped"),
+                            result={"bad": "shape"})
+
+        with pytest.raises(ValueError, match="attempt columns mismatch"):
+            app.state.start_attempt(
+                challenges.BENCH_KIND, 4, 900,
+                launch=fake_launch,
+                extra_from_launch=lambda h: h.result,
+            )
+        assert stopped == ["stopped"]
+        assert app.state.progress.attempt(challenges.BENCH_KIND, 4)["attempt"] is None

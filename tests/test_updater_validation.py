@@ -1632,3 +1632,65 @@ def test_capture_trial_is_read_only_and_snapshot_keeps_completed_pairs(tmp_path)
     assert clip.stat().st_mode & 0o777 == 0o700
     assert all(p.stat().st_mode & 0o777 == 0o600 for p in clip.iterdir())
     assert (clip / f"{item['id']}.sigmf-data").read_bytes() == b"iq"
+
+
+def test_validate_saved_state_checks_bench_tables_shape_only(tmp_path):
+    """validate_saved_state accepts empty and populated bench_attempts/bench_challenge_passes."""
+    from sigint101.exam import load_pool
+    from sigint101.lessons import load_lessons
+    from sigint101.validation import validate_saved_state
+
+    gen = _make_managed_generation(tmp_path, "gen_bench")
+    lessons = load_lessons(PACK_DIR)
+    pool = load_pool(POOL_PATH)
+    exam_store = ExamStore(gen / "exam.db", managed=True, read_only=True)
+    prog = Progress(gen / "progress.db", managed=True, read_only=True)
+    try:
+        assert validate_saved_state(
+            lessons=lessons, exam_pool=pool, progress=prog, exam_store=exam_store,
+        ) == []
+    finally:
+        prog.close()
+        exam_store.close()
+
+    # Seed bench_attempts and bench_challenge_passes rows; validation must still pass.
+    rw = Progress(gen / "progress.db", managed=True)
+    try:
+        from sigint101.challenges import BENCH_KIND
+        assert rw.stage_attempt(
+            BENCH_KIND, 4, 500.0, 900,
+            extra={
+                "replay_run_id": "run-x",
+                "recording": "u4-ism-bench",
+                "digest": "cc" * 32,
+                "recording_identity": '{"data":[1],"meta":[2],"root":[3]}',
+                "tries": 0,
+            },
+        )
+        aid = rw.attempt(BENCH_KIND, 4)["attempt"]["attempt_id"]
+        inserted, tries = rw.record_attempt_pass(
+            BENCH_KIND, 4, 500.0, None,
+            {
+                "passed_at": 510.0,
+                "window_s": 900,
+                "recording": "u4-ism-bench",
+                "digest": "cc" * 32,
+                "answer_field": "id",
+                "choice": "id-12345",
+            },
+            attempt_id=aid,
+            tries_from_attempt=True,
+        )
+        assert inserted and tries == 1
+    finally:
+        rw.close()
+
+    exam_store = ExamStore(gen / "exam.db", managed=True, read_only=True)
+    prog = Progress(gen / "progress.db", managed=True, read_only=True)
+    try:
+        assert validate_saved_state(
+            lessons=lessons, exam_pool=pool, progress=prog, exam_store=exam_store,
+        ) == []
+    finally:
+        prog.close()
+        exam_store.close()

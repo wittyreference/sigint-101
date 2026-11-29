@@ -152,6 +152,34 @@ _PROGRESS_TABLE_DDL: tuple[tuple[str, str], ...] = (
         "item_revision TEXT NOT NULL, "
         "PRIMARY KEY (solo_id, attempt_id, band_slot))",
     ),
+    (
+        "bench_attempts",
+        "CREATE TABLE bench_attempts ("
+        "unit_id INTEGER PRIMARY KEY, "
+        "attempt_id TEXT NOT NULL, "
+        "started_at REAL NOT NULL, "
+        "window_s INTEGER NOT NULL, "
+        "replay_run_id TEXT NOT NULL, "
+        "recording TEXT NOT NULL, "
+        "digest TEXT NOT NULL, "
+        "recording_identity TEXT NOT NULL, "
+        "tries INTEGER NOT NULL DEFAULT 0)",
+    ),
+    (
+        "bench_challenge_passes",
+        "CREATE TABLE bench_challenge_passes ("
+        "unit_id INTEGER NOT NULL, "
+        "attempt_id TEXT NOT NULL, "
+        "started_at REAL NOT NULL, "
+        "passed_at REAL NOT NULL, "
+        "window_s INTEGER NOT NULL, "
+        "recording TEXT NOT NULL, "
+        "digest TEXT NOT NULL, "
+        "tries INTEGER NOT NULL, "
+        "answer_field TEXT NOT NULL, "
+        "choice TEXT NOT NULL, "
+        "PRIMARY KEY (unit_id, attempt_id))",
+    ),
 )
 
 _EXAM_TABLE_DDL: tuple[tuple[str, str], ...] = (
