@@ -144,13 +144,16 @@ def test_proc_cmdlines_skips_entries_that_are_not_processes(tmp_path):
 
 
 def _client(tmp_path, processes, signals):
+    gate_home = tmp_path / "home"
+    gate_home.mkdir(exist_ok=True)
+
     def kiosk_exit():
         return kiosk.request_exit(runtime_dir=tmp_path, home=HOME,
                                   processes=lambda: processes, send_signal=signals)
 
     app = create_app(pack_dir=FIXTURE_PACKS, data_dir=tmp_path,
                      probe=lambda: RadioProbe(False, "lsusb", "no RTL2832U on USB bus"),
-                     kiosk_exit=kiosk_exit)
+                     kiosk_exit=kiosk_exit, kiosk_home=gate_home)
     return TestClient(app)
 
 
@@ -212,3 +215,40 @@ def test_other_screens_keep_back(tmp_path):
             html = client.get(path).text
             assert re.search(r'<a class="btn-back" href="', html), path
             assert "/api/kiosk/exit" not in html, path
+
+
+def test_exit_route_fixture_never_resolves_home_outside_tmp_path(tmp_path, monkeypatch):
+    """Guard: Exit route tests must resolve admission inside their disposable fixture home."""
+    outside_home = tmp_path / "host-home"
+    enrolled_dir = outside_home / ".local" / "state" / "sigint101-updater"
+    enrolled_dir.mkdir(parents=True, mode=0o700)
+    (enrolled_dir / "current.json").write_text('{"mode":"legacy"}\n', encoding="utf-8")
+    monkeypatch.setenv("HOME", str(outside_home))
+
+    fixture_dir = tmp_path / "case"
+    fixture_dir.mkdir()
+    seen_homes: list[Path] = []
+    real_gate = kiosk.legacy_exit_gate
+
+    def _recording_gate(*, home=None, wait_s=None):
+        resolved = Path(home if home is not None else Path.home()).resolve()
+        seen_homes.append(resolved)
+        return real_gate(home=home, wait_s=wait_s)
+
+    import sigint101.app as app_mod
+
+    monkeypatch.setattr(app_mod, "legacy_exit_gate", _recording_gate)
+    signals = _Signals()
+    with _client(fixture_dir, _kiosk_tree(), signals) as client:
+        resp = client.post("/api/kiosk/exit")
+
+    assert seen_homes, "legacy_exit_gate was not called"
+    for resolved in seen_homes:
+        assert resolved.is_relative_to(fixture_dir.resolve()), (
+            f"Exit admission resolved home outside fixture: {resolved} "
+            f"(expected under {fixture_dir})"
+        )
+    assert not (outside_home / ".cache").exists(), "Exit admission touched outside HOME"
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["exited"] is True
+    assert signals.sent == [(101, signal.SIGTERM)]

@@ -152,6 +152,21 @@ PY
   fi
   return 0
 }
+
+# Hold the admission gate briefly after launching Chromium until pgrep sees it (or the bound
+# passes), so a queued Open cannot double-launch and a queued Exit finds the browser to signal.
+wait_for_kiosk_start() {
+  local wait_s=5
+  if [ "${SIGINT101_TESTING:-}" = 1 ] && [[ "${SIGINT101_TEST_LAUNCH_WAIT_S:-}" =~ ^[1-9][0-9]*$ ]]; then
+    wait_s="$SIGINT101_TEST_LAUNCH_WAIT_S"
+  fi
+  local i max_polls=$((wait_s * 10))
+  for ((i = 0; i < max_polls; i++)); do
+    kiosk_alive 7>&- && return 0
+    sleep 0.1 7>&-
+  done
+  kiosk_alive 7>&- || true
+}
 # <<< legacy-admission-gate <<<
 COURSE_URL="http://127.0.0.1:8008"
 # A DEDICATED profile dir avoids the shared-profile "in use" lock, and is how the kiosk browser is
@@ -289,6 +304,9 @@ launch() {
     --app="$COURSE_URL" --window-position=0,0 --window-size="${size%x*},${size#*x}" \
     --noerrdialogs --disable-infobars --no-first-run --disable-session-crashed-bubble \
     --disable-features=TranslateUI --disk-cache-size=1 --password-store=basic 7>&- 9>&- &
+  # >>> legacy-admission-gate >>>
+  kiosk_launched=1
+  # <<< legacy-admission-gate <<<
 }
 
 # The desktop icon and the menu entry: the learner asked for the course back, so the exit is over.
@@ -299,11 +317,15 @@ open_course() {
   if [ "$gate_rc" -ne 0 ]; then
     return "$gate_rc"
   fi
+  local kiosk_launched=0
   # <<< legacy-admission-gate <<<
   rm -f "$FLAG"
   wait_for_server
   kiosk_alive || launch
   # >>> legacy-admission-gate >>>
+  if [ "$kiosk_launched" = 1 ]; then
+    wait_for_kiosk_start
+  fi
   exec 7>&-
   # <<< legacy-admission-gate <<<
 }

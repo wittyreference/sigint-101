@@ -738,7 +738,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                survey_factory=None, pool_path=None,
                recordings_dir=RECORDINGS_DIR, replay_factory=None,
                ppm_measure=None, list_devices=list_rtlsdr_devices,
-               kiosk_exit=request_exit, battery_gauge=None,
+               kiosk_exit=request_exit, kiosk_home=None, battery_gauge=None,
                power_notice_path=DEFAULT_NOTICE_PATH, power_clock=time.monotonic,
                clock=time.time, managed: bool = False,
                solos=None, solo_audits=None) -> FastAPI:
@@ -971,7 +971,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         (the dev server has no kiosk at all), never a raw JSON sheet.
         """
         wants_page = "text/html" in request.headers.get("accept", "")
-        gate = nullcontext() if managed else legacy_exit_gate()
+        gate = nullcontext() if managed else legacy_exit_gate(home=kiosk_home)
         try:
             with gate:
                 result = kiosk_exit()

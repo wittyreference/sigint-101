@@ -786,16 +786,31 @@ def test_desktop_open_serializes_concurrent_opens_and_queues_until_enrollment(tm
             "pgrep",
             f'if [ -e "{browser_alive}" ]; then exit 0; fi\nexit 1',
         )
+        real_sleep = shutil.which("sleep")
+        assert real_sleep is not None
+        chromium_started = tmp_path / "chromium-started"
+        chromium_visible = tmp_path / "chromium-visible"
+        _stub(
+            box.bin,
+            "sleep",
+            f'exec "{real_sleep}" "$@"',
+        )
         _stub(
             box.bin,
             "chromium",
-            f'touch "{browser_alive}"\n'
             f'echo launch >> "{launch_count}"\n'
             f'echo "chromium $*" >> "{box.log}"\n'
+            f'touch "{chromium_started}"\n'
+            f'while [ ! -e "{chromium_visible}" ]; do "{real_sleep}" 0.05; done\n'
+            f'touch "{browser_alive}"\n'
             'exit 0',
         )
 
-        env = box.env(SIGINT101_TESTING="1", SIGINT101_TEST_INSTALL_WAIT_S="10")
+        env = box.env(
+            SIGINT101_TESTING="1",
+            SIGINT101_TEST_INSTALL_WAIT_S="10",
+            SIGINT101_TEST_LAUNCH_WAIT_S="5",
+        )
         p1 = subprocess.Popen(
             [BASH, str(LAUNCHER), "open"],
             env=env,
@@ -835,7 +850,21 @@ def test_desktop_open_serializes_concurrent_opens_and_queues_until_enrollment(tm
             assert p2.poll() is None, "second Open raced past first Open instead of queueing"
             assert not launch_count.exists(), "browser launched while first Open was still parked"
 
+            # Let first Open finish systemctl and spawn Chromium, while Chromium is NOT yet visible.
             open1_go.write_text("go\n", encoding="utf-8")
+            assert _wait_until(chromium_started.exists, timeout=5.0), (
+                "first Open did not spawn Chromium"
+            )
+            # First Open must hold the gate until Chromium becomes visible in pgrep, so second Open
+            # cannot acquire the lock early and launch a second browser.
+            time.sleep(0.25)
+            assert p1.poll() is None, "first Open released gate before Chromium became visible"
+            assert p2.poll() is None, "second Open ran before Chromium became visible"
+            assert launch_count.read_text(encoding="utf-8").splitlines() == ["launch"], (
+                "second Open launched a duplicate Chromium while first browser was still starting"
+            )
+
+            chromium_visible.write_text("visible\n", encoding="utf-8")
             o1, e1 = p1.communicate(timeout=15)
             os.set_blocking(err_fd, True)
             o2, e2_rest = p2.communicate(timeout=15)
@@ -847,6 +876,7 @@ def test_desktop_open_serializes_concurrent_opens_and_queues_until_enrollment(tm
             )
         finally:
             open1_go.touch(exist_ok=True)
+            chromium_visible.touch(exist_ok=True)
             for p in (p1, p2):
                 if p is not None and p.poll() is None:
                     p.kill()
@@ -1035,3 +1065,488 @@ def test_selector_classifier_handles_fifo_symlink_component_and_root_override(
     assert (sysroot / "usr/local/lib/systemd/system/sigint101-power.service").is_file(), (
         "misleading SIGINT101_UPDATER_ROOT suppressed step_power install on unenrolled box"
     )
+
+
+def test_legacy_exit_route_refuses_fifo_install_lock_within_bound(tmp_path, monkeypatch):
+    """Blocker 1 (round 3): a FIFO in place of install.lock must not block Exit before its bound."""
+    home = _subdir(tmp_path, "fifo-lock-home")
+    runtime = _subdir(tmp_path, "fifo-lock-rt")
+    data_dir = _subdir(tmp_path, "fifo-lock-data")
+    lock_dir = home / ".cache" / "sigint101"
+    lock_dir.mkdir(parents=True, mode=0o700)
+    lock_dir.chmod(0o700)
+    fifo_lock = lock_dir / "install.lock"
+    os.mkfifo(fifo_lock, 0o600)
+
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("SIGINT101_TESTING", "1")
+    monkeypatch.setenv("SIGINT101_TEST_INSTALL_WAIT_S", "1")
+
+    signals_sent: list[tuple[int, int]] = []
+    events_path = data_dir / "events.jsonl"
+    events_path.write_text('{"kind":"seed","payload":{},"ts":1}\n', encoding="utf-8")
+    seed_bytes = events_path.read_bytes()
+    flag_path = runtime / kiosk.EXIT_FLAG_NAME
+
+    app = create_app(
+        pack_dir=REPO / "tests" / "fixtures" / "lesson_packs",
+        data_dir=data_dir,
+        probe=lambda: RadioProbe(False, "lsusb", "no radio"),
+        kiosk_exit=lambda: kiosk.request_exit(
+            runtime_dir=runtime,
+            home=home,
+            processes=lambda: [
+                (
+                    101,
+                    [
+                        "/usr/lib/chromium/chromium",
+                        f"--user-data-dir={home / kiosk.KIOSK_PROFILE}",
+                    ],
+                )
+            ],
+            send_signal=lambda pid, sig: signals_sent.append((pid, sig)),
+        ),
+        managed=False,
+    )
+
+    browser_headers = {"accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+    responses: list = []
+
+    def _call_exit() -> None:
+        with TestClient(app) as client:
+            responses.append(client.post("/api/kiosk/exit", headers=browser_headers))
+
+    worker = threading.Thread(target=_call_exit, daemon=True)
+    started = time.monotonic()
+    worker.start()
+    worker.join(timeout=2.5)
+    elapsed = time.monotonic() - started
+    still_blocked = worker.is_alive()
+    if still_blocked:
+        # Unblock a stuck O_WRONLY FIFO open (as on 4af4a0e) so the test cleans up without hanging.
+        try:
+            rfd = os.open(os.fspath(fifo_lock), os.O_RDONLY | os.O_NONBLOCK)
+            os.close(rfd)
+        except OSError:
+            pass
+        worker.join(timeout=2.0)
+
+    assert not still_blocked, f"legacy Exit blocked on FIFO install.lock for {elapsed:.2f}s"
+    assert elapsed < 2.0, f"legacy Exit exceeded bound on FIFO install.lock: {elapsed:.2f}s"
+    assert len(responses) == 1
+    resp = responses[0]
+    assert resp.status_code == 503, resp.text
+    assert resp.headers["content-type"].startswith("text/html")
+    assert 'class="app"' in resp.text and "Exit unavailable" in resp.text
+    assert not flag_path.exists(), "legacy Exit wrote flag despite FIFO install.lock"
+    assert signals_sent == [], "legacy Exit signalled browser despite FIFO install.lock"
+    assert events_path.read_bytes() == seed_bytes, "legacy Exit wrote event despite FIFO lock"
+
+
+def _init_course_bare_repo(tmp_path: Path) -> Path:
+    """Create a real local bare git repo with branches exercising installer handoff states."""
+    real_git = shutil.which("git")
+    assert real_git is not None
+    git_env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.invalid",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.invalid",
+    }
+
+    def _git(cwd: Path, *args: str) -> str:
+        res = subprocess.run(
+            [real_git, *args],
+            cwd=cwd,
+            env=git_env,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=20,
+        )
+        return res.stdout.strip()
+
+    bare = tmp_path / "course-origin.git"
+    bare.mkdir()
+    _git(bare, "init", "--bare")
+
+    work = tmp_path / "course-work"
+    work.mkdir()
+    _git(work, "init", "-b", "main")
+    _git(work, "remote", "add", "origin", str(bare))
+
+    old_install_bytes = subprocess.check_output(
+        [real_git, "-C", str(REPO), "show", "1226620:deploy/install.sh"]
+    )
+    new_install_bytes = INSTALL.read_bytes()
+
+    (work / "requirements.txt").write_text("pytest\n", encoding="utf-8")
+    (work / "bootstrap.sh").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+    (work / "bootstrap.sh").chmod(0o755)
+    (work / "deploy").mkdir()
+    shutil.copytree(INSTALL.parent / "kiosk", work / "deploy" / "kiosk")
+    shutil.copytree(INSTALL.parent / "system", work / "deploy" / "system")
+
+    # main: current Slice A installer WITH fd 7 handoff.
+    (work / "deploy" / "install.sh").write_bytes(new_install_bytes)
+    (work / "deploy" / "install.sh").chmod(0o755)
+    _git(work, "add", ".")
+    _git(work, "commit", "-m", "main with fd7 handoff")
+    _git(work, "push", "origin", "main")
+
+    # old-branch: carries 1226620's installer WITHOUT fd 7 handoff.
+    _git(work, "checkout", "-b", "old-branch", "main")
+    (work / "deploy" / "install.sh").write_bytes(old_install_bytes)
+    (work / "deploy" / "install.sh").chmod(0o755)
+    _git(work, "add", "deploy/install.sh")
+    _git(work, "commit", "-m", "old installer without fd7 handoff")
+    _git(work, "push", "origin", "old-branch")
+
+    # ff-old: starts at Slice A's installer (base), fast-forwards to 1226620's old installer.
+    _git(work, "checkout", "-b", "ff-old", "main")
+    _git(work, "push", "origin", "ff-old:refs/heads/ff-old-base")
+    (work / "deploy" / "install.sh").write_bytes(old_install_bytes)
+    (work / "deploy" / "install.sh").chmod(0o755)
+    _git(work, "add", "deploy/install.sh")
+    _git(work, "commit", "-m", "fast-forward drops fd7 handoff")
+    _git(work, "push", "origin", "ff-old")
+
+    # no-installer: checkout branch with deploy/install.sh deleted.
+    _git(work, "checkout", "-b", "no-installer", "main")
+    _git(work, "rm", "deploy/install.sh")
+    _git(work, "commit", "-m", "remove deploy/install.sh")
+    _git(work, "push", "origin", "no-installer")
+
+    return bare
+
+
+def _install_real_git_redirect(box: ProvisionBox, bare_repo: Path) -> None:
+    """Wrap real system git so COURSE_REPO points at a local bare repo with zero network."""
+    real_git = shutil.which("git")
+    assert real_git is not None
+    _prov_stub(
+        box.bin / "git",
+        f'echo "git $*" >> "{box.log}"\n'
+        'args=()\n'
+        'for a in "$@"; do\n'
+        '  if [ "$a" = "https://github.com/wittyreference/sigint-101" ]; then\n'
+        f'    args+=("{bare_repo}")\n'
+        '  else\n'
+        '    args+=("$a")\n'
+        '  fi\n'
+        'done\n'
+        f'exec "{real_git}" "${{args[@]}}"',
+    )
+
+
+def _wire_early_mutation_markers(box: ProvisionBox) -> dict[str, Path]:
+    """Instrument desktop, group and apt steps so any early mutation leaves an observable file."""
+    markers = {
+        "apt": box.home / ".marker-apt",
+        "group": box.home / ".marker-group",
+        "desktop": box.home / ".marker-desktop",
+    }
+    _prov_stub(box.bin / "dpkg-query", "exit 1")
+    _prov_stub(
+        box.bin / "id",
+        'case "$1" in\n'
+        '  -u) echo 1000 ;;\n'
+        '  -un) echo learner ;;\n'
+        '  -nG) echo "learner" ;;\n'
+        '  *) echo learner ;;\n'
+        'esac',
+    )
+    _prov_stub(
+        box.bin / "systemctl",
+        f'echo "systemctl $*" >> "{box.log}"\n'
+        'if [ "$1" = "get-default" ]; then echo multi-user.target; fi\n'
+        'exit 0',
+    )
+    _prov_stub(
+        box.bin / "raspi-config",
+        f'echo "raspi-config $*" >> "{box.log}"\n'
+        f'echo desktop > "{markers["desktop"]}"\n'
+        'exit 0',
+    )
+    _prov_stub(
+        box.bin / "sudo",
+        f'echo "sudo $*" >> "{box.log}"\n'
+        'case "$*" in\n'
+        f'  *apt-get*) echo apt > "{markers["apt"]}" ;;\n'
+        f'  *usermod*) echo group > "{markers["group"]}" ;;\n'
+        f'  *raspi-config*) echo desktop > "{markers["desktop"]}" ;;\n'
+        'esac\n'
+        'if [ "$1" = tee ]; then exec cat >/dev/null; fi\n'
+        'exit 0',
+    )
+    return markers
+
+
+def test_provision_checks_selected_revision_installer_before_any_mutation(tmp_path):
+    """Blocker 2 (round 3): verify the installer that will actually run before mutating."""
+    bare = _init_course_bare_repo(_subdir(tmp_path, "origin"))
+    real_git = shutil.which("git")
+    assert real_git is not None
+
+    # (A) Fresh --branch run whose branch has 1226620's old installer: refuse before any mutation.
+    fresh_box = ProvisionBox(_subdir(tmp_path, "fresh-old-branch"))
+    shutil.rmtree(fresh_box.home / "sigint-101")
+    _install_real_git_redirect(fresh_box, bare)
+    fresh_markers = _wire_early_mutation_markers(fresh_box)
+
+    res_fresh = subprocess.run(
+        [BASH, str(PROVISION), "--branch", "old-branch"],
+        env={**fresh_box.env, "SIGINT101_TESTING": "1", "SIGINT101_TEST_INSTALL_WAIT_S": "2"},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert res_fresh.returncode == 1, (res_fresh.stdout, res_fresh.stderr)
+    assert "update the checkout" in res_fresh.stderr.lower(), res_fresh.stderr
+    assert "handoff" in res_fresh.stderr.lower(), res_fresh.stderr
+    for name, marker in fresh_markers.items():
+        assert not marker.exists(), f"fresh --branch ran {name} before refusing old installer"
+    assert not (fresh_box.home / "sigint-101").exists(), "fresh --branch cloned bad branch"
+
+    # (B) Fast-forward from a good local installer to an old remote revision: refuse before writes.
+    ff_box = ProvisionBox(_subdir(tmp_path, "ff-to-old"))
+    shutil.rmtree(ff_box.home / "sigint-101")
+    subprocess.run(
+        [real_git, "clone", "--branch", "ff-old-base", str(bare), str(ff_box.home / "sigint-101")],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    subprocess.run(
+        [real_git, "-C", str(ff_box.home / "sigint-101"), "checkout", "-B", "ff-old"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    subprocess.run(
+        [
+            real_git,
+            "-C",
+            str(ff_box.home / "sigint-101"),
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/wittyreference/sigint-101",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    head_before = subprocess.check_output(
+        [real_git, "-C", str(ff_box.home / "sigint-101"), "rev-parse", "HEAD"],
+        text=True,
+    ).strip()
+    _install_real_git_redirect(ff_box, bare)
+    ff_markers = _wire_early_mutation_markers(ff_box)
+
+    res_ff = subprocess.run(
+        [BASH, str(PROVISION), "--branch", "ff-old"],
+        env={**ff_box.env, "SIGINT101_TESTING": "1", "SIGINT101_TEST_INSTALL_WAIT_S": "2"},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert res_ff.returncode == 1, (res_ff.stdout, res_ff.stderr)
+    assert "update the checkout" in res_ff.stderr.lower(), res_ff.stderr
+    assert "handoff" in res_ff.stderr.lower(), res_ff.stderr
+    for name, marker in ff_markers.items():
+        assert not marker.exists(), f"fast-forward ran {name} before refusing old remote installer"
+    head_after = subprocess.check_output(
+        [real_git, "-C", str(ff_box.home / "sigint-101"), "rev-parse", "HEAD"],
+        text=True,
+    ).strip()
+    assert head_after == head_before, "provision fast-forwarded checkout to old installer"
+
+    # (C) Existing checkout with NO deploy/install.sh: refuse before any mutation.
+    miss_box = ProvisionBox(_subdir(tmp_path, "missing-installer"))
+    shutil.rmtree(miss_box.home / "sigint-101")
+    subprocess.run(
+        [
+            real_git,
+            "clone",
+            "--branch",
+            "no-installer",
+            str(bare),
+            str(miss_box.home / "sigint-101"),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    subprocess.run(
+        [
+            real_git,
+            "-C",
+            str(miss_box.home / "sigint-101"),
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/wittyreference/sigint-101",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    _install_real_git_redirect(miss_box, bare)
+    miss_markers = _wire_early_mutation_markers(miss_box)
+
+    res_miss = subprocess.run(
+        [BASH, str(PROVISION), "--branch", "no-installer"],
+        env={**miss_box.env, "SIGINT101_TESTING": "1", "SIGINT101_TEST_INSTALL_WAIT_S": "2"},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert res_miss.returncode == 1, (res_miss.stdout, res_miss.stderr)
+    assert "update the checkout" in res_miss.stderr.lower(), res_miss.stderr
+    for name, marker in miss_markers.items():
+        assert not marker.exists(), f"missing-installer checkout ran {name} before refusing"
+
+
+def test_desktop_open_holds_gate_until_browser_visible_for_exit_and_bounds_wait(
+    tmp_path, monkeypatch
+):
+    """Fix 3 (round 3): Open holds gate until Chromium is visible (so Exit finds it) or bound."""
+    real_sleep = shutil.which("sleep")
+    assert real_sleep is not None
+
+    # (A) Delayed browser start + concurrent legacy Exit: Exit waits until browser is visible.
+    box = Box(_subdir(tmp_path, "open-exit-order"))
+    chromium_started = tmp_path / "exit-chromium-started"
+    chromium_visible = tmp_path / "exit-chromium-visible"
+    browser_alive = tmp_path / "exit-browser-alive"
+    try:
+        box.flag.write_text("exit requested\n", encoding="utf-8")
+        _stub(box.bin, "sleep", f'exec "{real_sleep}" "$@"')
+        _stub(box.bin, "pgrep", f'if [ -e "{browser_alive}" ]; then exit 0; fi\nexit 1')
+        _stub(
+            box.bin,
+            "chromium",
+            f'echo "chromium $*" >> "{box.log}"\n'
+            f'touch "{chromium_started}"\n'
+            f'while [ ! -e "{chromium_visible}" ]; do "{real_sleep}" 0.05; done\n'
+            f'touch "{browser_alive}"\n'
+            'exit 0',
+        )
+
+        open_env = box.env(
+            SIGINT101_TESTING="1",
+            SIGINT101_TEST_INSTALL_WAIT_S="10",
+            SIGINT101_TEST_LAUNCH_WAIT_S="5",
+        )
+        p_open = subprocess.Popen(
+            [BASH, str(LAUNCHER), "open"],
+            env=open_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert _wait_until(chromium_started.exists, timeout=5.0), "Open did not spawn Chromium"
+            assert p_open.poll() is None, "Open released gate before Chromium became visible"
+
+            signals_sent: list[tuple[int, int]] = []
+            profile_arg = f"--user-data-dir={box.home / kiosk.KIOSK_PROFILE}"
+
+            def _live_processes():
+                if browser_alive.exists():
+                    return [
+                        (
+                            101,
+                            [
+                                "/usr/lib/chromium/chromium",
+                                "--kiosk",
+                                profile_arg,
+                                "--app=http://127.0.0.1:8008",
+                            ],
+                        )
+                    ]
+                return []
+
+            monkeypatch.setenv("HOME", str(box.home))
+            monkeypatch.setenv("SIGINT101_TESTING", "1")
+            monkeypatch.setenv("SIGINT101_TEST_INSTALL_WAIT_S", "5")
+            app = create_app(
+                pack_dir=REPO / "tests" / "fixtures" / "lesson_packs",
+                data_dir=_subdir(tmp_path, "open-exit-data"),
+                probe=lambda: RadioProbe(False, "lsusb", "no radio"),
+                kiosk_exit=lambda: kiosk.request_exit(
+                    runtime_dir=box.runtime,
+                    home=box.home,
+                    processes=_live_processes,
+                    send_signal=lambda pid, sig: signals_sent.append((pid, sig)),
+                ),
+                managed=False,
+            )
+
+            exit_resps: list = []
+
+            def _post_exit() -> None:
+                with TestClient(app) as client:
+                    exit_resps.append(client.post("/api/kiosk/exit"))
+
+            t_exit = threading.Thread(target=_post_exit, daemon=True)
+            t_exit.start()
+            time.sleep(0.25)
+            assert t_exit.is_alive(), (
+                f"Exit ran before Chromium became visible: "
+                f"{[r.status_code for r in exit_resps]}"
+            )
+            assert signals_sent == []
+
+            chromium_visible.write_text("visible\n", encoding="utf-8")
+            o_out, o_err = p_open.communicate(timeout=10)
+            t_exit.join(timeout=10)
+            assert p_open.returncode == 0, (o_out, o_err)
+            assert not t_exit.is_alive()
+            assert len(exit_resps) == 1
+            assert exit_resps[0].status_code == 200, exit_resps[0].text
+            assert exit_resps[0].json()["exited"] is True
+            assert signals_sent == [(101, signal.SIGTERM)]
+            assert box.flag.exists()
+        finally:
+            chromium_visible.touch(exist_ok=True)
+            if p_open.poll() is None:
+                p_open.kill()
+                p_open.wait(timeout=5)
+    finally:
+        box.close()
+
+    # (B) Startup wait is bounded: if Chromium never appears, Open still releases fd 7 cleanly.
+    bound_box = Box(_subdir(tmp_path, "open-bound"))
+    try:
+        _stub(bound_box.bin, "sleep", f'exec "{real_sleep}" "$@"')
+        _stub(bound_box.bin, "pgrep", "exit 1")
+        _stub(bound_box.bin, "chromium", f'echo "chromium $*" >> "{bound_box.log}"\nexit 0')
+        started = time.monotonic()
+        res = subprocess.run(
+            [BASH, str(LAUNCHER), "open"],
+            env=bound_box.env(
+                SIGINT101_TESTING="1",
+                SIGINT101_TEST_INSTALL_WAIT_S="5",
+                SIGINT101_TEST_LAUNCH_WAIT_S="1",
+            ),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        elapsed = time.monotonic() - started
+        assert res.returncode == 0, (res.stdout, res.stderr)
+        assert elapsed >= 0.8 and elapsed < 4.0, f"unexpected startup wait duration: {elapsed:.2f}s"
+        lock = bound_box.home / ".cache" / "sigint101" / "install.lock"
+        with open(lock, "a+", encoding="utf-8") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fh, fcntl.LOCK_UN)
+    finally:
+        bound_box.close()

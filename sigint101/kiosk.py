@@ -137,9 +137,24 @@ def legacy_exit_gate(*, home=None, wait_s: float | None = None):
                 raise KioskExitBlocked(
                     "~/.cache/sigint101 could not be verified as 0700", status=503
                 )
+            try:
+                pre_st = os.stat("install.lock", dir_fd=lock_dir_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                pre_st = None
+            if pre_st is not None and (not stat.S_ISREG(pre_st.st_mode) or pre_st.st_uid != euid):
+                raise KioskExitBlocked(
+                    "~/.cache/sigint101/install.lock is not a user-owned plain file", status=503
+                )
             lock_fd = os.open(
                 "install.lock",
-                os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC,
+                (
+                    os.O_WRONLY
+                    | os.O_CREAT
+                    | os.O_APPEND
+                    | os.O_NOFOLLOW
+                    | os.O_CLOEXEC
+                    | os.O_NONBLOCK
+                ),
                 0o600,
                 dir_fd=lock_dir_fd,
             )
