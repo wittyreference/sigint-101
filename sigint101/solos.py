@@ -360,7 +360,7 @@ SOLOS: tuple[Solo, ...] = (
                     "AES any node decodes. Not a party, no consent, sender purpose unstated; "
                     "passive, no divulging or use. US federal law?"
                 ),
-                legal_answers=("legal", "illegal"),
+                legal_answers=("legal",),
                 ambiguous=True,
                 why_options=(
                     SoloWhyOption(
@@ -373,9 +373,9 @@ SOLOS: tuple[Solo, ...] = (
                         feedback=(
                             "On a Wiretap Act reading (18 USC 2511(2)(g)(i)), the system is "
                             "configured so this communication is readily accessible to the "
-                            "general public; 47 CFR 15.9 is a separate question. Conditional Not "
-                            "legal (2510(16)(A)/2511(1)(a)) and Not sure (open Joffe, key, 15.9) "
-                            "also pass."
+                            "general public; 47 CFR 15.9 is a separate question. Not sure also "
+                            "passes: 2510(16)(A)/2511(1)(a) (2511(2)(g)(ii)(I) open) or open "
+                            "Joffe, key, 15.9."
                         ),
                         cite="18 USC 2511(2)(g)(i)",
                         source_url=(
@@ -388,18 +388,18 @@ SOLOS: tuple[Solo, ...] = (
                     SoloWhyOption(
                         key="encrypted-radio-wiretap",
                         label=(
-                            "If this is statutory radio and published-key AES is encrypted, "
-                            "18 USC 2510(16)(A) removes 2511(2)(g)(i); 2511(1)(a) can apply."
+                            "If statutory radio and encrypted published-key AES, 2510(16)(A) "
+                            "removes 2511(2)(g)(i); 2511(1)(a) turns on open 2511(2)(g)(ii)(I)."
                         ),
-                        supports=("illegal",),
+                        supports=("not_sure",),
                         feedback=(
-                            "Conditionally: if this text is a statutory radio communication and "
-                            "published-key AES is encrypted, 18 USC 2510(16)(A) removes "
-                            "2511(2)(g)(i) and 2511(1)(a) can apply to a third party without "
-                            "consent. Legal (2511(2)(g)(i)) and Not sure (Joffe, key, 47 CFR "
-                            "15.9) also pass."
+                            "If text is statutory radio and published-key AES counts as "
+                            "encrypted, 2510(16)(A) removes 2511(2)(g)(i), but 2511(1)(a) "
+                            "turns on open facts, including whether sent for the use of the "
+                            "general public (2511(2)(g)(ii)(I)). Legal (2511(2)(g)(i)) and "
+                            "Not sure (Joffe, key, 15.9) pass."
                         ),
-                        cite="18 USC 2511(1)(a), 2511(2)(d), 2511(2)(g)(i), 2510(16)(A)",
+                        cite="18 USC 2511(1)(a), 2511(2)(g)(i), 2511(2)(g)(ii)(I), 2510(16)(A)",
                         source_url=(
                             "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
                             "USCODE-2023-title18-partI-chap119-sec2511.htm"
@@ -422,8 +422,8 @@ SOLOS: tuple[Solo, ...] = (
                             "Joffe decided Wi-Fi payloads under 2510(16); applying it to mesh "
                             "text is an inference, published-key AES (2510(16)(A)) is open, and "
                             "47 CFR 15.9 turns on using a Part 15 device to overhear/record a "
-                            "private conversation. Legal (2511(2)(g)(i)) and conditional Not "
-                            "legal also pass."
+                            "private conversation. Legal (2511(2)(g)(i)) and Not sure "
+                            "(2511(2)(g)(ii)(I)) pass."
                         ),
                         cite=(
                             "18 USC 2510(16)(A); Joffe v. Google, Inc., 746 F.3d 920 "
@@ -456,7 +456,7 @@ SOLOS: tuple[Solo, ...] = (
                     "47 CFR 15.249",
                 ),
                 audit_id="audit-u9-0",
-                item_revision="rev-u9-2",
+                item_revision="rev-u9-3",
             ),
         ),
     ),
@@ -481,16 +481,6 @@ SOLO_AUDITS: dict[str, SoloAuditRecord] = {
         verdict="pass",
         date="2026-11-29",
         item_revision="rev-u5-2",
-    ),
-    "audit-u9-0": SoloAuditRecord(
-        audit_id="audit-u9-0",
-        solo_id="u9-solo",
-        slot=0,
-        author="agy",
-        evaluator="codex",
-        verdict="pass",
-        date="2026-11-29",
-        item_revision="rev-u9-2",
     ),
 }
 
