@@ -749,6 +749,7 @@ def test_shutdown_retries_a_retained_ppm_child(tmp_path, monkeypatch):
     assert client.app.state.shutdown_errors == []
 
 
+@pytest.mark.slow
 def test_shutdown_interpreter_exits_at_deadline_with_a_stalled_worker(tmp_path):
     """Two receivers and a store never return; shutdown still keeps its one deadline and exits.
 
@@ -1167,6 +1168,7 @@ def test_a_queued_claim_behind_an_ordinary_holder_keeps_the_ordinary_deadline(mo
     assert clock.refused_at == pytest.approx(radio_control.CLAIM_QUEUE_WAIT_S)
 
 
+@pytest.mark.slow
 def test_ppm_retains_its_long_capture_window_without_losing_typed_queue_refusals(
         tmp_path, monkeypatch):
     entered, released, measuring, capture_done = (threading.Event() for _ in range(4))
@@ -1951,6 +1953,7 @@ def test_shutdown_admits_inflight_decode_hook_and_blocks_late_unadmitted_read(tm
     assert [r["item"]["readings"]["id"] for r in receptions] == [12345]
 
 
+@pytest.mark.slow
 def test_decode_first_poll_shows_bare_death_and_later_poll_shows_enriched_reason(
         tmp_path, monkeypatch):
     entered, resume = threading.Event(), threading.Event()

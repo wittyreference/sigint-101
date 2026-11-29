@@ -1690,6 +1690,7 @@ def _check_restart_keys(html, where):
         assert wrap.index("badge") < key.start() < wrap.index("data-wf-reason")
 
 
+@pytest.mark.slow
 def test_every_live_waterfall_carries_one_hidden_restart_sweep_key():
     lessons = load_lessons(REAL_PACKS)
     waterfall_lessons = [lid for lid, lesson in lessons.items() if lesson.needs_hardware
@@ -1875,6 +1876,7 @@ def test_refusals_centre_the_message_and_keep_a_command_whole():
     assert _css_decl(".refusal-command", "white-space") == "nowrap"
 
 
+@pytest.mark.slow
 def test_lesson_instrument_captions_leave_activity_to_the_status_badge():
     caption_pattern = re.compile(r'<div class="tune__caption"[^>]*>(.*?)</div>', re.S)
     activity = re.compile(r"\b(?:decoding|listening|sweeping)\b", re.I)

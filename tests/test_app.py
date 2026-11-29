@@ -2822,6 +2822,7 @@ def test_exam_sim_answer_records_and_redirects_to_its_review(tmp_path):
     assert "Question 1 of 35" in review.text           # progress stays visible
 
 
+@pytest.mark.slow
 def test_exam_sim_runs_to_a_passing_results_screen(tmp_path):
     with _client(tmp_path) as client:
         where = _drive_sim(client, correct_count=35)
@@ -2833,6 +2834,7 @@ def test_exam_sim_runs_to_a_passing_results_screen(tmp_path):
     assert "26" in results.text                         # the 74% pass line is shown
 
 
+@pytest.mark.slow
 def test_exam_sim_below_the_pass_mark_reads_as_not_passed(tmp_path):
     with _client(tmp_path) as client:
         _drive_sim(client, correct_count=25)            # one below 26/35
@@ -2850,6 +2852,7 @@ def test_exam_sim_results_before_finishing_resumes_the_sim(tmp_path):
     assert resp.headers["location"].endswith("/exam/sim")
 
 
+@pytest.mark.slow
 def test_exam_sim_restart_clears_and_starts_fresh(tmp_path):
     with _client(tmp_path) as client:
         _drive_sim(client, correct_count=35)
@@ -2964,6 +2967,7 @@ def test_exam_sim_skip_serves_the_next_question_and_keeps_the_skipped_one(tmp_pa
     assert first not in sim["answers"]                   # deferred, not answered or dropped
 
 
+@pytest.mark.slow
 def test_exam_sim_results_wait_for_a_skipped_question_then_score_it(tmp_path):
     # Results score only once every question is answered: a skipped one comes back after the
     # rest, and the sheet can't be finished around it.

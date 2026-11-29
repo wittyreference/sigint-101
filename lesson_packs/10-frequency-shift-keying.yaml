@@ -56,3 +56,19 @@ choices:
 answer: [shift]
 verdict: >-
   It shifts frequency: FSK keeps the carrier lit and hops it between a mark tone and a space tone.
+
+# Check why close FSK tones can show as one stripe while the decoder reads both.
+check:
+  prompt: >-
+    The decoder reports two close FSK tones, but the waterfall shows one stripe. What explains it?
+  choices:
+    - key: bin
+      label: One bin for both
+      why: The tones fit inside one bin. The decoder reads the shift at full resolution.
+    - key: blink
+      label: The carrier blinks
+      why: FSK keeps its carrier lit and shifts between two pitches.
+    - key: gain
+      label: Gain is too low
+      why: More gain can't split one screen bin into two.
+  answer: bin

@@ -368,6 +368,7 @@ def test_adsb_reports_dump1090_stderr_when_a_bind_fails_after_preflight(tmp_path
         _assert_no_reception(client, tmp_path, response.json())
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux socket ownership proof")
 @pytest.mark.parametrize("owner", ["foreign-binder", "shared-listener"])
 def test_adsb_rejects_an_unowned_sbs_connection_after_preflight(tmp_path, monkeypatch, owner):

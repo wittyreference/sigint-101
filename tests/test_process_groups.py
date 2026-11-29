@@ -279,6 +279,7 @@ def test_poll_cannot_reap_a_leader_while_its_group_is_being_signaled(monkeypatch
         assert tool.wait(timeout=3) == 0
 
 
+@pytest.mark.slow
 def test_group_priority_changes_only_a_live_owned_leader(forked_group, monkeypatch):
     tool, helper = forked_group
     previous = os.getpriority(os.PRIO_PROCESS, tool.pid)
@@ -523,6 +524,7 @@ def _foreign_reapers(source, *, childproc_source=False):
                 yield node.lineno
 
 
+@pytest.mark.slow
 def test_sigint101_has_no_reaper_outside_group_popen():
     root = Path(childproc.__file__).parent
     assert not [

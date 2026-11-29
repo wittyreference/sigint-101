@@ -316,7 +316,7 @@ def test_a_lesson_without_a_check_still_completes_from_the_explain(tmp_path):
     assert "data-complete" in _panel(html, "explain")
 
 
-# --- the shipped Unit 1 checks ------------------------------------------------------------------
+# --- the shipped lesson checks ------------------------------------------------------------------
 
 UNIT_1 = (1, 2, 3, 4)
 
@@ -333,6 +333,18 @@ def test_the_unit_1_check_keys_are_spread_across_chip_positions():
         check = lessons[i].check
         spots.append([c["key"] for c in check["choices"]].index(check["answer"]))
     assert max(spots.count(spot) for spot in set(spots)) <= 2, spots
+
+
+@pytest.mark.parametrize("lesson_id", range(5, 13))
+def test_m5_to_m12_ship_a_three_choice_check(lesson_id):
+    # Loading the shipped packs applies the same validation that runs when the console starts.
+    check = load_lessons(PACK_DIR)[lesson_id].check
+    assert check is not None, f"M{lesson_id} needs a post-lesson check"
+    assert check["prompt"]
+    assert len(check["choices"]) == 3
+    keys = {choice["key"] for choice in check["choices"]}
+    assert len(keys) == 3
+    assert check["answer"] in keys
 
 
 # --- the result tag reads in every theme --------------------------------------------------------

@@ -938,6 +938,7 @@ def test_reader_stalled_after_unlocking_still_logs_old_runs_frequency_and_comman
     ]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("spec", SPECS, ids=[s.name for s in SPECS])
 def test_app_reception_hook_logs_old_provenance_when_reader_stalls_past_retune(tmp_path, spec):
     # End-to-end through app.py's _heard hook: when a reader stalls right after releasing the run
@@ -2567,6 +2568,7 @@ def test_sstv_late_death_reason_cannot_corrupt_error_or_refuse_next_start(late_s
     assert dec.running
 
 
+@pytest.mark.slow
 def test_sstv_exit_diagnostics_do_not_hold_the_run_guard(late_sstv):
     dec, children, _, _, clock, reader_at_join, gate = late_sstv
     inside, resume = gate(), gate()

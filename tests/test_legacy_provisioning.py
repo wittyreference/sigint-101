@@ -500,6 +500,7 @@ def test_the_frozen_launcher_digest_is_on_install_shs_reviewed_launcher_list():
     assert f"{frozen}  deploy/kiosk/start-kiosk.sh" in reviewed.splitlines()
 
 
+@pytest.mark.slow
 def test_interim_pr_legacy_provisioning_still_boots_checkout(tmp_path):
     assert BASH, "bash is required"
     box = StatefulLegacyBox(tmp_path)

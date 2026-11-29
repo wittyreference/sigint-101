@@ -8,6 +8,8 @@ import pytest
 
 from tests.test_kiosk_deploy import INSTALL, Box
 
+pytestmark = pytest.mark.slow
+
 REPO = Path(__file__).resolve().parent.parent
 THEME = REPO / "deploy" / "desktop" / "apply-theme.sh"
 

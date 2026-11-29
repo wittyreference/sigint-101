@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.slow
+
 REPO = Path(__file__).resolve().parent.parent
 LAUNCHER = REPO / "deploy" / "kiosk" / "start-kiosk.sh"
 INSTALL = REPO / "deploy" / "install.sh"

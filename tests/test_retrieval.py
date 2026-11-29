@@ -9,6 +9,7 @@ import sqlite3
 from html import unescape
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from sigint101 import events as events_mod
@@ -18,6 +19,8 @@ from sigint101.events import read_events
 from sigint101.hardware import RadioProbe
 from sigint101.migrations import migrate_store_copy
 from sigint101.progress import Progress
+
+pytestmark = pytest.mark.slow
 
 REPO = Path(__file__).resolve().parent.parent
 DAY = 86_400
@@ -346,6 +349,24 @@ def test_only_completed_lessons_with_check_feed_cards_and_never_self(tmp_path):
         assert "Check prompt for lesson 1?" in due_resp.text
         assert "Check prompt for lesson 5?" not in due_resp.text
         assert "Check prompt for lesson 2?" not in due_resp.text
+
+
+@pytest.mark.parametrize("source_id", range(5, 13))
+def test_completed_m5_to_m12_supply_recall_cards_from_shipped_packs(tmp_path, source_id):
+    data_dir = tmp_path / "data"
+    _seed_completed(data_dir, (source_id,))
+    now = [1_700_000_000.0]
+
+    with _recall_client(data_dir, REPO / "lesson_packs", lambda: now[0]) as client:
+        first = client.get("/lesson/13")
+        assert first.status_code == 200
+        assert 'data-stage="recall"' not in first.text
+
+        now[0] += DAY
+        due = client.get("/lesson/13")
+        assert due.status_code == 200
+        assert 'data-stage="recall"' in due.text, f"M{source_id} never became due"
+        assert f"RECALL &middot; CARD 1 OF 1 &middot; FROM LESSON {source_id}" in due.text
 
 
 def test_saved_stage_or_prediction_never_shows_recall_card(tmp_path):

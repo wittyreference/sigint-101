@@ -47,6 +47,8 @@ from sigint101.runtime import (
 from sigint101.snapshot import GENERATION_MARKER_FILENAME
 from sigint101.validation import write_release_manifest
 
+pytestmark = pytest.mark.slow
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANAGED_DIR = REPO_ROOT / "deploy" / "managed"
 BASH = shutil.which("bash")

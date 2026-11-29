@@ -60,3 +60,19 @@ answer: [hidden]
 verdict: >-
   Nothing at all here: RDS rides a subcarrier inside the FM block, and a waterfall shows energy,
   never which phase.
+
+# Check what the RDS decoder reads when new text leaves the FM block looking the same.
+check:
+  prompt: >-
+    RadioText changes, but the station's FM block looks the same. What does the decoder read?
+  choices:
+    - key: width
+      label: The block's width
+      why: The width shows where the station's energy sits. It can't tell you the words.
+    - key: brightness
+      label: The block's brightness
+      why: Brightness shows energy. It can't tell which phase the decoder saw.
+    - key: phase
+      label: Subcarrier phase
+      why: The bits ride the subcarrier's phase. The decoder measures its shifts.
+  answer: phase

@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.slow
+
 ROOT = Path(__file__).resolve().parents[1]
 STUB = Path(__file__).with_name("rtl_ais_native").resolve()
 PIN = "d84764bd20d93de68d3275e4914f897adfb353cc"

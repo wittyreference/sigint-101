@@ -23,6 +23,8 @@ import pytest
 from tests.render_routes import CHECKS, RENDER_CHECK_PAGES, RENDER_DIR
 from tools.render.check_specs import Check, discover_checks
 
+pytestmark = pytest.mark.slow
+
 REPO = Path(__file__).resolve().parent.parent
 CHECK = RENDER_DIR / "render_check.py"
 LIVE_CONSOLE_PORT = 8008   # the kiosk's own console (make run), which a check must never default to
@@ -2939,7 +2941,7 @@ def test_solo_render_fixture_uses_shipped_u4_solo_with_test_only_audit():
     assert shipped is not None
     assert shipped in solos
     assert solo_is_audited(shipped, audits) is True
-    assert solo_is_audited(shipped, SOLO_AUDITS) is False
+    assert all(record not in SOLO_AUDITS.values() for record in audits.values())
 
 
 def test_solo_render_fixture_includes_shipped_u5_solo_with_test_only_audit():

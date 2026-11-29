@@ -841,6 +841,7 @@ def test_sstv_settle_diagnostic_error_sweeps_only_its_confirmed_reaped_capture(
     assert unrelated.exists()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("collision", ["unreaped-writer", "orphan-sidecar"])
 def test_sstv_run_numbered_names_isolate_delayed_writers_and_orphan_sidecars(
         capture_files, monkeypatch, collision):

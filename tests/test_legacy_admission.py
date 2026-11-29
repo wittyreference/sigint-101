@@ -13,6 +13,7 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from sigint101 import kiosk
@@ -22,6 +23,8 @@ from sigint101.migrations import migrate_store_copy
 from tests.test_kiosk_deploy import INSTALL, LAUNCHER, Box, _stub
 from tests.test_provision import PROVISION, REPO, ProvisionBox, _setup_power_box
 from tests.test_provision import _stub as _prov_stub
+
+pytestmark = pytest.mark.slow
 
 BASH = shutil.which("bash")
 
