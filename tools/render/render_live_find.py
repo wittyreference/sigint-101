@@ -1,5 +1,5 @@
 # ABOUTME: Check Tier B live-find unit tiles, challenge screens, and rack Back at 800x480 over CDP.
-# ABOUTME: Stubs /api/challenges/* across all 4 states and 3 themes without mutating the console.
+# ABOUTME: Measures the live-find states in all three themes without mutating the console.
 
 import json
 import sys
@@ -196,8 +196,12 @@ function measureFindScreen(expectedTheme, unitId) {
   let maxDocW = document.documentElement.scrollWidth;
   let maxDocH = document.documentElement.scrollHeight;
   let keyHeights = [];
+  samples.unreadable = {
+    state: 'unreadable', remaining_s: 0, latest_pass: samples.passed.latest_pass,
+    error: 'the live find state could not be read',
+  };
 
-  for (const st of ['idle', 'active', 'passed', 'expired']) {
+  for (const st of ['idle', 'active', 'passed', 'expired', 'unreadable']) {
     const body = samples[st];
     const m = marks.markFor(st);
     mark.textContent = m.word;
@@ -215,6 +219,10 @@ function measureFindScreen(expectedTheme, unitId) {
 
     const allControls = [prompt, mark, clk, startBtn, ...links, evidence];
     if (!allControls.every(inViewport)) controlsFit = false;
+    if (st === 'unreadable' &&
+        (mark.textContent !== 'UNREADABLE' || !evidence.textContent.startsWith('Found before: '))) {
+      controlsFit = false;
+    }
     keyHeights = [startBtn, ...links].map(el => Math.round(el.getBoundingClientRect().height));
   }
 
@@ -227,7 +235,7 @@ function measureFindScreen(expectedTheme, unitId) {
     keyHeights,
     promptFontPx: Math.round(parseFloat(getComputedStyle(prompt).fontSize) || 0),
     evidenceFontPx: Math.round(parseFloat(getComputedStyle(evidence).fontSize) || 0),
-    distinctMarks: seenText.size === 4 && seenShape.size === 4,
+    distinctMarks: seenText.size === 5 && seenShape.size === 5,
   };
 }
 """

@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from . import retrieval
 from .challenges import CHALLENGE_KIND, AttemptKind
+from .migrations import CHALLENGE_ATTEMPTS_DDL, CHALLENGE_PASSES_DDL, challenge_identity_steps
 
 _ATTEMPT_SEQ_PLACE = "__attempt_seq__"
 _ATTEMPT_ID_PLACE_PREFIX = "__attempt_id__"
@@ -124,24 +125,9 @@ CREATE TABLE IF NOT EXISTS retrieval (
 );
 """
 
-# Tier B live-find attempts and permanent pass history: additive tables so existing databases
-# gain them on open without touching any existing table or gating any lesson (D16).
-SCHEMA += """
-CREATE TABLE IF NOT EXISTS challenges (
-    unit_id    INTEGER PRIMARY KEY,
-    started_at REAL NOT NULL,
-    window_s   INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS challenge_passes (
-    unit_id    INTEGER NOT NULL,
-    started_at REAL NOT NULL,
-    passed_at  REAL NOT NULL,
-    instrument TEXT NOT NULL,
-    provenance TEXT NOT NULL,
-    digest     TEXT NOT NULL,
-    PRIMARY KEY (unit_id, started_at)
-);
-"""
+# Tier B live-find attempts and permanent pass history, separate from lesson progress (D16).
+for _ddl in (CHALLENGE_ATTEMPTS_DDL, CHALLENGE_PASSES_DDL):
+    SCHEMA += _ddl.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1) + ";\n"
 
 # The separate replay ledger records first evidence and a count without changing live stamps.
 SCHEMA += """
@@ -295,6 +281,7 @@ class Progress:
         self._lock = threading.Lock()
         self._closed = False
         self._quarantined_reason: str | None = None
+        self._challenge_history: dict[int, dict] = {}
         if managed:
             from .migrations import PROGRESS_SCHEMA_VERSION, reviewed_signatures
             from .storage import open_managed_sqlite
@@ -312,8 +299,16 @@ class Progress:
         with self._lock:
             self._conn.execute("PRAGMA synchronous=FULL")
             self._conn.executescript(SCHEMA)
-            _add_correct_column(self._conn)
-            self._conn.commit()
+            with self._conn:
+                self._conn.execute("BEGIN IMMEDIATE")
+                _add_correct_column(self._conn)
+                steps = challenge_identity_steps(
+                    lambda table: {col[1] for col in self._conn.execute(
+                        f"PRAGMA table_info({table})"
+                    )}
+                )
+                for stmt in steps:
+                    self._conn.execute(stmt)
 
     def mark_opened(self, lesson_id: int, *, clock=None) -> None:
         """Note that the learner has looked at a lesson, without claiming they did it."""
@@ -600,6 +595,9 @@ class Progress:
             resolved = source.get(kind.identity_column)
         if resolved is None and generate:
             resolved = uuid4().hex
+        if kind == CHALLENGE_KIND and resolved == "":
+            # Migrated legacy rows keep their timestamp identity until the next Start.
+            return resolved
         if not isinstance(resolved, str) or not resolved.strip():
             raise ValueError(
                 f"attempt kind {kind.kind!r} requires a non-empty {kind.identity_column!r}"
@@ -616,6 +614,7 @@ class Progress:
         *,
         attempt_id: str | None = None,
     ) -> tuple[list[str], list, str | None]:
+        Progress._validate_attempt_key(kind, key)
         if kind.slot_column is not None and slot is None:
             raise ValueError(f"attempt kind {kind.kind!r} requires a slot value")
         if kind.slot_column is None and slot is not None:
@@ -642,9 +641,19 @@ class Progress:
         return cols, vals, resolved_id
 
     @staticmethod
+    def _validate_attempt_key(kind: AttemptKind, key) -> None:
+        if type(key) is not kind.key_type:
+            raise TypeError(f"{kind.kind} attempt key must be {kind.key_type.__name__}")
+
+    @staticmethod
     def _attempt_id_place_key(kind: AttemptKind, key) -> str:
-        type_tag = "i" if isinstance(key, int) and type(key) is not bool else "t"
-        return f"{_ATTEMPT_ID_PLACE_PREFIX}:{kind.kind}:{type_tag}:{key}"
+        Progress._validate_attempt_key(kind, key)
+        return Progress._attempt_id_place_prefix(kind) + str(key)
+
+    @staticmethod
+    def _attempt_id_place_prefix(kind: AttemptKind) -> str:
+        type_tag = "i" if kind.key_type is int else "t"
+        return f"{_ATTEMPT_ID_PLACE_PREFIX}:{kind.kind}:{type_tag}:"
 
     @staticmethod
     def _prepare_guarded_pass_insert(
@@ -830,11 +839,12 @@ class Progress:
                 f"(original error: {orig_detail})"
             )
             self._quarantine_unlocked(msg)
+            # Chain the failing operation's traceback and retain the rollback error separately.
             raise RollbackQuarantineError(
                 msg,
                 original_error=exc,
                 rollback_error=rollback_error,
-            ) from (rollback_error or exc)
+            ) from exc
 
     def stage_attempt(
         self,
@@ -849,6 +859,7 @@ class Progress:
         expected_prior_id=_UNSET,
     ) -> bool:
         """Upsert an attempt in an uncommitted transaction; commit only if `on_staged` succeeds."""
+        self._validate_attempt_key(kind, key)
         if attempt_id is not None:
             raise ValueError(
                 f"attempt kind {kind.kind!r} issues its own durable identity; "
@@ -933,6 +944,7 @@ class Progress:
 
     def restore_attempt(self, kind: AttemptKind, key, previous: dict | None) -> bool:
         """Restore a key's previous attempt row (including extra columns), or delete if None."""
+        self._validate_attempt_key(kind, key)
         extra_needed = (
             (kind.identity_column, *kind.attempt_columns)
             if kind.identity_column is not None
@@ -996,6 +1008,7 @@ class Progress:
 
     def attempt(self, kind: AttemptKind, key) -> dict:
         """Return a key's current attempt, its own pass(es), newest pass overall, and pass count."""
+        self._validate_attempt_key(kind, key)
         attempt_cols_list = [kind.key_column, "started_at", "window_s"]
         if kind.identity_column is not None:
             attempt_cols_list.append(kind.identity_column)
@@ -1038,18 +1051,23 @@ class Progress:
                     ).fetchone()
                     if row is not None:
                         attempt_pass_rows = [row]
+            pass_order = "passed_at DESC, started_at DESC"
+            if kind == CHALLENGE_KIND:
+                pass_order += ", attempt_id DESC"
             pass_row = self._conn.execute(
                 f"SELECT {pass_cols} FROM {kind.passes_table} WHERE {kind.key_column}=? "
-                f"ORDER BY passed_at DESC, started_at DESC LIMIT 1",
+                f"ORDER BY {pass_order} LIMIT 1",
                 (key,),
             ).fetchone()
             count = self._conn.execute(
                 f"SELECT COUNT(*) FROM {kind.passes_table} WHERE {kind.key_column}=?",
                 (key,),
             ).fetchone()[0]
+            latest = self._decode_pass_row(kind, pass_row) if pass_row else None
+            if kind == CHALLENGE_KIND and latest is not None:
+                self._challenge_history[key] = {"passes": count, "latest_pass": latest}
         attempt_passes = [self._decode_pass_row(kind, r) for r in attempt_pass_rows]
         attempt_pass = attempt_passes[0] if attempt_passes else None
-        latest = self._decode_pass_row(kind, pass_row) if pass_row else None
         return {
             "attempt": dict(attempt_row) if attempt_row else None,
             "attempt_pass": attempt_pass,
@@ -1068,6 +1086,7 @@ class Progress:
         replay_binding: dict | None = None,
     ) -> int | None:
         """Atomically increment tries only if this exact attempt is current and not yet passed."""
+        self._validate_attempt_key(kind, key)
         if "tries" not in kind.attempt_columns:
             raise ValueError(f"attempt kind {kind.kind!r} does not define a 'tries' column")
         resolved_id = self._resolve_attempt_id(kind, attempt_id)
@@ -1212,10 +1231,9 @@ class Progress:
                 return []
             credited: list[dict] = []
             with self._conn:
-                seq_prefix = f"{_ATTEMPT_ID_PLACE_PREFIX}:{kind.kind}:"
+                seq_prefix = self._attempt_id_place_prefix(kind)
                 seq_join = (
                     f"LEFT JOIN places ai ON ai.name = ? "
-                    f"|| CASE typeof(c.{kind.key_column}) WHEN 'integer' THEN 'i:' ELSE 't:' END "
                     f"|| CAST(c.{kind.key_column} AS TEXT)"
                 )
                 if kind.slot_column is None:
@@ -1372,6 +1390,9 @@ class Progress:
                                 if kind.identity_column is not None:
                                     item[kind.identity_column] = aid
                                 credited.append(item)
+            if kind == CHALLENGE_KIND:
+                for unit_id in {row["unit_id"] for row in credited}:
+                    self._remember_challenge_history_unlocked(unit_id)
             return credited
 
     def start_challenge(self, unit_id: int, started_at: float, window_s: int) -> bool:
@@ -1391,6 +1412,31 @@ class Progress:
             "latest_pass": saved["latest_pass"],
             "passes": saved["passes"],
         }
+
+    def _remember_challenge_history_unlocked(self, unit_id: int) -> None:
+        # This query has no dependency on the current attempt row. Preserve the last
+        # verified result if SQLite cannot read the evidence now.
+        try:
+            row = self._conn.execute(
+                "SELECT *, COUNT(*) OVER () AS pass_count FROM challenge_passes "
+                "WHERE unit_id=? ORDER BY passed_at DESC, started_at DESC, attempt_id DESC LIMIT 1",
+                (unit_id,),
+            ).fetchone()
+            if row is not None:
+                latest = self._decode_pass_row(CHALLENGE_KIND, row)
+                self._challenge_history[unit_id] = {
+                    "passes": latest.pop("pass_count"), "latest_pass": latest,
+                }
+        except (OSError, sqlite3.Error, ValueError):
+            pass
+
+    def challenge_history(self, unit_id: int) -> dict | None:
+        """Read verified pass evidence independently, retaining it through store failure."""
+        self._validate_attempt_key(CHALLENGE_KIND, unit_id)
+        with self._lock:
+            if not self._closed:
+                self._remember_challenge_history_unlocked(unit_id)
+            return self._challenge_history.get(unit_id)
 
     def credit_challenges(self, stamps, qualifies) -> list[dict]:
         """Credit open live-find attempts in one transaction using the first qualifying stamp."""

@@ -364,6 +364,15 @@ def _build_progress_v0(path: Path, variant: str) -> dict:
     return expected
 
 
+def _assert_migrated_progress_rows(conn, expected):
+    for table, rows in expected.items():
+        actual = conn.execute(f'SELECT * FROM "{table}"').fetchall()
+        migrated_rows = (
+            [(*row, "") for row in rows] if table in ("challenges", "challenge_passes") else rows
+        )
+        assert actual == migrated_rows, (table, actual, migrated_rows)
+
+
 def _build_exam_v0(path: Path, variant: str) -> dict:
     """Create a real historical version-0 exam.db fixture and return seeded expected rows."""
     conn = sqlite3.connect(path)
@@ -521,9 +530,7 @@ def test_both_v0_stores_migrate_once_and_keep_every_value(tmp_path, p_variant, e
     assert sig_p == reviewed_signatures("progress")["v1"]
     assert "bench_attempts" in sig_p["tables"]
     assert "bench_challenge_passes" in sig_p["tables"]
-    for table, rows in exp_p.items():
-        actual = conn_p.execute(f'SELECT * FROM "{table}"').fetchall()
-        assert actual == rows, (p_variant, table, actual, rows)
+    _assert_migrated_progress_rows(conn_p, exp_p)
     conn_p.close()
 
     conn_e = sqlite3.connect(dst_e)
@@ -1689,3 +1696,35 @@ def test_apt_report_skips_announcement_when_sync_fails(tmp_path, monkeypatch):
     assert run.ready.is_set()
     assert emitted == ["apt/pass2.png"]
     assert "simulated fsync EIO on pass1" in (decoder.error or "")
+
+
+def test_live_find_identity_preserves_legacy_evidence_on_both_open_paths(tmp_path):
+    source = tmp_path / "legacy" / "progress.db"
+    source.parent.mkdir()
+    _build_progress_v0(source, "v0_bench")
+    dest = tmp_path / "managed" / "progress.db"
+    dest.parent.mkdir()
+
+    migrate_store_copy(source, dest, store="progress", scratch_dir=tmp_path / "scratch")
+    for path, managed in ((dest, True), (source, False)):
+        prog = Progress(path, managed=managed)
+        try:
+            saved = prog.challenge(4)
+            assert saved["attempt"]["attempt_id"] == saved["attempt_pass"]["attempt_id"] == ""
+            assert saved["latest_pass"]["passed_at"] == 1050.0
+            assert saved["passes"] == 1
+
+            assert prog.start_challenge(4, 1000.0, 900)
+            restarted = prog.challenge(4)
+            assert restarted["attempt"]["attempt_id"]
+            assert restarted["attempt_pass"] is None
+            assert restarted["latest_pass"] == saved["latest_pass"]
+        finally:
+            prog.close()
+
+    # A legacy console can open and upgrade the source before a later management enrollment.
+    reopened = tmp_path / "managed" / "reopened.db"
+    report = migrate_store_copy(
+        source, reopened, store="progress", scratch_dir=tmp_path / "scratch-after-open",
+    )
+    assert report["matched_v0"] == "v0_live_find_identity"

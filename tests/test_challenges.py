@@ -795,10 +795,10 @@ def test_credit_challenges_idempotent_across_double_calls_backfills_and_conflict
         def racing_qual(attempt, st):
             prog._conn.execute(
                 "INSERT INTO challenge_passes("
-                "unit_id, started_at, passed_at, instrument, provenance, digest"
-                ") VALUES(?, ?, ?, ?, ?, ?)",
+                "unit_id, started_at, passed_at, instrument, provenance, digest, attempt_id"
+                ") VALUES(?, ?, ?, ?, ?, ?, ?)",
                 (attempt["unit_id"], attempt["started_at"], st["first_ts"],
-                 st["instrument"], "{}", st["digest"]),
+                 st["instrument"], "{}", st["digest"], attempt["attempt_id"]),
             )
             return True
 
@@ -906,3 +906,59 @@ def test_start_log_failure_undoes_attempt_so_clock_step_restart_never_credits_ol
         assert recovered.json()["started_at"] == 1600.0
         assert recovered.json()["error"] is None
         assert client.get("/api/challenges/9").json()["error"] is None
+
+
+def test_unreadable_attempt_refresh_keeps_verified_find(tmp_path, monkeypatch):
+    now = [1000.0]
+    _patch_log_clock(monkeypatch, now)
+    with _challenge_client(tmp_path, now) as client:
+        assert client.post("/api/challenges/4/start").status_code == 200
+        now[0] = 1010.0
+        _hear(client)
+
+        # A refresh must work without a previous browser poll of the earned pass.
+        client.app.state.progress.close()
+        unreadable = client.get("/api/challenges/4")
+        assert unreadable.status_code == 503
+        body = unreadable.json()
+        assert body["state"] == "unreadable"
+        assert body["started_at"] is None and body["remaining_s"] == 0
+        assert body["passes"] == 1
+        assert body["latest_pass"]["instrument"] == "ism"
+
+        page = client.get("/unit/4/challenge")
+        assert page.status_code == 503
+        assert "UNREADABLE" in page.text
+        assert "Found before: ISM" in page.text
+        assert client.get("/api/challenges/9").json()["latest_pass"] is None
+
+
+def test_same_rounded_start_needs_new_reception_even_after_reopen(tmp_path, monkeypatch):
+    now = [1000.0]
+    _patch_log_clock(monkeypatch, now)
+    with _challenge_client(tmp_path, now) as client:
+        path = "/api/challenges/4"
+        assert client.post(path + "/start").json()["state"] == "active"
+        now[0] = 1010.0
+        _hear(client)
+        assert client.get(path).json()["state"] == "passed"
+
+        now[0] = 1000.0001
+        restarted = client.post(path + "/start").json()
+        assert restarted["started_at"] == 1000.0
+        assert restarted["state"] == "active"
+        assert restarted["passes"] == 1
+        assert restarted["latest_pass"]["passed_at"] == 1010.0
+
+    with _challenge_client(tmp_path, now) as client:
+        still_hunting = client.get(path).json()
+        assert still_hunting["state"] == "active"
+        assert still_hunting["passes"] == 1
+        assert still_hunting["latest_pass"]["passed_at"] == 1010.0
+
+        now[0] = 1020.0
+        _hear(client)
+        earned_again = client.get(path).json()
+        assert earned_again["state"] == "passed"
+        assert earned_again["passes"] == 2
+        assert earned_again["latest_pass"]["passed_at"] == 1020.0

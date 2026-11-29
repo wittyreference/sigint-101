@@ -42,10 +42,13 @@ class AttemptKind:
     event_key_field: str = ""
     label: str = ""
     identity_column: str | None = None
+    key_type: type[int] | type[str] = str
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, str) or not _IDENT_RE.match(self.kind):
             raise ValueError(f"invalid attempt kind {self.kind!r}")
+        if self.key_type not in (int, str):
+            raise ValueError("attempt key type must be int or str")
         if self.credit not in CREDIT_MODES:
             raise ValueError(
                 f"attempt kind {self.kind!r} credit must be one of {CREDIT_MODES}, "
@@ -175,6 +178,8 @@ CHALLENGE_KIND = AttemptKind(
     credit="live_reception",
     event_key_field="unit",
     label="live find",
+    identity_column="attempt_id",
+    key_type=int,
 )
 
 BENCH_KIND = AttemptKind(
@@ -198,6 +203,7 @@ BENCH_KIND = AttemptKind(
         "choice",
     ),
     label="bench challenge",
+    key_type=int,
 )
 
 _MISSING = object()
@@ -567,10 +573,12 @@ def format_freq(freq_hz) -> str | None:
 
 def format_evidence(payload: dict) -> str:
     """Single-line status/evidence text for the challenge screen."""
-    if payload.get("error"):
-        return str(payload["error"])
     latest = payload.get("latest_pass")
     state = payload.get("state")
+    if state == "unreadable" and latest:
+        return f"Found before: {_pass_parts(latest)}"
+    if payload.get("error"):
+        return str(payload["error"])
     if state == "unreadable":
         return "Progress store is unreadable."
     if state == "passed" and latest:
