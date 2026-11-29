@@ -1,5 +1,5 @@
-# ABOUTME: Tests the M10 "The Carrier That Shifts" FSK lesson pack loads as a valid six-stage
-# ABOUTME: intro — id 10, every stage non-empty, string choices, the decode instrument, ISM band.
+# ABOUTME: Tests the M10 "The Carrier That Shifts" FSK lesson pack loads as a valid intro.
+# ABOUTME: Covers its final check, non-empty teaching stages, choices, and ISM-band decoder.
 
 from pathlib import Path
 
@@ -15,9 +15,10 @@ def test_m10_pack_is_a_valid_intro_lesson():
     assert lesson.slug == "frequency-shift-keying"
 
 
-def test_m10_has_all_six_intro_stages_non_empty():
+def test_m10_has_all_intro_stages_and_a_final_check():
     lesson = load_lesson_file(PACK)
-    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain")
+    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain",
+                                  "check")
     for stage in REQUIRED_STAGES["intro"]:
         assert lesson.stages[stage].strip(), f"stage {stage!r} must carry real teaching text"
 

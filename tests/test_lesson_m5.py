@@ -35,7 +35,7 @@ def _client(tmp_path):
 
 def test_m5_has_twelve_sort_cards_with_at_least_three_depends_and_every_card_cited():
     lesson = load_lesson_file(PACK_M5)
-    assert lesson.stage_order == REQUIRED_STAGES["intro"]
+    assert lesson.stage_order == (*REQUIRED_STAGES["intro"], "check")
     assert lesson.sort is not None
     assert len(lesson.sort) == 12
 
@@ -278,6 +278,12 @@ def test_complete_works_with_any_sort_score_d16(tmp_path, mode):
             follow_redirects=False,
         )
         assert pred.status_code == 303
+        assert lesson.check is not None
+        wrong_check = next(c["key"] for c in lesson.check["choices"]
+                           if c["key"] != lesson.check["answer"])
+        check = client.post("/api/check?lesson_id=5", data={"choice": wrong_check},
+                            follow_redirects=False)
+        assert check.status_code == 303
         done = client.post("/api/complete?lesson_id=5")
         assert done.status_code == 200
         assert done.json() == {"completed": True, "lesson": 5}

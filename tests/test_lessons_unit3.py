@@ -1,5 +1,5 @@
 # ABOUTME: Tests the Unit 3 lesson packs (M6-M7) load together via load_lessons: both present,
-# ABOUTME: each a six-stage intro with every stage non-empty and well-formed predict choices.
+# ABOUTME: each an intro with a final check, non-empty stages, and well-formed predict choices.
 
 from pathlib import Path
 
@@ -29,13 +29,12 @@ def test_unit3_has_both_lessons(unit3_lessons):
         assert lesson_id in unit3_lessons, f"lesson {lesson_id} is missing from lesson_packs/"
 
 
-def test_each_unit3_lesson_is_a_six_stage_intro(unit3_lessons):
-    # Both antenna packs teach a concept from a blank slate, so each is an intro lesson and the
-    # console walks all six stages in order; any blank stage would strand a beginner mid-lesson.
+def test_each_unit3_lesson_is_an_intro_with_a_final_check(unit3_lessons):
     for lesson_id in UNIT3_IDS:
         lesson = unit3_lessons[lesson_id]
         assert lesson.type == "intro", f"lesson {lesson_id} must be an intro lesson"
-        assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain")
+        assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain",
+                                      "check")
         for stage in REQUIRED_STAGES["intro"]:
             assert lesson.stages[stage].strip(), (
                 f"lesson {lesson_id} stage {stage!r} must carry real teaching text"

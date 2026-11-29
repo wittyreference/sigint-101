@@ -1,5 +1,5 @@
 # ABOUTME: Tests the Unit 2 lesson pack (M5 "The One Rule") loads: a no-RF knowledge lesson that
-# ABOUTME: declares no hardware or panels, keeps the six-stage intro shape, and sits in Unit 2.
+# ABOUTME: declares no hardware or panels, ends with a check, and sits in Unit 2.
 
 from pathlib import Path
 
@@ -23,10 +23,11 @@ def test_m5_the_rules_loads(lessons):
     assert lessons[5].title == "The One Rule"
 
 
-def test_m5_is_a_six_stage_intro_with_real_text(lessons):
+def test_m5_is_an_intro_with_real_text_and_a_final_check(lessons):
     lesson = lessons[5]
     assert lesson.type == "intro"
-    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain")
+    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain",
+                                  "check")
     for stage in REQUIRED_STAGES["intro"]:
         assert lesson.stages[stage].strip(), f"M5 stage {stage!r} must carry real teaching text"
 
@@ -93,7 +94,7 @@ def test_m5_does_not_make_power_the_only_condition(lessons):
     # The two wordings that did: licence-free "inside set power limits" (demo) and "fine inside
     # its power limits" (explain), as if staying under a power limit were all Part 15 asks.
     lesson = lessons[5]
-    for stage in lesson.stage_order:
+    for stage, text in lesson.stages.items():
         for phrase in ("inside set power limits", "inside its power limits"):
-            assert phrase not in lesson.stages[stage], (
+            assert phrase not in text, (
                 f"M5 {stage} still reads as if power were the only Part 15 condition: {phrase!r}")

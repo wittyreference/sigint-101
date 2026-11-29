@@ -64,3 +64,19 @@ answer: ["no"]
 verdict: >-
   No: the notch removes only 88 to 108 MHz. With no strong FM overloading the front end, it does
   nothing for 915. Lengthen the legs to about 8.2 cm.
+
+# Check when an FM notch helps reception outside the FM band.
+check:
+  prompt: >-
+    Near an FM tower, 1090 goes quiet. The dipole is already cut to length and vertical. What do you try?
+  choices:
+    - key: notch
+      label: Fit the FM notch
+      why: Cut the loud FM before it swamps the radio's front end.
+    - key: legs
+      label: Lengthen the legs
+      why: The legs already match 1090. Changing them leaves the loud neighbour in the radio.
+    - key: gain
+      label: Turn up the gain
+      why: More gain leaves the loud FM in the radio's ear.
+  answer: notch

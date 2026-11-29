@@ -1,5 +1,5 @@
-# ABOUTME: Tests the M11 "Below the Noise Floor" LoRa lesson pack loads as a valid six-stage intro —
-# ABOUTME: id 11, every stage non-empty, string choices, the LoRa (meshtastic) decode instrument.
+# ABOUTME: Tests the M11 "Below the Noise Floor" LoRa lesson pack loads as a valid intro.
+# ABOUTME: Covers its final check, non-empty teaching stages, choices, and LoRa decode instrument.
 
 import re
 from pathlib import Path
@@ -16,9 +16,10 @@ def test_m11_pack_is_a_valid_intro_lesson():
     assert lesson.slug == "lora"
 
 
-def test_m11_has_all_six_intro_stages_non_empty():
+def test_m11_has_all_intro_stages_and_a_final_check():
     lesson = load_lesson_file(PACK)
-    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain")
+    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain",
+                                  "check")
     for stage in REQUIRED_STAGES["intro"]:
         assert lesson.stages[stage].strip(), f"stage {stage!r} must carry real teaching text"
 

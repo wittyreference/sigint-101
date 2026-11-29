@@ -57,6 +57,22 @@ verdict: >-
   It decodes cleanly on Long Turbo (SF11), to about −17 dB: de-chirping lifts the symbol above the
   noise. Short and Medium presets fail sooner.
 
+# Check what de-chirping does to a symbol below the noise floor.
+check:
+  prompt: >-
+    The mesh log shows a clean packet below the noise floor. What did the receiver do with the chirp?
+  choices:
+    - key: spread
+      label: Spread it wider
+      why: The chirp arrives spread out. The receiver draws it back into one tone.
+    - key: collapse
+      label: Made it one tone
+      why: De-chirping gathers the symbol into one tone while the noise stays spread thin.
+    - key: amplify
+      label: Raised both levels
+      why: Lifting signal and noise together leaves the symbol just as far below the noise.
+  answer: collapse
+
 sources:
   - title: "Semtech SX1261/SX1262 Datasheet (Table 6-1, Typical LoRa Demodulator SNR: SF11 = -17.5 dB)"
     url: "https://semtech.my.salesforce.com/sfc/p/E0000000JelG/a/2R000000Un7F/yT.fKdAr9ZAo3cJLc4F2cBdUsMftpT2vsOICP7NmvMo"

@@ -62,3 +62,19 @@ answer: [ptt]
 verdict: >-
   Released push-to-talk: an AM carrier holds through the pauses between words, so the column goes
   dark only when the transmitter stops.
+
+# Check the waterfall shapes made by airband AM and broadcast FM.
+check:
+  prompt: >-
+    One trace is tower voice, one is broadcast FM. Which is FM — the thin flicker or the wide wiggle?
+  choices:
+    - key: thin
+      label: The thin flicker
+      why: That's airband AM. The line stays put while its brightness changes.
+    - key: wide
+      label: The wide wiggle
+      why: Broadcast FM moves the pitch. On this screen it draws a wide, wiggling block.
+    - key: listen
+      label: Need the speaker
+      why: Eyes only, comrade. Here the difference is in the two shapes.
+  answer: wide
