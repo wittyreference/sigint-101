@@ -104,9 +104,10 @@ updater. When the box is offline, keep using the installed course and retry the 
 online.
 
 ### One-time update for older checkouts
-If `deploy/provision.sh --help` omits the line about restarting after a guarded checkout update,
-run this one-time pull before running provisioning. Finish any other installer or desktop Open
-first. Use this command on a clean `main` checkout with the public course repository as `origin`.
+If `~/sigint-101/deploy/provision.sh --help` omits the line about restarting after a guarded
+checkout update, run this one-time pull before running provisioning. Finish any other installer
+or desktop Open first. Use it on a clean `main` checkout with the public course repository as
+`origin`.
 If you follow another branch, fast-forward that branch explicitly using `pull --ff-only origin`
 with its branch name. If Git refuses, keep the current checkout and resolve the error before
 continuing. Save local edits first if Git reports any. The command stops on a diverged branch.
