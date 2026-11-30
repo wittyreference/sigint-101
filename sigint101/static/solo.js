@@ -103,6 +103,31 @@
     return chosen;
   }
 
+  function renderResultLeg(container, leg) {
+    var result = leg && leg.call_result;
+    var heardEl = container.querySelector("[data-solo-result-heard]");
+    var callEl = container.querySelector("[data-solo-result-call]");
+    var partLawEl = container.querySelector("[data-solo-part-law]");
+    var feedbackEl = container.querySelector("[data-solo-feedback]");
+    var citeEl = container.querySelector("[data-solo-cite]");
+
+    if (heardEl) heardEl.textContent = leg && leg.evidence ? leg.evidence : "";
+    if (callEl) callEl.textContent = result ? "Your call: " + callLabel(result.call) : "";
+    if (partLawEl && result) {
+      partLawEl.className = "solo-part-mark " +
+        (result.legal_passed ? "solo-part-mark--ok" : "solo-part-mark--miss");
+      if (result.legal_passed) {
+        partLawEl.textContent = "LEGAL CALL: RIGHT";
+      } else if (result.call_correct && !result.why_correct) {
+        partLawEl.textContent = "CALL RIGHT \u00b7 WHY MISSED";
+      } else {
+        partLawEl.textContent = "LEGAL CALL: MISSED";
+      }
+    }
+    if (feedbackEl) feedbackEl.textContent = result ? (result.feedback || "") : "";
+    if (citeEl) citeEl.textContent = result && result.cite ? "Authority: " + result.cite : "";
+  }
+
   var api = {
     markFor: markFor,
     startLabel: startLabel,
@@ -194,10 +219,7 @@
     var changeCallBtn = el.querySelector("[data-solo-change-call]");
     var submitBtn = el.querySelector("[data-solo-submit]");
     var resultMarkEl = el.querySelector("[data-solo-result-mark]");
-    var resultHeardEl = el.querySelector("[data-solo-result-heard]");
-    var partLawEl = el.querySelector("[data-solo-part-law]");
-    var feedbackEl = el.querySelector("[data-solo-feedback]");
-    var citeEl = el.querySelector("[data-solo-cite]");
+    var resultReading = el.querySelector("[data-solo-result-reading]");
     var retryBtn = el.querySelector("[data-solo-retry]");
     var lawLink = el.querySelector("[data-solo-law]");
 
@@ -302,34 +324,19 @@
       }
 
       if (currentState === "passed" || currentState === "call_missed") {
+        var enteringResult = resultReading && views.result.hidden;
         var resLeg = latestResultLeg(body);
         if (resultMarkEl) {
           resultMarkEl.textContent = mark.word;
           resultMarkEl.className = mark.cls;
         }
-        if (resultHeardEl) {
-          resultHeardEl.textContent = resLeg && resLeg.evidence ? resLeg.evidence : "";
-        }
-        if (partLawEl && resLeg && resLeg.call_result) {
-          var cr = resLeg.call_result;
-          if (cr.legal_passed) {
-            partLawEl.textContent = "LEGAL CALL: RIGHT";
-            partLawEl.className = "solo-part-mark solo-part-mark--ok";
-          } else if (cr.call_correct && !cr.why_correct) {
-            partLawEl.textContent = "CALL RIGHT \u00b7 WHY MISSED";
-            partLawEl.className = "solo-part-mark solo-part-mark--miss";
-          } else {
-            partLawEl.textContent = "LEGAL CALL: MISSED";
-            partLawEl.className = "solo-part-mark solo-part-mark--miss";
-          }
-        }
-        if (feedbackEl) {
-          feedbackEl.textContent = resLeg && resLeg.call_result ? (resLeg.call_result.feedback || "") : "";
-        }
-        if (citeEl) {
-          citeEl.textContent = resLeg && resLeg.call_result && resLeg.call_result.cite
-            ? ("Authority: " + resLeg.call_result.cite)
-            : "";
+        if (resultReading) {
+          body.legs.forEach(function (leg) {
+            var card = el.querySelector('[data-solo-result-leg="' + leg.slot + '"]');
+            if (card) renderResultLeg(card, leg);
+          });
+        } else if (views.result) {
+          renderResultLeg(views.result, resLeg);
         }
         if (lawLink && resLeg && resLeg.call_result && resLeg.call_result.law_section) {
           lawLink.setAttribute(
@@ -338,6 +345,7 @@
           );
         }
         showView("result");
+        if (enteringResult) resultReading.scrollTop = 0;
         return;
       }
 

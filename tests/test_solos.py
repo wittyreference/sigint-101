@@ -8,6 +8,7 @@ import json
 import re
 import sqlite3
 from contextlib import closing
+from html import unescape
 from pathlib import Path
 
 import pytest
@@ -3687,6 +3688,22 @@ def test_capstone_validates_reuses_unit_legs_unchanged_and_stays_hidden_unaudite
         assert client.post("/api/solos/capstone-4-9/call", json={}).status_code == 404
 
 
+def test_capstone_hunt_renders_each_gear_note_without_leaking_the_instrument(tmp_path):
+    from sigint101.solos import SOLO_AUDITS, SOLOS, find_leaked_words
+
+    cap = next(s for s in SOLOS if s.id == "capstone-4-9")
+    with _solo_client(tmp_path, solos=(cap,), solo_audits=SOLO_AUDITS) as client:
+        response = client.get("/capstone")
+    assert response.status_code == 200
+    cards = re.findall(r'<div class="solo-leg" data-solo-leg="(\d+)">(.*?)</div>',
+                       response.text, re.S)
+    assert [int(slot) for slot, _ in cards] == [leg.slot for leg in cap.legs]
+    for (_, card), leg in zip(cards, cap.legs, strict=True):
+        visible_text = unescape(re.sub(r"<[^>]*>", " ", card))
+        assert leg.hardware_note in visible_text, f"Hunt omitted gear for {leg.band_label}"
+        assert not find_leaked_words(visible_text), visible_text
+
+
 def test_capstone_requires_distinct_single_instrument_legs_across_units_4_5_9(
     tmp_path, monkeypatch
 ):
@@ -3823,11 +3840,11 @@ def test_capstone_requires_distinct_single_instrument_legs_across_units_4_5_9(
 
         with closing(sqlite3.connect(tmp_path / "audited-capstone" / "progress.db")) as db:
             pass_rows = db.execute(
-                "SELECT solo_id, started_at, band_slot FROM solo_passes "
-                "WHERE solo_id=? AND started_at=? ORDER BY band_slot",
-                ("capstone-4-9", started_at),
+                "SELECT solo_id, attempt_id, band_slot FROM solo_passes "
+                "WHERE solo_id=? AND attempt_id=? ORDER BY band_slot",
+                ("capstone-4-9", attempt_id),
             ).fetchall()
-        assert pass_rows == [("capstone-4-9", started_at, 0)]
+        assert pass_rows == [("capstone-4-9", attempt_id, 0)]
 
         # Unheard legs 1 and 2 cannot be called yet (409).
         for unheard_slot, why_key in ((1, "radio-category-open"), (2, "published-key-open")):
@@ -3930,19 +3947,19 @@ def test_capstone_requires_distinct_single_instrument_legs_across_units_4_5_9(
         assert all(leg["passed"] and leg["called"] for leg in body2["legs"])
         assert all(leg["call_result"]["legal_passed"] for leg in body2["legs"])
 
-        # All 3 calls are stored separately keyed on (solo_id, started_at, band_slot).
+        # All 3 calls are stored separately keyed on (solo_id, attempt_id, band_slot).
         with closing(sqlite3.connect(tmp_path / "audited-capstone" / "progress.db")) as db:
             call_rows = db.execute(
-                "SELECT solo_id, started_at, band_slot, call, why_key, call_correct, "
+                "SELECT solo_id, attempt_id, band_slot, call, why_key, call_correct, "
                 "why_correct, item_revision FROM solo_calls "
-                "WHERE solo_id=? AND started_at=? ORDER BY band_slot",
-                ("capstone-4-9", started_at),
+                "WHERE solo_id=? AND attempt_id=? ORDER BY band_slot",
+                ("capstone-4-9", attempt_id),
             ).fetchall()
         assert call_rows == [
-            ("capstone-4-9", started_at, 0, "legal", "readily-accessible", 1, 1,
+            ("capstone-4-9", attempt_id, 0, "legal", "readily-accessible", 1, 1,
              cap.legs[0].item_revision),
-            ("capstone-4-9", started_at, 1, "not_sure", "radio-category-open", 1, 1,
+            ("capstone-4-9", attempt_id, 1, "not_sure", "radio-category-open", 1, 1,
              cap.legs[1].item_revision),
-            ("capstone-4-9", started_at, 2, "not_sure", "published-key-open", 1, 1,
+            ("capstone-4-9", attempt_id, 2, "not_sure", "published-key-open", 1, 1,
              cap.legs[2].item_revision),
         ]

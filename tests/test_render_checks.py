@@ -2863,7 +2863,8 @@ def _solo_pages(
         tile = {**SOLO_TILE_FITS, "theme": theme}
         screen = {**SOLO_SCREEN_FITS, "theme": theme}
         home = {**SOLO_HOME_FITS, "theme": theme}
-        capstone = {**SOLO_SCREEN_FITS, "theme": theme}
+        capstone = {**SOLO_SCREEN_FITS, "theme": theme, "huntNotesFit": True,
+                    "huntCluePx": 20, "resultReadingFits": True, "resultLegsMatch": True}
         rack = {**SOLO_RACK_FITS, "theme": theme}
         cap_rack = {**CAPSTONE_RACK_FITS, "theme": theme}
         if theme == "red-night":
@@ -2940,6 +2941,10 @@ def test_solo_render_checks_tile_views_and_rack_in_all_three_themes(devtools):
     ("home", {"tracksInView": False}),
     ("home", {"capstoneHref": "/wrong"}),
     ("capstone", {"huntFits": False}),
+    pytest.param("capstone", {"huntNotesFit": False}, id="capstone-notes-clipped"),
+    pytest.param("capstone", {"huntCluePx": 19}, id="capstone-clues-too-small"),
+    pytest.param("capstone", {"resultReadingFits": False}, id="capstone-reading-overflow"),
+    pytest.param("capstone", {"resultLegsMatch": False}, id="capstone-result-incomplete"),
     ("capstone", {"stepBFits": False}),
     ("capstone", {"promptGlow": True}),
     ("rack", {"backHref": "/"}),
@@ -3068,6 +3073,28 @@ def test_solo_render_fixture_includes_shipped_capstone_with_test_only_audit():
     assert shipped in solos
     assert solo_is_audited(shipped, audits) is True
     assert all(record not in SOLO_AUDITS.values() for record in audits.values())
+
+
+def test_solo_capstone_render_uses_longest_feedback_with_a_mix_of_passes_and_misses():
+    sys.path.insert(0, str(render_tool("solo").parent))
+    try:
+        import render_solo  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(render_tool("solo").parent))
+
+    solos, _audits = render_solo._render_solo_fixture()
+    capstone = next(s for s in solos if s.unit_id is None)
+    for index in range(len(capstone.legs)):
+        payloads = render_solo._screen_payloads(capstone, index)
+        for state in ("passed", "call_missed"):
+            results = [leg.get("call_result") for leg in payloads[state]["legs"]]
+            assert all(results), f"{state} must render all three calls"
+            assert [result["legal_passed"] for result in results] == [
+                state == "passed" or i == index for i in range(len(capstone.legs))
+            ]
+            assert [len(result["feedback"]) for result in results] == [
+                max(len(option.feedback) for option in leg.why_options) for leg in capstone.legs
+            ]
 
 
 def test_capture_check_is_discovered_and_covers_the_capture_screen():
