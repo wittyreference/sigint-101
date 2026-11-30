@@ -338,6 +338,130 @@ SOLOS: tuple[Solo, ...] = (
         ),
     ),
     Solo(
+        id="u8-solo",
+        unit_id=8,
+        title="70 cm amateur image solo",
+        window_s=900,
+        legs=(
+            SoloBandLeg(
+                slot=0,
+                unit_id=8,
+                band_label="420\u2013450 MHz",
+                clue=(
+                    "Warbling FM audio tones on 70 cm (such as 437.550 MHz) that paint a "
+                    "still picture line by line."
+                ),
+                instrument="sstv",
+                band_hz=((420_000_000, 450_000_000),),
+                hardware_note=(
+                    "Needs a 70 cm band antenna tuned for 420\u2013450 MHz; clear sky outdoors "
+                    "helps for orbital passes."
+                ),
+                legal_prompt=(
+                    "Suppose an amateur station on an authorized 70 cm frequency sends an "
+                    "unencrypted still image as FM audio tones. You decode passively; no "
+                    "divulging or use. US federal law?"
+                ),
+                legal_answers=("legal",),
+                ambiguous=True,
+                why_options=(
+                    SoloWhyOption(
+                        key="amateur-band-exception",
+                        label=(
+                            "18 USC 2511(2)(g)(ii)(III) excepts intercepting radio communications "
+                            "sent by a station on an authorized amateur-band frequency."
+                        ),
+                        supports=("legal",),
+                        feedback=(
+                            "18 USC 2511(2)(g)(ii)(III) excepts intercepting radio communications "
+                            "from a station on an authorized amateur frequency (47 USC 605(a) "
+                            "also carves out amateur stations). Not sure also passes: applying "
+                            "Joffe's predominantly auditory reading (2510(16)) to still images "
+                            "is open."
+                        ),
+                        cite="18 USC 2511(2)(g)(ii)(III); 47 USC 605(a)",
+                        source_url=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2511.htm"
+                        ),
+                        extra_source_urls=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title47/html/"
+                            "USCODE-2023-title47-chap5-subchapVI-sec605.htm",
+                        ),
+                        read_date="2026-11-30",
+                        law_section="wiretap-amateur",
+                    ),
+                    SoloWhyOption(
+                        key="image-radio-category-open",
+                        label=(
+                            "Joffe read 18 USC 2510(16) 'radio communication' as predominantly "
+                            "auditory; extending that to an amateur still image is open."
+                        ),
+                        supports=("not_sure",),
+                        feedback=(
+                            "Joffe excluded Wi-Fi payloads from 2510(16) 'radio communication' "
+                            "(predominantly auditory, noting visual TV); applying it to amateur "
+                            "images is an inference, leaving 2511(2)(g)(i) open. Legal also "
+                            "passes under 18 USC 2511(2)(g)(ii)(III) on a broader reading."
+                        ),
+                        cite=(
+                            "Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013); "
+                            "18 USC 2510(16), 2511(2)(g)(i)"
+                        ),
+                        source_url=(
+                            "https://cdn.ca9.uscourts.gov/datastore/opinions/2013/12/27/"
+                            "11-17483%20web%20corrected.pdf"
+                        ),
+                        extra_source_urls=(
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2510.htm",
+                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+                            "USCODE-2023-title18-partI-chap119-sec2511.htm",
+                        ),
+                        read_date="2026-11-30",
+                        law_section="wiretap-amateur",
+                    ),
+                    SoloWhyOption(
+                        key="amateur-tx-licence",
+                        label=(
+                            "47 CFR 97.5(a) requires a licensed or 97.107 reciprocal operator in "
+                            "physical control before transmitting on amateur bands."
+                        ),
+                        supports=(),
+                        feedback=(
+                            "47 CFR 97.5(a) is real law, requiring physical control by a person "
+                            "named in an amateur station license grant or authorized by 97.107 "
+                            "before transmitting \u2014 it does not govern passive reception. "
+                            "Reception turns on 18 USC 2511(2)(g)(ii)(III) and whether Joffe "
+                            "reaches still images."
+                        ),
+                        cite="47 CFR 97.5(a)",
+                        source_url=(
+                            "https://www.govinfo.gov/content/pkg/CFR-2025-title47-vol5/xml/"
+                            "CFR-2025-title47-vol5-sec97-5.xml"
+                        ),
+                        read_date="2026-11-30",
+                        law_section="wiretap-amateur",
+                    ),
+                ),
+                sources=(
+                    "18 USC 2511(2)(g)(ii)(III)",
+                    "18 USC 2511(2)(g)(i)",
+                    "18 USC 2510(16)",
+                    "Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013)",
+                    "47 USC 605(a)",
+                    "47 CFR 97.5(a)",
+                    "47 CFR 97.207",
+                    "47 CFR 97.301(a)",
+                    "47 CFR 97.305(c)(5)(i)",
+                    "47 CFR 2.106",
+                ),
+                audit_id="audit-u8-0",
+                item_revision="rev-u8-2",
+            ),
+        ),
+    ),
+    Solo(
         id="u9-solo",
         unit_id=9,
         title="Default-channel mesh solo",
