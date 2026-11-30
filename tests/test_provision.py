@@ -13,6 +13,7 @@ pytestmark = pytest.mark.slow
 
 REPO = Path(__file__).resolve().parent.parent
 PROVISION = REPO / "deploy" / "provision.sh"
+PRE_OPT_IN_PROVISION = REPO / "tests" / "fixtures" / "kiosk" / "provision-41ce16c.sh"
 BASH = shutil.which("bash")
 
 # Standard read-only utilities provision.sh calls; linked by name so /usr/bin (and real node)
@@ -720,8 +721,9 @@ def test_provision_retries_unconfirmed_tx_restoration(box):
     assert marker.is_dir() and not pending.exists()
 
 
-def test_provision_clears_pending_restore_before_first_region_write_without_writing(box):
-    state = box.set_mesh(0, 0, False, tx_power=0)
+@pytest.mark.parametrize("tx_enabled", [False, True], ids=["tx-off", "tx-on"])
+def test_provision_keeps_pending_restore_while_region_is_unset(box, tx_enabled):
+    state = box.set_mesh(0, 0, False, tx_power=0, tx_enabled=tx_enabled)
     marker = box.home / ".local/state/sigint101/meshtastic-defaults"
     pending = marker.with_name(marker.name + "-tx-off-pending")
     pending.mkdir(parents=True)
@@ -731,12 +733,89 @@ def test_provision_clears_pending_restore_before_first_region_write_without_writ
     assert pending.is_dir()
     assert "--set lora." not in box.calls()
 
-    applied = box.run()
+    applied = box.run(timeout=5)
     assert applied.returncode == 0, applied.stdout + applied.stderr
     assert "--set lora." not in box.calls()
-    assert "clear pending LoRa transmit restoration" in applied.stdout
-    assert state.read_text() == "0 0 False 0 False\n"
-    assert not pending.exists() and not marker.exists()
+    for result in (checked, applied):
+        assert re.search(r"^  WARN   .*region is still UNSET.*restoration.*--configure-lora",
+                         result.stdout, re.MULTILINE)
+    assert state.read_text() == f"0 0 False 0 {tx_enabled}\n"
+    assert pending.is_dir() and not marker.exists()
+
+
+def test_routine_provision_recovers_after_a_late_region_commit(box):
+    state = box.set_mesh(0, 0, False, read_lag=True)
+    pending = box.home / ".local/state/sigint101/meshtastic-defaults-tx-off-pending"
+    pending.mkdir(parents=True)
+    state.with_suffix(".pending").write_text("1 9 True 8 True\n", encoding="utf-8")
+
+    first = box.run()
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert pending.is_dir()
+    assert state.read_text() == "1 9 True 8 True\n"
+    assert "--set lora." not in box.calls()
+
+    second = box.run()
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert state.read_text() == "1 9 True 8 False\n"
+    assert not pending.exists()
+    assert [line.split(" --set ")[1] for line in box.calls().splitlines()
+            if " --set lora." in line] == ["lora.tx_enabled false"]
+
+
+def _short_restore_script(box):
+    script = box.home / "provision.sh"
+    script.write_text(PROVISION.read_text(encoding="utf-8").replace(
+        "readonly MESH_TX_RESTORE_S=30", "readonly MESH_TX_RESTORE_S=3"), encoding="utf-8")
+    return script
+
+
+def test_failed_first_region_write_reports_unset_and_transmit_off(box):
+    state = box.set_mesh(0, 0, False, writable=False, profile_status=1)
+    pending = box.home / ".local/state/sigint101/meshtastic-defaults-tx-off-pending"
+    result = box.run("--configure-lora", script=_short_restore_script(box))
+    assert result.returncode != 0
+    assert "region is still UNSET" in result.stderr
+    assert "transmit is off" in result.stderr
+    assert "--configure-lora" in result.stderr
+    assert "Transmit may be on now" not in result.stderr
+    assert state.read_text() == "0 0 False 8 False\n"
+    assert pending.is_dir()
+    assert "--set lora.tx_enabled" not in box.calls()
+
+
+def test_routine_provision_attempts_transmit_recovery_only_once_per_run(box):
+    box.set_mesh(1, 9, tx_enabled=True, tx_writable=False)
+    pending = box.home / ".local/state/sigint101/meshtastic-defaults-tx-off-pending"
+    pending.mkdir(parents=True)
+    result = box.run(script=_short_restore_script(box))
+    assert result.returncode != 0
+    assert "TX restoration pending" in result.stderr
+    assert pending.is_dir()
+    assert box.calls().count("--set lora.tx_enabled false") == 1
+
+
+@pytest.mark.parametrize("args", [(), ("--check",)], ids=["apply", "check"])
+def test_routine_provision_warns_about_unset_region(box, args):
+    box.set_mesh(0, 0, False)
+    result = box.run(*args)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert re.search(r"^  WARN   .*LoRa region is UNSET.*--configure-lora",
+                     result.stdout, re.MULTILINE)
+    assert "--set lora." not in box.calls()
+
+
+@pytest.mark.parametrize("name", ["SIGINT101_MESHTASTIC_TX_POWER_DBM",
+                                  "SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM"])
+@pytest.mark.parametrize("args", [(), ("--check",)], ids=["apply", "check"])
+def test_provision_warns_when_a_power_variable_has_no_opt_in(box, args, name):
+    state = box.set_mesh(1, 9, tx_power=14)
+    box.env[name] = ""
+    result = box.run(*args)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert re.search(rf"^  WARN   .*{name}.*--configure-lora", result.stdout, re.MULTILINE)
+    assert state.read_text() == "1 9 True 14 False\n"
+    assert "--set lora." not in box.calls()
 
 
 @pytest.mark.parametrize("marked", [False, True], ids=["unmarked", "marked"])
@@ -767,41 +846,128 @@ def test_routine_provision_preserves_an_existing_bench_profile(
         assert not re.search(r"^  would  .*LoRa", result.stdout, re.MULTILINE)
 
 
-def test_documented_update_preserves_bench_profile_from_old_checkout(box):
+def _git_update(box, pull, *, branch="main", origin=None):
     course = box.home / "sigint-101"
-    deployed = course / "deploy" / "provision.sh"
-    # Start with the actual pre-opt-in provision script. The pull stub replaces its
-    # directory entry just as a checkout update does, even if Bash is already running it.
-    deployed.write_text(subprocess.check_output(
-        ["git", "show", "41ce16c:deploy/provision.sh"], cwd=REPO, text=True), encoding="utf-8")
-    deployed.chmod(0o755)
+    advanced = course / "advanced"
     for tool in ("bash", "cp"):
-        found = shutil.which(tool)
-        assert found, f"host lacks {tool}, needed to run the documented update"
-        (box.bin / tool).symlink_to(found)
+        if not (box.bin / tool).exists():
+            found = shutil.which(tool)
+            assert found, f"host lacks {tool}, needed to stage a course update"
+            (box.bin / tool).symlink_to(found)
     git = box.bin / "git"
+    origin_case = f'  *"remote get-url"*) echo "{origin}" ;;\n' if origin else ""
     git.write_text(git.read_text(encoding="utf-8").replace(
         'case "$*" in\n',
         'case "$*" in\n'
-        f'  *"pull --ff-only"*) exec cp --remove-destination "{PROVISION}" "{deployed}" ;;\n'
-        '  *"ls-remote"*) printf "fedcba0987654321\\trefs/heads/main\\n" ;;\n',
+        + origin_case
+        + f'  *"rev-parse --abbrev-ref"*) echo "{branch}" ;;\n'
+        f'  *"rev-parse HEAD"*) if [ -f "{advanced}" ]; then echo fedcba0987654321; '
+        'else echo 1234567890abcdef; fi ;;\n'
+        f'  *"ls-remote"*) printf "fedcba0987654321\\trefs/heads/{branch}\\n" ;;\n'
+        f'  *"pull --ff-only"*) {pull}\n'
+        f'    if [ "$?" -ne 0 ]; then exit 1; fi; : > "{advanced}" ;;\n',
         1,
     ), encoding="utf-8")
+
+
+def test_provision_reexecs_updated_checkout_once_under_the_same_lock(box):
+    course = box.home / "sigint-101"
+    deployed = course / "deploy" / "provision.sh"
+    updated = box.home / "updated-provision.sh"
+    source = PROVISION.read_text(encoding="utf-8")
+    deployed.write_text(source.replace(
+        "step_venv() {", 'step_venv() {\n  [ "$CHECK" = 1 ] || die "stale recipe"',
+    ), encoding="utf-8")
+    lock = box.home / ".cache/sigint101/install.lock"
+    updated.write_text(source.replace(
+        "step_venv() {",
+        f'step_venv() {{\n  if flock -n "{lock}" "$BASH" -c :; then die "lock lost"; fi\n'
+        f'  echo "updated recipe" >> "{box.log}"',
+    ), encoding="utf-8")
+    _git_update(box, f'cp --remove-destination "{updated}" "{deployed}"', branch="bench")
+    state = box.set_mesh(1, 9, tx_power=8)
+    box.env["SIGINT101_MESHTASTIC_TX_POWER_DBM"] = "6"
+
+    preview = box.run("--check", "--branch", "bench", "--configure-lora", script=deployed)
+    assert preview.returncode == 0, preview.stdout + preview.stderr
+    assert "fast-forward only" in preview.stdout
+    assert "pull --ff-only" not in box.calls()
+    assert "--set lora." not in box.calls()
+    assert not lock.exists()
+    result = box.run("--branch", "bench", "--configure-lora", script=deployed, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = box.calls()
+    assert calls.count("pull --ff-only origin bench") == 1
+    assert calls.count("updated recipe") == 1
+    assert calls.index("pull --ff-only origin bench") < calls.index("updated recipe")
+    assert state.read_text() == "1 9 True 6 False\n"
+
+
+def test_course_update_does_not_pull_from_an_unexpected_origin(box):
+    _git_update(box, "exit 18", origin="https://example.invalid/sigint-101")
+    result = box.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "origin is https://example.invalid/sigint-101" in result.stdout
+    assert "pull --ff-only" not in box.calls()
+
+
+def _quickstart_commands(heading):
+    quickstart = (REPO / "docs" / "quickstart.md").read_text(encoding="utf-8")
+    return quickstart.split(f"\n### {heading}\n", 1)[1].split("```", 2)[1].strip()
+
+
+def _run_documented_update(box, *, legacy=False):
+    commands = [_quickstart_commands("Preview the update"),
+                _quickstart_commands("Apply the update")]
+    if legacy:
+        commands.insert(0, _quickstart_commands("One-time update for older checkouts"))
+    # The operator only advances after the current step succeeds.
+    return subprocess.run([BASH, "-c", " && ".join(commands)], env=box.env,
+                          capture_output=True, text=True, timeout=30)
+
+
+@pytest.mark.parametrize("pull_fails", [False, True], ids=["updated", "pull-refused"])
+def test_documented_update_preserves_bench_profile_from_old_checkout(box, pull_fails):
+    deployed = box.home / "sigint-101" / "deploy" / "provision.sh"
+    shutil.copyfile(PRE_OPT_IN_PROVISION, deployed)
+    deployed.chmod(0o755)
+    _git_update(box, "exit 18" if pull_fails else
+                f'cp --remove-destination "{PROVISION}" "{deployed}"; chmod +x "{deployed}"')
+    if pull_fails:
+        _stub(box.bin / "dpkg-query", "exit 1")
     (box.home / ".local/state/sigint101/meshtastic-defaults").mkdir(parents=True)
     state = box.set_mesh(1, 3, False, tx_power=14, tx_enabled=True)
     before = state.read_text()
 
-    quickstart = (REPO / "docs" / "quickstart.md").read_text(encoding="utf-8")
-    commands = quickstart.split("\n## Updating\n", 1)[1].split("```", 2)[1]
-    result = subprocess.run([BASH, "-c", commands], env=box.env,
-                            capture_output=True, text=True, timeout=30)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = _run_documented_update(box, legacy=True)
     calls = box.calls()
-    assert "pull --ff-only" in calls
-    assert "--set lora." not in calls
+    assert calls.count("pull --ff-only") == 1
     assert state.read_text() == before
+    assert "--set lora." not in calls
+    if pull_fails:
+        assert result.returncode != 0
+        assert all(cmd not in calls for cmd in ("meshtastic ", "apt-get", "sudo reboot"))
+        return
+    assert result.returncode == 0, result.stdout + result.stderr
     assert calls.index("pull --ff-only") < calls.index("meshtastic ")
     assert "check:" in result.stdout and "provision:" in result.stdout
+
+
+def test_provision_aborts_apply_before_apt_or_radio_after_failed_pull(box):
+    deployed = box.home / "sigint-101" / "deploy" / "provision.sh"
+    shutil.copyfile(PROVISION, deployed)
+    deployed.chmod(0o755)
+    _git_update(box, "exit 18")
+    _stub(box.bin / "dpkg-query", "exit 1")
+    state = box.set_mesh(1, 3, False, tx_power=14, tx_enabled=True)
+    result = subprocess.run([BASH, "-c", f'"{deployed}" && sudo reboot'],
+                            env=box.env, capture_output=True, text=True, timeout=10)
+    assert result.returncode != 0
+    calls = box.calls()
+    assert "pull --ff-only" in calls
+    assert all(cmd not in calls for cmd in ("meshtastic ", "apt-get", "sudo reboot"))
+    assert "fast-forward" in result.stderr
+    assert state.read_text() == "1 3 False 14 True\n"
 
 
 @pytest.mark.parametrize("args", [(), ("--check",)], ids=["apply", "check"])

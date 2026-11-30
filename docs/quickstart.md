@@ -99,20 +99,51 @@ Exit the course and open **Terminal** from the desktop menu, or SSH in. The cour
 `~/sigint-101`.
 
 ## Updating
-For a standalone kiosk, connect the box to a network and run the following. The fast-forward
-pull must succeed before either provisioning command starts, so both use the updated script.
+For a standalone kiosk, connect the box to a network. An enrolled kit updates through its managed
+updater. When the box is offline, keep using the installed course and retry the update once it is
+online.
+
+### One-time update for older checkouts
+If `deploy/provision.sh --help` omits the line about restarting after a guarded checkout update,
+run this one-time pull before running provisioning. Finish any other installer or desktop Open
+first. Use this command on a clean `main` checkout with the public course repository as `origin`.
+If you follow another branch, fast-forward that branch explicitly using `pull --ff-only origin`
+with its branch name. If Git refuses, keep the current checkout and resolve the error before
+continuing. Save local edits first if Git reports any. The command stops on a diverged branch.
 
 ```
-git -C ~/sigint-101 pull --ff-only &&
-  ~/sigint-101/deploy/provision.sh --check &&
-  ~/sigint-101/deploy/provision.sh &&
-  sudo reboot
+git -C ~/sigint-101 pull --ff-only origin main
+```
+
+### Preview the update
+The preview reports the changes using the current checkout. Review its output before applying.
+If it reports local edits, save them before retrying. If it reports a different branch or origin,
+verify the checkout and origin, and use `--branch NAME` in both commands for an intentional branch.
+If it cannot reach the repository, keep using the installed course until the connection is back.
+
+```
+~/sigint-101/deploy/provision.sh --check
+```
+
+### Apply the update
+Provisioning waits for any active installer or desktop Open, checks the checkout, fast-forwards
+it, and restarts in the updated script before applying the remaining steps. If the fast-forward
+fails, resolve the Git error before retrying. If provisioning reports enrollment, use the managed
+updater.
+
+```
+~/sigint-101/deploy/provision.sh && sudo reboot
 ```
 
 The script can be re-run safely, and it skips anything already in place. Your progress lives in
 `~/sigint-101/data` and survives updates. Routine provisioning reports the radio's region, preset,
-power and transmit state and preserves those settings. A routine apply turns transmit back off only
-if an interrupted bench setup left that restoration pending. `--check` previews any recovery.
+power and transmit state and preserves those settings. It warns when the region is unset. A routine
+apply attempts one transmit-off write only if an interrupted bench setup left that restoration
+pending and the radio reports a set region with transmit on. `--check` previews any recovery.
+If the region still reads unset, the pending marker stays. Rerun provisioning after the region
+settles, or retry bench setup with `--configure-lora` if it stays unset. If recovery reads back
+US and Long Turbo with the preset enabled, it records those one-time defaults as applied.
+The Meshtastic CLI sends the whole LoRa configuration when it writes the transmit-off setting.
 
 ### Setting up the bench radio
 Fit the antenna before bench setup because the firmware may transmit briefly when the region is
@@ -123,8 +154,9 @@ The module's FCC grant lists 0.0076 W conducted.
 Look up FCC ID 2ALPH-E22900M22S (grantee `2ALPH`, product `-E22900M22S`, granted October 29, 2021).
 [FCC Equipment Authorization records](https://apps.fcc.gov/oetcf/eas/reports/GenericSearch.cfm)
 
-If provisioning cannot confirm that it turned transmit back off, transmit may be on now.
-Rerun provisioning to turn it back off before using the radio.
+If provisioning reports pending restoration with a set region, rerun provisioning to check and
+restore transmit-off before using the radio. If it reports that the region is still unset and
+transmit reads off, wait for the region to settle and retry bench setup if it stays unset.
 
 With `--configure-lora`, provisioning caps automatic power (0) and values above the ceiling.
 It leaves lower settings alone. For a kit with a different module, use the conducted power listed
