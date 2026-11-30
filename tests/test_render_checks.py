@@ -701,8 +701,8 @@ def test_a_fit_failure_on_lesson_39_fails_the_run(render_make):
 
 
 def test_the_lesson_39_fit_run_measures_its_predict_stage_only():
-    # L39 has no demo stage, and its stages past predict are sealed on a fresh console: its fit
-    # run measures predict, the one interactive stage the page shows before a commit.
+    # L39 has no demo stage, and its stages past predict are measured by render_survey.py:
+    # its fit run measures predict, the opening interactive stage.
     fit = next(check for check in CHECKS if check.path == render_tool("fit"))
     entries = fit.invocations("http://127.0.0.1:9", Path("/out"))
     assert [entry[0] for entry in entries] == ["http://127.0.0.1:9/lesson/29",
@@ -3567,3 +3567,85 @@ console.log(JSON.stringify({{ captured }}));
         "chipsEnabledAfterDecode": captured["valueInView"] and captured["replayInView"],
     }
     assert render_bench._screen_ok(bad_metrics, "dark") is False
+
+
+# --- D-246: seven-pip rail with tuning note, predict/check rows, and observe labels -------------
+
+
+LESSON_SURFACES_UNCOMMITTED_FITS = {
+    "doc": [800, 480],
+    "pipCount": 7,
+    "railNoOverlap": True,
+    "predictFits": True,
+    "predictNoticeFits": True,
+    "predictWarnText": True,
+    "predictBottom": 477,
+    "checkFits": True,
+    "checkNoticeFits": True,
+    "checkBottom": 477,
+}
+
+LESSON_SURFACES_COMMITTED_FITS = {
+    "doc": [800, 480],
+    "committedPredictFits": True,
+    "committedPredictBottom": 477,
+    "observeCallFits": True,
+    "answeredCheckFits": True,
+    "answeredCheckBottom": 477,
+}
+
+
+def _lesson_surfaces_pages(*, uncommitted_defect=None, late_defect=None, revised_defect=None):
+    pages = {}
+    for theme in THEMES:
+        uncomm = {**LESSON_SURFACES_UNCOMMITTED_FITS, "theme": theme}
+        late = {**LESSON_SURFACES_COMMITTED_FITS, "theme": theme}
+        revised = {**LESSON_SURFACES_COMMITTED_FITS, "theme": theme, "answeredCheckBottom": 0}
+        if theme == "red-night":
+            uncomm.update(uncommitted_defect or {})
+            late.update(late_defect or {})
+            revised.update(revised_defect or {})
+        pages[f"measureUncommittedSurfaces({json.dumps(theme)},"] = uncomm
+        pages[f'measureCommittedSurfaces({json.dumps(theme)}, "After reveal:")'] = late
+        pages[f'measureCommittedSurfaces({json.dumps(theme)}, "Revised call:")'] = revised
+    return pages
+
+
+def test_lesson_rail_and_fit_surfaces_pass_in_all_three_themes(devtools):
+    port = devtools(_lesson_surfaces_pages())
+    proc = run(render_tool("lesson_surfaces"), "http://127.0.0.1:9", port=port)
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert _verdicts(proc) == [
+        "VERDICT: PASS - lesson-surfaces-uncommitted dark",
+        "VERDICT: PASS - lesson-surfaces-late dark",
+        "VERDICT: PASS - lesson-surfaces-revised dark",
+        "VERDICT: PASS - lesson-surfaces-uncommitted sunlight",
+        "VERDICT: PASS - lesson-surfaces-late sunlight",
+        "VERDICT: PASS - lesson-surfaces-revised sunlight",
+        "VERDICT: PASS - lesson-surfaces-uncommitted red-night",
+        "VERDICT: PASS - lesson-surfaces-late red-night",
+        "VERDICT: PASS - lesson-surfaces-revised red-night",
+    ]
+
+
+@pytest.mark.parametrize("kind, defect", [
+    ("uncommitted", {"railNoOverlap": False}),
+    ("uncommitted", {"predictBottom": 481}),
+    ("uncommitted", {"checkBottom": 481}),
+    ("uncommitted", {"predictNoticeFits": False}),
+    ("uncommitted", {"checkNoticeFits": False}),
+    ("uncommitted", {"predictWarnText": False}),
+    ("late", {"committedPredictFits": False}),
+    ("late", {"observeCallFits": False}),
+    ("late", {"answeredCheckFits": False}),
+    ("late", {"answeredCheckBottom": 481}),
+    ("revised", {"observeCallFits": False}),
+])
+def test_lesson_rail_and_fit_surfaces_fail_on_overflow_overlap_or_truncation(
+    devtools, kind, defect
+):
+    kwargs = {f"{kind}_defect": defect}
+    port = devtools(_lesson_surfaces_pages(**kwargs))
+    proc = run(render_tool("lesson_surfaces"), "http://127.0.0.1:9", port=port)
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert f"VERDICT: FAIL - lesson-surfaces-{kind} red-night" in _verdicts(proc)

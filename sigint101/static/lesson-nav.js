@@ -11,11 +11,17 @@
     return (to >= 0 && to < count) ? to : -1;
   }
 
-  // Pure: how one rail pip reads, from its index in the stage order, the open stage's index, and
-  // the furthest index reached. Every stage is reachable; none is locked.
-  function pipState(i, current, furthest) {
+  // Pure: how one rail pip reads, from its index in the stage order, the open stage's index,
+  // the furthest index reached, and an optional skipped index (predict stepped past without a
+  // committed call). Every stage is reachable; none is locked.
+  function pipState(i, current, furthest, skippedIndex) {
     if (i === current) return "active";
-    return i <= furthest ? "done" : "ahead";
+    if (i <= furthest) {
+      return (typeof skippedIndex === "number" && skippedIndex >= 0 && i === skippedIndex)
+        ? "skipped"
+        : "done";
+    }
+    return "ahead";
   }
 
   function revealStorageKey(lessonId) {
@@ -72,6 +78,9 @@
   var lessonId = stageEl ? stageEl.getAttribute("data-lesson-id") : null;
   var revealExposed = !!(stageEl && stageEl.getAttribute("data-reveal-exposed") === "1");
   var exposureUnverified = !!(stageEl && stageEl.getAttribute("data-exposure-unverified") === "1");
+  var predictionCommitted = !!(stageEl && stageEl.getAttribute("data-prediction-committed") === "1");
+  var SAVE_TIMEOUT_MS = 3000;
+  var choiceSyncers = [];
 
   function syncRevealMark() {
     if (!lessonId) return false;
@@ -84,6 +93,27 @@
     return marked;
   }
 
+  function radioLabel(radio) {
+    if (!radio || !radio.closest) return "";
+    var chip = radio.closest(".predict-chip");
+    var labelEl = chip && chip.querySelector ? chip.querySelector(".predict-chip__label") : null;
+    return labelEl && labelEl.textContent ? labelEl.textContent.trim() : "";
+  }
+
+  function syncUnlockedNotes(label) {
+    document.querySelectorAll("[data-unlocked-call]").forEach(function (el) {
+      el.hidden = !label;
+    });
+    document.querySelectorAll("[data-unlocked-call-label]").forEach(function (el) {
+      el.textContent = label || "";
+    });
+    document.querySelectorAll("[data-explain-nudge]").forEach(function (el) {
+      el.textContent = label
+        ? "Selected (" + label + "), not locked in — tap Prev to lock it in."
+        : "No prediction logged — predicting first helps it stick.";
+    });
+  }
+
   // The exam submit buttons live in the pinned footer, outside their form.
   document.querySelectorAll("form[data-choice-commit]").forEach(function (form) {
     var commit = Array.prototype.find.call(form.elements, function (control) {
@@ -91,18 +121,31 @@
     });
     if (!commit) return;
     var status = commit.parentElement.querySelector("[data-choice-status]");
+    var committedChoice = form.getAttribute ? form.getAttribute("data-committed-choice") : null;
 
     function syncChoice() {
-      var ready = !!form.querySelector('input[type="radio"]:checked:not(:disabled)');
+      var checked = form.querySelector('input[type="radio"]:checked:not(:disabled)');
+      var ready = !!checked;
       var readyText = (status.getAttribute && status.getAttribute("data-ready-text")) ||
         "Choice set. Ready to lock in.";
-      commit.disabled = !ready;
-      if (!exposureUnverified) {
-        status.textContent = ready ? readyText : "Choose one, comrade";
+      var exposedReadyText = (status.getAttribute && status.getAttribute("data-exposed-ready-text")) ||
+        readyText;
+      if (committedChoice) {
+        var changed = ready && checked.value !== committedChoice;
+        commit.disabled = !changed;
+      } else {
+        commit.disabled = !ready;
+        var label = ready ? radioLabel(checked) : "";
+        syncUnlockedNotes(label);
       }
-      return ready;
+      if (!exposureUnverified) {
+        var activeReady = (revealExposed && !committedChoice) ? exposedReadyText : readyText;
+        status.textContent = ready ? activeReady : "Choose one, comrade";
+      }
+      return !commit.disabled;
     }
 
+    choiceSyncers.push(syncChoice);
     form.addEventListener("change", syncChoice);
     form.addEventListener("submit", function (event) {
       syncRevealMark();
@@ -145,10 +188,12 @@
   }
 
   function paintRail(current) {
+    var skippedIndex = predictionCommitted ? -1 : predictIndex;
     pips.forEach(function (pip, i) {
-      var state = pipState(i, current, furthest);
+      var state = pipState(i, current, furthest, skippedIndex);
       pip.classList.toggle("rail-pip--active", state === "active");
       pip.classList.toggle("rail-pip--done", state === "done");
+      pip.classList.toggle("rail-pip--skipped", state === "skipped");
       pip.classList.toggle("rail-pip--ahead", state === "ahead");
       if (state === "active") pip.setAttribute("aria-current", "step");
       else pip.removeAttribute("aria-current");
@@ -166,18 +211,42 @@
   }
 
   // The server keeps the place so a reload or a kiosk restart resumes here. Returns a promise
-  // resolving to true iff the stage save succeeded.
-  function remember(stage) {
+  // resolving to true iff the stage save succeeded. Optional timeoutMs aborts a stalled save.
+  function remember(stage, options) {
     if (!lessonId) return Promise.resolve(false);
-    return fetch("/api/stage?lesson_id=" + encodeURIComponent(lessonId), {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: "stage=" + encodeURIComponent(stage),
-      keepalive: true
-    }).then(function (response) {
-      return !!(response && response.ok);
-    }, function () {
-      return false;
+    var timeoutMs = options && options.timeoutMs;
+    var controller = (options && options.controller) ||
+      (timeoutMs && typeof AbortController !== "undefined" ? new AbortController() : null);
+    var timer = null;
+    var settled = false;
+    return new Promise(function (resolve) {
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        if (timer !== null && typeof clearTimeout === "function") clearTimeout(timer);
+        resolve(ok);
+      }
+      if (timeoutMs && typeof setTimeout === "function") {
+        timer = setTimeout(function () {
+          if (controller) {
+            try { controller.abort(); } catch (_) { /* ignore */ }
+          }
+          finish(false);
+        }, timeoutMs);
+      }
+      var fetchOpts = {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: "stage=" + encodeURIComponent(stage),
+        keepalive: true
+      };
+      if (controller && controller.signal) fetchOpts.signal = controller.signal;
+      fetch("/api/stage?lesson_id=" + encodeURIComponent(lessonId), fetchOpts)
+        .then(function (response) {
+          finish(!!(response && response.ok));
+        }, function () {
+          finish(false);
+        });
     });
   }
 
@@ -191,9 +260,12 @@
     panels.forEach(function (p, i) { p.hidden = (i !== idx); });
     furthest = Math.max(furthest, current);
     paintRail(current);
+    choiceSyncers.forEach(function (fn) { fn(); });
   }
 
   var stepping = false;
+  var stepToken = 0;
+  var pendingController = null;
 
   function show(idx) {
     if (idx < 0 || idx >= panels.length) return;
@@ -204,19 +276,35 @@
     if (enteringReveal && !revealExposed) {
       if (stepping) return;
       stepping = true;
-      remember(stage).then(function (ok) {
-        stepping = false;
-        if (ok) {
-          revealExposed = true;
-        } else {
-          exposureUnverified = true;
-          showExposureNotice("Progress unavailable — reading unscored");
-        }
-        revealPanel(idx, stage, current);
+      var myToken = ++stepToken;
+      pendingController = typeof AbortController !== "undefined" ? new AbortController() : null;
+      document.querySelectorAll("[data-choice-status]").forEach(function (el) {
+        el.textContent = "Saving…";
       });
+      remember(stage, { timeoutMs: SAVE_TIMEOUT_MS, controller: pendingController })
+        .then(function (ok) {
+          if (myToken !== stepToken) return;
+          stepping = false;
+          pendingController = null;
+          if (ok) {
+            revealExposed = true;
+          } else {
+            exposureUnverified = true;
+            showExposureNotice("Progress unavailable — reading unscored");
+          }
+          revealPanel(idx, stage, current);
+        });
       return;
     }
 
+    if (stepping) {
+      stepToken++;
+      stepping = false;
+      if (pendingController) {
+        try { pendingController.abort(); } catch (_) { /* ignore */ }
+        pendingController = null;
+      }
+    }
     revealPanel(idx, stage, current);
     remember(stage);
   }

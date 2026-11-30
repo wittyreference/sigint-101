@@ -297,8 +297,7 @@ def test_walk_skipping_both_predict_and_check_completes_cleanly(tmp_path):
         assert prog.get(3)["completed"] == 1
         assert prog.get_prediction(3) is None
         assert prog.get_check(3) is None
-        row = prog.get_retrieval([3])[3]
-        assert row["box"] == 1 and row["seen"] == 0
+        assert prog.get_retrieval([3]) == {}
 
 
 def test_a_wrong_answer_shows_missed_marks_the_right_chip_both_whys_and_complete(tmp_path):

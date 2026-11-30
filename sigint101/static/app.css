@@ -491,7 +491,6 @@ body {
 
 .rail__steps {
   flex: 1 1 auto;
-  min-width: 0;
   display: flex;
   justify-content: space-between;
   gap: 6px;
@@ -536,6 +535,13 @@ body {
 .rail-pip--done::before {
   content: "\2713";
 }
+.rail-pip--skipped {
+  color: var(--fg-dim);
+  border-bottom: 2px solid var(--border);
+}
+.rail-pip--skipped::before {
+  content: "\00b7";
+}
 
 .rail__gate {
   flex: none;
@@ -549,8 +555,8 @@ body {
 
 /* The lesson's tuning note (lesson-tuning.js): shown only while a slow restore is still running
    or after one was refused. Two short lines in the rail's height, the verdict over the reason,
-   so each is read whole in the room left beside "Locked until you predict" (113 px at 800 px);
-   a longer reason from the console ends in an ellipsis rather than pushing the steps off. */
+   so each is read whole in the room left beside "Predict first — it sticks" at 800 px; a longer
+   reason from the console ends in an ellipsis rather than crushing the steps. */
 .rail__tuning {
   flex: 0 1 auto;
   min-width: 9ch;
@@ -782,8 +788,9 @@ body {
   grid-column: 1 / -1;
   align-self: stretch;
 }
-/* On observe, show the learner's sealed call without spending any vertical pixels on an
-   instrument stage: it rides the title row between the short heading and the step eyebrow. */
+/* On observe, show the learner's call (or unlocked selection) without spending any vertical
+   pixels on an instrument stage: it rides the title row between the short heading and the step
+   eyebrow. */
 .observe-call {
   font-family: var(--font-mono);
   font-size: 14px;
@@ -796,6 +803,9 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.observe-call[hidden] {
+  display: none;
+}
 .observe-call b {
   color: var(--fg);
   font-weight: 400;
@@ -806,7 +816,7 @@ body {
   margin-bottom: 12px;
   white-space: normal;
 }
-.stage-panel--instrument:has(> .observe-call) {
+.stage-panel--instrument:has(> .observe-call:not([hidden])) {
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
 .stage-panel--instrument > .observe-call {
@@ -815,7 +825,7 @@ body {
   justify-self: start;
   max-width: 100%;
 }
-.stage-panel--instrument:has(> .observe-call) > .stage-panel__eyebrow {
+.stage-panel--instrument:has(> .observe-call:not([hidden])) > .stage-panel__eyebrow {
   grid-column: 3;
 }
 

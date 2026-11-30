@@ -592,3 +592,14 @@ def test_progress_init_closes_connection_on_lock_or_migration_failure(tmp_path, 
                 conn.close()
             except sqlite3.Error:
                 pass
+
+
+def test_completed_lesson_counts_as_reveal_exposed_for_prediction(tmp_path):
+    prog = Progress(tmp_path / "progress.db")
+    prog.mark_completed(1)
+    outcome = prog.record_prediction(1, "c", correct=True, predict_position=3)
+    assert outcome == {"after_reveal": True, "revised": False, "recovered": False}
+    assert prog.get_prediction(1) is None
+    assert prog.get_latest_prediction(1)["choice"] == "c"
+    assert prog.get_latest_prediction(1)["after_reveal"] is True
+    prog.close()

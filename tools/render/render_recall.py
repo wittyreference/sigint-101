@@ -192,6 +192,7 @@ def main(_console=None):
                 # Seed through Progress BEFORE starting the console (one DB handle only).
                 prog = Progress(data_dir / "progress.db")
                 for idx, lid in enumerate(sources):
+                    prog.record_check(lid, lessons[lid].check["answer"], correct=True)
                     prog.mark_completed(lid)
                     prog.enroll_recall([lid], now=t0 + idx)
                 prog.close()

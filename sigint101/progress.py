@@ -221,14 +221,6 @@ CHECK = "check"
 CHECK_RETRY = "check_retry"
 
 
-class PredictionAlreadyCommitted(RuntimeError):
-    """A second commit for a lesson whose prediction is already on record.
-
-    A prediction is the learner's word before the reveal. Once the explain has shown the answer,
-    accepting a new one would let the score copy the reveal, so the store refuses it outright.
-    """
-
-
 class CheckAlreadyAnswered(RuntimeError):
     """A second answer to a lesson's check.
 
@@ -396,6 +388,11 @@ class Progress:
                     (lesson_id,),
                 ).fetchone()
                 furthest = stage_row["furthest"] if stage_row is not None else None
+                prog_row = self._conn.execute(
+                    "SELECT completed FROM progress WHERE lesson_id=?",
+                    (lesson_id,),
+                ).fetchone()
+                is_completed = bool(prog_row and prog_row["completed"])
                 rows = {
                     row["kind"]: row["body"]
                     for row in self._conn.execute(
@@ -413,8 +410,10 @@ class Progress:
                     or has_check
                     or (
                         predict_position is not None
-                        and furthest is not None
-                        and furthest > predict_position
+                        and (
+                            is_completed
+                            or (furthest is not None and furthest > predict_position)
+                        )
                     )
                 )
                 had_prior = (fresh_body is not None) or (late_body is not None)

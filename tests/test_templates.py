@@ -426,7 +426,27 @@ def test_intro_reveal_appears_once_committed():
 def test_a_post_predict_stage_requested_without_a_commit_opens_directly():
     opened = _console(current_stage="observe", prediction_committed=False)
     assert "OBSERVE_BODY_marker" in opened
-    assert 'data-stage="observe">' in opened
+    assert re.search(r'<section class="stage-panel[^"]*" data-stage="observe">', opened)
+    assert re.search(r'<section class="stage-panel[^"]*" data-stage="predict"[^>]* hidden>', opened)
+
+
+def test_rail_steps_has_no_min_width_zero_so_tuning_note_cannot_crush_pips():
+    css = APP_CSS.read_text(encoding="utf-8")
+    match = re.search(r"\.rail__steps\s*\{([^}]*)\}", css, re.S)
+    assert match, ".rail__steps rule missing"
+    assert "min-width: 0" not in match.group(1)
+
+
+def test_dead_lockout_exceptions_and_unused_resume_parameter_are_removed():
+    import inspect
+
+    from sigint101 import app as app_mod
+    from sigint101 import lessons as lessons_mod
+    from sigint101 import progress as progress_mod
+
+    assert not hasattr(lessons_mod, "RevealLockedError")
+    assert not hasattr(progress_mod, "PredictionAlreadyCommitted")
+    assert "committed" not in inspect.signature(app_mod._resume_stage).parameters
 
 
 # --- the explain verdict (a scored predict gate) ------------------------------
@@ -587,7 +607,7 @@ def test_predict_gate_uses_lock_verb_consistently():
     predict = _section(uncommitted, "predict")
     assert ">Lock it in</button>" in predict
     assert "Commit prediction" not in predict
-    assert 'data-ready-text="Choice set. Ready to lock in."' in predict
+    assert 'data-ready-text="Not locked in — Next skips your call"' in predict
     assert 'data-nav="next"' in predict
 
     opened = _console(lesson=_scored_lesson(hardware=["rtl-sdr"]), prediction_committed=True,
