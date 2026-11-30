@@ -183,7 +183,10 @@ test("keys scroll the /law reference list when it overflows", () => {
   assert.equal(prevented, 2);
 });
 
-test("keys scroll the /field command list when it overflows", () => {
+for (const [label, selector] of [
+  ["/field command list", ".field__entries"],
+  ["capstone Result reading region", ".solo-result__reading"],
+]) test(`keys scroll the ${label} when it overflows`, () => {
   let onKey;
   let prevented = 0;
   const moves = [];
@@ -196,7 +199,7 @@ test("keys scroll the /field command list when it overflows", () => {
   runInNewContext(readFileSync(require.resolve("../sigint101/static/scroll-keys.js"), "utf8"), {
     document: {
       querySelectorAll: () => [],
-      querySelector: s => s === ".field__entries" ? entries : null,
+      querySelector: s => s === selector ? entries : null,
       addEventListener: (event, handler) => { if (event === "keydown") onKey = handler; },
     },
   });

@@ -103,7 +103,7 @@
     return chosen;
   }
 
-  function renderResultLeg(container, leg) {
+  function renderResultLeg(container, leg, summaryMark) {
     var result = leg && leg.call_result;
     var heardEl = container.querySelector("[data-solo-result-heard]");
     var callEl = container.querySelector("[data-solo-result-call]");
@@ -113,16 +113,29 @@
 
     if (heardEl) heardEl.textContent = leg && leg.evidence ? leg.evidence : "";
     if (callEl) callEl.textContent = result ? "Your call: " + callLabel(result.call) : "";
-    if (partLawEl && result) {
-      partLawEl.className = "solo-part-mark " +
+    var markClass = "solo-part-mark";
+    var lawText = "", summaryText = "";
+    if (result) {
+      markClass += " " +
         (result.legal_passed ? "solo-part-mark--ok" : "solo-part-mark--miss");
       if (result.legal_passed) {
-        partLawEl.textContent = "LEGAL CALL: RIGHT";
+        lawText = "LEGAL CALL: RIGHT";
+        summaryText = "RIGHT";
       } else if (result.call_correct && !result.why_correct) {
-        partLawEl.textContent = "CALL RIGHT \u00b7 WHY MISSED";
+        lawText = "CALL RIGHT \u00b7 WHY MISSED";
+        summaryText = "WHY MISSED";
       } else {
-        partLawEl.textContent = "LEGAL CALL: MISSED";
+        lawText = "LEGAL CALL: MISSED";
+        summaryText = "CALL MISSED";
       }
+    }
+    if (partLawEl) {
+      partLawEl.className = markClass;
+      partLawEl.textContent = lawText;
+    }
+    if (summaryMark) {
+      summaryMark.className = markClass;
+      summaryMark.textContent = result ? leg.band_label + "\n" + summaryText : "";
     }
     if (feedbackEl) feedbackEl.textContent = result ? (result.feedback || "") : "";
     if (citeEl) citeEl.textContent = result && result.cite ? "Authority: " + result.cite : "";
@@ -333,7 +346,8 @@
         if (resultReading) {
           body.legs.forEach(function (leg) {
             var card = el.querySelector('[data-solo-result-leg="' + leg.slot + '"]');
-            if (card) renderResultLeg(card, leg);
+            var summary = el.querySelector('[data-solo-result-summary="' + leg.slot + '"]');
+            if (card) renderResultLeg(card, leg, summary);
           });
         } else if (views.result) {
           renderResultLeg(views.result, resLeg);
@@ -346,6 +360,8 @@
         }
         showView("result");
         if (enteringResult) resultReading.scrollTop = 0;
+        // The cards can grow without resizing the visible band when opening straight into Result.
+        if (resultReading) resultReading.dispatchEvent(new Event("scroll"));
         return;
       }
 

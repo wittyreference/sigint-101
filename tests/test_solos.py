@@ -3704,6 +3704,20 @@ def test_capstone_hunt_renders_each_gear_note_without_leaking_the_instrument(tmp
         assert not find_leaked_words(visible_text), visible_text
 
 
+def test_capstone_reserves_one_empty_mark_per_band_in_the_result_head(tmp_path):
+    from sigint101.solos import SOLO_AUDITS, SOLOS
+
+    cap = next(s for s in SOLOS if s.id == "capstone-4-9")
+    with _solo_client(tmp_path, solos=(cap,), solo_audits=SOLO_AUDITS) as client:
+        response = client.get("/capstone")
+    assert response.status_code == 200
+    head = response.text.split('class="solo-result__head', 1)[1].split(
+        'class="scroll-frame solo-result__frame"', 1
+    )[0]
+    marks = re.findall(r'data-solo-result-summary="(\d+)"[^>]*>(.*?)</span>', head, re.S)
+    assert marks == [(str(leg.slot), "") for leg in cap.legs]
+
+
 def test_capstone_requires_distinct_single_instrument_legs_across_units_4_5_9(
     tmp_path, monkeypatch
 ):

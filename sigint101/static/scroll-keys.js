@@ -76,8 +76,7 @@
     refresh();
   });
 
-  // The one scroll region in play on this screen: the visible, actually-overflowing stage body on
-  // a lesson, the exam card's body, the tile grid or the operator picker.
+  // The one visible, actually-overflowing scroll region in play on this screen.
   function region() {
     var panel = document.querySelector(".stage-panel:not([hidden])");
     if (panel) {
@@ -100,6 +99,8 @@
     if (bandmap && bandmap.scrollHeight - bandmap.clientHeight > 2) return bandmap;
     var field = document.querySelector(".field__entries");
     if (field && field.scrollHeight - field.clientHeight > 2) return field;
+    var result = document.querySelector(".solo-result__reading");
+    if (result && result.scrollHeight - result.clientHeight > 2) return result;
     return null;
   }
 

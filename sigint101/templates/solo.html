@@ -82,10 +82,15 @@
 
   {# --- View 4: Result (two-part marks, feedback + cite, Try again + The Law) --- #}
   <div class="solo-view solo-view--result" data-solo-view="result"{% if init_view != 'result' %} hidden{% endif %}>
-    <div class="solo-result__head">
+    <div class="solo-result__head{% if multi %} solo-result__head--multi{% endif %}">
       <span class="solo-mark solo-mark--{{ solo.state }}" data-solo-result-mark>{{ SOLO_MARKS.get(solo.state, 'PASSED') }}</span>
       {% if multi %}
       <span class="solo-part-mark solo-part-mark--ok" data-solo-part-rx>RECEPTION: HEARD</span>
+      <div class="solo-result__summary">
+        {% for leg in solo.legs %}
+        <span class="solo-part-mark" data-solo-result-summary="{{ leg.slot }}"></span>
+        {% endfor %}
+      </div>
       {% else %}
       <span class="solo-result__heard" data-solo-result-heard></span>
       {% endif %}

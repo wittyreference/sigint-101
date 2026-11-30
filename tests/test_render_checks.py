@@ -2864,7 +2864,8 @@ def _solo_pages(
         screen = {**SOLO_SCREEN_FITS, "theme": theme}
         home = {**SOLO_HOME_FITS, "theme": theme}
         capstone = {**SOLO_SCREEN_FITS, "theme": theme, "huntNotesFit": True,
-                    "huntCluePx": 20, "resultReadingFits": True, "resultLegsMatch": True}
+                    "huntCluePx": 20, "huntBottom": 471, "resultReadingFits": True,
+                    "resultLegsMatch": True, "resultSummaryFits": True, "resultScrollWorks": True}
         rack = {**SOLO_RACK_FITS, "theme": theme}
         cap_rack = {**CAPSTONE_RACK_FITS, "theme": theme}
         if theme == "red-night":
@@ -2943,8 +2944,11 @@ def test_solo_render_checks_tile_views_and_rack_in_all_three_themes(devtools):
     ("capstone", {"huntFits": False}),
     pytest.param("capstone", {"huntNotesFit": False}, id="capstone-notes-clipped"),
     pytest.param("capstone", {"huntCluePx": 19}, id="capstone-clues-too-small"),
+    pytest.param("capstone", {"huntBottom": 481}, id="capstone-hunt-bottom"),
     pytest.param("capstone", {"resultReadingFits": False}, id="capstone-reading-overflow"),
     pytest.param("capstone", {"resultLegsMatch": False}, id="capstone-result-incomplete"),
+    pytest.param("capstone", {"resultSummaryFits": False}, id="capstone-summary-overflow"),
+    pytest.param("capstone", {"resultScrollWorks": False}, id="capstone-scroll-conventions"),
     ("capstone", {"stepBFits": False}),
     ("capstone", {"promptGlow": True}),
     ("rack", {"backHref": "/"}),

@@ -198,6 +198,24 @@ function measureSoloScreen(expectedTheme, payloads) {
     const sh = getComputedStyle(el).textShadow || 'none';
     return sh !== 'none';
   }
+  function readingScrollWorks(reading) {
+    const frame = reading.parentElement;
+    const scrollbar = getComputedStyle(reading, '::-webkit-scrollbar');
+    const hasGutter = scrollbar.width === '16px' &&
+      reading.offsetWidth - reading.clientWidth === 16;
+    const cueVisible = frame.hasAttribute('data-more-below');
+    let lastTop = reading.scrollTop;
+    const keysWork = ['ArrowDown', 'PageDown', 'End'].every(key => {
+      const event = new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true});
+      document.body.dispatchEvent(event);
+      const moved = reading.scrollTop > lastTop;
+      lastTop = reading.scrollTop;
+      return event.defaultPrevented && moved;
+    });
+    const reachedEnd = lastTop >= reading.scrollHeight - reading.clientHeight - 1;
+    reading.scrollTop = 0;
+    return hasGutter && cueVisible && keysWork && reachedEnd;
+  }
 
   let maxDocW = document.documentElement.scrollWidth;
   let maxDocH = document.documentElement.scrollHeight;
@@ -303,11 +321,14 @@ function measureSoloScreen(expectedTheme, payloads) {
   const partLaw = screen.querySelector('[data-solo-part-law]');
   const fbEl = screen.querySelector('[data-solo-feedback]');
   const citeEl = screen.querySelector('[data-solo-cite]');
+  const summary = [...viewRes.querySelectorAll('.solo-result__head [data-solo-result-summary]')];
   const retryBtn = screen.querySelector('[data-solo-retry]');
   const lawBtn = screen.querySelector('[data-solo-law]');
   let resultFits = true;
   let resultReadingFits = Boolean(reading);
   let resultLegsMatch = Boolean(reading);
+  let resultSummaryFits = Boolean(reading);
+  let resultScrollWorks = Boolean(reading);
   let resultReadingPx = [];
   let resultHeights = [];
   const partShapes = new Set();
@@ -321,28 +342,42 @@ function measureSoloScreen(expectedTheme, payloads) {
     if (reading) {
       const cards = [...reading.querySelectorAll('[data-solo-result-leg]')];
       const actualLegs = payloads[st].legs;
+      const rect = reading.getBoundingClientRect();
+      resultSummaryFits &&= summary.length === actualLegs.length && summary.every((mark, i) => {
+        const leg = actualLegs[i];
+        const result = leg.call_result;
+        const outcome = result.legal_passed ? 'RIGHT' :
+          (result.call_correct && !result.why_correct ? 'WHY MISSED' : 'CALL MISSED');
+        return mark.dataset.soloResultSummary === String(leg.slot) &&
+          mark.textContent === leg.band_label + '\n' + outcome &&
+          unclipped(mark) && mark.getBoundingClientRect().bottom <= rect.top;
+      });
       resultLegsMatch &&= cards.length === actualLegs.length && cards.every((card, i) => {
         const leg = actualLegs[i];
         const result = leg.call_result;
         const mark = card.querySelector('[data-solo-part-law]');
         const call = card.querySelector('[data-solo-result-call]');
+        const whyMissed = result.call_correct && !result.why_correct;
         const expectedMark = result.legal_passed ? 'LEGAL CALL: RIGHT' :
-          (result.call_correct ? 'CALL RIGHT · WHY MISSED' : 'LEGAL CALL: MISSED');
+          (whyMissed ? 'CALL RIGHT · WHY MISSED' : 'LEGAL CALL: MISSED');
+        const expectedCite = result.cite ? 'Authority: ' + result.cite : '';
         const cs = getComputedStyle(mark);
-        partShapes.add([mark.textContent, cs.borderTopStyle, cs.backgroundColor].join('|'));
+        partShapes.add([cs.borderTopStyle, cs.borderTopWidth, cs.backgroundColor].join('|'));
         return card.dataset.soloResultLeg === String(leg.slot) &&
           card.querySelector('h2').textContent === leg.band_label &&
           call.textContent === 'Your call: ' + ui.callLabel(result.call) &&
           mark.textContent === expectedMark &&
-          card.querySelector('[data-solo-feedback]').textContent === result.feedback;
+          card.querySelector('[data-solo-result-heard]').textContent === (leg.evidence || '') &&
+          card.querySelector('[data-solo-feedback]').textContent === result.feedback &&
+          card.querySelector('[data-solo-cite]').textContent === expectedCite;
       });
-      const rect = reading.getBoundingClientRect();
       const overflow = reading.scrollHeight - reading.clientHeight;
       resultReadingFits &&= inViewport(reading) && reading.clientHeight >= 72 &&
         rect.top >= resMark.getBoundingClientRect().bottom &&
         rect.bottom <= retryBtn.getBoundingClientRect().top &&
         reading.scrollWidth <= reading.clientWidth + 1 &&
         ['auto', 'scroll'].includes(getComputedStyle(reading).overflowY);
+      resultScrollWorks &&= readingScrollWorks(reading);
       if (overflow > 1 && cards.length) {
         reading.scrollTop = reading.scrollHeight;
         resultReadingFits &&= reading.scrollTop >= overflow - 1 &&
@@ -374,7 +409,7 @@ function measureSoloScreen(expectedTheme, payloads) {
     huntFits,
     huntNotesFit,
     huntCluePx: legClueEls.length ? Math.min(...legClueEls.map(fontPx)) : null,
-    huntBottom: Math.round(huntBottom),
+    huntBottom: Math.ceil(huntBottom),
     huntKeyHeights,
     stepAFits,
     stepAHeights,
@@ -386,9 +421,11 @@ function measureSoloScreen(expectedTheme, payloads) {
     resultFits,
     resultReadingFits,
     resultLegsMatch,
+    resultSummaryFits,
+    resultScrollWorks,
     resultReadingPx,
     resultHeights,
-    distinctResultParts: partShapes.size >= 2,
+    distinctResultParts: partShapes.size === 2,
     promptGlow: huntGlow || stepAGlow,
     minFontPx: Math.min(
       ...briefFonts,
@@ -736,8 +773,11 @@ def main(_console=None):
                                 _screen_measures_ok(cap_screen, theme)
                                 and cap_screen.get("huntNotesFit") is True
                                 and cap_screen.get("huntCluePx") == 20
+                                and 0 < cap_screen.get("huntBottom", 0) <= 480
                                 and cap_screen.get("resultReadingFits") is True
-                                and cap_screen.get("resultLegsMatch") is True,
+                                and cap_screen.get("resultLegsMatch") is True
+                                and cap_screen.get("resultSummaryFits") is True
+                                and cap_screen.get("resultScrollWorks") is True,
                                 f"solo capstone leg{leg.slot} {theme}",
                                 cap_screen,
                             )
