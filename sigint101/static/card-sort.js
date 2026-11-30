@@ -13,6 +13,10 @@
     return "—";
   }
 
+  function acceptedAnswers(card) {
+    return Array.isArray(card.answer) ? card.answer : [card.answer];
+  }
+
   // Each saved choice is scored against the deck's current answer key, the same way the per-card
   // tag is, so the tally and the tags never disagree if a card's key changes after it was sorted.
   // The stored `correct` flag is ignored here.
@@ -25,7 +29,7 @@
       var entry = answers[card.key];
       if (entry && typeof entry.choice === "string") {
         answered += 1;
-        if (entry.choice === card.answer) correct += 1;
+        if (acceptedAnswers(card).includes(entry.choice)) correct += 1;
       }
     });
     return { answered: answered, correct: correct, total: cards.length };
@@ -96,11 +100,12 @@
 
   function formatFeedback(card, choice) {
     card = card || {};
-    var isCorrect = choice === card.answer;
+    var accepted = acceptedAnswers(card);
+    var isCorrect = accepted.includes(choice);
     return {
       correct: isCorrect,
       tag: isCorrect ? "Right" : "Missed",
-      answerLabel: choiceLabel(card.answer),
+      answerLabel: accepted.map(choiceLabel).join(" or "),
       why: card.why || "",
       cite: card.cite || "",
     };
@@ -163,6 +168,7 @@
   function render() {
     var card = cards[current];
     var saved = answers[card.key] || null;
+    var accepted = acceptedAnswers(card);
     var tally = summarizeScore(cards, answers);
 
     if (unsavedEl) unsavedEl.hidden = !unsaved[card.key];
@@ -176,7 +182,7 @@
     choiceBtns.forEach(function (btn) {
       var key = btn.getAttribute("data-sort-choice");
       var picked = !!(saved && saved.choice === key);
-      var isRight = !!(saved && card.answer === key);
+      var isRight = !!(saved && accepted.includes(key));
       btn.classList.toggle("sort-btn--picked", picked);
       btn.classList.toggle("sort-btn--answer", isRight);
       btn.setAttribute("aria-pressed", picked ? "true" : "false");

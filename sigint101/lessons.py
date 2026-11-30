@@ -47,9 +47,8 @@ CHECK_STAGE = "check"
 # The allowed bucket keys on an optional `sort:` card deck (M5's 12-card law sort).
 SORT_ANSWERS = ("legal", "illegal", "depends")
 
-# The longest a sort card's why may run. Its feedback ("Missed Depends: <why> <cite>") must stay
-# on two lines at 800x480, because the card has less than one line of slack. Measured on the
-# console, a why past about 94 characters wraps to a third line even beside the shortest cite.
+# Keep the why brief enough for the card's feedback area. The browser check measures the full
+# feedback (verdict, accepted answers, why and cite) against the 800x480 viewport.
 SORT_WHY_MAX_CHARS = 90
 
 # What a predict asks about, which sets how the explain names its answer. An instrument predict
@@ -167,7 +166,7 @@ class Lesson:
             "card": card["key"],
             "choice": choice,
             "answer": card["answer"],
-            "correct": choice == card["answer"],
+            "correct": sort_choice_is_correct(card["answer"], choice),
             "why": card["why"],
             "cite": card["cite"],
         }
@@ -403,6 +402,10 @@ class Lesson:
         }
 
 
+def sort_choice_is_correct(answer: str | list[str], choice: str) -> bool:
+    return choice == answer if isinstance(answer, str) else choice in answer
+
+
 def _require(data: dict, key: str, ctx: str):
     """Fetch a field a pack cannot omit, naming the pack and field if it is missing.
 
@@ -595,11 +598,10 @@ def _parse_check(data: dict, ctx: str) -> dict | None:
 def _parse_sort(data: dict, ctx: str) -> list | None:
     """Validate an optional `sort:` card deck (key, text, answer, why, cite).
 
-    Mirrors `_parse_check`: a malformed card fails at load rather than mid-lesson. Each card's
-    answer must be legal, illegal, or depends, and its why and cite stay single-line, with the why
-    capped at SORT_WHY_MAX_CHARS, so feedback fits on the 800x480 screen. A long cite still eats
-    into that room; the card render check is the guard for the pair. Returns None when a pack
-    declares no sort deck.
+    Each card's answer is a bucket key or a non-empty list of bucket keys. The why and cite stay
+    single-line, with the why capped at SORT_WHY_MAX_CHARS so feedback fits at 800x480. A long
+    cite still eats into that room; the card render check is the guard for the pair. Returns None
+    when a pack declares no sort deck.
     """
     raw = data.get("sort")
     if raw in (None, []):
@@ -611,7 +613,7 @@ def _parse_sort(data: dict, ctx: str) -> list | None:
     for card in raw:
         card = card if isinstance(card, dict) else {}
         fields = {}
-        for field in ("key", "text", "answer", "why", "cite"):
+        for field in ("key", "text", "why", "cite"):
             value = card.get(field)
             if isinstance(value, bool):
                 raise LessonError(
@@ -623,12 +625,18 @@ def _parse_sort(data: dict, ctx: str) -> list | None:
         if fields["key"] in seen_keys:
             raise LessonError(f"{ctx}: duplicate sort card key '{fields['key']}'")
         seen_keys.add(fields["key"])
-        if fields["answer"] not in SORT_ANSWERS:
+        raw_answer = card.get("answer")
+        values = raw_answer if isinstance(raw_answer, list) else [raw_answer]
+        if any(isinstance(value, bool) for value in values):
+            raise LessonError(f"{ctx}: sort card answer is a YAML boolean — quote it in the pack")
+        answers = [str(value).strip() for value in values]
+        if not answers or any(answer not in SORT_ANSWERS for answer in answers):
             allowed = ", ".join(SORT_ANSWERS)
             raise LessonError(
-                f"{ctx}: sort card '{fields['key']}' answer '{fields['answer']}' must be one of "
-                f"{allowed}"
+                f"{ctx}: sort card '{fields['key']}' answer must name one or more of {allowed}, "
+                f"got {raw_answer!r}"
             )
+        fields["answer"] = answers if isinstance(raw_answer, list) else answers[0]
         for line_field in ("why", "cite"):
             if "\n" in fields[line_field]:
                 raise LessonError(
@@ -637,7 +645,7 @@ def _parse_sort(data: dict, ctx: str) -> list | None:
         if len(fields["why"]) > SORT_WHY_MAX_CHARS:
             raise LessonError(
                 f"{ctx}: sort card '{fields['key']}' 'why' is {len(fields['why'])} characters; "
-                f"keep it to {SORT_WHY_MAX_CHARS} so its feedback fits two lines at 800x480"
+                f"keep it to {SORT_WHY_MAX_CHARS} so its feedback fits at 800x480"
             )
         cards.append(fields)
     return cards

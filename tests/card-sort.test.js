@@ -11,6 +11,8 @@ const CARDS = [
   { key: "c3", text: "Send Meshtastic", answer: "depends", why: "Needs Part 15 compliance.", cite: "47 CFR 15.247" },
 ];
 
+const AIRCRAFT = { ...CARDS[0], key: "aircraft-am", answer: ["legal", "depends"] };
+
 test("SORT_CHOICES and choiceLabel name the three buckets cleanly", () => {
   assert.deepStrictEqual(panel.SORT_CHOICES, ["legal", "illegal", "depends"]);
   assert.equal(panel.choiceLabel("legal"), "Legal");
@@ -138,7 +140,7 @@ function memoryStorage(seed) {
   };
 }
 
-function mountPanel({ saved = {}, fetchImpl, storage } = {}) {
+function mountPanel({ cards = CARDS, saved = {}, fetchImpl, storage } = {}) {
   const els = {};
   for (const name of ["deck", "saved", "counter", "score", "unsaved", "text", "feedback", "tag",
     "answer", "why", "cite", "prev", "next", "law"]) {
@@ -148,7 +150,7 @@ function mountPanel({ saved = {}, fetchImpl, storage } = {}) {
   els.prev.textContent = "‹ Card";
   els.next.textContent = "Card ›";
   els.unsaved.hidden = true;
-  els.deck.textContent = JSON.stringify(CARDS);
+  els.deck.textContent = JSON.stringify(cards);
   els.saved.textContent = JSON.stringify(saved);
   const choices = ["legal", "illegal", "depends"].map((key) => {
     const btn = fakeEl({ "data-sort-choice": key });
@@ -187,6 +189,33 @@ function mountPanel({ saved = {}, fetchImpl, storage } = {}) {
 }
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+for (const [choice, correct] of [["depends", true], ["legal", true], ["illegal", false]]) {
+  test(`aircraft-am scores ${choice} as ${correct ? "Right" : "Missed"} and shows both answers`, () => {
+    const ui = mountPanel({ cards: [AIRCRAFT], fetchImpl: () => Promise.resolve({ ok: true }) });
+    ui.choose(choice);
+    assert.equal(ui.els.tag.textContent, correct ? "Right" : "Missed");
+    assert.equal(ui.els.score.textContent, `Score ${Number(correct)}/1 (1/1)`);
+    assert.equal(ui.els.answer.textContent, "Legal or Depends:");
+    assert.deepStrictEqual(
+      ui.choices.filter((btn) => btn.classList.contains("sort-btn--answer"))
+        .map((btn) => btn.getAttribute("data-sort-choice")),
+      ["legal", "depends"],
+    );
+  });
+}
+
+test("a saved Depends from before the aircraft answer changed reloads as Right", () => {
+  const ui = mountPanel({
+    cards: [AIRCRAFT, CARDS[1]],
+    saved: { "aircraft-am": { choice: "depends", correct: false } },
+  });
+  ui.els.prev.click();
+  assert.equal(ui.els.tag.textContent, "Right");
+  assert.equal(ui.els.score.textContent, "Score 1/1 (1/2)");
+  assert.equal(ui.choices[2].getAttribute("aria-pressed"), "true");
+  assert.equal(ui.calls.length, 0);
+});
 
 test("a tap posts with keepalive, so leaving for the law page at once still saves it", async () => {
   const ui = mountPanel({ fetchImpl: () => Promise.resolve({ ok: true }) });

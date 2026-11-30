@@ -84,14 +84,14 @@ check:
       why: Putting the words online passes on the same private message.
   answer: keep
 
-# Twelve real situations for the try stage's card sort (4 legal, 4 illegal, 4 depends).
+# Twelve real situations for the try stage's card sort; a card can accept more than one answer.
 # Score is shown for feedback and never gates Complete (D16).
 sort:
   - key: aircraft-am
     text: "Tune your RTL-SDR to unencrypted VHF air-band traffic (ACARS or tower voice) and listen."
-    answer: legal
-    why: "Unencrypted aviation transmissions are carved out as lawful listening."
-    cite: "18 USC 2511(2)(g)(ii)(IV)"
+    answer: [legal, depends]
+    why: "Legal: tower voice (airband exception). Depends: is ACARS text a 'radio communication'?"
+    cite: "18 USC 2511(2)(g)(ii)(IV) · Joffe, 746 F.3d 920"
   - key: adsb-ais
     text: "Decode ADS-B aircraft positions at 1090 MHz and marine AIS ship beacons on VHF."
     answer: legal
@@ -154,10 +154,10 @@ sources:
     read: "2026-11-27"
   - title: "18 U.S.C. 2511 — Wiretap Act interception prohibition and public/radio exceptions"
     url: "https://www.govinfo.gov/app/details/USCODE-2023-title18/USCODE-2023-title18-partI-chap119-sec2511"
-    read: "2026-11-27"
+    read: "2026-11-30"
   - title: "Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. Dec. 27, 2013) (amended slip opinion, No. 11-17483)"
     url: "https://cdn.ca9.uscourts.gov/datastore/general/2013/12/27/11-17483_opinion122713.pdf"
-    read: "2026-11-27"
+    read: "2026-11-30"
   - title: "47 U.S.C. 301 — License for radio communication or transmission of energy"
     url: "https://www.govinfo.gov/content/pkg/USCODE-2023-title47/html/USCODE-2023-title47-chap5-subchapIII-partI-sec301.htm"
     read: "2026-11-28"
