@@ -1776,10 +1776,16 @@ def test_completion_has_a_body_size_status_beside_save_and_keeps_back(stage):
     action_class = "stage-foot" if stage == "explain" else "predict__actions"
     row = re.search(r'class="' + action_class + r'\b[^"]*">(.*?)(?:</footer>|</div>)',
                     panel, re.S).group(1)
-    status = re.search(r"<span\b([^>]*)>\s*</span>", row)
+    status = re.search(r"<span\b([^>]*)>(.*?)</span>", row, re.S)
     assert status and 'role="status"' in status[1] and "data-complete-status" in status[1]
-    assert 'class="predict__hint"' in status[1]
-    assert _css_decl(".predict__hint", "font-size") == "18px"
+    if stage == "explain":
+        assert status[2].strip() == ""
+        assert 'class="predict__hint"' in status[1]
+        assert _css_decl(".predict__hint", "font-size") == "18px"
+    else:
+        assert status[2].strip() == "First answer stays on record."
+        assert 'class="predict__committed-note"' in status[1]
+        assert _css_decl(".predict__committed-note", "font-size") == "18px"
     assert re.search(r"<button[^>]*\bdata-complete\s[^>]*>Complete lesson</button>", row)
     assert 'class="btn-back"' in html
 

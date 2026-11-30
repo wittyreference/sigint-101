@@ -25,14 +25,14 @@ UNSCORED_NOTICE = "Saved progress unavailable — reading in unscored mode"
 LONG_TUNE_REASON = "Band 200.0–250.0 MHz is outside this receiver's range"
 
 
-def _render_l8_committed_html() -> tuple[str, str]:
-    """Render committed /lesson/8 HTML states in isolated temp apps (zero live console writes)."""
+def _render_committed_html() -> tuple[str, str, str]:
+    """Render committed /lesson/8 and check-retry /lesson/2 HTML in isolated temp apps."""
     from fastapi.testclient import TestClient
 
     from sigint101.app import create_app
     from sigint101.hardware import RadioProbe
 
-    def build(steps):
+    def build(lesson_id, steps):
         with tempfile.TemporaryDirectory(prefix="sigint101-surfaces-html-") as tmp:
             app = create_app(
                 pack_dir=REPO / "lesson_packs",
@@ -41,7 +41,7 @@ def _render_l8_committed_html() -> tuple[str, str]:
             )
             with TestClient(app) as client:
                 steps(client)
-                return client.get("/lesson/8").text
+                return client.get(f"/lesson/{lesson_id}").text
 
     def late_and_missed_check(client):
         client.post("/api/stage?lesson_id=8", data={"stage": "observe"})
@@ -56,7 +56,25 @@ def _render_l8_committed_html() -> tuple[str, str]:
         client.post("/api/predict?lesson_id=8", data={"prediction": "ptt"},
                     follow_redirects=False)
 
-    return build(late_and_missed_check), build(revised_call)
+    def longest_check_retry(client):
+        # Lesson 2 carries the longest check prompt (137 chars) and longest combined miss whys
+        # (gain + antenna = 222 chars). First answer contrast, then retry with gain.
+        client.post("/api/predict?lesson_id=2", data={"prediction": "bright"},
+                    follow_redirects=False)
+        first = client.post("/api/check?lesson_id=2", data={"choice": "contrast"},
+                            follow_redirects=False)
+        second = client.post("/api/check?lesson_id=2", data={"choice": "gain"},
+                             follow_redirects=False)
+        if first.status_code != 303 or second.status_code != 303:
+            raise RuntimeError(
+                f"check retry fixture failed: {first.status_code}, {second.status_code}"
+            )
+
+    return (
+        build(8, late_and_missed_check),
+        build(8, revised_call),
+        build(2, longest_check_retry),
+    )
 
 
 MEASURE_UNCOMMITTED = """
@@ -240,7 +258,7 @@ function measureCommittedSurfaces(expectedTheme, expectedPrefix) {
     callEl.scrollWidth <= callEl.clientWidth + 1 &&
     noHorizontalOverlap([titleEl, callEl, eyebrowEl]);
 
-  // 3. Answered check (wrong answer showing both whys + Complete lesson), when present.
+  // 3. Answered check (wrong answer showing both whys + note + Try another + Complete lesson).
   let answeredCheckFits = true;
   let answeredCheckBottom = 0;
   if (check && check.querySelector('.check__result')) {
@@ -248,13 +266,21 @@ function measureCommittedSurfaces(expectedTheme, expectedPrefix) {
     const chkBtns = [...check.querySelectorAll('.predict__actions button')].filter(b =>
       b.getClientRects().length && getComputedStyle(b).visibility === 'visible');
     const chkChips = [...check.querySelectorAll('.predict-chip')];
+    const chkRadios = [...check.querySelectorAll('input[type="radio"]')];
     const result = check.querySelector('.check__result');
+    const note = check.querySelector('.predict__committed-note');
+    const minBtnTop = Math.min(...chkBtns.map(b => b.getBoundingClientRect().top));
     answeredCheckFits = chkChips.length >= 3 &&
+      chkRadios.length === chkChips.length &&
+      chkRadios.every(r => !r.disabled) &&
       chkChips.every(c => unclipped(c)) &&
       !!result && unclipped(result) &&
-      chkBtns.length >= 2 &&
+      result.getBoundingClientRect().bottom <= minBtnTop + 0.5 &&
+      !!note && inViewport(note.getBoundingClientRect()) &&
+      note.textContent.includes('First answer stays on record.') &&
+      chkBtns.length === 3 &&
       chkBtns.every(b => unclipped(b) && b.getBoundingClientRect().height >= 72) &&
-      noHorizontalOverlap(chkBtns);
+      noHorizontalOverlap([note, ...chkBtns]);
     answeredCheckBottom = Math.round(
       Math.max(...chkBtns.map(b => b.getBoundingClientRect().bottom))
     );
@@ -268,6 +294,76 @@ function measureCommittedSurfaces(expectedTheme, expectedPrefix) {
     observeCallFits,
     answeredCheckFits,
     answeredCheckBottom,
+  };
+}
+"""
+
+
+MEASURE_CHECK_RETRY = """
+function measureCheckRetry(expectedTheme) {
+  const app = document.querySelector('.app');
+  const check = document.querySelector('.stage-panel[data-stage="check"]');
+  if (!app || !check) return null;
+  document.querySelectorAll('.stage-panel').forEach(p => { p.hidden = (p !== check); });
+
+  function inViewport(r) {
+    return r.width > 0 && r.height > 0 && r.left >= -0.5 && r.top >= -0.5 &&
+           r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5;
+  }
+  function unclipped(el) {
+    const r = el.getBoundingClientRect();
+    if (!inViewport(r)) return false;
+    const cs = getComputedStyle(el);
+    if (cs.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1) return false;
+    if (cs.overflowY !== 'visible' && el.scrollHeight > el.clientHeight + 1) return false;
+    return true;
+  }
+  function noHorizontalOverlap(els) {
+    const rects = els.map(el => el.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+    for (let i = 1; i < rects.length; i++) {
+      if (rects[i - 1].right > rects[i].left + 0.5) return false;
+    }
+    return true;
+  }
+
+  const chips = [...check.querySelectorAll('.predict-chip')];
+  const radios = [...check.querySelectorAll('input[type="radio"]')];
+  const result = check.querySelector('.check__result');
+  const note = check.querySelector('.predict__committed-note');
+  const btns = [...check.querySelectorAll('.predict__actions button')].filter(b =>
+    b.getClientRects().length && getComputedStyle(b).visibility === 'visible');
+  const tryBtn = check.querySelector('button.btn-commit');
+  const allEnabled = radios.length >= 3 && radios.every(r => !r.disabled);
+  const tryInitiallyDisabled = !!tryBtn && tryBtn.disabled === true;
+  let tryEnablesOnPick = false;
+  const otherRadio = radios.find(r => !r.checked);
+  if (otherRadio && tryBtn) {
+    otherRadio.checked = true;
+    otherRadio.dispatchEvent(new Event('change', {bubbles: true}));
+    tryEnablesOnPick = tryBtn.disabled === false;
+  }
+  const minBtnTop = btns.length ? Math.min(...btns.map(b => b.getBoundingClientRect().top)) : 0;
+  const checkRetryFits = chips.length >= 3 &&
+    allEnabled &&
+    tryInitiallyDisabled &&
+    tryEnablesOnPick &&
+    chips.every(c => unclipped(c)) &&
+    !!result && unclipped(result) &&
+    result.getBoundingClientRect().bottom <= minBtnTop + 0.5 &&
+    !!note && inViewport(note.getBoundingClientRect()) &&
+    note.textContent.includes('First answer stays on record.') &&
+    btns.length === 3 &&
+    btns.every(b => unclipped(b) && b.getBoundingClientRect().height >= 72) &&
+    noHorizontalOverlap([note, ...btns]);
+  const checkRetryBottom = btns.length
+    ? Math.round(Math.max(...btns.map(b => b.getBoundingClientRect().bottom)))
+    : 999;
+
+  return {
+    theme: app.dataset.theme,
+    doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
+    checkRetryFits,
+    checkRetryBottom,
   };
 }
 """
@@ -300,7 +396,7 @@ def main(console):
                      {"width": 800, "height": 480, "deviceScaleFactor": 1, "mobile": False})
         lesson_url = f"{console}/lesson/8"
         load_page(browser, lesson_url)
-        late_html, revised_html = _render_l8_committed_html()
+        late_html, revised_html, check_retry_html = _render_committed_html()
 
         failed = False
         for theme in THEMES:
@@ -348,6 +444,23 @@ def main(console):
                     and comm.get("answeredCheckBottom", 999) <= 480
                 )
                 failed |= verdict(comm_ok, f"lesson-surfaces-{tag} {theme}", comm)
+
+            browser.ev(
+                f"document.open(); document.write({json.dumps(check_retry_html)});"
+                " document.close();"
+            )
+            browser.call("Runtime.evaluate", {"expression": "document.fonts.ready",
+                                              "awaitPromise": True})
+            retry = browser.ev(
+                f"{MEASURE_CHECK_RETRY}\nmeasureCheckRetry({json.dumps(theme)})"
+            ) or {}
+            retry_ok = (
+                retry.get("theme") == theme
+                and retry.get("doc") == [800, 480]
+                and retry.get("checkRetryFits") is True
+                and retry.get("checkRetryBottom", 999) <= 480
+            )
+            failed |= verdict(retry_ok, f"lesson-surfaces-check-retry {theme}", retry)
         return int(failed)
     finally:
         leave_page(browser)

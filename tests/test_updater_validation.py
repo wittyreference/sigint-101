@@ -539,6 +539,39 @@ def test_readiness_accepts_v1_saved_state_with_old_and_new_response_kinds(tmp_pa
         assert res.json()["ready"] is True
 
 
+def test_readiness_passes_on_saved_data_with_recorded_check_retry(tmp_path):
+    """A real check retry recorded via Progress.record_check passes managed readiness on v1."""
+    gen = _make_managed_generation(tmp_path, "gen_recorded_check_retry")
+    _seed_valid_saved_state(gen)
+    prog = Progress(gen / "progress.db", managed=True)
+    try:
+        outcome = prog.record_check(1, "hd", correct=True, stage="check", stage_position=6)
+        assert outcome == {"retry": True}
+        assert prog.get_check(1) == {"choice": "power", "correct": True}
+        assert prog.get_latest_check(1) == {"choice": "hd", "correct": True, "retry": True}
+    finally:
+        prog.close()
+
+    p_conn = sqlite3.connect(gen / "progress.db")
+    try:
+        assert p_conn.execute("PRAGMA user_version").fetchone()[0] == 1
+    finally:
+        p_conn.close()
+
+    trial_app = create_trial_app(
+        pack_dir=PACK_DIR,
+        data_dir=gen,
+        pool_path=POOL_PATH,
+        release_root=REPO_ROOT,
+        require_release_manifest=False,
+        probe=_absent,
+    )
+    with TestClient(trial_app) as client:
+        res = client.get(TRIAL_READY_PATH)
+        assert res.status_code == 200, res.json()
+        assert res.json()["ready"] is True
+
+
 @pytest.mark.parametrize("unknown_card", [False, True], ids=["saved-depends", "unknown-card"])
 def test_managed_readiness_validates_saved_keys_with_a_multi_answer_card(tmp_path, unknown_card):
     packs = tmp_path / "packs"

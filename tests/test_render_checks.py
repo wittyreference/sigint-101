@@ -3706,19 +3706,31 @@ LESSON_SURFACES_COMMITTED_FITS = {
 }
 
 
-def _lesson_surfaces_pages(*, uncommitted_defect=None, late_defect=None, revised_defect=None):
+LESSON_SURFACES_CHECK_RETRY_FITS = {
+    "doc": [800, 480],
+    "checkRetryFits": True,
+    "checkRetryBottom": 477,
+}
+
+
+def _lesson_surfaces_pages(
+    *, uncommitted_defect=None, late_defect=None, revised_defect=None, check_retry_defect=None
+):
     pages = {}
     for theme in THEMES:
         uncomm = {**LESSON_SURFACES_UNCOMMITTED_FITS, "theme": theme}
         late = {**LESSON_SURFACES_COMMITTED_FITS, "theme": theme}
         revised = {**LESSON_SURFACES_COMMITTED_FITS, "theme": theme, "answeredCheckBottom": 0}
+        retry = {**LESSON_SURFACES_CHECK_RETRY_FITS, "theme": theme}
         if theme == "red-night":
             uncomm.update(uncommitted_defect or {})
             late.update(late_defect or {})
             revised.update(revised_defect or {})
+            retry.update(check_retry_defect or {})
         pages[f"measureUncommittedSurfaces({json.dumps(theme)},"] = uncomm
         pages[f'measureCommittedSurfaces({json.dumps(theme)}, "After reveal:")'] = late
         pages[f'measureCommittedSurfaces({json.dumps(theme)}, "Revised call:")'] = revised
+        pages[f"measureCheckRetry({json.dumps(theme)})"] = retry
     return pages
 
 
@@ -3730,12 +3742,15 @@ def test_lesson_rail_and_fit_surfaces_pass_in_all_three_themes(devtools):
         "VERDICT: PASS - lesson-surfaces-uncommitted dark",
         "VERDICT: PASS - lesson-surfaces-late dark",
         "VERDICT: PASS - lesson-surfaces-revised dark",
+        "VERDICT: PASS - lesson-surfaces-check-retry dark",
         "VERDICT: PASS - lesson-surfaces-uncommitted sunlight",
         "VERDICT: PASS - lesson-surfaces-late sunlight",
         "VERDICT: PASS - lesson-surfaces-revised sunlight",
+        "VERDICT: PASS - lesson-surfaces-check-retry sunlight",
         "VERDICT: PASS - lesson-surfaces-uncommitted red-night",
         "VERDICT: PASS - lesson-surfaces-late red-night",
         "VERDICT: PASS - lesson-surfaces-revised red-night",
+        "VERDICT: PASS - lesson-surfaces-check-retry red-night",
     ]
 
 
@@ -3751,11 +3766,13 @@ def test_lesson_rail_and_fit_surfaces_pass_in_all_three_themes(devtools):
     ("late", {"answeredCheckFits": False}),
     ("late", {"answeredCheckBottom": 481}),
     ("revised", {"observeCallFits": False}),
+    ("check-retry", {"checkRetryFits": False}),
+    ("check-retry", {"checkRetryBottom": 481}),
 ])
 def test_lesson_rail_and_fit_surfaces_fail_on_overflow_overlap_or_truncation(
     devtools, kind, defect
 ):
-    kwargs = {f"{kind}_defect": defect}
+    kwargs = {f"{kind.replace('-', '_')}_defect": defect}
     port = devtools(_lesson_surfaces_pages(**kwargs))
     proc = run(render_tool("lesson_surfaces"), "http://127.0.0.1:9", port=port)
     assert proc.returncode == 1, (proc.stdout, proc.stderr)

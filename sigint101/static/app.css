@@ -987,6 +987,10 @@ body {
   color: var(--accent-ink);
   background: var(--ok);
 }
+.predict-chip--answer:has(input:checked) .predict-chip__mark {
+  color: var(--sel-bg);
+  background: var(--sel-ink);
+}
 
 .predict__actions {
   margin-top: auto;

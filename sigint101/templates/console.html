@@ -330,12 +330,13 @@
           {% elif stage == 'check' %}
             {# ---- The post-lesson check: one new situation on the lesson's concept, and scored,
                  unlike the predict. Tap a chip and commit, keyboard-free, as a plain form post.
-                 Once answered the chips keep the choice, the result reads Right or Missed with
-                 the chosen chip's why (and on a miss the right chip carries its own mark and
-                 why), and Complete finishes the lesson. Interactive, so it fits 800x480. ---- #}
+                 Once answered the chips stay enabled so the learner can try another chip to read
+                 its teaching why while the first answer stays on record, and Complete finishes the
+                 lesson. Interactive, so it fits 800x480. ---- #}
             {% set fb = check_feedback|default(none) %}
             <h1 class="stage-panel__title">&#9773; {{ lesson.check.prompt }}</h1>
             <form class="predict{% if fb %} predict--committed{% endif %}" novalidate data-choice-commit
+                  {% if fb %}data-committed-choice="{{ check_answer or '' }}"{% endif %}
                   method="post" action="{{ check_url|default('#') }}">
               <fieldset class="predict-chips">
                 <legend class="sr-only">Tap to choose, then commit &mdash; no typing</legend>
@@ -344,7 +345,6 @@
                   <label class="predict-chip{% if is_answer %} predict-chip--answer{% endif %}">
                     <input type="radio" name="choice" value="{{ c.key }}"
                            {% if check_answer|default(none) == c.key %}checked{% endif %}
-                           {% if fb %}disabled{% endif %}
                            {% if loop.first %}required{% endif %}>
                     <span class="predict-chip__key" aria-hidden="true">{{ "ABCDEFGH"[loop.index0] }}</span>
                     <span class="predict-chip__label">{{ c.label }}{% if is_answer %}<span class="predict-chip__mark">&#10003; Answer</span>{% endif %}</span>
@@ -362,7 +362,11 @@
               <div class="predict__actions">
                 {{ prev_step(loop.first) }}
                 {% if fb %}
-                  {{ complete_lesson() }}
+                  <span class="predict__committed-note" role="status" data-choice-status data-complete-status
+                        data-ready-text="First answer stays on record.">{% if progress_notice %}{{ progress_notice }}{% else %}First answer stays on record.{% endif %}</span>
+                  <button class="btn btn--secondary btn-commit" type="submit">Try another</button>
+                  <button class="btn btn--primary" type="button" data-complete data-lesson="{{ lesson.id }}"
+                          data-next-href="{{ complete_href|default('/') }}">Complete lesson</button>
                 {% else %}
                   <span class="predict__hint" role="status" data-choice-status data-complete-status data-ready-text="Choice set. Ready to commit.">{% if progress_notice %}{{ progress_notice }}{% else %}Choose one, comrade{% endif %}</span>
                   <button class="btn btn--secondary" type="button" data-complete data-lesson="{{ lesson.id }}"

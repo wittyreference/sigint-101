@@ -221,13 +221,6 @@ CHECK = "check"
 CHECK_RETRY = "check_retry"
 
 
-class CheckAlreadyAnswered(RuntimeError):
-    """A second answer to a lesson's check.
-
-    The feedback after the first answer names the key, so a re-answer would only copy it.
-    """
-
-
 class RecallNotDue(RuntimeError):
     """A recall answer for a card that is not enrolled or not yet due.
 
@@ -397,13 +390,13 @@ class Progress:
                     row["kind"]: row["body"]
                     for row in self._conn.execute(
                         "SELECT kind, body FROM responses "
-                        "WHERE lesson_id=? AND kind IN (?, ?, ?)",
-                        (lesson_id, PREDICTION, PREDICTION_AFTER_REVEAL, CHECK),
+                        "WHERE lesson_id=? AND kind IN (?, ?, ?, ?)",
+                        (lesson_id, PREDICTION, PREDICTION_AFTER_REVEAL, CHECK, CHECK_RETRY),
                     ).fetchall()
                 }
                 fresh_body = rows.get(PREDICTION)
                 late_body = rows.get(PREDICTION_AFTER_REVEAL)
-                has_check = CHECK in rows
+                has_check = CHECK in rows or CHECK_RETRY in rows
 
                 exposed = (
                     bool(exposure_unverified)
@@ -486,10 +479,12 @@ class Progress:
         stage: str | None = None,
         stage_position: int | None = None,
         clock=None,
-    ) -> None:
+    ) -> dict:
         """Store the chip the learner chose on a lesson's check, and whether it was the key.
 
-        Fails closed on a blank answer, and refuses a second one (CheckAlreadyAnswered). When
+        Fails closed on a blank answer. The first answer is stored under kind `check` and left
+        untouched on subsequent calls; later answers upsert `check_retry` so the learner can try
+        other chips to read their teaching `why` while `get_check()` stays first-only. When
         `stage` and `stage_position` are supplied, advances `stages.furthest` in the same SQLite
         transaction so viewing check feedback always marks exposure durably.
         """
@@ -510,8 +505,11 @@ class Progress:
             self._require_usable_unlocked()
             self._begin_immediate_clean_unlocked()
             try:
-                if not self._insert_response(lesson_id, CHECK, body, updated, correct):
-                    raise CheckAlreadyAnswered(f"lesson {lesson_id} already has a check answer")
+                if self._insert_response(lesson_id, CHECK, body, updated, correct):
+                    retry = False
+                else:
+                    self._upsert_response(lesson_id, CHECK_RETRY, body, updated, correct)
+                    retry = True
                 if clean_stage is not None:
                     self._conn.execute(
                         "INSERT INTO stages(lesson_id, stage, furthest, updated) "
@@ -524,6 +522,7 @@ class Progress:
             except BaseException as exc:
                 self._rollback_or_quarantine_unlocked(exc)
                 raise
+        return {"retry": retry}
 
     def get_check(self, lesson_id: int):
         """The first check answer as {"choice", "correct"}, or None if unanswered (first-only)."""
