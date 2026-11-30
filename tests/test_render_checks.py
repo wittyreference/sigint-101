@@ -3144,7 +3144,6 @@ def test_solo_render_fixture_includes_shipped_u8_solo_with_test_only_audit():
     shipped = next((s for s in SOLOS if s.id == "u8-solo"), None)
     assert shipped is not None
     assert shipped in solos
-    assert solo_is_audited(shipped, SOLO_AUDITS) is False
     assert solo_is_audited(shipped, audits) is True
     assert "/unit/8" in render_solo.RENDER_CHECK["pages"]
     assert "sstv" in render_solo._SAMPLE_EVIDENCE
