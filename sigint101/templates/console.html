@@ -416,7 +416,7 @@
             <div class="instrument instrument--decode{% if send_in_try %} instrument--lora-send{% endif %}">
               {% if send_in_try %}
               {{ panels.lora() }}
-              {{ panels.lora_send(lora_send_permit, safety_notice, prev_step(loop.first)) }}
+              {{ panels.lora_send(lora_send_permit, safety_notice, '/lesson/' ~ lesson.id, prev_step(loop.first)) }}
               {% else %}
               {{ panels.lora(safety_notice) }}
               <div class="tune tune--fixed">
