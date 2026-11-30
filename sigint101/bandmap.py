@@ -32,9 +32,7 @@ RADIO_NOTE: dict[str, str] = {
 class Allocation:
     """One cited band allocation heading on the course band map.
 
-    `edge_hz` is set only for a printed table boundary whose owning row is unsettled (450.0 MHz,
-    the shared edge of 420-450 and 450-454 MHz), so it matches that exact frequency while the
-    neighbouring interval row stays strictly below it.
+    Contiguous allocations include their lower edge and exclude their upper edge.
 
     `channel_bands` and `between_hz` cover paired narrow channels such as US52's AIS 1 and AIS 2,
     where the course tunes the gap frequency between the two bands so one receiver hears both.
@@ -45,25 +43,22 @@ class Allocation:
     heading: str
     service: str
     cite: str
-    edge_hz: int | None = None
     channel_bands: tuple[tuple[int, int], ...] = ()
     between_hz: int | None = None
 
     def contains_hz(self, hz: int) -> bool:
-        if self.edge_hz is not None:
-            return hz == self.edge_hz
         if self.channel_bands:
             return self.between_hz == hz or any(lo <= hz < hi for lo, hi in self.channel_bands)
         return self.low_hz <= hz < self.high_hz
 
     def contains_band(self, low_hz: int, high_hz: int) -> bool:
-        if self.edge_hz is not None or self.channel_bands:
+        if self.channel_bands:
             return False
         return self.low_hz <= low_hz and high_hz <= self.high_hz
 
 
 # Primary-source allocations only:
-# - Table rows: NTIA Redbook Table of Frequency Allocations (redbook.ntia.gov, read 2026-11-28).
+# - Table rows: NTIA Redbook Table of Frequency Allocations (see citations for read dates).
 # - Footnotes: 47 CFR 2.106 on eCFR, up to date as of 2026-11-25 (read 2026-11-28).
 # Per the US table convention, ALL CAPS marks primary services and lowercase marks secondary.
 ALLOCATIONS: tuple[Allocation, ...] = (
@@ -151,19 +146,14 @@ ALLOCATIONS: tuple[Allocation, ...] = (
     ),
     Allocation(
         low_hz=450_000_000,
-        high_hz=450_000_000,
-        heading="450.0 MHz · edge of 420-450 and 450-454 MHz",
-        service=(
-            "420-450 MHz (Federal RADIOLOCATION, primary; non-Federal amateur, secondary) and "
-            "450-454 MHz (non-Federal LAND MOBILE, primary; US87 space telecommand "
-            "449.75-450.25 MHz)"
-        ),
+        high_hz=454_000_000,
+        heading="450-454 MHz",
+        service="LAND MOBILE (non-Federal, primary; US87 space telecommand 449.75-450.25 MHz)",
         cite=(
-            "NTIA Table of Frequency Allocations, rows 420-450 and 450-454 MHz (read 2026-11-28); "
+            "NTIA Table of Frequency Allocations, row 450-454 MHz (read 2026-11-30); "
             "47 CFR 2.106(b)(286) (5.286) (eCFR as of 2026-11-25, read 2026-11-28); "
             "47 CFR 2.106(c)(87) (US87) (eCFR as of 2026-11-25, read 2026-11-28)"
         ),
-        edge_hz=450_000_000,
     ),
     Allocation(
         low_hz=929_000_000,
@@ -312,10 +302,7 @@ def _allocation_for_row(row: BandRow) -> Allocation:
     if row.kind == "tuned":
         assert row.center_hz is not None
         for alloc in ALLOCATIONS:
-            if alloc.edge_hz is not None and alloc.contains_hz(row.center_hz):
-                return alloc
-        for alloc in ALLOCATIONS:
-            if alloc.edge_hz is None and alloc.contains_hz(row.center_hz):
+            if alloc.contains_hz(row.center_hz):
                 return alloc
         return Allocation(
             low_hz=row.center_hz,
@@ -434,7 +421,7 @@ def build_map(lessons: dict) -> BandMap:
         BandGroup(allocation=alloc, rows=tuple(rows))
         for alloc, rows in sorted(
             grouped.items(),
-            key=lambda item: (item[0].low_hz, item[0].high_hz, item[0].edge_hz is not None),
+            key=lambda item: (item[0].low_hz, item[0].high_hz),
         )
     )
 

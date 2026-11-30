@@ -230,6 +230,21 @@ def test_bands_page_markup_honest_wording_and_replay_mark(tmp_path):
     assert parser.overview_interactive == []
 
 
+def test_bands_shows_m27_under_the_land_mobile_heading(tmp_path):
+    with TestClient(_make_app(tmp_path, [])) as client:
+        response = client.get("/bands")
+    assert response.status_code == 200
+
+    groups = re.findall(
+        r'<section class="bandmap__group">\s*<h2 class="bandmap__heading">([^<]+)</h2>'
+        r"(.*?)</section>",
+        response.text,
+        re.S,
+    )
+    [heading] = [unescape(heading) for heading, body in groups if 'href="/lesson/27"' in body]
+    assert heading.startswith("450-454 MHz · LAND MOBILE (non-Federal, primary")
+
+
 def test_bands_touches_no_radio_and_leaves_data_dir_byte_identical(tmp_path):
     # Seed progress with opened, completed, prediction, and stamp data before starting the app.
     prog = Progress(tmp_path / "progress.db")
