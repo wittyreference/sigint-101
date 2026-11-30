@@ -27,6 +27,9 @@
     if (send.status === "handed") return "handed to the radio";
     if (send.status === "repeated") return "a node repeated it";
     if (send.status === "no-repeat") return "No node repeated it. A mesh of one hears nothing.";
+    if (send.status === "acknowledged") return "The destination acknowledged it.";
+    if (send.status === "relayed") return "Relayed. No destination acknowledgement yet.";
+    if (send.status === "no-ack") return "No acknowledgement from the destination.";
     return send.reason || "";
   }
 
@@ -48,6 +51,7 @@
   var RETRY_MS = 5000;     // when meshtasticd is away, poll gently until it returns
   var stopped = false;
   var sendStrip = document.querySelector("[data-lora-send-permit]");
+  var listedNodes = "";
   var sendNumber = 0;
   var currentSend = null;
 
@@ -63,6 +67,16 @@
   function showSendState(body) {
     if (!sendStrip) return;
     sendStrip.querySelector("[data-lora-radio]").textContent = radioLine(body.radio);
+    var nodes = body.nodes || [];
+    var nodeList = JSON.stringify(nodes);
+    if (nodeList !== listedNodes) {
+      sendStrip.querySelector("[data-lora-nodes]").replaceChildren(...nodes.map(function (id) {
+        var option = document.createElement("option");
+        option.value = id;
+        return option;
+      }));
+      listedNodes = nodeList;
+    }
     var sends = body.sends || [];
     var send = sendNumber === 0 ? sends[sends.length - 1] :
       sends.find(function (row) {
@@ -76,10 +90,13 @@
     sendStrip.querySelector("[data-lora-send]").addEventListener("click", function () {
       if (sendStrip.closest("[hidden]")) return;
       var tap = ++sendNumber;
+      var destination = sendStrip.querySelector("[data-lora-destination]").value.trim() || "^all";
       currentSend = null;
       showOutcome({ status: "pending", reason: "Sending…" });
       fetch("/api/lora/send", {
-        method: "POST", headers: { "X-LoRa-Send": sendStrip.dataset.loraSendPermit }
+        method: "POST",
+        headers: { "X-LoRa-Send": sendStrip.dataset.loraSendPermit, "Content-Type": "application/json" },
+        body: JSON.stringify({ destination: destination })
       }).then(function (response) {
         if (response.status === 403) {
           if (tap === sendNumber) window.location.reload();

@@ -4,13 +4,22 @@
 from __future__ import annotations
 
 import math
+import re
 import threading
 from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
 
 from .receiver_lifecycle import bind_receiver_run
-from .safety import ANTENNA_NOTICE, LoRaQueueFull, connect_lora, require_lora_send, send_lora_text
+from .safety import (
+    ANTENNA_NOTICE,
+    LoRaControlRefused,
+    LoRaDestinationRefused,
+    LoRaQueueFull,
+    connect_lora,
+    require_lora_send,
+    send_lora_text,
+)
 
 # meshtasticd's default TCP API. The Nomad's own LoRa radio (a MeshAdv sx1262) is driven by the
 # meshtasticd service; the console uses its API and does not claim an SDR device.
@@ -37,6 +46,26 @@ class LoRaTxDisabled(RuntimeError):
 
 def local_node_num(interface):
     return getattr(getattr(interface, "myInfo", None), "my_node_num", None) or None
+
+
+def _typed_destination(requested):
+    """Validate destinations that can be resolved without the radio's node list."""
+    if requested == "^all":
+        return requested
+    if isinstance(requested, str):
+        label = requested.strip()
+        if label and not label.lower().startswith(("!", "0x")):
+            return None  # A listed name needs the live node list.
+        if re.fullmatch(r"(?:!|0x)[0-9a-fA-F]{8}", requested):
+            requested = int(requested.removeprefix("!"), 16)
+    return _destination_number(requested)
+
+
+def _destination_number(node_num):
+    # The broadcast number is reserved. Require the explicit broadcast choice for it.
+    if type(node_num) is int and 0 < node_num < 0xFFFFFFFF:
+        return node_num
+    raise LoRaDestinationRefused("Leave To blank for broadcast, or enter a node ID like !1234abcd.")
 
 
 def radio_settings(interface) -> dict:
@@ -280,32 +309,40 @@ class LoRaListener:
         if (not isinstance(routing, dict) or not isinstance(packet_id, int)
                 or not isinstance(sender, int) or not sender):
             return False, None
-        reason = routing.get("errorReason", "NONE")
-        local = local_node_num(interface)
-        if reason == "NONE":
-            if local is None or sender != local:
-                return False, None
-            status = "repeated"
-        elif reason == "MAX_RETRANSMIT" and sender == local:
-            status = "no-repeat"
-        else:
-            status = "error"
         notice = {"packet_id": packet_id, "sender_node_num": sender,
-                  "status": status, "reason": reason}
+                  "reason": routing.get("errorReason", "NONE")}
         for owner, record in reversed(self._sends):
             if owner is interface and record["packet_id"] == packet_id:
-                return True, self._settle(record, notice)
+                return self._settle(record, notice, local_node_num(interface))
         if self._early is not None:
             self._early.append((notice, packet, run_ref))
             return True, None
         return False, None
 
     @staticmethod
-    def _settle(record, outcome):
-        if record["status"] != "handed":
-            return None
-        record.update(status=outcome["status"], reason=outcome["reason"])
-        return {**outcome, "text": record["text"], "surface": record["surface"]}
+    def _settle(record, notice, local):
+        reason = notice["reason"]
+        sender = notice["sender_node_num"]
+        dest = record["destination"]
+        if dest != "^all" and sender not in (local, dest):
+            return False, None
+        if reason == "NONE":
+            if sender == dest:
+                status = "acknowledged"
+            elif sender == local:
+                status = "repeated" if dest == "^all" else "relayed"
+            else:
+                return False, None
+        elif reason == "MAX_RETRANSMIT" and sender == local:
+            status = "no-repeat" if dest == "^all" else "no-ack"
+        else:
+            status = "error"
+        previous = record["status"]
+        if previous != "handed" and not (previous == "relayed" and status != "relayed"):
+            return True, None
+        record.update(status=status, reason=reason)
+        return True, {**notice, "status": status, "text": record["text"],
+                      "surface": record["surface"], "destination": dest}
 
     def _report(self, kind, payload):
         if self.on_transmission is not None:
@@ -313,12 +350,16 @@ class LoRaListener:
 
     def send_state(self) -> dict:
         with self._lock:
-            return {"radio": radio_settings(self._interface if self.running else None),
+            interface = self._interface if self.running else None
+            return {"radio": radio_settings(interface),
+                    "nodes": sorted(getattr(interface, "nodes", None) or {}),
                     "sends": [dict(row) for _, row in self._sends]}
 
     def send(self, text: str, *, destination="^all") -> dict:
         """Hand one text to the current connection and keep its terminal report when it arrives."""
-        surface = require_lora_send(destination)
+        surface = require_lora_send()
+        requested = destination
+        destination = _typed_destination(requested)
         from meshtastic.mesh_interface import MeshInterface
 
         with self._operation():
@@ -327,6 +368,9 @@ class LoRaListener:
             settings = radio_settings(iface)
             if settings["tx_enabled"] is False:
                 raise LoRaTxDisabled("The radio reports that transmit is disabled.")
+            if destination is None:
+                nodes = getattr(iface, "nodes", None) or {}
+                destination = _destination_number((nodes.get(requested) or {}).get("num"))
             with self._lock:
                 self._early = []
             record = {"packet_id": None, "text": text, "status": "handed", "reason": None,
@@ -334,6 +378,8 @@ class LoRaListener:
                       "notice": ANTENNA_NOTICE, "radio": settings, "surface": surface}
             try:
                 record.update(send_lora_text(iface, text, destination=destination))
+            except LoRaControlRefused:
+                raise
             except LoRaQueueFull as exc:
                 raise LoRaUnavailable(str(exc)) from exc
             except (OSError, RuntimeError, MeshInterface.MeshInterfaceError) as exc:
@@ -356,16 +402,18 @@ class LoRaListener:
             early, self._early = self._early, None
             if record is not None:
                 self._sends.append((interface, record))
-            receptions = []
-            outcome = None
+            receptions, outcomes = [], []
+            local = local_node_num(interface)
             for notice, packet, run_ref in early or ():
                 if record is not None and notice["packet_id"] == record["packet_id"]:
-                    settled = self._settle(record, notice)
-                    outcome = settled or outcome
-                else:
-                    receptions.append((self._buffer_reception(packet), run_ref))
+                    handled, outcome = self._settle(record, notice, local)
+                    if outcome is not None:
+                        outcomes.append(outcome)
+                    if handled:
+                        continue
+                receptions.append((self._buffer_reception(packet), run_ref))
             result = dict(record) if record is not None else None
-        if outcome is not None:
+        for outcome in outcomes:
             self._report("transmission_outcome", outcome)
         for parsed, run_ref in receptions:
             self._heard(parsed, run_ref)
