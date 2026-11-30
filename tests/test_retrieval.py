@@ -634,15 +634,77 @@ def test_recall_post_refusals_write_nothing(tmp_path):
         assert _dump_tables(db_path, (*ALL_NON_RETRIEVAL_TABLES, "retrieval")) == snap
         assert [e for e in read_events(data_dir / "events.jsonl") if e["kind"] == "recall"] == []
 
-        # Advance 1 day, answer once (303), then resubmit -> 409 (cannot climb twice).
+
+@pytest.fixture
+def served_recall(tmp_path):
+    pack_dir = _make_packs(tmp_path)
+    data_dir = tmp_path / "data"
+    now = [1_700_000_000.0]
+
+    with _recall_client(data_dir, pack_dir, lambda: now[0]) as client:
+        assert client.post("/api/predict?lesson_id=1", data={"prediction": "one"},
+                           follow_redirects=False).status_code == 303
+        assert client.post("/api/check?lesson_id=1", data={"choice": "beta"},
+                           follow_redirects=False).status_code == 303
+        assert client.post("/api/complete?lesson_id=1").status_code == 200
         now[0] += DAY
-        assert client.post("/api/recall?lesson_id=5&source=1&card=1",
-                           data={"choice": "beta"}, follow_redirects=False).status_code == 303
-        after_first = _dump_tables(db_path, ("retrieval",))
-        assert client.post("/api/recall?lesson_id=5&source=1&card=1",
-                           data={"choice": "beta"}, follow_redirects=False).status_code == 409
-        assert _dump_tables(db_path, ("retrieval",)) == after_first
-        # Verify unescape check on recall page uses the lesson's own title and Back.
-        fb = client.get("/lesson/5?recall=answered&source=1&card=1").text
-        assert "Lesson 5" in unescape(fb)
-        assert 'href="/unit/2"' in fb
+
+        page = client.get("/lesson/5")
+        assert 'data-stage="recall"' in page.text
+        form = re.search(r'<form\b[^>]*\bdata-choice-commit\b[^>]*\baction="([^"]+)"', page.text)
+        assert form is not None
+        action = unescape(form[1])
+        assert action == "/api/recall?lesson_id=5&source=1&card=1"
+        yield client, data_dir, now, action
+
+
+def test_resubmitting_served_recall_returns_saved_feedback_without_scoring(served_recall):
+    client, data_dir, _, action = served_recall
+    first = client.post(action, data={"choice": "alpha"}, follow_redirects=False)
+    assert first.status_code == 303
+    assert "Alpha why for L1." in client.get(first.headers["location"]).text
+    rows = _dump_tables(data_dir / "progress.db", ("retrieval",))
+    events = read_events(data_dir / "events.jsonl")
+    assert sum(event["kind"] == "recall" for event in events) == 1
+
+    # Browser Back restores the form. A different valid choice still shows the saved miss.
+    repeat = client.post(action, data={"choice": "beta"}, follow_redirects=False)
+    assert repeat.status_code == 303
+    assert repeat.headers["location"] == "/lesson/5?recall=answered&source=1&card=1"
+    feedback = client.get(repeat.headers["location"])
+    assert feedback.status_code == 200
+    fb = feedback.text
+    assert 'data-stage="recall"' in fb
+    assert "verdict--miss" in fb
+    assert "Alpha why for L1." in fb
+    assert "Beta why for L1." in fb
+    assert 'href="/lesson/5?recall=skip"' in fb
+    assert 'href="/lesson/5?recall=done">Start lesson</a>' in fb
+    assert 'data-stage="frame" aria-current="step"' in client.get("/lesson/5?recall=done").text
+    assert "Lesson 5" in unescape(fb)
+    assert 'href="/unit/2"' in fb
+    assert _dump_tables(data_dir / "progress.db", ("retrieval",)) == rows
+    assert read_events(data_dir / "events.jsonl") == events
+
+
+@pytest.mark.parametrize("days_elapsed", [0, 3], ids=["same-day", "due-again"])
+def test_resubmitting_stale_recall_resumes_the_saved_stage(served_recall, days_elapsed):
+    client, data_dir, now, action = served_recall
+    first = client.post(action, data={"choice": "beta"}, follow_redirects=False)
+    assert first.status_code == 303
+    feedback = client.get(first.headers["location"])
+    assert 'href="/lesson/5?recall=done">Start lesson</a>' in feedback.text
+    assert client.get("/lesson/5?recall=done").status_code == 200
+    assert client.post("/api/stage?lesson_id=5", data={"stage": "demo"}).status_code == 200
+    rows = _dump_tables(data_dir / "progress.db", ("retrieval",))
+    events = read_events(data_dir / "events.jsonl")
+    now[0] += days_elapsed * DAY
+
+    repeat = client.post(action, data={"choice": "alpha"}, follow_redirects=False)
+    assert repeat.status_code == 303
+    assert _dump_tables(data_dir / "progress.db", ("retrieval",)) == rows
+    assert read_events(data_dir / "events.jsonl") == events
+    resumed = client.get(repeat.headers["location"])
+    assert resumed.status_code == 200
+    assert 'data-stage="recall"' not in resumed.text
+    assert 'data-stage="demo" aria-current="step"' in resumed.text

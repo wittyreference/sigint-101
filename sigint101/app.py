@@ -1459,15 +1459,24 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             return JSONResponse(status_code=400, content={
                 "recorded": False, "reason": f"lesson {source} is not a recall source"})
         choice = (await _field(request, "choice")).strip()
-        if choice not in [c["key"] for c in src_lesson.check["choices"]]:
+        valid_choices = [c["key"] for c in src_lesson.check["choices"]]
+        if choice not in valid_choices:
             return JSONResponse(status_code=400, content={
                 "recorded": False, "reason": f"'{choice}' is not one of the check's choices"})
+        feedback_url = f"/lesson/{lesson_id}?recall=answered&source={source}&card={card}"
+        progress = app.state.progress
+        # A restored pre-lesson form must not count again after the lesson has moved on,
+        # even if the source is due again. The lesson view resumes the saved stage.
+        if (progress.get_stage(lesson_id) is not None
+                or progress.get_prediction(lesson_id) is not None):
+            return RedirectResponse(feedback_url, status_code=303)
         correct = choice == src_lesson.check["answer"]
         try:
-            new_box = app.state.progress.record_recall(
-                source, choice, correct=correct, now=clock()
-            )
+            new_box = progress.record_recall(source, choice, correct=correct, now=clock())
         except RecallNotDue as exc:
+            saved = progress.get_retrieval([source]).get(source, {})
+            if saved.get("last_choice") in valid_choices:
+                return RedirectResponse(feedback_url, status_code=303)
             return JSONResponse(status_code=409, content={"recorded": False, "reason": str(exc)})
         try:
             log_event(
@@ -1481,10 +1490,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 raise
             return JSONResponse(status_code=500, content={
                 "recorded": False, "reason": f"event log sync failed: {exc}"})
-        return RedirectResponse(
-            f"/lesson/{lesson_id}?recall=answered&source={source}&card={card}",
-            status_code=303,
-        )
+        return RedirectResponse(feedback_url, status_code=303)
 
     @app.post("/api/sort")
     async def sort_answer(lesson_id: int, request: Request):
