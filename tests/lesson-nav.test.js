@@ -629,7 +629,11 @@ test("unlocked predict choice stays selected and noted; committed Update call di
   const form = {
     elements: [submit],
     getAttribute: () => null,
-    querySelector: s => s === 'input[type="radio"]:checked:not(:disabled)' ? (radio.checked ? radio : null) : null,
+    querySelector: s => {
+      if (s === 'input[name="prediction"]') return radio;
+      if (s === 'input[type="radio"]:checked:not(:disabled)') return radio.checked ? radio : null;
+      return null;
+    },
     addEventListener: (ev, fn) => { handlers[ev] = fn; },
   };
   runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
@@ -678,4 +682,253 @@ test("unlocked predict choice stays selected and noted; committed Update call di
   activeVal = "words";
   updHandlers.change();
   assert.equal(updBtn.disabled, false, "Update call enables once a different chip is chosen");
+});
+
+test("check form never overwrites unlocked predict notes on load, reveal, chip tap, Prev, or pageshow", async () => {
+  const stages = ["predict", "observe", "explain", "check"];
+  const panels = stages.map((name, i) => ({
+    hidden: i !== 0,
+    getAttribute: key => key === "data-stage" ? name : null,
+  }));
+  const pips = stages.map(name => ({
+    getAttribute: key => key === "data-stage" ? name : null,
+    setAttribute: () => {},
+    removeAttribute: () => {},
+    classList: { toggle: () => {} },
+  }));
+  const backing = new Map();
+  const storage = {
+    getItem: k => (backing.has(k) ? backing.get(k) : null),
+    setItem: (k, v) => { backing.set(k, String(v)); },
+  };
+  const unlockedCall = { hidden: true };
+  const unlockedLabel = { textContent: "" };
+  const explainNudge = { textContent: "No prediction logged — predicting first helps it stick." };
+
+  const predSubmit = { disabled: true, classList: { contains: n => n === "btn-commit" } };
+  const predStatus = {
+    textContent: "Choose one, comrade",
+    getAttribute: k => ({
+      "data-ready-text": "Not locked in — Next skips your call",
+      "data-exposed-ready-text": "Not locked in — call stays unscored",
+    }[k] ?? null),
+  };
+  predSubmit.parentElement = { querySelector: s => s === "[data-choice-status]" ? predStatus : null };
+  const predLabel = { textContent: "They released push-to-talk" };
+  const predRadio = {
+    checked: true,
+    value: "ptt",
+    closest: () => ({ querySelector: () => predLabel }),
+  };
+  const predHandlers = {};
+  const predictForm = {
+    elements: [predSubmit],
+    getAttribute: () => null,
+    querySelector: s => {
+      if (s === 'input[name="prediction"]') return predRadio;
+      if (s === 'input[type="radio"]:checked:not(:disabled)') return predRadio.checked ? predRadio : null;
+      return null;
+    },
+    addEventListener: (ev, fn) => { predHandlers[ev] = fn; },
+  };
+
+  const chkSubmit = { disabled: true, classList: { contains: n => n === "btn-commit" } };
+  const chkStatus = {
+    textContent: "Choose one, comrade",
+    getAttribute: k => ({
+      "data-ready-text": "Choice set. Ready to commit.",
+    }[k] ?? null),
+  };
+  chkSubmit.parentElement = { querySelector: s => s === "[data-choice-status]" ? chkStatus : null };
+  const chkLabel = { textContent: "The narrow peak" };
+  const chkRadio = {
+    checked: false,
+    value: "thin",
+    closest: () => ({ querySelector: () => chkLabel }),
+  };
+  const chkHandlers = {};
+  const checkForm = {
+    elements: [chkSubmit],
+    getAttribute: () => null,
+    querySelector: s => {
+      if (s === 'input[type="radio"]:checked:not(:disabled)') return chkRadio.checked ? chkRadio : null;
+      return null;
+    },
+    addEventListener: (ev, fn) => { chkHandlers[ev] = fn; },
+  };
+
+  const nav = {};
+  const pageshowHandlers = [];
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
+    localStorage: storage,
+    window: { addEventListener: (ev, fn) => { if (ev === "pageshow") pageshowHandlers.push(fn); } },
+    document: {
+      querySelector: s => s === ".stage"
+        ? { getAttribute: key => ({ "data-lesson-id": "8", "data-reached": "0", "data-reveal-exposed": "0" }[key] ?? null) }
+        : null,
+      querySelectorAll: s => ({
+        "form[data-choice-commit]": [predictForm, checkForm],
+        ".stage-panel": panels,
+        ".rail-pip": pips,
+        "[data-nav='next']": [{ addEventListener: (_, h) => { nav.next = h; } }],
+        "[data-nav='prev']": [{ addEventListener: (_, h) => { nav.prev = h; } }],
+        "[data-choice-status]": [predStatus, chkStatus],
+        "[data-unlocked-call]": [unlockedCall],
+        "[data-unlocked-call-label]": [unlockedLabel],
+        "[data-explain-nudge]": [explainNudge],
+      }[s] || []),
+    },
+    fetch: () => Promise.resolve({ ok: true, status: 200 }),
+  });
+
+  // 1. On boot with a selected predict chip and an unanswered check form, check must not clobber notes.
+  assert.equal(unlockedCall.hidden, false, "unanswered check form must not hide observe unlocked-call line");
+  assert.equal(unlockedLabel.textContent, "They released push-to-talk");
+  assert.match(explainNudge.textContent, /They released push-to-talk/);
+  assert.match(explainNudge.textContent, /not locked in/i);
+  assert.equal(predSubmit.disabled, false);
+  assert.equal(chkSubmit.disabled, true);
+
+  // 2. Stepping Next across predict -> observe -> explain -> check preserves the predict call notes.
+  nav.next();
+  await new Promise(setImmediate);
+  assert.equal(panels[1].hidden, false);
+  assert.equal(unlockedCall.hidden, false);
+  assert.equal(unlockedLabel.textContent, "They released push-to-talk");
+  assert.match(explainNudge.textContent, /They released push-to-talk/);
+  assert.equal(predStatus.textContent, "Not locked in — call stays unscored");
+
+  nav.next(); // explain
+  nav.next(); // check
+  assert.equal(panels[3].hidden, false);
+
+  // 3. Tapping a check chip and stepping Prev must never name the check option in observe/explain.
+  chkRadio.checked = true;
+  chkHandlers.change();
+  assert.equal(chkSubmit.disabled, false);
+  assert.equal(chkStatus.textContent, "Choice set. Ready to commit.");
+  nav.prev(); // explain
+  nav.prev(); // observe
+  assert.equal(unlockedCall.hidden, false);
+  assert.equal(unlockedLabel.textContent, "They released push-to-talk");
+  assert.match(explainNudge.textContent, /They released push-to-talk/);
+  assert.doesNotMatch(explainNudge.textContent, /The narrow peak/);
+
+  // 4. pageshow with both forms checked keeps the predict label, not the check label.
+  pageshowHandlers.forEach(fn => fn());
+  assert.equal(unlockedLabel.textContent, "They released push-to-talk");
+  assert.doesNotMatch(explainNudge.textContent, /The narrow peak/);
+
+  // 5. With no predict chip checked, tapping a check chip + Prev keeps unlocked note hidden and default nudge.
+  predRadio.checked = false;
+  predHandlers.change();
+  chkHandlers.change();
+  nav.prev();
+  assert.equal(unlockedCall.hidden, true);
+  assert.equal(unlockedLabel.textContent, "");
+  assert.equal(explainNudge.textContent, "No prediction logged — predicting first helps it stick.");
+});
+
+test("successful reveal save and Prev cancel clear Saving… on a page opened after a failed progress read", async () => {
+  const NOTICE = "Saved progress unavailable — reading in unscored mode";
+
+  function bootAfterFailedRead() {
+    const stages = ["try", "predict", "observe"];
+    const panels = stages.map((name, i) => ({
+      hidden: i !== 1, // start on predict
+      getAttribute: key => key === "data-stage" ? name : null,
+    }));
+    const pips = stages.map(name => ({
+      getAttribute: key => key === "data-stage" ? name : null,
+      setAttribute: () => {},
+      removeAttribute: () => {},
+      classList: { toggle: () => {} },
+    }));
+    const backing = new Map();
+    const storage = {
+      getItem: k => (backing.has(k) ? backing.get(k) : null),
+      setItem: (k, v) => { backing.set(k, String(v)); },
+    };
+    const predStatus = { textContent: NOTICE, getAttribute: () => null };
+    const chkStatus = { textContent: NOTICE, getAttribute: () => null };
+    const predSubmit = {
+      disabled: true,
+      classList: { contains: n => n === "btn-commit" },
+      parentElement: { querySelector: s => s === "[data-choice-status]" ? predStatus : null },
+    };
+    const chkSubmit = {
+      disabled: true,
+      classList: { contains: n => n === "btn-commit" },
+      parentElement: { querySelector: s => s === "[data-choice-status]" ? chkStatus : null },
+    };
+    const predForm = {
+      elements: [predSubmit],
+      getAttribute: () => null,
+      querySelector: s => s === 'input[name="prediction"]' ? { checked: false } : null,
+      addEventListener: () => {},
+    };
+    const chkForm = {
+      elements: [chkSubmit],
+      getAttribute: () => null,
+      querySelector: () => null,
+      addEventListener: () => {},
+    };
+    const nav = {};
+    const pendingFetches = [];
+    runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
+      localStorage: storage,
+      window: { addEventListener: () => {} },
+      document: {
+        querySelector: s => s === ".stage"
+          ? {
+            getAttribute: key => ({
+              "data-lesson-id": "8",
+              "data-reached": "1",
+              "data-reveal-exposed": "0",
+              "data-exposure-unverified": "1",
+            }[key] ?? null),
+          }
+          : null,
+        querySelectorAll: s => ({
+          "form[data-choice-commit]": [predForm, chkForm],
+          ".stage-panel": panels,
+          ".rail-pip": pips,
+          "[data-nav='next']": [{ addEventListener: (_, h) => { nav.next = h; } }],
+          "[data-nav='prev']": [{ addEventListener: (_, h) => { nav.prev = h; } }],
+          "[data-choice-status]": [predStatus, chkStatus],
+        }[s] || []),
+      },
+      fetch: (url, opts) => {
+        if (url.startsWith("/api/opened")) return Promise.resolve({ ok: true, status: 200 });
+        return new Promise(resolve => { pendingFetches.push({ body: opts.body, resolve }); });
+      },
+    });
+    return { panels, nav, predStatus, chkStatus, pendingFetches };
+  }
+
+  // 1. Successful reveal save clears "Saving…" and restores the pre-save notice.
+  const okRun = bootAfterFailedRead();
+  assert.equal(okRun.predStatus.textContent, NOTICE);
+  assert.equal(okRun.chkStatus.textContent, NOTICE);
+  okRun.nav.next();
+  assert.equal(okRun.predStatus.textContent, "Saving…");
+  assert.equal(okRun.chkStatus.textContent, "Saving…");
+  okRun.pendingFetches[0].resolve({ ok: true, status: 200 });
+  await new Promise(setImmediate);
+  assert.equal(okRun.panels[2].hidden, false);
+  assert.notEqual(okRun.predStatus.textContent, "Saving…");
+  assert.notEqual(okRun.chkStatus.textContent, "Saving…");
+  assert.equal(okRun.predStatus.textContent, NOTICE);
+  assert.equal(okRun.chkStatus.textContent, NOTICE);
+
+  // 2. Cancelling a pending reveal save with Prev also clears "Saving…".
+  const cancelRun = bootAfterFailedRead();
+  cancelRun.nav.next();
+  assert.equal(cancelRun.predStatus.textContent, "Saving…");
+  cancelRun.nav.prev();
+  assert.equal(cancelRun.panels[0].hidden, false);
+  assert.notEqual(cancelRun.predStatus.textContent, "Saving…");
+  assert.notEqual(cancelRun.chkStatus.textContent, "Saving…");
+  assert.equal(cancelRun.predStatus.textContent, NOTICE);
+  assert.equal(cancelRun.chkStatus.textContent, NOTICE);
 });

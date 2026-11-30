@@ -644,7 +644,7 @@ body {
   overflow: hidden;
 }
 
-/* One stage at a time: the template renders every unsealed panel and toggles the
+/* One stage at a time: the template renders every stage panel and toggles the
    `hidden` attribute to switch between them, so `hidden` must beat the panel's own
    display (an element with display:flex ignores the UA [hidden] rule otherwise). */
 .stage-panel[hidden] {

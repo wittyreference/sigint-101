@@ -115,8 +115,18 @@ function measureUncommittedSurfaces(expectedTheme, longReason, unscoredNotice) {
     if (status) {
       const prevText = status.textContent;
       status.textContent = unscoredNotice;
+      const chipsAfter = [...panel.querySelectorAll('.predict-chip')];
       const btnsAfter = visibleButtons(panel);
-      noticeFits = inViewport(status.getBoundingClientRect()) &&
+      const maxChipBottom = Math.max(...chipsAfter.map(c => c.getBoundingClientRect().bottom));
+      const minActionTop = Math.min(
+        status.getBoundingClientRect().top,
+        ...btnsAfter.map(b => b.getBoundingClientRect().top)
+      );
+      noticeFits = chipsAfter.length >= 3 &&
+        chipsAfter.every(c => unclipped(c)) &&
+        maxChipBottom <= minActionTop + 0.5 &&
+        inViewport(status.getBoundingClientRect()) &&
+        btnsAfter.length >= 3 &&
         btnsAfter.every(b => unclipped(b) && b.getBoundingClientRect().height >= 72) &&
         noHorizontalOverlap([status, ...btnsAfter]);
       status.textContent = prevText;

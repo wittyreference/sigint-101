@@ -122,6 +122,7 @@
     if (!commit) return;
     var status = commit.parentElement.querySelector("[data-choice-status]");
     var committedChoice = form.getAttribute ? form.getAttribute("data-committed-choice") : null;
+    var isPredictForm = !!(form.querySelector && form.querySelector('input[name="prediction"]'));
 
     function syncChoice() {
       var checked = form.querySelector('input[type="radio"]:checked:not(:disabled)');
@@ -135,8 +136,10 @@
         commit.disabled = !changed;
       } else {
         commit.disabled = !ready;
-        var label = ready ? radioLabel(checked) : "";
-        syncUnlockedNotes(label);
+        if (isPredictForm) {
+          var label = ready ? radioLabel(checked) : "";
+          syncUnlockedNotes(label);
+        }
       }
       if (!exposureUnverified) {
         var activeReady = (revealExposed && !committedChoice) ? exposedReadyText : readyText;
@@ -266,6 +269,24 @@
   var stepping = false;
   var stepToken = 0;
   var pendingController = null;
+  var savedStatuses = [];
+
+  function setSavingStatus() {
+    savedStatuses = [];
+    document.querySelectorAll("[data-choice-status]").forEach(function (el) {
+      savedStatuses.push({ el: el, text: el.textContent });
+      el.textContent = "Saving…";
+    });
+  }
+
+  function restoreSavingStatus() {
+    savedStatuses.forEach(function (entry) {
+      if (entry.el.textContent === "Saving…") {
+        entry.el.textContent = entry.text;
+      }
+    });
+    savedStatuses = [];
+  }
 
   function show(idx) {
     if (idx < 0 || idx >= panels.length) return;
@@ -278,9 +299,7 @@
       stepping = true;
       var myToken = ++stepToken;
       pendingController = typeof AbortController !== "undefined" ? new AbortController() : null;
-      document.querySelectorAll("[data-choice-status]").forEach(function (el) {
-        el.textContent = "Saving…";
-      });
+      setSavingStatus();
       remember(stage, { timeoutMs: SAVE_TIMEOUT_MS, controller: pendingController })
         .then(function (ok) {
           if (myToken !== stepToken) return;
@@ -288,7 +307,9 @@
           pendingController = null;
           if (ok) {
             revealExposed = true;
+            restoreSavingStatus();
           } else {
+            savedStatuses = [];
             exposureUnverified = true;
             showExposureNotice("Progress unavailable — reading unscored");
           }
@@ -304,6 +325,7 @@
         try { pendingController.abort(); } catch (_) { /* ignore */ }
         pendingController = null;
       }
+      restoreSavingStatus();
     }
     revealPanel(idx, stage, current);
     remember(stage);
