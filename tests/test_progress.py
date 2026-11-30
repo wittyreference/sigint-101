@@ -187,6 +187,37 @@ def test_response_readers_keep_check_first_only_and_detect_any_response(tmp_path
     prog.close()
 
 
+def test_record_check_preserves_first_answer_and_upserts_check_retry(tmp_path):
+    prog = Progress(tmp_path / "progress.db")
+    first = prog.record_check(3, "power", correct=False, stage="check", stage_position=6)
+    assert first == {"retry": False}
+    assert prog.get_check(3) == {"choice": "power", "correct": False}
+    assert prog.get_latest_check(3) == {"choice": "power", "correct": False, "retry": False}
+    assert prog.get_stage(3) == {"stage": "check", "furthest": 6}
+
+    # A second answer leaves `check` untouched and stores `check_retry`.
+    second = prog.record_check(3, "hd", correct=True, stage="check", stage_position=6)
+    assert second == {"retry": True}
+    assert prog.get_check(3) == {"choice": "power", "correct": False}
+    assert prog.get_latest_check(3) == {"choice": "hd", "correct": True, "retry": True}
+
+    # A third answer updates `check_retry` in place; `check` still holds the first answer.
+    third = prog.record_check(3, "two", correct=False, stage="check", stage_position=6)
+    assert third == {"retry": True}
+    assert prog.get_check(3) == {"choice": "power", "correct": False}
+    assert prog.get_latest_check(3) == {"choice": "two", "correct": False, "retry": True}
+    assert prog.get_stage(3) == {"stage": "check", "furthest": 6}
+
+    rows = {
+        r["kind"]: (r["body"], bool(r["correct"]))
+        for r in prog._conn.execute(
+            "SELECT kind, body, correct FROM responses WHERE lesson_id=3"
+        ).fetchall()
+    }
+    assert rows == {"check": ("power", False), CHECK_RETRY: ("two", False)}
+    prog.close()
+
+
 def test_record_prediction_fails_closed_when_stages_table_is_unreadable(tmp_path):
     import sqlite3
 

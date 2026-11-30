@@ -112,7 +112,6 @@ from .ppm import PpmCalibration, PpmUnavailable, measure_pilot_ppm
 from .progress import (
     _UNSET,
     AttemptSuperseded,
-    CheckAlreadyAnswered,
     Progress,
     RecallNotDue,
     RollbackQuarantineError,
@@ -1346,7 +1345,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             latest_prediction = app.state.progress.get_latest_prediction(lesson_id)
             has_any = app.state.progress.has_any_response(lesson_id)
             if lesson.check:
-                answered_check = app.state.progress.get_check(lesson_id)
+                answered_check = app.state.progress.get_latest_check(lesson_id)
             if lesson.sort:
                 sort_answers = app.state.progress.get_sort_answers(lesson_id)
             if allow_recall and saved_stage is None and not has_any:
@@ -1572,15 +1571,13 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         correct = choice == lesson.check["answer"]
         try:
             has_fresh = app.state.progress.get_prediction(lesson_id) is not None
-            app.state.progress.record_check(
+            outcome = app.state.progress.record_check(
                 lesson_id,
                 choice,
                 correct=correct,
                 stage=CHECK_STAGE,
                 stage_position=lesson.stage_order.index(CHECK_STAGE),
             )
-        except CheckAlreadyAnswered as exc:
-            return JSONResponse(status_code=409, content={"recorded": False, "reason": str(exc)})
         except sqlite3.Error as exc:
             if _wants_json(request):
                 return JSONResponse(status_code=503, content={
@@ -1603,7 +1600,12 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             log_event(
                 app.state.events_path,
                 "check",
-                {"lesson": lesson_id, "correct": correct, "predicted_first": has_fresh},
+                {
+                    "lesson": lesson_id,
+                    "correct": correct,
+                    "predicted_first": has_fresh,
+                    "retry": outcome["retry"],
+                },
                 sync=managed,
             )
         except OSError as exc:
