@@ -195,7 +195,31 @@ def test_band_map_field_accepts_valid_replay_only_entry():
     }
 
 
-def test_allocations_edges_450_edge_heading_and_primary_citations():
+def test_m27_resolves_to_the_450_454_mhz_land_mobile_allocation():
+    band_map = build_map(load_lessons(PACK_DIR))
+    [(allocation, row)] = [
+        (group.allocation, row)
+        for group in band_map.groups
+        for row in group.rows
+        if row.lesson_id == 27
+    ]
+
+    assert allocation.heading == "450-454 MHz"
+    assert row.center_hz == 450_000_000
+    assert (allocation.low_hz, allocation.high_hz) == (450_000_000, 454_000_000)
+    assert [alloc for alloc in ALLOCATIONS if alloc.contains_hz(row.center_hz)] == [allocation]
+    assert "LAND MOBILE (non-Federal, primary" in allocation.service
+    assert allocation.cite.startswith("NTIA Table of Frequency Allocations, row 450-454 MHz ")
+
+
+def test_no_band_map_row_resolves_to_the_retired_450_mhz_edge_heading():
+    band_map = build_map(load_lessons(PACK_DIR))
+    assert "450.0 MHz · edge of 420-450 and 450-454 MHz" not in {
+        group.allocation.heading for group in band_map.groups
+    }
+
+
+def test_allocation_edges_and_primary_citations():
     lessons = load_lessons(PACK_DIR)
     band_map = build_map(lessons)
 
@@ -205,29 +229,6 @@ def test_allocations_edges_450_edge_heading_and_primary_citations():
     for alloc in ALLOCATIONS:
         assert "MHZ" not in alloc.heading
         assert "MHz" in alloc.heading
-
-    # Every row lies inside its heading's edges (or between US52's AIS 1 and AIS 2 bands for M26);
-    # M27 sits under the 450.0 MHz edge heading.
-    edge_groups = [g for g in band_map.groups if g.allocation.edge_hz == 450_000_000]
-    assert len(edge_groups) == 1
-    edge_group = edge_groups[0]
-    assert [r.lesson_id for r in edge_group.rows] == [27]
-    assert "420-450" in edge_group.allocation.heading
-    assert "450-454 MHz" in edge_group.allocation.heading
-    # F4: 450.0 MHz edge keeps primary/secondary and never says "no Federal service" for 450-454.
-    edge_svc = edge_group.allocation.service
-    assert "RADIOLOCATION" in edge_svc and "primary" in edge_svc
-    assert "amateur" in edge_svc and "secondary" in edge_svc
-    assert "LAND MOBILE" in edge_svc
-    assert "US87" in edge_svc
-    assert "no Federal service" not in edge_svc
-
-    # No other heading contains 450.0 MHz.
-    for alloc in ALLOCATIONS:
-        if alloc.edge_hz == 450_000_000:
-            assert alloc.contains_hz(450_000_000)
-        else:
-            assert not alloc.contains_hz(450_000_000), alloc
 
     group_by_lesson = {r.lesson_id: g for g in band_map.groups for r in g.rows}
 
@@ -277,13 +278,11 @@ def test_allocations_edges_450_edge_heading_and_primary_citations():
     assert "AERONAUTICAL RADIONAVIGATION" in alloc_1090.service
     assert "AERONAUTICAL MOBILE (R)" in alloc_1090.service
 
+    # Every row lies inside its heading's edges or between US52's AIS 1 and AIS 2 bands.
     for group in band_map.groups:
         alloc = group.allocation
         for row in group.rows:
-            if row.lesson_id == 27:
-                assert alloc.edge_hz == 450_000_000
-                assert row.center_hz == 450_000_000
-            elif row.lesson_id == 26:
+            if row.lesson_id == 26:
                 assert alloc.between_hz == 162_000_000
                 assert row.center_hz == 162_000_000
             elif row.kind == "tuned":
