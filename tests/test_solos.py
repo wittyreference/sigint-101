@@ -1908,11 +1908,13 @@ def test_shipped_solo_catalog_validates_with_audits_required():
     validate_solo_catalog(SOLOS, SOLO_AUDITS, require_audit=False)
     audited_ids = {rec.solo_id for rec in SOLO_AUDITS.values()}
     audited = tuple(solo for solo in SOLOS if solo.id in audited_ids)
-    assert [solo.id for solo in audited] == ["u4-solo", "u5-solo", "u9-solo", "capstone-4-9"]
+    assert [solo.id for solo in audited] == [
+        "u4-solo", "u5-solo", "u8-solo", "u9-solo", "capstone-4-9"
+    ]
     validate_solo_catalog(audited, SOLO_AUDITS, require_audit=True)
 
 
-@pytest.mark.parametrize("unit_id", [4, 5, 9])
+@pytest.mark.parametrize("unit_id", [4, 5, 8, 9])
 def test_shipped_solo_is_visible_on_default_routes(tmp_path, unit_id):
     solo_id = f"u{unit_id}-solo"
     unit_path = f"/unit/{unit_id}"
@@ -4119,7 +4121,6 @@ def test_u8_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
     from sigint101.law import LAW_SECTIONS
     from sigint101.solos import (
         FORBIDDEN_INSTRUMENTS,
-        SOLO_AUDITS,
         SOLOS,
         SoloAuditRecord,
         find_leaked_words,
@@ -4161,10 +4162,8 @@ def test_u8_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
                 field_text,
             )
 
-    # Structural validation succeeds, and u8-solo has NO audit record in shipped SOLO_AUDITS.
-    validate_solo_catalog(SOLOS, SOLO_AUDITS, require_audit=False)
-    assert leg.audit_id not in SOLO_AUDITS
-    assert solo_is_audited(u8, SOLO_AUDITS) is False
+    # An unaudited catalog validates structurally but does not pass the audit gate.
+    validate_solo_catalog(SOLOS, {}, require_audit=False)
     assert solo_is_audited(u8, {}) is False
 
     # Every why option cites direct official primary source(s) and points to wiretap-amateur.
@@ -4203,19 +4202,20 @@ def test_u8_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
     ):
         assert qualifies_leg(leg, attempt, bad_stamp) is False
 
-    # Unit 8 solo stays hidden on default console routes (with shipped SOLO_AUDITS).
+    # The audit gate hides Unit 8 on every solo route when the audit is absent.
     with TestClient(
         create_app(
             pack_dir=console.PACK_DIR,
-            data_dir=tmp_path / "default-hidden-u8",
+            data_dir=tmp_path / "hidden-u8",
             probe=_absent,
+            solo_audits={},
         )
-    ) as default_client:
-        assert "data-solo-tile" not in default_client.get("/unit/8").text
-        assert default_client.get("/unit/8/solo").status_code == 404
-        assert default_client.get("/api/solos/u8-solo").status_code == 404
-        assert default_client.post("/api/solos/u8-solo/start").status_code == 404
-        assert default_client.post("/api/solos/u8-solo/call", json={}).status_code == 404
+    ) as hidden_client:
+        assert "data-solo-tile" not in hidden_client.get("/unit/8").text
+        assert hidden_client.get("/unit/8/solo").status_code == 404
+        assert hidden_client.get("/api/solos/u8-solo").status_code == 404
+        assert hidden_client.post("/api/solos/u8-solo/start").status_code == 404
+        assert hidden_client.post("/api/solos/u8-solo/call", json={}).status_code == 404
 
     # With a test-only independent audit record, pre-pass payloads and Hunt HTML leak nothing.
     test_audits = {
