@@ -191,12 +191,16 @@ function mountPanel({ cards = CARDS, saved = {}, fetchImpl, storage } = {}) {
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 for (const [choice, correct] of [["depends", true], ["legal", true], ["illegal", false]]) {
-  test(`aircraft-am scores ${choice} as ${correct ? "Right" : "Missed"} and shows both answers`, () => {
-    const ui = mountPanel({ cards: [AIRCRAFT], fetchImpl: () => Promise.resolve({ ok: true }) });
+  test(`aircraft-am scores ${choice} as ${correct ? "Right" : "Missed"} without a duplicate label`, () => {
+    const ui = mountPanel({ cards: [CARDS[1], AIRCRAFT], fetchImpl: () => Promise.resolve({ ok: true }) });
+    ui.choose("illegal");
+    assert.equal(ui.els.answer.textContent, "Illegal:");
+    ui.els.next.click();
     ui.choose(choice);
     assert.equal(ui.els.tag.textContent, correct ? "Right" : "Missed");
-    assert.equal(ui.els.score.textContent, `Score ${Number(correct)}/1 (1/1)`);
-    assert.equal(ui.els.answer.textContent, "Legal or Depends:");
+    assert.equal(ui.els.score.textContent, `Score ${1 + Number(correct)}/2 (2/2)`);
+    assert.equal(ui.els.answer.textContent, "");
+    assert.equal(ui.els.why.textContent, AIRCRAFT.why);
     assert.deepStrictEqual(
       ui.choices.filter((btn) => btn.classList.contains("sort-btn--answer"))
         .map((btn) => btn.getAttribute("data-sort-choice")),

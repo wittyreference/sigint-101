@@ -4,6 +4,7 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
 from sigint101.lessons import (
     DEFAULT_TYPE,
@@ -658,9 +659,23 @@ def test_a_valid_sort_block_parses_onto_the_lesson_and_scores_feedback():
     assert fb["cite"] == _SORT_CARD["cite"]
 
 
+def test_a_sort_card_accepts_two_distinct_buckets():
+    card = {**_SORT_CARD, "answer": ["legal", "depends"]}
+    assert parse_lesson(_intro(sort=[card])).sort == [card]
+
+
 @pytest.mark.parametrize("bad_sort, complaint", [
     ("not-a-list", "list"),
     ([{**_SORT_CARD, "answer": "maybe"}], "answer"),
+    pytest.param([{**_SORT_CARD, "answer": ["legal", "maybe"]}], "answer", id="unknown-bucket"),
+    pytest.param([{**_SORT_CARD, "answer": []}], "answer", id="empty-answers"),
+    pytest.param([{**_SORT_CARD, "answer": yaml.safe_load("[legal, yes]")}],
+                 "YAML boolean", id="boolean-bucket"),
+    pytest.param([{**_SORT_CARD, "answer": ["legal", ["depends"]]}], "answer", id="nested-answers"),
+    pytest.param([{**_SORT_CARD, "answer": ["legal", "legal"]}],
+                 "answer.*duplicate", id="duplicate-bucket"),
+    pytest.param([{**_SORT_CARD, "answer": ["legal", "illegal", "depends"]}],
+                 "answer.*at least one bucket incorrect", id="all-buckets"),
     ([{**_SORT_CARD, "why": ""}], "why"),
     ([{**_SORT_CARD, "why": "line one\nline two"}], "one line"),
     ([{**_SORT_CARD, "cite": ""}], "cite"),
@@ -675,11 +690,10 @@ def test_a_malformed_sort_block_is_refused(bad_sort, complaint):
         parse_lesson(_intro(sort=bad_sort))
 
 
-# Measured at 800x480: with the widest tag ("Missed Depends:") and the pack's shortest cite, a why
-# past about 94 characters wraps the feedback to a third line, and the card has under one line of
-# slack. YAML folds a long why into one line with no newline, so the cap is on length.
-_WHY_AT_CAP = ("Twenty-word why that still fits two feedback lines on the card, "
-               "measured at the 800x480 screen.")[:90]
+# The cap keeps the why brief. The browser checks the rendered feedback with the tag and cite.
+# YAML can fold a long why into one line with no newline, so the loader also checks its length.
+_WHY_AT_CAP = ("Feedback includes the verdict, why, and cite, all within the fixed card area at "
+               "800x480 pixels.")[:90]
 
 
 def test_a_sort_why_at_the_length_cap_still_loads():
@@ -691,9 +705,9 @@ def test_a_sort_why_at_the_length_cap_still_loads():
 @pytest.mark.parametrize("why", [
     _WHY_AT_CAP + "s",
     "A why that YAML folded from several pack lines into a single line with no newline at all, "
-    "so it runs on past the card's two feedback lines and off the 800x480 screen entirely.",
+    "so checking for literal newlines alone could never catch this overlong feedback.",
 ])
-def test_a_sort_why_longer_than_two_feedback_lines_is_refused(why):
+def test_a_sort_why_over_the_length_cap_is_refused(why):
     assert "\n" not in why
     with pytest.raises(LessonError, match=r"'why' is \d+ characters"):
         parse_lesson(_intro(sort=[{**_SORT_CARD, "why": why}]))

@@ -101,12 +101,18 @@ def test_m5_sort_carries_over_m15_pager_line_and_joffe_wifi_payload_line():
     assert all("2511(2)(g)(ii)(IV)" in c["cite"] for c in air_marine)
 
 
+_EXCEPTION = r"\b(?:exempt\w*|exception|carve-out)\b"
+
+
 def _check_aircraft_sort_claim(cite, why):
     branches = re.fullmatch(r"\s*Legal\s*[:—–-]\s*(.+?)\s*Depends\s*[:—–-]\s*(.+)\s*", why, re.I)
     assert branches, why
     legal, depends = branches.groups()
-    assert re.search(r"\btower\b.*\bvoice\b", legal, re.I), why
-    assert re.search(r"\b(?:exempt\w*|exception|carve-out)\b", legal, re.I), why
+    assert re.search(r"\baeronautical\b", legal, re.I), why
+    assert re.search(_EXCEPTION, legal, re.I), why
+    if re.search(r"\bvoice\b", legal, re.I):
+        assert re.search(r"\b(?:including|such as|ACARS)\b", legal, re.I), why
+    assert not re.search(r"\b(?:only|solely)\b.*\bvoice\b|\bvoice\s+only\b", legal, re.I), why
     assert re.search(r"\bACARS\s+text\b", depends, re.I), why
     assert re.search(r"\bradio communications?\b", depends, re.I), why
     assert "?" in depends or re.search(r"\b(?:open|unsettled|unresolved)\b", depends, re.I), why
@@ -117,6 +123,20 @@ def test_aircraft_sort_feedback_scopes_the_two_answers():
     lesson = load_lesson_file(PACK_M5)
     aircraft = next(card for card in lesson.sort if card["key"] == "aircraft-am")
     _check_aircraft_sort_claim(aircraft["cite"], aircraft["why"])
+
+
+def _check_aircraft_explain_claim(explain):
+    voice_claim = re.search(r"[^.!?]*\btower\s+voice\b[^.!?]*\.", explain, re.I)
+    assert voice_claim and re.search(_EXCEPTION, voice_claim[0], re.I), explain
+    text_claim = re.search(r"[^.!?]*\bACARS\s+text\b[^.!?]*[.!?]", explain, re.I)
+    assert text_claim, explain
+    assert text_claim[0].endswith("?") or re.search(
+        r"\b(?:depends|may|might|could|open|uncertain|unsettled|unresolved)\b", text_claim[0], re.I
+    ), explain
+
+
+def test_m5_explain_distinguishes_tower_voice_from_open_status_of_acars_text():
+    _check_aircraft_explain_claim(load_lesson_file(PACK_M5).stages["explain"])
 
 
 _SCENARIO_STOPWORDS = frozenset(

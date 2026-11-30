@@ -48,7 +48,7 @@ CHECK_STAGE = "check"
 SORT_ANSWERS = ("legal", "illegal", "depends")
 
 # Keep the why brief enough for the card's feedback area. The browser check measures the full
-# feedback (verdict, accepted answers, why and cite) against the 800x480 viewport.
+# feedback (verdict, why and cite) against the 800x480 viewport.
 SORT_WHY_MAX_CHARS = 90
 
 # What a predict asks about, which sets how the explain names its answer. An instrument predict
@@ -598,10 +598,10 @@ def _parse_check(data: dict, ctx: str) -> dict | None:
 def _parse_sort(data: dict, ctx: str) -> list | None:
     """Validate an optional `sort:` card deck (key, text, answer, why, cite).
 
-    Each card's answer is a bucket key or a non-empty list of bucket keys. The why and cite stay
-    single-line, with the why capped at SORT_WHY_MAX_CHARS so feedback fits at 800x480. A long
-    cite still eats into that room; the card render check is the guard for the pair. Returns None
-    when a pack declares no sort deck.
+    Each card's answer is a bucket key or a non-empty list of distinct bucket keys, leaving at
+    least one incorrect bucket. The why and cite stay single-line, with the why capped at
+    SORT_WHY_MAX_CHARS. The browser checks that the feedback fits at 800x480. Returns None when a
+    pack declares no sort deck.
     """
     raw = data.get("sort")
     if raw in (None, []):
@@ -635,6 +635,13 @@ def _parse_sort(data: dict, ctx: str) -> list | None:
             raise LessonError(
                 f"{ctx}: sort card '{fields['key']}' answer must name one or more of {allowed}, "
                 f"got {raw_answer!r}"
+            )
+        if len(answers) != len(set(answers)):
+            raise LessonError(f"{ctx}: sort card '{fields['key']}' answer has duplicate buckets")
+        if len(answers) == len(SORT_ANSWERS):
+            raise LessonError(
+                f"{ctx}: sort card '{fields['key']}' answer must leave "
+                "at least one bucket incorrect"
             )
         fields["answer"] = answers if isinstance(raw_answer, list) else answers[0]
         for line_field in ("why", "cite"):

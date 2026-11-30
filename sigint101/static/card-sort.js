@@ -105,7 +105,7 @@
     return {
       correct: isCorrect,
       tag: isCorrect ? "Right" : "Missed",
-      answerLabel: accepted.map(choiceLabel).join(" or "),
+      answerLabel: accepted.length === 1 ? choiceLabel(accepted[0]) : "",
       why: card.why || "",
       cite: card.cite || "",
     };
@@ -196,7 +196,7 @@
         fbEl.hidden = false;
         fbEl.className = "sort-feedback verdict verdict--" + (fb.correct ? "hit" : "miss");
         if (tagEl) tagEl.textContent = fb.tag;
-        if (ansEl) ansEl.textContent = fb.answerLabel + ":";
+        if (ansEl) ansEl.textContent = fb.answerLabel ? fb.answerLabel + ":" : "";
         if (whyEl) whyEl.textContent = fb.why;
         if (citeEl) citeEl.textContent = fb.cite;
       } else {

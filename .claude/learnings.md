@@ -708,3 +708,9 @@ either. Each test leaned on something its host supplied.
   host lacking it.
 - Ask a tool for its machine-readable output by name (`--test-reporter=tap`) and read numbers
   from it. The default report is written for people and changes between versions.
+
+## 2026-11-30: Zero card overflow can hide a third feedback line
+**Finding.** At 800x480 the aviation sort feedback wrapped to three lines in every theme even
+though the card reported zero overflow. The verdict, answer label, why and cite share the line budget.
+**How to apply.** Check the rendered feedback's line count as well as card overflow, and tap every
+choice. On a multi-answer card, let the why name both buckets and count misses by membership.
