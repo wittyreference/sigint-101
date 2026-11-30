@@ -410,6 +410,7 @@ class SstvDecoder(SupervisedReceiver):
                  radio_present=None, which=shutil.which, serial=None, list_devices=None,
                  clock=time.time, sync_assets: bool = False):
         self.freq_hz = int(freq_hz)
+        self.home_hz = self.freq_hz
         self.device = device
         self.serial = serial or None
         self.output_dir = Path(output_dir)

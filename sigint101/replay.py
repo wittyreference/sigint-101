@@ -24,7 +24,7 @@ from .childproc import ChildWatch, RunGuard, command_line, spawn
 from .decode import Decode, parse_decode_line
 from .events import log_event
 from .hardware import RTL_433
-from .operate import instrument, validate_decoder_hz
+from .operate import instrument, validate_band_hz
 from .receiver_lifecycle import (
     DIAGNOSTIC_WAIT_S,
     OwnedRun,
@@ -209,7 +209,7 @@ def _validate_meta(meta):
     freq = segment.get("core:frequency")
     _check(_integer(freq), "core:frequency", "must be integral Hz")
     try:
-        freq = validate_decoder_hz(instrument("ism"), freq)
+        freq = validate_band_hz(instrument("ism"), freq)
     except (TuneError, OverflowError) as exc:
         raise RecordingRefused("core:frequency must be inside the ISM band.") from exc
     captured = _string(segment, "core:datetime")

@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from . import childproc
 from .capture_store import CaptureStorageError, CaptureStore
 from .hardware import DeviceSelectionError, parse_rtlsdr_inventory, rtlsdr_radio_for_run
-from .operate import command_gain, instrument, validate_decoder_hz
+from .operate import command_gain, instrument, validate_band_hz
 from .receiver_lifecycle import SupervisedReceiver
 from .spectrum import TuneError, validate_gain
 
@@ -79,7 +79,7 @@ def _validate_tune(tune):
             or (tune["gain"] is not None and not isinstance(tune["gain"], str))):
         raise CaptureUnavailable("Confirm the Waterfall frequency and gain", status=400)
     try:
-        validate_decoder_hz(instrument("ism"), tune["hz"])
+        validate_band_hz(instrument("ism"), tune["hz"])
         gain = validate_gain(tune["gain"])
     except (TuneError, OverflowError) as exc:
         raise CaptureUnavailable(str(exc), status=400) from exc

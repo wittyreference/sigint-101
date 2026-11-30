@@ -72,8 +72,14 @@
   function read(res, body) {
     if (res.ok) {
       if (body.tuned !== false) return null;
-      var why = Object.keys(body.skipped || {}).map(function (k) { return body.skipped[k]; });
-      return ["Tuning skipped", why.indexOf("you retuned") >= 0 ? "you retuned" : "lesson changed"];
+      var skipped = body.skipped || {};
+      var why = Object.keys(skipped).map(function (k) { return skipped[k]; });
+      if (why.indexOf("you retuned") >= 0) return ["Tuning skipped", "you retuned"];
+      if (why.indexOf("a newer lesson") >= 0) return ["Tuning skipped", "lesson changed"];
+      if (why.indexOf("capturing") >= 0) {
+        return [skipped.sstv === "capturing" ? "SSTV capturing" : "Capture active", "left running"];
+      }
+      return ["Tuning skipped", "lesson changed"];
     }
     if (body.stale) return ["Not retuned", "lesson changed"];
     var reason = body.reason || body.detail;

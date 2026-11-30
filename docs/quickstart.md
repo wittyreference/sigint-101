@@ -99,38 +99,76 @@ Exit the course and open **Terminal** from the desktop menu, or SSH in. The cour
 `~/sigint-101`.
 
 ## Updating
-Fit the antenna before provisioning a kit because the firmware may transmit briefly when the
-region is first set.
+For a standalone kiosk, connect the box to a network. An enrolled kit updates through its managed
+updater. When the box is offline, keep using the installed course and retry the update once it is
+online.
 
-Connect the box to a network first, then run:
+### One-time update for older checkouts
+If `~/sigint-101/deploy/provision.sh --help` omits the line about restarting after a guarded
+checkout update, run this one-time pull before running provisioning. Finish any other installer
+or desktop Open first. Use it on a clean `main` checkout with the public course repository as
+`origin`.
+If you follow another branch, fast-forward that branch explicitly using `pull --ff-only origin`
+with its branch name. If Git refuses, keep the current checkout and resolve the error before
+continuing. Save local edits first if Git reports any. The command stops on a diverged branch.
 
 ```
-~/sigint-101/deploy/provision.sh --check   # preview what would change
-~/sigint-101/deploy/provision.sh           # pull the latest course and apply it
-sudo reboot
+git -C ~/sigint-101 pull --ff-only origin main
+```
+
+### Preview the update
+The preview reports the changes using the current checkout. Review its output before applying.
+If it reports local edits, save them before retrying. If it reports a different branch or origin,
+verify the checkout and origin, and use `--branch NAME` in both commands for an intentional branch.
+If it cannot reach the repository, keep using the installed course until the connection is back.
+
+```
+~/sigint-101/deploy/provision.sh --check
+```
+
+### Apply the update
+Provisioning waits for any active installer or desktop Open, checks the checkout, fast-forwards
+it, and restarts in the updated script before applying the remaining steps. If the fast-forward
+fails, resolve the Git error before retrying. If provisioning reports enrollment, use the managed
+updater.
+
+```
+~/sigint-101/deploy/provision.sh && sudo reboot
 ```
 
 The script can be re-run safely, and it skips anything already in place. Your progress lives in
-`~/sigint-101/data` and survives updates.
+`~/sigint-101/data` and survives updates. Routine provisioning reports the radio's region, preset,
+power and transmit state and preserves those settings. It warns when the region is unset. A routine
+apply attempts one transmit-off write only if an interrupted bench setup left that restoration
+pending and the radio reports a set region with transmit on. `--check` previews any recovery.
+If the region still reads unset, the pending marker stays. Rerun provisioning after the region
+settles, or retry bench setup with `--configure-lora` if it stays unset. If recovery reads back
+US and Long Turbo with the preset enabled, it records those one-time defaults as applied.
+The Meshtastic CLI sends the whole LoRa configuration when it writes the transmit-off setting.
 
-Provisioning sets the US and Long Turbo defaults the first time it can configure the local
-Meshtastic service. You can change them afterward. Provisioning uses an 8 dBm ceiling for the
-500 kHz Long Turbo setup on the Ebyte E22-900M22S. The module's FCC grant lists 0.0076 W conducted.
+### Setting up the bench radio
+Fit the antenna before bench setup because the firmware may transmit briefly when the region is
+first set. To apply the course's US and Long Turbo defaults deliberately, run
+`~/sigint-101/deploy/provision.sh --configure-lora`. Add `--check` to preview the changes.
+The defaults use an 8 dBm ceiling for the 500 kHz Long Turbo setup on the Ebyte E22-900M22S.
+The module's FCC grant lists 0.0076 W conducted.
 Look up FCC ID 2ALPH-E22900M22S (grantee `2ALPH`, product `-E22900M22S`, granted October 29, 2021).
 [FCC Equipment Authorization records](https://apps.fcc.gov/oetcf/eas/reports/GenericSearch.cfm)
 
-If provisioning cannot confirm that it turned transmit back off, transmit may be on now.
-Rerun provisioning to turn it back off before using the radio.
+If provisioning reports pending restoration with a set region, rerun provisioning to check and
+restore transmit-off before using the radio. If it reports that the region is still unset and
+transmit reads off, wait for the region to settle and retry bench setup if it stays unset.
 
-By default, provisioning caps automatic power (0) and values above the ceiling. It leaves lower
-settings alone. `--check` reports the configured power and any pending change. For a kit with a
-different module, use the conducted power listed in its own FCC grant to choose the ceiling
+With `--configure-lora`, provisioning caps automatic power (0) and values above the ceiling.
+It leaves lower settings alone. For a kit with a different module, use the conducted power listed
+in its own FCC grant to choose the ceiling
 `SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM`. Set `SIGINT101_MESHTASTIC_TX_POWER_DBM` only to request an
 exact power at or below that ceiling. Both variables take nonzero whole numbers from -9 to 22 dBm,
 the SX1262 range. For a module with an amplifier, configure its gain in meshtasticd with
 `TX_GAIN_LORA` so the power setting accounts for that gain.
 [Meshtastic amplifier gain handling](https://github.com/meshtastic/firmware/blob/6d41e279f1f5/src/mesh/RadioInterface.cpp#L951-L973)
 
+### Optional decoders
 Three decoders are not installed by default: digital voice (M27), NOAA APT (M24) and SSTV
 (M25). Until they are, those lessons say so. To build them, run
 `~/sigint-101/deploy/provision.sh --with-optional` (expect a few hours on a Pi 4).

@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 from sigint101.lessons import load_lessons
 
@@ -92,3 +93,31 @@ def test_unsealed_copy_claim_guard_rejects_restatements_and_accepts_rewordings()
     ]
     for good in fair:
         assert _check_unsealed_copy(good) == [], f"expected fair copy to pass: {good!r}"
+
+
+def _learner_copy(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from _learner_copy(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if key not in {"answer", "key"}:
+                yield from _learner_copy(item)
+
+
+def _unscoped_bench_power(text):
+    for clause in re.split(r"[.!?;()]", text):
+        if (re.search(r"\b(?:8|eight)\s*dBm\b", clause, re.IGNORECASE)
+                and not re.search(r"\bbench\b", clause, re.IGNORECASE)):
+            yield clause.strip()
+
+
+@pytest.mark.parametrize("pack_name", ["11-lora.yaml", "28-meshtastic.yaml"])
+def test_lora_lessons_scope_the_8_dbm_setting_to_bench_setup(pack_name):
+    pack = yaml.safe_load((PACK_DIR / pack_name).read_text(encoding="utf-8"))
+    fields = ("title", "concept", "stages", "choices", "verdict", "check")
+    unscoped = [clause for text in _learner_copy([pack.get(field) for field in fields])
+                for clause in _unscoped_bench_power(text)]
+    assert not unscoped, f"8 dBm applies to bench setup: {unscoped}"

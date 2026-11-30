@@ -7,6 +7,7 @@
 #
 #   deploy/provision.sh                  provision (or re-run to update)
 #   deploy/provision.sh --check          report what would change; changes nothing
+#   deploy/provision.sh --configure-lora apply the bench LoRa defaults and power settings
 #   deploy/provision.sh --with-optional  also build dsd-fme, satdump and sstv (slow; see below)
 #   deploy/provision.sh --with-flock-adapter
 #                                        monitor mode at boot for the RTL8821CU Wi-Fi adapter;
@@ -15,6 +16,7 @@
 #
 # Nothing personal goes on the box: the course comes from the public repo over HTTPS, with no
 # keys, no git identity and no tailnet.
+# sigint101-provision-reexec-v1
 set -euo pipefail
 
 # Non-login SSH sessions leave the sbin directories off PATH; iw, getcap and setcap live there.
@@ -28,6 +30,7 @@ SRC_DIR="$HOME/.cache/sigint101-src"
 STAMP_DIR="/usr/local/share/sigint101/builds"
 PROVISION_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK=0
+CONFIGURE_LORA=0
 OPTIONAL=0
 FLOCK_ADAPTER=0
 
@@ -87,9 +90,9 @@ die()   { printf 'provision: %s\n' "$*" >&2; exit 1; }
 # Closes fd 7 on spawned commands so no child inherits the shared admission lock. Foreground
 # probes and build steps outside apply() (git, make, meson, systemctl --user) normally finish
 # before provision.sh exits, though a raw child that survives an interrupted provision.sh can keep
-# the flock held until that child exits. sudo closes non-stdio fds, the --handoff-version probe
-# closes fd 7, and step_kiosk hands fd 7 only to deploy/install.sh (which closes it in its
-# lasting watchdog).
+# the flock held until that child exits. sudo closes non-stdio fds. The explicit handoffs are
+# the restart after a course fast-forward and step_kiosk's deploy/install.sh (which closes
+# fd 7 in its lasting watchdog).
 apply() {
   local what="$1"
   shift
@@ -260,6 +263,7 @@ check_installer_handoff_support() {
 # Shared legacy admission gate (~/.cache/sigint101/install.lock on fd 7) matching deploy/install.sh.
 # Taken before any mutating step in standalone provision.sh; once held, refuses if enrolled.
 acquire_legacy_admission_lock() {
+  local inherited="$1"
   local lock_dir="$HOME/.cache/sigint101"
   local lock_file="$lock_dir/install.lock"
   local cache_dir="${lock_dir%/*}"
@@ -297,13 +301,16 @@ acquire_legacy_admission_lock() {
     [ ! -O ./install.lock ]; }; }; then
     die "stopped: $lock_file is a symlink, not a plain file, or not yours; nothing was changed"
   fi
-  exec 7>>./install.lock
+  if [ "$inherited" != 1 ]; then
+    exec 7>>./install.lock
+  fi
   if [ "$(pwd -P)" != "$lock_dir_p" ] || [ ! /dev/fd/7 -ef "$lock_file" ]; then
     exec 7>&-
     die "stopped: $lock_dir was replaced while the lock was being opened; nothing was changed"
   fi
   cd -- "$start_dir" 2>/dev/null || cd /
   if ! flock -n 7; then
+    [ "$inherited" != 1 ] || die "stopped: cannot reuse the course update's admission lock"
     echo "provision: another installer or provision run holds $lock_file; waiting (up to ${wait_s} s)" >&2
     if ! flock -w "$wait_s" 7; then
       exec 7>&-
@@ -344,7 +351,6 @@ pkg_installed() {
 # --- Steps ------------------------------------------------------------------------------------
 step_preflight() {
   step "Preflight"
-  [ "$(id -u)" -ne 0 ] || die "run this as the panel's login user, not root (it uses sudo itself)"
   local codename="unknown" arch
   if [ -r /etc/os-release ]; then
     codename="$(. /etc/os-release && echo "${VERSION_CODENAME:-unknown}")"
@@ -486,11 +492,11 @@ step_course() {
       git clone --branch "$COURSE_BRANCH" "$COURSE_REPO" "$COURSE_DIR"
     return 0
   fi
-  local url branch head remote
+  local url branch head remote updated
   url="$(git -C "$COURSE_DIR" remote get-url origin 2>/dev/null)" || url="(none)"
   case "$url" in
     "$COURSE_REPO" | "$COURSE_REPO.git") ok "origin is $url" ;;
-    *) warn "origin is $url, not $COURSE_REPO" ;;
+    *) warn "origin is $url, not $COURSE_REPO; leaving the checkout alone"; return 0 ;;
   esac
   branch="$(git -C "$COURSE_DIR" rev-parse --abbrev-ref HEAD)"
   head="$(git -C "$COURSE_DIR" rev-parse HEAD)"
@@ -510,14 +516,30 @@ step_course() {
     warn "checkout has local edits; not updating it"
     return 0
   fi
-  remote="$(git ls-remote "$COURSE_REPO" "refs/heads/$COURSE_BRANCH" 2>/dev/null | cut -f1)" || remote=""
+  remote="$(git ls-remote "$COURSE_REPO" "refs/heads/$COURSE_BRANCH" 7>&- 2>/dev/null | cut -f1)" || remote=""
   if [ -z "$remote" ]; then
     warn "cannot reach $COURSE_REPO; staying on ${head:0:7}"
   elif [ "$remote" = "$head" ]; then
     ok "$COURSE_BRANCH @ ${head:0:7}, up to date"
   else
-    apply "update $COURSE_BRANCH ${head:0:7} -> ${remote:0:7} (fast-forward only)" \
-      git -C "$COURSE_DIR" pull --ff-only origin "$COURSE_BRANCH"
+    local description="update $COURSE_BRANCH ${head:0:7} -> ${remote:0:7} (fast-forward only)"
+    if [ "$CHECK" = 1 ]; then
+      would "$description"
+      return 0
+    fi
+    git -C "$COURSE_DIR" pull --ff-only origin "$COURSE_BRANCH" 7>&- ||
+      die "course fast-forward failed; resolve the Git error and rerun provisioning"
+    updated="$(git -C "$COURSE_DIR" rev-parse HEAD)"
+    if [ "$head" = "$updated" ]; then
+      ok "$COURSE_BRANCH @ ${head:0:7}, unchanged (fast-forward only)"
+      return 0
+    fi
+    did "$description"
+    local provision="$COURSE_DIR/deploy/provision.sh"
+    # Older branches could try to acquire the lock again and wait on their own inherited fd 7.
+    grep -qxF '# sigint101-provision-reexec-v1' "$provision" 7>&- 2>/dev/null ||
+      die "updated provision.sh cannot take the admission lock handoff; use an up-to-date course branch"
+    SIGINT101_PROVISION_REEXEC=1 exec "$BASH" "$provision" "$@"
   fi
 }
 
@@ -1284,36 +1306,52 @@ step_meshtastic_defaults() {
   fi
   power_name="$power dBm"
   [ "$power" != 0 ] || power_name="radio default (0)"
-  ok "meshtasticd LoRa region $region_name, modem preset $preset_name (use preset: $use), configured tx_power $power_name"
+  ok "meshtasticd LoRa region $region_name, modem preset $preset_name (use preset: $use), configured tx_power $power_name, tx_enabled $enabled"
 
-  # Automatic power can exceed the ceiling. Otherwise preserve power unless explicitly requested.
-  local target_power="$power"
-  if [ -n "$requested" ]; then
-    target_power="$requested"
-  elif [ "$power" = 0 ] || (( power > ceiling )); then
-    target_power="$ceiling"
-  fi
-
-  # Region and preset are one-time defaults.
-  local changes=() target_profile="$region $preset $use"
-  local goal="tx_power $target_power dBm" action="tx_power to $target_power dBm"
-  if [ ! -d "$marker" ]; then
-    if [ "$target_profile" != "1 9 True" ]; then
-      changes=(--set lora.region US --set lora.modem_preset LONG_TURBO --set lora.use_preset true)
-      target_profile="1 9 True"
+  if [ "$CONFIGURE_LORA" = 0 ] && [ "$region" = 0 ]; then
+    if [ -d "$tx_pending" ]; then
+      # An interrupted region write can still commit after this readback.
+      warn "LoRa region is still UNSET; keeping TX restoration pending. Rerun after the region settles. If it stays UNSET, use --configure-lora at the bench."
+    else
+      warn "LoRa region is UNSET; use --configure-lora at the bench to set up the radio."
     fi
-    goal="US / LONG_TURBO with $goal"
-    action="defaults to US / LONG_TURBO"
-    [ "$power" = "$target_power" ] || action="defaults to $goal"
+    return 0
   fi
-  [ "$power" = "$target_power" ] || changes+=(--set lora.tx_power "$target_power")
+  if [ "$CONFIGURE_LORA" = 0 ] && [ ! -d "$tx_pending" ]; then
+    return 0
+  fi
+  local changes=() target_profile="$region $preset $use" target_power="$power"
+  local goal="" action="" first_region_write=0
+  if [ "$CONFIGURE_LORA" = 1 ]; then
+    # Automatic power can exceed the ceiling. Otherwise preserve power unless explicitly requested.
+    if [ -n "$requested" ]; then
+      target_power="$requested"
+    elif [ "$power" = 0 ] || (( power > ceiling )); then
+      target_power="$ceiling"
+    fi
+
+    # Region and preset are one-time defaults.
+    goal="tx_power $target_power dBm"
+    action="tx_power to $target_power dBm"
+    if [ ! -d "$marker" ]; then
+      if [ "$target_profile" != "1 9 True" ]; then
+        changes=(--set lora.region US --set lora.modem_preset LONG_TURBO --set lora.use_preset true)
+        target_profile="1 9 True"
+        [ "$region" != 0 ] || first_region_write=1
+      fi
+      goal="US / LONG_TURBO with $goal"
+      action="defaults to US / LONG_TURBO"
+      [ "$power" = "$target_power" ] || action="defaults to $goal"
+    fi
+    [ "$power" = "$target_power" ] || changes+=(--set lora.tx_power "$target_power")
+  fi
 
   # On the first region write the firmware enables TX even if it was off. Keep the
   # original off state across a failed restoration or a restart between the writes.
   local target_enabled="$enabled" restore_tx=0
   [ ! -d "$tx_pending" ] || target_enabled=False
   if [ "$target_enabled" = False ] &&
-     { [ "$enabled" = True ] || { [ "$region" = 0 ] && [ ! -d "$marker" ]; }; }; then
+     { [ "$enabled" = True ] || [ "$first_region_write" = 1 ]; }; then
     restore_tx=1
   fi
   if [ "$CHECK" = 1 ]; then
@@ -1324,11 +1362,13 @@ step_meshtastic_defaults() {
       else
         would "turn transmit back off (firmware may briefly enable transmit when setting the region)"
       fi
+    elif [ -d "$tx_pending" ]; then
+      would "clear pending LoRa transmit restoration (transmit is already off)"
     fi
     return 0
   fi
 
-  if [ "$restore_tx" = 1 ]; then
+  if [ "$first_region_write" = 1 ] && [ "$restore_tx" = 1 ]; then
     mkdir -p "$tx_pending"
   fi
   if [ "${#changes[@]}" -ne 0 ]; then
@@ -1344,7 +1384,8 @@ step_meshtastic_defaults() {
       case "$settings" in
         [1-9]*" False") break ;;
         [1-9]*" True")
-          if (( (remaining = deadline - SECONDS) > 0 )); then
+          if (( (remaining = deadline - SECONDS) > 0 )) &&
+             { [ "$CONFIGURE_LORA" = 1 ] || [ "$attempted_restore" = 0 ]; }; then
             attempted_restore=1
             timeout -k 1 "$remaining" "${cli[@]}" --set lora.tx_enabled false >/dev/null 2>&1 || true
           fi ;;
@@ -1353,6 +1394,12 @@ step_meshtastic_defaults() {
         sleep 1
       fi
     done
+    case "$settings" in
+      "0 "*" False")
+        die "LoRa region is still UNSET and transmit is off on readback. TX restoration pending. Retry --configure-lora at the bench if the region stays UNSET." ;;
+      "0 "*" True")
+        die "LoRa region is still UNSET and transmit is on. TX restoration pending. Retry --configure-lora at the bench if the region stays UNSET." ;;
+    esac
     [[ "$settings" == [1-9]*" False" ]] ||
       die "could not confirm lora.tx_enabled False on meshtasticd. TX restoration pending. $restore_hint"
     [ "$attempted_restore" = 0 ] || did "restore local meshtasticd LoRa tx_enabled to false"
@@ -1366,7 +1413,15 @@ step_meshtastic_defaults() {
     die "could not confirm lora.tx_enabled $target_enabled on meshtasticd. Check the node before use."
   fi
 
-  [ ! -d "$tx_pending" ] || rm -d -- "$tx_pending"
+  if [ -d "$tx_pending" ]; then
+    # A readback of the committed region and preset can finish an interrupted setup.
+    if [ "$CONFIGURE_LORA" = 0 ] && [[ "$settings" == "1 9 True "* ]]; then
+      mkdir -p "$marker"
+    fi
+    rm -d -- "$tx_pending"
+    [ "$restore_tx" = 1 ] || did "clear pending LoRa transmit restoration (transmit is off)"
+  fi
+  [ "$CONFIGURE_LORA" = 1 ] || return 0
   if [ "$settings" != "$target_profile $target_power $target_enabled" ]; then
     warn "could not confirm $goal on meshtasticd (retry on the next run)"
     return 0
@@ -1430,12 +1485,16 @@ step_handover_report() {
 
 usage() {
   cat <<'U'
-usage: provision.sh [--check] [--with-optional] [--with-flock-adapter] [--branch NAME]
+usage: provision.sh [--check] [--configure-lora] [--with-optional] [--with-flock-adapter] [--branch NAME]
   --check               report what would change; change nothing
+  --configure-lora      apply bench LoRa defaults and power settings (preview with --check)
   --with-optional       also build dsd-fme, satdump and sstv (hours on a Pi 4)
   --with-flock-adapter  monitor mode at boot for the RTL8821CU adapter (needs a powered USB hub)
   --branch NAME         follow a course branch other than main
 
+  Apply restarts provision.sh after a guarded checkout update.
+
+  With --configure-lora:
   SIGINT101_MESHTASTIC_TX_POWER_DBM      request an exact power at or below the ceiling
   SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM  use the module's conducted power from its own FCC grant
 
@@ -1447,9 +1506,13 @@ U
 }
 
 main() {
+  local original_args=("$@")
+  local reexec="${SIGINT101_PROVISION_REEXEC:-0}"
+  unset SIGINT101_PROVISION_REEXEC
   while [ $# -gt 0 ]; do
     case "$1" in
       --check) CHECK=1 ;;
+      --configure-lora) CONFIGURE_LORA=1 ;;
       --with-optional) OPTIONAL=1 ;;
       --with-flock-adapter) FLOCK_ADAPTER=1 ;;
       --branch)
@@ -1465,17 +1528,38 @@ main() {
 
   local mesh_ceiling="${SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM-$MESH_TX_POWER_CEILING_DBM}"
   local mesh_target="${SIGINT101_MESHTASTIC_TX_POWER_DBM-}"
-  validate_mesh_tx_power SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM "$mesh_ceiling"
-  if [ "${SIGINT101_MESHTASTIC_TX_POWER_DBM+x}" = x ]; then
-    validate_mesh_tx_power SIGINT101_MESHTASTIC_TX_POWER_DBM "$mesh_target"
-    if (( mesh_target > mesh_ceiling )); then
-      die "requested Meshtastic tx_power $mesh_target dBm exceeds the $mesh_ceiling dBm ceiling"
+  if [ "$CONFIGURE_LORA" = 1 ]; then
+    validate_mesh_tx_power SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM "$mesh_ceiling"
+    if [ "${SIGINT101_MESHTASTIC_TX_POWER_DBM+x}" = x ]; then
+      validate_mesh_tx_power SIGINT101_MESHTASTIC_TX_POWER_DBM "$mesh_target"
+      if (( mesh_target > mesh_ceiling )); then
+        die "requested Meshtastic tx_power $mesh_target dBm exceeds the $mesh_ceiling dBm ceiling"
+      fi
     fi
   fi
 
+  [ "$(id -u)" -ne 0 ] || die "run this as the panel's login user, not root (it uses sudo itself)"
   if [ "$CHECK" != 1 ]; then
-    acquire_legacy_admission_lock
+    acquire_legacy_admission_lock "$reexec"
     check_installer_handoff_support
+  fi
+
+  # Update an existing checkout before running any recipes. A bare kit may need apt for Git.
+  local fresh=0
+  if [ ! -d "$COURSE_DIR/.git" ]; then
+    fresh=1
+  elif [ "$reexec" = 1 ]; then
+    CHANGES=1
+  else
+    step_course "${original_args[@]}"
+  fi
+  if [ "$CONFIGURE_LORA" = 0 ]; then
+    local power_var
+    for power_var in SIGINT101_MESHTASTIC_TX_POWER_DBM SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM; do
+      if [[ -v "$power_var" ]]; then
+        warn "$power_var is ignored without --configure-lora."
+      fi
+    done
   fi
 
   step_preflight
@@ -1483,7 +1567,9 @@ main() {
   step_desktop_autologin
   step_user_groups
   step_apt
-  step_course
+  if [ "$fresh" = 1 ]; then
+    step_course
+  fi
   step_venv
   step_builds
   step_optional_builds

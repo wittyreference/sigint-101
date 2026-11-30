@@ -1223,6 +1223,58 @@ def test_replay_check_is_discovered_and_its_pages_are_walked():
     assert set(replay.pages) <= set(RENDER_CHECK_PAGES)
 
 
+def test_decoder_tune_check_is_discovered_and_walks_all_single_channel_decoders():
+    check = next((c for c in CHECKS if c.path == render_tool("decoder_tune")), None)
+    assert check is not None, "the decoder_tune check must be discovered"
+    assert not check.scratch
+    expected = {"/operate/ism", "/operate/aprs", "/operate/pager", "/operate/acars",
+                "/operate/rds", "/operate/dmr", "/operate/sstv"}
+    assert set(check.pages) == expected
+    assert expected <= set(RENDER_CHECK_PAGES)
+
+
+def test_decoder_tune_check_validates_pending_refusal_panel_height_and_non_hue_warning(monkeypatch):
+    import importlib.util
+
+    path = render_tool("decoder_tune")
+    monkeypatch.syspath_prepend(str(path.parent))
+    spec = importlib.util.spec_from_file_location("render_decoder_tune", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    base = {
+        "doc": [800, 480],
+        "back": True,
+        "buttons": True,
+        "replay": True,
+        "dialFits": True,
+        "captionFits": True,
+        "stepFits": True,
+        "logFits": True,
+        "panelHeight": mod.MIN_PANEL_HEIGHT,
+        "warnContrast": 6.0,
+        "captionFontWeight": 400,
+        "captionUnderlineStyle": "solid",
+        "captionUnderline": False,
+        "captionText": "the 2 m band",
+    }
+    assert mod._state_ok(base) is True
+    assert mod._state_ok({**base, "panelHeight": mod.MIN_PANEL_HEIGHT - 1}) is False
+    assert mod._state_ok({**base, "stepFits": False}) is False
+    warned = {
+        **base,
+        "captionFontWeight": 700,
+        "captionUnderline": True,
+        "captionUnderlineStyle": "dashed",
+        "captionText": "outside usual 144-148 MHz band",
+    }
+    assert mod._warn_distinct(base, warned) is True
+    assert mod._warn_distinct(base, base) is False
+    # MEASURE must exercise normal, warned, pending, and refused states.
+    for state in ("normal", "warned", "pending", "refused"):
+        assert state in mod.MEASURE
+
+
 def test_make_render_check_picks_up_a_dropped_script(render_make):
     (render_make.screen / "render_extra.py").write_text(
         'RENDER_CHECK = {"name": "extra", "pages": ("/",), "scratch": False}\n'

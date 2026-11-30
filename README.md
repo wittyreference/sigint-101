@@ -42,9 +42,9 @@ sudo reboot
 ```
 
 `deploy/provision.sh` installs the radio tools, builds the pinned decoders, runs `bootstrap.sh`
-and makes the course open full-screen at boot. From there, the quick start,
-[docs/quickstart.md](docs/quickstart.md), covers using the course, setting it up for your site,
-and updating it.
+and makes the course open full-screen at boot. If the LoRa region is unset, it warns you to use
+`--configure-lora` for bench setup. The [quick start](docs/quickstart.md) covers using the course,
+setting up the radio and updating the kiosk.
 
 ## Layout
 - `sigint101/` — FastAPI console, lesson engine, hardware probe

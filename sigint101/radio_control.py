@@ -79,6 +79,7 @@ CALIBRATION = "ppm"
 TUNED = "tuned"
 YOU_RETUNED = "you retuned"           # the learner tuned it after the restore's action
 NEWER_LESSON = "a newer lesson"       # a lesson opened after this one is restoring instead
+CAPTURING = "capturing"               # a finite capture is in progress and was left running
 STALE_REASON = "a newer lesson was opened"
 
 
@@ -191,8 +192,8 @@ class TuningGate:
                     return NEWER_LESSON
                 if self._tuned_at.get(receiver, float("-inf")) > token:
                     return YOU_RETUNED
-            reset()
-            return TUNED
+            outcome = reset()
+            return TUNED if outcome is None else outcome
 
     def tune(self, receiver: str, at: float, action):
         """Run a learner's tune of `receiver` at `at`, unless a newer action has overtaken it."""

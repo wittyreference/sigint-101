@@ -3124,9 +3124,15 @@ body {
 .rack__tune .tune__caption {
   font-size: 13px;
 }
-.rack__tune[data-decoder-tune="decode"] [data-tune-caption] {
+.rack__tune[data-decoder-tune] [data-tune-caption] {
   line-height: 1.15;
   white-space: normal;
+}
+.rack__tune .tune__caption--warn {
+  color: var(--warn);
+  font-weight: 700;
+  text-decoration: underline dashed;
+  text-underline-offset: 2px;
 }
 .rack__tune.tune--fixed .tune__dial {
   flex: 1 1 auto;
