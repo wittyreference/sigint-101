@@ -906,6 +906,16 @@ def test_sstv_run_numbered_names_isolate_delayed_writers_and_orphan_sidecars(
     assert first_path.exists()
 
 
+def test_sstv_home_hz_is_preserved_across_retune(tmp_path):
+    dec = SstvDecoder(freq_hz=DEFAULT_SSTV_HZ, output_dir=tmp_path / "sstv",
+                      data_dir=tmp_path, radio_present=lambda: True,
+                      which=lambda name: "/usr/bin/" + name)
+    assert dec.home_hz == DEFAULT_SSTV_HZ
+    dec.retune(145_800_000)
+    assert dec.freq_hz == 145_800_000
+    assert dec.home_hz == DEFAULT_SSTV_HZ
+
+
 # --- bounded retirement ------------------------------------------------------------
 
 

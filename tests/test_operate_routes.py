@@ -15,24 +15,31 @@ import pytest
 from fastapi.testclient import TestClient
 
 from sigint101 import childproc, radio_control
+from sigint101.acars import AcarsDecoder
 from sigint101.app import create_app
 from sigint101.aprs import AprsDecoder
 from sigint101.decode import Decoder
+from sigint101.dmr import DmrDecoder
 from sigint101.events import log_event, read_events
 from sigint101.flock import FLOCK_SOURCE_ENV, FLOCK_SOURCE_MARAUDER, MarauderFlockDetector
 from sigint101.hardware import RadioProbe
 from sigint101.operate import INSTRUMENTS
 from sigint101.pocsag import PocsagDecoder
+from sigint101.rds import RDSDecoder
+from sigint101.solos import SOLOS, qualifies_leg
 from sigint101.spectrum import (
     DEFAULT_HIGH,
     DEFAULT_LOW,
+    TUNER_MAX_HZ,
+    TUNER_MIN_HZ,
     Sweeper,
     TuneError,
     target_span,
     validate_target_span,
 )
+from sigint101.sstv import DEFAULT_SSTV_HZ, SstvDecoder
 from sigint101.units import unit_for_lesson
-from tests.child_fakes import Child
+from tests.child_fakes import Child, LateProc
 
 FIXTURE_PACKS = Path(__file__).resolve().parent / "fixtures" / "lesson_packs"
 
@@ -515,7 +522,8 @@ def test_a_decoder_retunes_inside_its_band_and_the_next_poll_runs_there(tmp_path
         client.get("/api/aprs")
         resp = client.post("/api/aprs/tune", json={"freq_hz": 144_800_000})
         assert resp.status_code == 200
-        assert resp.json() == {"tuned": True, "instrument": "aprs", "freq_hz": 144_800_000}
+        assert resp.json() == {"tuned": True, "instrument": "aprs", "freq_hz": 144_800_000,
+                               "out_of_band": False, "note": None}
         body = client.get("/api/aprs").json()
     assert body["freq_hz"] == 144_800_000
     assert spawned == [144_390_000, 144_800_000]
@@ -569,15 +577,159 @@ def test_a_tool_that_keeps_dying_across_retunes_reads_stopped_at_the_new_frequen
     assert spawned == [144_390_000, 144_800_000, 145_010_000]
 
 
-def test_a_decoder_refuses_a_frequency_outside_its_band_and_stays_put(tmp_path):
+def test_a_decoder_refuses_a_frequency_outside_the_tuner_range_and_stays_put(tmp_path):
     spawned = []
     with _client(tmp_path, probe=_present, aprs_factory=_aprs_factory(spawned)) as client:
-        resp = client.post("/api/aprs/tune", json={"freq_hz": 98_100_000})
-        assert resp.status_code == 400
-        assert resp.json()["tuned"] is False
-        assert "144-148 MHz" in resp.json()["reason"]
+        for bad in (TUNER_MIN_HZ - 1, TUNER_MAX_HZ + 1):
+            resp = client.post("/api/aprs/tune", json={"freq_hz": bad})
+            assert resp.status_code == 400
+            assert resp.json()["tuned"] is False
+            assert "24-1766 MHz" in resp.json()["reason"]
         assert client.get("/api/aprs").json()["freq_hz"] == 144_390_000
-    assert _events(tmp_path, "decoder_tune_rejected")
+    assert len(_events(tmp_path, "decoder_tune_rejected")) == 2
+
+
+def _decoder_factory_for(api, spawned, tmp_path):
+    if api == "decode":
+        def spawn_argv(argv):
+            freq = int(argv[argv.index("-f") + 1])
+            spawned.append(freq)
+            return Child(argv)
+        return "decoder_factory", lambda: Decoder(spawn=spawn_argv, **_tools())
+    if api == "sstv":
+        def spawn_sstv(freq_hz, device, output_path):
+            spawned.append(int(freq_hz))
+            return Child(["rtl_fm", "-M", "fm", "-f", str(freq_hz), "-d", str(device)])
+        return "sstv_factory", lambda: SstvDecoder(
+            spawn=spawn_sstv, output_dir=tmp_path / "sstv", data_dir=tmp_path, **_tools())
+    classes = {
+        "aprs": ("aprs_factory", AprsDecoder),
+        "pocsag": ("pocsag_factory", PocsagDecoder),
+        "acars": ("acars_factory", AcarsDecoder),
+        "rds": ("rds_factory", RDSDecoder),
+        "dmr": ("dmr_factory", DmrDecoder),
+    }
+    factory_kw, cls = classes[api]
+
+    def spawn_two(freq_hz, device):
+        spawned.append(int(freq_hz))
+        return Child(["rtl_fm", "-M", "fm", "-f", str(freq_hz), "-d", str(device)])
+
+    return factory_kw, lambda: cls(spawn=spawn_two, **_tools())
+
+
+@pytest.mark.parametrize("api, key, outside_hz, inside_hz, expected_band", [
+    ("decode", "ism", 1_090_000_000, 433_920_000, "300-928 MHz"),
+    ("aprs", "aprs", 98_100_000, 144_800_000, "144-148 MHz"),
+    ("pocsag", "pager", 100_000_000, 152_840_000, "138-932 MHz"),
+    ("acars", "acars", 145_000_000, 131_725_000, "118-137 MHz"),
+    ("rds", "rds", 144_390_000, 98_100_000, "87.5-108 MHz"),
+    ("dmr", "dmr", 100_000_000, 462_562_500, "136-941 MHz"),
+    ("sstv", "sstv", 145_800_000, 445_000_000, "420-450 MHz"),
+])
+def test_each_single_channel_decoder_tunes_outside_its_usual_band_with_note_and_survives_reload(
+        tmp_path, api, key, outside_hz, inside_hz, expected_band):
+    spawned = []
+    factory_kw, factory = _decoder_factory_for(api, spawned, tmp_path)
+    with _client(tmp_path, probe=_present, **{factory_kw: factory}) as client:
+        resp = client.post(f"/api/{api}/tune", json={"freq_hz": outside_hz})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["tuned"] is True
+        assert body["instrument"] == key
+        assert body["freq_hz"] == outside_hz
+        assert body["out_of_band"] is True
+        assert expected_band in (body["note"] or "")
+        # The next launch uses the tuned frequency (and for SSTV reports it in sstv_start).
+        poll = client.get(f"/api/{api}")
+        assert poll.status_code == 200
+        assert spawned[-1] == outside_hz
+        if api == "sstv":
+            assert _events(tmp_path, "sstv_start")[-1]["payload"]["freq_hz"] == outside_hz
+        # Reloading the rack page derives the warning from the receiver's actual frequency.
+        html = client.get(f"/operate/{key}").text
+        assert f'data-decoder-tune="{api}"' in html
+        assert f'data-freq-hz="{outside_hz}"' in html
+        assert "tune__caption--warn" in html
+        assert expected_band in html
+        if key == "pager":
+            assert "framing only &middot; text withheld" in html
+        if key == "ism":
+            assert "data-replay-toggle" in html
+        # Tuning back inside the usual band clears the warning on both response and reload.
+        back = client.post(f"/api/{api}/tune", json={"freq_hz": inside_hz})
+        assert back.status_code == 200
+        assert back.json()["out_of_band"] is False
+        assert back.json()["note"] is None
+        reloaded = client.get(f"/operate/{key}").text
+        assert "tune__caption--warn" not in reloaded
+        assert "data-band-note" not in reloaded
+
+
+@pytest.mark.parametrize("api", ["aprs", "sstv"])
+def test_hardware_edges_succeed_and_beyond_them_are_refused(tmp_path, api):
+    spawned = []
+    factory_kw, factory = _decoder_factory_for(api, spawned, tmp_path)
+    with _client(tmp_path, probe=_present, **{factory_kw: factory}) as client:
+        for edge in (TUNER_MIN_HZ, TUNER_MAX_HZ):
+            ok = client.post(f"/api/{api}/tune", json={"freq_hz": edge})
+            assert ok.status_code == 200
+            assert ok.json()["out_of_band"] is True
+            assert ok.json()["freq_hz"] == edge
+        for bad in (TUNER_MIN_HZ - 1, TUNER_MAX_HZ + 1):
+            refused = client.post(f"/api/{api}/tune", json={"freq_hz": bad})
+            assert refused.status_code == 400
+            assert refused.json()["tuned"] is False
+        assert client.get(f"/api/{api}").status_code == 200
+        assert spawned[-1] == TUNER_MAX_HZ
+
+
+def test_pocsag_tuned_outside_its_usual_band_still_withholds_page_text(tmp_path):
+    def factory():
+        def spawn(freq_hz, device):
+            return Child(["rtl_fm", "-f", str(freq_hz)], said=POCSAG_ALPHA)
+        return PocsagDecoder(spawn=spawn, **_tools())
+
+    with _client(tmp_path, probe=_present, pocsag_factory=factory) as client:
+        resp = client.post("/api/pocsag/tune", json={"freq_hz": 100_000_000})
+        assert resp.status_code == 200
+        assert resp.json()["out_of_band"] is True
+        client.get("/api/pocsag")
+        client.app.state.pocsag.drain()
+        api_resp = client.get("/api/pocsag")
+        log_resp = client.get("/api/receptions?instrument=pager")
+        html = client.get("/operate/pager").text
+    [page] = api_resp.json()["pages"]
+    assert page["text"] is None and page["text_withheld"] is True
+    for served in (api_resp.text, log_resp.text, (tmp_path / "events.jsonl").read_text()):
+        assert "CALL EXT" not in served
+    assert "framing only &middot; text withheld" in html
+    assert "138-932 MHz" in html
+
+
+def test_out_of_band_reception_still_does_not_qualify_a_solo_leg(tmp_path):
+    u4 = next(s for s in SOLOS if s.id == "u4-solo")
+    leg = u4.legs[0]
+
+    def factory():
+        def spawn(argv):
+            return Child(argv, said=RTL433_ASK)
+        return Decoder(spawn=spawn, **_tools())
+
+    with _client(tmp_path, probe=_present, decoder_factory=factory) as client:
+        resp = client.post("/api/decode/tune", json={"freq_hz": 100_000_000})
+        assert resp.status_code == 200
+        assert resp.json()["out_of_band"] is True
+        client.get("/api/decode")
+        client.app.state.decoder.drain()
+        [rec] = client.get("/api/receptions?instrument=ism").json()["receptions"]
+    attempt = {"started_at": rec["ts"] - 5.0, "window_s": u4.window_s}
+    out_stamp = {"instrument": "ism", "first_ts": rec["ts"], "provenance": rec["payload"]}
+    in_stamp = {"instrument": "ism", "first_ts": rec["ts"],
+                "provenance": {**rec["payload"], "freq_hz": 433_920_000}}
+    assert rec["payload"]["freq_hz"] == 100_000_000
+    assert qualifies_leg(leg, attempt, out_stamp) is False
+    assert qualifies_leg(leg, attempt, in_stamp) is True
 
 
 def test_a_decoder_tune_with_no_radio_is_a_503_and_changes_nothing(tmp_path):
@@ -650,6 +802,109 @@ def test_opening_a_lesson_tunes_a_decoder_back_to_its_own_frequency(tmp_path):
         client.post("/api/aprs/tune", json={"freq_hz": 144_800_000})
         _open_lesson(client, 1)
         assert client.app.state.aprs.freq_hz == 144_390_000
+
+
+def test_opening_a_lesson_restores_sstv_to_its_default_frequency(tmp_path):
+    spawned = []
+    factory_kw, factory = _decoder_factory_for("sstv", spawned, tmp_path)
+    with _client(tmp_path, probe=_present, pack_dir=LESSON_PACKS,
+                 **{factory_kw: factory}) as client:
+        assert client.post("/api/sstv/tune", json={"freq_hz": 145_800_000}).status_code == 200
+        assert client.app.state.sstv.freq_hz == 145_800_000
+        _open_lesson(client, 25)
+        assert client.app.state.sstv.freq_hz == DEFAULT_SSTV_HZ
+        assert client.get("/api/sstv").status_code == 200
+    assert spawned[-1] == DEFAULT_SSTV_HZ
+    assert _events(tmp_path, "sstv_start")[-1]["payload"]["freq_hz"] == DEFAULT_SSTV_HZ
+
+
+def test_opening_a_lesson_leaves_an_in_progress_sstv_capture_running_and_reports_it(tmp_path):
+    launched = []
+
+    def spawn_sstv(freq_hz, device, output_path):
+        proc = LateProc(["rtl_fm", "-M", "fm", "-f", str(freq_hz), "-d", str(device)])
+        launched.append((proc, Path(output_path)))
+        return proc
+
+    def factory():
+        return SstvDecoder(
+            spawn=spawn_sstv, output_dir=tmp_path / "sstv", data_dir=tmp_path, **_tools())
+
+    with _client(tmp_path, probe=_present, pack_dir=LESSON_PACKS, sstv_factory=factory) as client:
+        assert client.post("/api/sstv/tune", json={"freq_hz": 145_800_000}).status_code == 200
+        assert client.get("/api/sstv").status_code == 200
+        proc, staged = launched[-1]
+        assert client.app.state.sstv.running is True
+        # Opening any lesson leaves the in-flight capture running and says so in the restore reply.
+        assert client.get("/lesson/1").status_code == 200
+        resp = client.post("/api/tuning?lesson_id=1")
+        assert resp.status_code == 200
+        assert resp.json() == {"tuned": False, "lesson_id": 1, "skipped": {"sstv": "capturing"}}
+        assert proc.terminated is False
+        assert client.app.state.sstv.running is True
+        assert client.app.state.sstv.freq_hz == 145_800_000
+        # The capture finishes and publishes with its tuned frequency intact.
+        staged.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+        proc.feed("Detected SSTV mode PD120\n")
+        proc.die(0)
+        proc.close_pipe()
+        client.app.state.sstv.drain()
+        images = client.app.state.sstv.images()
+        assert len(images) == 1
+        assert images[0]["mode"] == "PD120"
+        assert images[0]["meta"]["freq_hz"] == 145_800_000
+        # Once no capture is in progress, opening a lesson restores SSTV to its home frequency.
+        restored = client.post("/api/tuning?lesson_id=25")
+        assert restored.status_code == 200
+        assert restored.json() == {"tuned": True, "lesson_id": 25}
+        assert client.app.state.sstv.freq_hz == DEFAULT_SSTV_HZ
+    receptions = _events(tmp_path, "reception")
+    assert any(r["payload"]["instrument"] == "sstv" and r["payload"]["freq_hz"] == 145_800_000
+               for r in receptions)
+
+
+def test_sstv_start_logs_factory_frequency_without_calling_the_tune_route(tmp_path):
+    def spawn_sstv(freq_hz, device, output_path):
+        return Child(["rtl_fm", "-M", "fm", "-f", str(freq_hz), "-d", str(device)])
+
+    def factory():
+        return SstvDecoder(
+            freq_hz=145_800_000, spawn=spawn_sstv, output_dir=tmp_path / "sstv",
+            data_dir=tmp_path, **_tools())
+
+    with _client(tmp_path, probe=_present, sstv_factory=factory) as client:
+        resp = client.get("/api/sstv")
+        assert resp.status_code == 200
+    started = _events(tmp_path, "sstv_start")
+    assert started[-1]["payload"]["freq_hz"] == 145_800_000
+
+
+def test_sstv_start_logs_launched_frequency_even_when_retuned_before_event_is_logged(tmp_path):
+    def spawn_sstv(freq_hz, device, output_path):
+        return Child(["rtl_fm", "-M", "fm", "-f", str(freq_hz), "-d", str(device)])
+
+    def factory():
+        return SstvDecoder(
+            freq_hz=145_800_000, spawn=spawn_sstv, output_dir=tmp_path / "sstv",
+            data_dir=tmp_path, **_tools())
+
+    with _client(tmp_path, probe=_present, sstv_factory=factory) as client:
+        gate = client.app.state.tuning_gate
+        real_end_claim = gate.end_claim
+        raced = []
+
+        def end_claim_and_retune(owner=None):
+            real_end_claim(owner)
+            if owner == "sstv" and not raced:
+                raced.append(True)
+                client.app.state.sstv.retune(DEFAULT_SSTV_HZ)
+
+        gate.end_claim = end_claim_and_retune
+        assert client.get("/api/sstv").status_code == 200
+    assert raced == [True]
+    payload = _events(tmp_path, "sstv_start")[-1]["payload"]
+    assert payload["freq_hz"] == 145_800_000
+    assert payload["command"] is not None and "145800000" in payload["command"]
 
 
 def _radio_pack(pack_dir, *, tune=""):
