@@ -42,17 +42,18 @@ def lora_send_request(request, permits):
 
 
 class LoRaDestinationRefused(ValueError):
-    """The requested destination is outside the send surface's scope."""
+    """The requested destination does not identify a node or broadcast."""
 
 
-def require_lora_send(destination) -> str:
-    """Check the destination before starting the link and again before the SDK write."""
+class LoRaControlRefused(PermissionError):
+    """An outbound mesh packet is outside the course's text-only scope."""
+
+
+def require_lora_send() -> str:
+    """Check the course permit before starting the link and again before the SDK write."""
     surface = _send_surface.get()
     if surface is None:
         raise PermissionError(_SEND_REQUIRED)
-    if destination != "^all":
-        raise LoRaDestinationRefused("Lesson 28 sends broadcast only." if surface == "lesson-28"
-                                     else "The LoRa rack sends broadcast only.")
     return surface
 
 
@@ -112,6 +113,11 @@ class _BoundedTCP:
             receipt = _write_receipt.get()
             if receipt is None or receipt.interface is not self or receipt.packet_id is not None:
                 raise PermissionError(_SEND_REQUIRED)
+            from meshtastic.protobuf.portnums_pb2 import TEXT_MESSAGE_APP
+
+            packet = frame.packet
+            if not packet.HasField("decoded") or packet.decoded.portnum != TEXT_MESSAGE_APP:
+                raise LoRaControlRefused("The course sends LoRa text frames only.")
             status = _queue_slot(self)
             if status is not None:
                 status.free -= 1
@@ -169,10 +175,10 @@ def connect_lora(host, port):
 
 
 def send_lora_text(interface, text: str, *, destination="^all") -> dict:
-    """Hand one valid UTF-8 text to the radio, requesting its broadcast acknowledgement."""
+    """Hand one valid UTF-8 text to the radio and request an acknowledgement."""
     if not 1 <= len(text.encode("utf-8")) <= 233:
         raise ValueError("LoRa text must be 1 to 233 UTF-8 bytes.")
-    require_lora_send(destination)
+    require_lora_send()
     _send_surface.set(None)
     _queue_slot(interface)
     receipt = _WriteReceipt(interface)

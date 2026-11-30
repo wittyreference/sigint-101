@@ -14,7 +14,7 @@
     <div class="law__entries" tabindex="0">
       <div class="law__list">
         {% for item in sections %}
-        <article class="law__section" data-law-section="{{ item.id }}">
+        <article class="law__section" id="{{ item.id }}" data-law-section="{{ item.id }}">
           <div class="law__section-head">
             <h2 class="law__section-title">{{ item.title }}</h2>
             <code class="law__cite">{{ item.cite }}</code>
