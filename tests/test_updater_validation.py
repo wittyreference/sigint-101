@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from sigint101 import app, ppm
@@ -476,6 +477,44 @@ def test_readiness_rejects_every_unsupported_saved_reference(tmp_path, case):
         body = res.json()
         assert body["ready"] is False
         assert body["errors"], f"{case} reported no error detail"
+
+
+@pytest.mark.parametrize("unknown_card", [False, True], ids=["saved-depends", "unknown-card"])
+def test_managed_readiness_validates_saved_keys_with_a_multi_answer_card(tmp_path, unknown_card):
+    packs = tmp_path / "packs"
+    shutil.copytree(PACK_DIR, packs)
+    path = packs / "05-the-rules.yaml"
+    pack = yaml.safe_load(path.read_text(encoding="utf-8"))
+    aircraft = next(card for card in pack["sort"] if card["key"] == "aircraft-am")
+    aircraft["answer"] = ["legal", "depends"]
+    path.write_text(yaml.safe_dump(pack), encoding="utf-8")
+
+    gen = _make_managed_generation(tmp_path)
+    _seed_valid_saved_state(gen)
+    progress = Progress(gen / "progress.db", managed=True)
+    try:
+        progress.record_sort_answer(5, "aircraft-am", "depends", correct=False)
+    finally:
+        progress.close()
+    if unknown_card:
+        _corrupt_saved_state(gen, "sort_unknown_card")
+
+    with TestClient(create_trial_app(
+        pack_dir=packs,
+        data_dir=gen,
+        pool_path=POOL_PATH,
+        release_root=REPO_ROOT,
+        require_release_manifest=False,
+        probe=_absent,
+    )) as client:
+        response = client.get(TRIAL_READY_PATH)
+        body = response.json()
+        assert response.status_code == (503 if unknown_card else 200), body
+        assert body["ready"] is (not unknown_card)
+        assert body["errors"] == (
+            ["sort_answers for lesson 5 references unknown card_key 'deleted-card'"]
+            if unknown_card else []
+        )
 
 
 # --- 3. Read-only, private socket, no leaked lock FD, and reaped on parent death (§8) ----------

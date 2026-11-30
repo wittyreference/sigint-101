@@ -1903,6 +1903,7 @@ CARD_SORT_FITS = {
     "choiceHeights": [80, 80, 80],
     "footerFit": True,
     "feedbackFits": True,
+    "maxFeedbackLines": 2,
     "cardScrolls": False,
     "worstDelta": 0,
     "introFontPx": 18,
@@ -2012,11 +2013,13 @@ const makeEl = (h = 80) => ({{
   click() {{}},
 }});
 const fb = makeEl(40);
+fb.firstElementChild = makeEl(40);
 const card = makeEl(140);
 const prevBtn = Object.assign(makeEl(76), {{ disabled: true }});
 const nextBtn = Object.assign(makeEl(76), {{ disabled: true }});
-const choices = [0, 1, 2].map(() => {{
+const choices = ["legal", "illegal", "depends"].map(key => {{
   const el = makeEl(80);
+  el.getAttribute = name => name === "data-sort-choice" ? key : null;
   el.click = () => {{ globalThis.window.fetch("/api/sort?lesson_id=5", {{ method: "POST" }}); }};
   return el;
 }});
@@ -2048,7 +2051,7 @@ globalThis.fetch = origFetch;
 globalThis.innerWidth = 800;
 globalThis.innerHeight = 480;
 globalThis.getComputedStyle = () => ({{
-  overflowX: "visible", overflowY: "visible", fontSize: "18px",
+  overflowX: "visible", overflowY: "visible", fontSize: "18px", lineHeight: "20px",
 }});
 globalThis.document = {{
   documentElement: {{ scrollWidth: 800, scrollHeight: 480 }},
@@ -2098,9 +2101,10 @@ def _run_page_snippet(harness):
 # steps that may break, and one card whose miss feedback may push the card past its box.
 CARD_SORT_PAGE = """
 const SIZE = {size}, BREAKS_AFTER = {breaks}, DISABLES_AFTER = {disables}, MISS_ON = {miss_on};
+const BAD_LIST_VERDICTS = {bad_list_verdicts}, THREE_LINES_ON = {three_lines_on};
 const deck = Array.from({{ length: SIZE }}, (_, i) => ({{
   key: "card-" + i, text: "Situation number " + i,
-  answer: ["legal", "illegal", "depends"][i % 3],
+  answer: i === 0 ? ["legal", "depends"] : ["legal", "illegal", "depends"][i % 3],
 }}));
 let current = 0;
 let picked = null;
@@ -2114,10 +2118,15 @@ const box = (h, top) => ({{
 // Object.assign would copy a getter's value once; the page's state changes as the check taps.
 const extend = (base, more) => Object.defineProperties(base,
                                                        Object.getOwnPropertyDescriptors(more));
-const missed = () => picked !== null && picked !== deck[current].answer;
+function missed() {{
+  if (picked === null) return false;
+  const accepted = [].concat(deck[current].answer).includes(picked);
+  return BAD_LIST_VERDICTS && current === 0 ? accepted : !accepted;
+}}
 const classes = new Set();
 const fb = extend(box(40, 200), {{
   hidden: true, classList: {{ contains: name => classes.has(name) }},
+  firstElementChild: {{ getBoundingClientRect: () => rect(THREE_LINES_ON === current ? 60 : 40) }},
 }});
 const tag = {{
   get textContent() {{ return picked === null ? "" : (missed() ? "Missed" : "Right"); }},
@@ -2172,7 +2181,7 @@ globalThis.window = {{ fetch: () => Promise.resolve({{ ok: true }}) }};
 globalThis.innerWidth = 800;
 globalThis.innerHeight = 480;
 globalThis.getComputedStyle = () => ({{
-  overflowX: "visible", overflowY: "visible", fontSize: "18px",
+  overflowX: "visible", overflowY: "visible", fontSize: "18px", lineHeight: "20px",
 }});
 globalThis.document = {{
   documentElement: {{ scrollWidth: 800, scrollHeight: 480 }},
@@ -2189,10 +2198,13 @@ console.log(JSON.stringify(measureCardSort("dark")));
 """
 
 
-def _card_sort_measure(size=12, *, breaks=None, disables=None, miss_on=None):
+def _card_sort_measure(size=12, *, breaks=None, disables=None, miss_on=None,
+                       bad_list_verdicts=False, three_lines_on=None):
     js = lambda value: "null" if value is None else json.dumps(value)  # noqa: E731
     harness = CARD_SORT_PAGE.format(size=size, breaks=js(breaks), disables=js(disables),
                                     miss_on=js(miss_on),
+                                    bad_list_verdicts=js(bad_list_verdicts),
+                                    three_lines_on=js(three_lines_on),
                                     snippet=_page_snippet(render_tool("card_sort"), "CARD_SORT"))
     return _run_page_snippet(harness)
 
@@ -2212,6 +2224,22 @@ def test_card_sort_render_walks_every_card_and_sees_each_ones_miss(devtools):
     proc, verdicts = _card_sort_verdicts(devtools, measured)
     assert proc.returncode == 0, (proc.stdout, proc.stderr)
     assert verdicts == [f"VERDICT: PASS - card-sort {theme}" for theme in THEMES]
+
+
+def test_card_sort_render_does_not_count_accepted_list_choices_as_misses(devtools):
+    measured = _card_sort_measure(bad_list_verdicts=True)
+    assert measured["missesChecked"] == 11, measured
+    proc, verdicts = _card_sort_verdicts(devtools, measured)
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert verdicts == [f"VERDICT: FAIL - card-sort {theme}" for theme in THEMES]
+
+
+def test_card_sort_render_fails_when_feedback_takes_three_lines_without_overflow(devtools):
+    measured = _card_sort_measure(three_lines_on=0)
+    assert measured["worstDelta"] == 0 and measured["maxFeedbackLines"] == 3, measured
+    proc, verdicts = _card_sort_verdicts(devtools, measured)
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert verdicts == [f"VERDICT: FAIL - card-sort {theme}" for theme in THEMES]
 
 
 @pytest.mark.parametrize("page", [{"breaks": 0}, {"disables": 0}, {"breaks": 5}],

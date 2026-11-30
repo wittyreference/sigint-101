@@ -92,7 +92,7 @@ from .hardware import (
 )
 from .kiosk import KioskExitBlocked, legacy_exit_gate, request_exit
 from .law import LAW_CAUTION, LAW_SECTIONS
-from .lessons import CHECK_STAGE, COMMIT_STAGE, SORT_ANSWERS, load_lessons
+from .lessons import CHECK_STAGE, COMMIT_STAGE, SORT_ANSWERS, load_lessons, sort_choice_is_correct
 from .lora import LoRaListener, LoRaSendLost, LoRaTxDisabled, LoRaUnavailable
 from .meteor import MeteorDecoder, MeteorUnavailable
 from .operate import (
@@ -1523,7 +1523,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "recorded": False, "reason": f"event log sync failed: {exc}"})
         saved = app.state.progress.get_sort_answers(lesson_id)
         answered = sum(1 for c in lesson.sort if c["key"] in saved)
-        score = sum(1 for c in lesson.sort if saved.get(c["key"], {}).get("correct"))
+        score = sum(
+            1 for c in lesson.sort if c["key"] in saved
+            and sort_choice_is_correct(c["answer"], saved[c["key"]]["choice"])
+        )
         if "application/json" in request.headers.get("accept", "") or (
             "application/json" in request.headers.get("content-type", "")
         ):

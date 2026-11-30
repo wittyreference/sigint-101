@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import html as html_lib
+import json
 import re
 from pathlib import Path
 
@@ -63,10 +64,12 @@ def test_m5_sort_carries_over_m15_pager_line_and_joffe_wifi_payload_line():
     assert pager[0]["answer"] == "illegal"
     assert "2510" in pager[0]["cite"] and "2511" in pager[0]["cite"]
 
-    # F1 & F2: no card citing Joffe may be answered `legal`, and the payload card names the court.
+    # F1 & F2: Joffe is no authority for legal listening. The aircraft card cites it for its
+    # Depends branch, with a separate statute for Legal. The payload card names the court.
     joffe_cards = [c for c in cards if "joffe" in c["cite"].lower()]
     assert joffe_cards, "expected card carrying over Joffe v. Google Wi-Fi payload line"
-    assert all(c["answer"] != "legal" for c in joffe_cards), joffe_cards
+    assert all("legal" not in ([c["answer"]] if isinstance(c["answer"], str) else c["answer"])
+               for c in joffe_cards if c["key"] != "aircraft-am"), joffe_cards
     payload_card = next(c for c in joffe_cards if c["key"] == "open-wifi-payload")
     assert payload_card["answer"] == "illegal"
     assert "2510(16)" in payload_card["cite"]
@@ -96,6 +99,44 @@ def test_m5_sort_carries_over_m15_pager_line_and_joffe_wifi_payload_line():
     air_marine = [c for c in cards if c["key"] in ("aircraft-am", "adsb-ais")]
     assert len(air_marine) == 2
     assert all("2511(2)(g)(ii)(IV)" in c["cite"] for c in air_marine)
+
+
+_EXCEPTION = r"\b(?:exempt\w*|exception|carve-out)\b"
+
+
+def _check_aircraft_sort_claim(cite, why):
+    branches = re.fullmatch(r"\s*Legal\s*[:—–-]\s*(.+?)\s*Depends\s*[:—–-]\s*(.+)\s*", why, re.I)
+    assert branches, why
+    legal, depends = branches.groups()
+    assert re.search(r"\baeronautical\b", legal, re.I), why
+    assert re.search(_EXCEPTION, legal, re.I), why
+    if re.search(r"\bvoice\b", legal, re.I):
+        assert re.search(r"\b(?:including|such as|ACARS)\b", legal, re.I), why
+    assert not re.search(r"\b(?:only|solely)\b.*\bvoice\b|\bvoice\s+only\b", legal, re.I), why
+    assert re.search(r"\bACARS\s+text\b", depends, re.I), why
+    assert re.search(r"\bradio communications?\b", depends, re.I), why
+    assert "?" in depends or re.search(r"\b(?:open|unsettled|unresolved)\b", depends, re.I), why
+    assert "2511(2)(g)(ii)(IV)" in cite and "Joffe" in cite and "746 F.3d 920" in cite
+
+
+def test_aircraft_sort_feedback_scopes_the_two_answers():
+    lesson = load_lesson_file(PACK_M5)
+    aircraft = next(card for card in lesson.sort if card["key"] == "aircraft-am")
+    _check_aircraft_sort_claim(aircraft["cite"], aircraft["why"])
+
+
+def _check_aircraft_explain_claim(explain):
+    voice_claim = re.search(r"[^.!?]*\btower\s+voice\b[^.!?]*\.", explain, re.I)
+    assert voice_claim and re.search(_EXCEPTION, voice_claim[0], re.I), explain
+    text_claim = re.search(r"[^.!?]*\bACARS\s+text\b[^.!?]*[.!?]", explain, re.I)
+    assert text_claim, explain
+    assert text_claim[0].endswith("?") or re.search(
+        r"\b(?:depends|may|might|could|open|uncertain|unsettled|unresolved)\b", text_claim[0], re.I
+    ), explain
+
+
+def test_m5_explain_distinguishes_tower_voice_from_open_status_of_acars_text():
+    _check_aircraft_explain_claim(load_lesson_file(PACK_M5).stages["explain"])
 
 
 _SCENARIO_STOPWORDS = frozenset(
@@ -257,6 +298,42 @@ def test_api_sort_records_answers_returns_feedback_and_validates_inputs(tmp_path
     assert events and events[-1]["payload"]["card"] == "pocsag-words"
 
 
+@pytest.mark.parametrize(("choice", "correct"), [
+    ("depends", True), ("legal", True), ("illegal", False),
+])
+def test_api_sort_scores_the_aircraft_card_with_both_accepted_answers(tmp_path, choice, correct):
+    with _client(tmp_path) as client:
+        body = client.post(
+            "/api/sort?lesson_id=5", json={"card": "aircraft-am", "choice": choice}
+        ).json()
+        assert body["recorded"] is True
+        assert body["correct"] is correct
+        assert (body["score"], body["answered"], body["total"]) == (int(correct), 1, 12)
+        assert body["answer"] == ["legal", "depends"]
+
+
+def test_old_aircraft_depends_choice_reaches_the_page_and_counts_in_the_server_tally(tmp_path):
+    progress = Progress(tmp_path / "progress.db")
+    progress.record_sort_answer(5, "aircraft-am", "depends", correct=False)
+    progress.close()
+
+    with _client(tmp_path) as client:
+        html = client.get("/lesson/5").text
+        saved = json.loads(re.search(r"data-sort-saved>(.*?)</script>", html).group(1))
+        assert saved["aircraft-am"] == {"choice": "depends", "correct": False}
+
+        body = client.post(
+            "/api/sort?lesson_id=5", json={"card": "pocsag-words", "choice": "illegal"}
+        ).json()
+        assert body["correct"] is True
+        assert (body["score"], body["answered"], body["total"]) == (2, 2, 12)
+
+        refused = client.post(
+            "/api/sort?lesson_id=5", json={"card": "unknown-card", "choice": "depends"}
+        )
+        assert refused.status_code == 400
+
+
 @pytest.mark.parametrize("mode", ["none", "all_wrong", "all_right"])
 def test_complete_works_with_any_sort_score_d16(tmp_path, mode):
     """D16: law is knowledge, never a lockout — Complete succeeds regardless of sort score."""
@@ -264,14 +341,17 @@ def test_complete_works_with_any_sort_score_d16(tmp_path, mode):
     with _client(tmp_path) as client:
         if mode != "none":
             for card in lesson.sort:
-                wrong = "legal" if card["answer"] != "legal" else "illegal"
-                choice = card["answer"] if mode == "all_right" else wrong
+                answer = card["answer"]
+                accepted = [answer] if isinstance(answer, str) else answer
+                wrong = next(key for key in ("legal", "illegal", "depends") if key not in accepted)
+                choice = accepted[0] if mode == "all_right" else wrong
                 resp = client.post(
                     "/api/sort?lesson_id=5",
                     json={"card": card["key"], "choice": choice},
                     headers={"Accept": "application/json"},
                 )
                 assert resp.status_code == 200
+                assert resp.json()["correct"] is (mode == "all_right")
         pred = client.post(
             "/api/predict?lesson_id=5",
             data={"prediction": "illegal"},
