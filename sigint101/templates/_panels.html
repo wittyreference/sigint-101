@@ -167,17 +167,30 @@
               </div>
 {% endmacro %}
 
-{% macro lora_send(permit, notice, lesson_prev=none) %}
+{% macro lora_send(permit, notice, back, lesson_prev=none) %}
     <div class="lora-send" data-lora-send-permit="{{ permit }}">
       {{ safety_notice(notice) }}
+      <p class="lora-send__legal" id="lora-legal" data-lora-legal>
+        Stock US low-power 902–928 MHz text works without a licence.
+        Beyond <a href="/law?back={{ back }}#part15-ism">Part 15 limits</a> (the module’s grant for power, preset or band), you need a licence.
+        Amateur radio licences cover only amateur bands.
+        You are responsible for what you transmit. Authors accept no liability.
+      </p>
       <div class="lora-send__action">
         {% if lesson_prev is not none %}{{ lesson_prev }}{% endif %}
-        <button class="tune-btn btn--primary" type="button" data-lora-send>Send</button>
+        <label class="lora-send__destination">
+          <span>To</span>
+          <input type="text" list="lora-nodes" placeholder="Broadcast" autocomplete="off"
+                 title="Choose or type a node ID. Leave blank to broadcast."
+                 spellcheck="false" data-lora-destination>
+        </label>
+        <datalist id="lora-nodes" data-lora-nodes></datalist>
+        <button class="tune-btn btn--primary" type="button" aria-describedby="lora-legal" data-lora-send>Send</button>
         <div class="lora-send__readout">
           <div data-lora-radio>Radio settings not reported</div>
           <div class="lora-send__outcome" data-lora-outcome role="status" hidden></div>
-          <div data-lora-no-repeat hidden>A node that does not forward looks the same.</div>
-          <div data-lora-repeat hidden>On the public channel, a neighbour's node may have repeated it.</div>
+          <div data-lora-no-repeat hidden>A non-forwarding node looks the same.</div>
+          <div data-lora-repeat hidden>A neighbour may repeat on the public channel.</div>
         </div>
         {% if lesson_prev is not none %}
         <button class="btn btn--secondary tune__next" type="button" data-nav="next" aria-label="Next step">Next</button>

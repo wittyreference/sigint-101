@@ -135,7 +135,7 @@
       {% if inst.key == "ism" %}{{ panels.replay_controls() }}{% endif %}
     </div>
     {% elif inst.key == 'lora' %}
-    {{ panels.lora_send(lora_send_permit, safety_notice) }}
+    {{ panels.lora_send(lora_send_permit, safety_notice, '/operate/lora') }}
     {% else %}
     {% set fixed = FIXED[inst.key] %}
     <div class="tune tune--fixed rack__tune">
