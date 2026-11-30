@@ -1821,7 +1821,7 @@ def test_status_bar_controls_get_the_full_touch_height_inside_the_bar():
     for control in (".btn-back", ".btn-theme", ".btn-exit"):
         assert not re.search(rf"{control}::(?:after|before)\s*\{{", APP_CSS.read_text())
     header = _render("base.html", **_status(exit_to_desktop=True))
-    assert re.search(r'<button class="btn-back btn-exit" type="button"', header)
+    assert re.search(r'<button class="btn-back btn-exit" type="submit"', header)
     assert re.search(r'data-exit-armed hidden>Tap again<br>to exit<', header)
 
 
