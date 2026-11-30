@@ -233,4 +233,39 @@ LAW_SECTIONS: tuple[LawSection, ...] = (
         ),
         url="https://www.ecfr.gov/current/title-47/section-2.106",
     ),
+    LawSection(
+        id="wiretap-amateur",
+        title="Amateur, CB, and GMRS bands (including amateur images)",
+        cite=(
+            "18 USC 2511(2)(g)(ii)(III), 2511(2)(g)(i), 2510(16); "
+            "Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013); "
+            "47 USC 605(a); 47 CFR 97.5(a), 97.207, 97.301(a), 97.305(c)(5)(i)"
+        ),
+        summary=(
+            "Under 18 USC 2511(2)(g)(ii)(III), it is not unlawful under chapter 119 or chapter "
+            "121 of Title 18 to intercept any radio communication transmitted by a station "
+            "operating on an authorized frequency within the bands allocated to the amateur, "
+            "citizens band, or general mobile radio services. In Joffe v. Google, Inc., 746 F.3d "
+            "920 (9th Cir. 2013), the Ninth Circuit's amended opinion decided that the unencrypted "
+            "Wi-Fi payloads at issue were not a 'radio communication' \u2014 read as a "
+            "predominantly auditory broadcast, noting television's visual component \u2014 under "
+            "18 USC 2510(16) and pointed to the same phrase in 2511(2)(g)(ii)(III); applying that "
+            "reasoning to a visual amateur SSTV image is an inference, leaving open whether "
+            "2511(2)(g)(ii)(III) or 2511(2)(g)(i)'s public-access configuration test governs. "
+            "Separately, 47 USC 605(a) bars divulging or publishing unauthorized radio "
+            "interceptions, or using them for one's own benefit or for the benefit of another not "
+            "entitled thereto, and expressly does not apply to receiving, divulging, publishing, "
+            "or utilizing the contents of any radio communication transmitted by an amateur radio "
+            "station operator or a citizens band radio operator. FCC Part 97 governs amateur "
+            "station licensing and transmission, not passive reception: 47 CFR 97.5(a) requires a "
+            "licensed or 97.107 reciprocal control operator in physical control before "
+            "transmitting on amateur frequencies, 97.301(a) and 97.305(c)(5)(i) authorize 70 cm "
+            "(420\u2013450 MHz) image transmissions, and 97.207 authorizes amateur space stations "
+            "to transmit one-way communications on segments including 435\u2013438 MHz."
+        ),
+        url=(
+            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
+            "USCODE-2023-title18-partI-chap119-sec2511.htm"
+        ),
+    ),
 )

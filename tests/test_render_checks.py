@@ -2973,6 +2973,8 @@ def test_solo_render_checks_tile_views_and_rack_in_all_three_themes(devtools):
         "VERDICT: PASS - solo screen u4 dark",
         "VERDICT: PASS - solo tile u5 dark",
         "VERDICT: PASS - solo screen u5 dark",
+        "VERDICT: PASS - solo tile u8 dark",
+        "VERDICT: PASS - solo screen u8 dark",
         "VERDICT: PASS - solo tile u9 dark",
         "VERDICT: PASS - solo screen u9 dark",
         "VERDICT: PASS - solo home capstone dark",
@@ -2985,6 +2987,8 @@ def test_solo_render_checks_tile_views_and_rack_in_all_three_themes(devtools):
         "VERDICT: PASS - solo screen u4 sunlight",
         "VERDICT: PASS - solo tile u5 sunlight",
         "VERDICT: PASS - solo screen u5 sunlight",
+        "VERDICT: PASS - solo tile u8 sunlight",
+        "VERDICT: PASS - solo screen u8 sunlight",
         "VERDICT: PASS - solo tile u9 sunlight",
         "VERDICT: PASS - solo screen u9 sunlight",
         "VERDICT: PASS - solo home capstone sunlight",
@@ -2997,6 +3001,8 @@ def test_solo_render_checks_tile_views_and_rack_in_all_three_themes(devtools):
         "VERDICT: PASS - solo screen u4 red-night",
         "VERDICT: PASS - solo tile u5 red-night",
         "VERDICT: PASS - solo screen u5 red-night",
+        "VERDICT: PASS - solo tile u8 red-night",
+        "VERDICT: PASS - solo screen u8 red-night",
         "VERDICT: PASS - solo tile u9 red-night",
         "VERDICT: PASS - solo screen u9 red-night",
         "VERDICT: PASS - solo home capstone red-night",
@@ -3122,6 +3128,26 @@ def test_solo_render_fixture_includes_shipped_u5_solo_with_test_only_audit():
     assert shipped is not None
     assert shipped in solos
     assert solo_is_audited(shipped, audits) is True
+    assert all(record not in SOLO_AUDITS.values() for record in audits.values())
+
+
+def test_solo_render_fixture_includes_shipped_u8_solo_with_test_only_audit():
+    from sigint101.solos import SOLO_AUDITS, SOLOS, solo_is_audited
+
+    sys.path.insert(0, str(render_tool("solo").parent))
+    try:
+        import render_solo  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(render_tool("solo").parent))
+
+    solos, audits = render_solo._render_solo_fixture()
+    shipped = next((s for s in SOLOS if s.id == "u8-solo"), None)
+    assert shipped is not None
+    assert shipped in solos
+    assert solo_is_audited(shipped, SOLO_AUDITS) is False
+    assert solo_is_audited(shipped, audits) is True
+    assert "/unit/8" in render_solo.RENDER_CHECK["pages"]
+    assert "sstv" in render_solo._SAMPLE_EVIDENCE
     assert all(record not in SOLO_AUDITS.values() for record in audits.values())
 
 

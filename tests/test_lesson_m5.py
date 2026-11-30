@@ -592,11 +592,10 @@ def _check_service_aviation_marine_claim(cite: str, summary: str) -> None:
 
 
 def test_law_sections_include_unit5_service_aviation_marine_and_render(tmp_path):
-    """Slice 2 (Unit 5): /law adds only service-aviation-marine for ACARS and renders it."""
+    """Slice 2 (Unit 5): /law adds service-aviation-marine for ACARS and renders it."""
     by_id = {sec.id: sec for sec in LAW_SECTIONS}
     assert "service-aviation-marine" in by_id
-    # Only the /law section needed by the chosen Unit 5 leg is added.
-    assert "wiretap-amateur" not in by_id
+    # Unused Unit 5 section remains absent.
     assert "service-lmr-paging" not in by_id
 
     sec = by_id["service-aviation-marine"]
@@ -723,8 +722,7 @@ def test_law_sections_include_unit9_mesh_encryption_and_render(tmp_path):
     """Slice 2 (Unit 9): /law includes mesh-encryption for Unit 9 and renders it."""
     by_id = {sec.id: sec for sec in LAW_SECTIONS}
     assert "mesh-encryption" in by_id
-    # Unused Unit 5 sections remain absent.
-    assert "wiretap-amateur" not in by_id
+    # Unused Unit 5 section remains absent.
     assert "service-lmr-paging" not in by_id
 
     sec = by_id["mesh-encryption"]
@@ -802,4 +800,100 @@ def test_law_sections_include_capstone_allocations_2106_and_render(tmp_path):
         assert resp.status_code == 200
         plain = html_lib.unescape(resp.text)
         assert 'data-law-section="allocations-2106"' in resp.text
+        assert sec.title in plain and sec.cite in plain and sec.summary in plain
+
+
+def _check_wiretap_amateur_claim(cite: str, summary: str) -> None:
+    """Guard every legal claim on the wiretap-amateur /law card against its cited sources."""
+    assert not _PRECEDENT_CLAIM_RE.search(summary), (
+        "wiretap-amateur card must not assert unsupported claims about precedent: "
+        f"{summary!r}"
+    )
+
+    sentences = [
+        s.strip()
+        for s in re.split(
+            r"(?<=[.!?])(?<!\bv\.)(?<!\bInc\.)(?<!\bCir\.)\s+",
+            summary.strip(),
+        )
+        if s.strip()
+    ]
+    assert len(sentences) >= 4, (
+        "wiretap-amateur card must separate 2511(2)(g)(ii)(III), the Joffe/2510(16) inference "
+        "and 2511(2)(g)(i) open question, 47 USC 605(a), and FCC Part 97 operation rules"
+    )
+    s_wiretap, s_joffe, s_605, s_part97 = (
+        sentences[0],
+        sentences[1],
+        sentences[2],
+        " ".join(sentences[3:]),
+    )
+
+    # Sentence 1: 18 USC 2511(2)(g)(ii)(III) scope (Title 18 chapters 119/121 interception).
+    assert "2511(2)(g)(ii)(III)" in s_wiretap
+    assert re.search(r"\bchapter\s+119\b|\bwiretap\s+act\b", s_wiretap, re.I)
+    assert re.search(r"\bradio\s+communications?\b", s_wiretap, re.I)
+    assert re.search(r"\bauthorized\s+frequency\b", s_wiretap, re.I)
+    assert re.search(r"\bamateur\b", s_wiretap, re.I)
+    assert re.search(r"\bcitizens\s+band\b", s_wiretap, re.I)
+    assert re.search(r"\bgeneral\s+mobile\s+radio\b", s_wiretap, re.I)
+    assert not re.search(
+        r"\b(divulg\w*|publish\w*|licens\w*|authoriz\w*\s+transmi\w*)\b", s_wiretap, re.I
+    ), "2511(2)(g)(ii)(III) sentence must stay on interception, not divulgence or licensing"
+
+    # Sentence 2: what amended Joffe decided (Wi-Fi payloads under 2510(16)), noting television's
+    # visual component and 2511(2)(g)(ii)(III); applying it to amateur SSTV images is an inference.
+    assert "2510(16)" in s_joffe and re.search(r"\bJoffe\b", s_joffe)
+    assert re.search(r"\bWi-Fi\s+payloads?\b", s_joffe, re.I)
+    assert re.search(r"\bpredominantly\s+auditory\b", s_joffe, re.I)
+    assert re.search(r"\btelevision\b|\bvisual\b", s_joffe, re.I)
+    assert re.search(r"\binference\b|\banalogy\b", s_joffe, re.I)
+    assert "2511(2)(g)(i)" in s_joffe
+    assert not re.search(
+        r"\b(held|ruled|decided)\s+(that\s+)?(an?\s+)?(amateur\s+)?(SSTV|amateur\s+images?)\b",
+        s_joffe,
+        re.I,
+    ), "must not claim Joffe adjudicated SSTV or amateur images"
+
+    # Sentence 3: 47 USC 605(a) unauthorized divulgence/publication/beneficial-use qualifiers and
+    # express carve-out for amateur radio station operators and citizens band radio operators.
+    assert "605(a)" in s_605
+    assert re.search(r"\bunauthorized\b", s_605, re.I)
+    assert re.search(r"\bdivulg\w*\b", s_605, re.I) and re.search(r"\bpublish\w*\b", s_605, re.I)
+    assert re.search(r"\bfor\s+(his|one's|their|your)\s+own\s+benefit\b", s_605, re.I)
+    assert re.search(r"\bbenefit\s+of\s+another\s+not\s+entitled\s+thereto\b", s_605, re.I)
+    assert re.search(r"\bamateur\s+radio\s+station\s+operator\b", s_605, re.I)
+    assert re.search(r"\bcitizens\s+band\s+radio\s+operator\b", s_605, re.I)
+
+    # Sentence 4: FCC Part 97 governs amateur station licensing and transmission, not reception.
+    assert "97.5(a)" in s_part97
+    assert "97.107" in s_part97
+    assert "97.301" in s_part97 and "97.305" in s_part97
+    assert "97.207" in s_part97 and re.search(r"435[\u2013-]438\s*MHz", s_part97)
+    assert re.search(r"\bnot\s+passive\s+reception\b", s_part97, re.I)
+
+    assert "18 USC 2511(2)(g)(ii)(III)" in cite
+    assert "2511(2)(g)(i)" in cite and "2510(16)" in cite
+    assert "Joffe" in cite
+    assert "47 USC 605(a)" in cite
+    assert "47 CFR 97.5(a)" in cite and "97.207" in cite
+
+
+def test_law_sections_include_unit8_wiretap_amateur_and_render(tmp_path):
+    """Slice 2b (Unit 8): /law adds wiretap-amateur for SSTV and renders it."""
+    by_id = {sec.id: sec for sec in LAW_SECTIONS}
+    assert "wiretap-amateur" in by_id
+    # Unused Unit 5 section remains absent.
+    assert "service-lmr-paging" not in by_id
+
+    sec = by_id["wiretap-amateur"]
+    assert "govinfo.gov" in sec.url
+    assert "sec2511" in sec.url
+    _check_wiretap_amateur_claim(sec.cite, sec.summary)
+
+    with _client(tmp_path) as client:
+        resp = client.get("/law")
+        assert resp.status_code == 200
+        plain = html_lib.unescape(resp.text)
+        assert 'data-law-section="wiretap-amateur"' in resp.text
         assert sec.title in plain and sec.cite in plain and sec.summary in plain

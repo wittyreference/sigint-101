@@ -23,6 +23,7 @@ from sigint101.events import read_events
 from sigint101.hardware import RadioProbe
 from sigint101.migrations import migrate_store_copy
 from sigint101.pocsag import PocsagDecoder
+from sigint101.sstv import DEFAULT_SSTV_HZ, SstvDecoder
 from tests.child_fakes import Child
 from tests.test_updater_storage import _counting_write_authorizer
 
@@ -3977,3 +3978,417 @@ def test_capstone_requires_distinct_single_instrument_legs_across_units_4_5_9(
             ("capstone-4-9", attempt_id, 2, "not_sure", "published-key-open", 1, 1,
              cap.legs[2].item_revision),
         ]
+
+
+# --- 12. Slice 2b (Unit 8): Shipped Unit 8 solo (SSTV on 70 cm, 420-450 MHz US allocation) ---
+
+
+def _make_u8_sstv_decoder(data_dir: Path) -> SstvDecoder:
+    def spawn(freq_hz, device, output_path):
+        Path(output_path).write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+        return Child(
+            ["rtl_fm", "-M", "fm", "-f", str(int(freq_hz)), "-d", str(device)],
+            code=0,
+            said="Detected SSTV mode Robot 36\n",
+        )
+
+    return SstvDecoder(
+        spawn=spawn,
+        output_dir=data_dir / "sstv",
+        data_dir=data_dir,
+        **_tools(),
+    )
+
+
+def _check_u8_legal_prompt_facts(prompt: str) -> None:
+    """Guard prompt facts: stated amateur 70 cm SSTV image scenario without stipulating category."""
+    assert re.search(r"\b(suppose|assume|imagine)\b", prompt, re.I), (
+        "prompt must frame the legal facts as a stated scenario (SDR stamp does not prove licence)"
+    )
+    assert re.search(r"\bamateur\s+station\b", prompt, re.I), (
+        "prompt must establish an amateur station for 18 USC 2511(2)(g)(ii)(III)"
+    )
+    assert re.search(r"\bauthorized\b", prompt, re.I) and re.search(
+        r"\b70\s*cm\b", prompt, re.I
+    ), "prompt must state an authorized 70 cm frequency"
+    assert re.search(r"\bunencrypted\b", prompt, re.I), (
+        "prompt must state the transmission is unencrypted"
+    )
+    assert re.search(r"\bstill\s+image\b|\bimage\b", prompt, re.I) and re.search(
+        r"\bFM\s+audio\s+tones?\b|\baudio\s+tones?\b", prompt, re.I
+    ), "prompt must describe an image sent as FM audio tones"
+    assert re.search(r"\bpassive\w*\b", prompt, re.I), (
+        "prompt must state passive decoding/reception only"
+    )
+    assert re.search(r"\bdivulg\w*\b", prompt, re.I) and re.search(
+        r"\buse\b|\busing\b", prompt, re.I
+    ) and re.search(r"\b(nothing|without|neither|no)\b", prompt, re.I), (
+        "prompt must rule out divulging and beneficial use"
+    )
+    assert re.search(r"\bUS\s+federal\s+law\b", prompt, re.I), (
+        "prompt must scope the question to US federal law"
+    )
+    assert not re.search(r"\bradio\s+(communication|message)s?\b", prompt, re.I), (
+        "prompt must not stipulate the disputed Title 18 'radio communication' category"
+    )
+    assert not re.search(r"\belectronic\s+communications?\b", prompt, re.I), (
+        "prompt must not stipulate a Title 18 statutory category"
+    )
+    assert not re.search(r"\breadily\s+accessible\b", prompt, re.I), (
+        "prompt must not stipulate the legal conclusion 'readily accessible'"
+    )
+    assert not re.search(r"\bbroadcast\w*\b", prompt, re.I), (
+        "prompt must not call amateur traffic a broadcast (47 CFR 97.113(b))"
+    )
+
+
+def _check_u8_why_claims(legal_opt, not_sure_opt, distractor_opt) -> None:
+    """Guard legal precision across Unit 8's passing reasons and true-law distractor."""
+    for opt in (legal_opt, not_sure_opt, distractor_opt):
+        for text in (opt.label, opt.feedback):
+            assert not _U9_PRECEDENT_CLAIM_RE.search(text), (
+                f"Unit 8 why/feedback must not assert unsupported claims about precedent: {text!r}"
+            )
+
+    # Legal reason: 18 USC 2511(2)(g)(ii)(III) amateur-band exception + cross-ref to Not sure/Joffe.
+    assert "2511(2)(g)(ii)(III)" in legal_opt.label
+    assert re.search(r"\bauthorized\b", legal_opt.label, re.I)
+    assert re.search(r"\bamateur\b", legal_opt.label, re.I)
+    assert "2511(2)(g)(ii)(III)" in legal_opt.feedback
+    assert "605(a)" in legal_opt.feedback
+    assert re.search(r"\bnot\s+sure\b", legal_opt.feedback, re.I)
+    assert re.search(r"\bJoffe\b", legal_opt.feedback) and "2510(16)" in legal_opt.feedback
+    assert re.search(r"\bpredominantly\s+auditory\b", legal_opt.feedback, re.I)
+
+    # Not sure reason: amended Joffe Wi-Fi holding, visual/TV inference, 2511(2)(g)(i), Legal xref.
+    assert re.search(r"\bJoffe\b", not_sure_opt.label) and "2510(16)" in not_sure_opt.label
+    assert re.search(r"\bpredominantly\s+auditory\b", not_sure_opt.label, re.I)
+    assert re.search(r"\bimage\b", not_sure_opt.label, re.I)
+    assert re.search(r"\bopen\b|\bunsettled\b", not_sure_opt.label, re.I)
+
+    assert re.search(r"\bJoffe\b", not_sure_opt.feedback)
+    assert re.search(r"\bWi-Fi\s+payloads?\b", not_sure_opt.feedback, re.I)
+    assert "2510(16)" in not_sure_opt.feedback
+    assert re.search(r"\bpredominantly\s+auditory\b", not_sure_opt.feedback, re.I)
+    assert re.search(r"\binference\b|\banalogy\b", not_sure_opt.feedback, re.I)
+    assert "2511(2)(g)(i)" in not_sure_opt.feedback
+    assert re.search(r"\blegal\b", not_sure_opt.feedback, re.I)
+    assert "2511(2)(g)(ii)(III)" in not_sure_opt.feedback
+
+    # True-law distractor: 47 CFR 97.5(a) + 97.107 reciprocal operator; transmitting, not reception.
+    assert distractor_opt.supports == ()
+    assert "97.5(a)" in distractor_opt.label and "97.107" in distractor_opt.label
+    assert re.search(r"\btransmit\w*\b", distractor_opt.label, re.I)
+    assert "97.5(a)" in distractor_opt.feedback and "97.107" in distractor_opt.feedback
+    assert re.search(r"\btransmit\w*\b", distractor_opt.feedback, re.I)
+    assert re.search(r"\bnot\s+govern\s+passive\s+reception\b|\bpassive\s+reception\b",
+                     distractor_opt.feedback, re.I)
+
+
+def test_u8_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hidden_unaudited(
+    tmp_path, monkeypatch
+):
+    """Slice 2b (Unit 8): SSTV solo validates on 70 cm, stays hidden unaudited, leaks nothing."""
+    from sigint101 import operate
+    from sigint101.law import LAW_SECTIONS
+    from sigint101.solos import (
+        FORBIDDEN_INSTRUMENTS,
+        SOLO_AUDITS,
+        SOLOS,
+        SoloAuditRecord,
+        find_leaked_words,
+        qualifies_leg,
+        score_legal_call,
+        solo_is_audited,
+        validate_solo_catalog,
+    )
+
+    u8 = next((s for s in SOLOS if s.id == "u8-solo"), None)
+    assert u8 is not None, "SOLOS must define 'u8-solo' for Unit 8"
+    assert u8.unit_id == 8
+    assert u8.window_s == 900
+    assert len(u8.legs) == 1
+
+    leg = u8.legs[0]
+    assert leg.slot == 0
+    assert leg.unit_id == 8
+    assert leg.instrument == "sstv"
+    assert leg.instrument not in FORBIDDEN_INSTRUMENTS
+    assert leg.band_label == "420\u2013450 MHz"
+    sstv_band = operate.instrument("sstv").band
+    assert leg.band_hz == ((sstv_band.low_hz, sstv_band.high_hz),) == ((420_000_000, 450_000_000),)
+    assert leg.band_hz[0][0] <= DEFAULT_SSTV_HZ <= leg.band_hz[0][1]
+    assert re.search(r"\b70\s*cm\b", leg.hardware_note, re.I), leg.hardware_note
+    assert re.search(r"\bantenna\b", leg.hardware_note, re.I), leg.hardware_note
+
+    # Capstone stays Units 4, 5, and 9 only.
+    cap = next(s for s in SOLOS if s.id == "capstone-4-9")
+    assert [c_leg.unit_id for c_leg in cap.legs] == [4, 5, 9]
+    assert "sstv" not in {c_leg.instrument for c_leg in cap.legs}
+
+    # Hunt fields leak no instrument, tool, or mode name.
+    for field_text in (u8.title, leg.band_label, leg.clue, leg.hardware_note):
+        assert find_leaked_words(field_text) == [], field_text
+        for forbidden in ("sstv", "rtl_fm", "sox", "satdump", "apt", "robot36", "robot 36"):
+            assert not re.search(rf"\b{re.escape(forbidden)}\b", field_text, re.I), (
+                forbidden,
+                field_text,
+            )
+
+    # Structural validation succeeds, and u8-solo has NO audit record in shipped SOLO_AUDITS.
+    validate_solo_catalog(SOLOS, SOLO_AUDITS, require_audit=False)
+    assert leg.audit_id not in SOLO_AUDITS
+    assert solo_is_audited(u8, SOLO_AUDITS) is False
+    assert solo_is_audited(u8, {}) is False
+
+    # Every why option cites direct official primary source(s) and points to wiretap-amateur.
+    known_laws = {sec.id for sec in LAW_SECTIONS}
+    assert len(leg.why_options) == 3
+    legal_whys = [opt for opt in leg.why_options if "legal" in opt.supports]
+    not_sure_whys = [opt for opt in leg.why_options if "not_sure" in opt.supports]
+    distractors = [opt for opt in leg.why_options if opt.supports == ()]
+    assert len(legal_whys) == 1
+    assert len(not_sure_whys) == 1
+    assert len(distractors) == 1
+    assert len({opt.cite for opt in leg.why_options}) == 3
+    for opt in leg.why_options:
+        assert opt.law_section == "wiretap-amateur"
+        assert opt.law_section in known_laws
+        assert opt.read_date
+        for url in opt.source_urls:
+            assert "law.cornell.edu" not in url
+            assert "uscode.house.gov" not in url
+            assert any(
+                host in url for host in ("govinfo.gov", "ecfr.gov", "cdn.ca9.uscourts.gov")
+            )
+
+    # Qualification: accepts 437.550 MHz (and 70 cm edges); rejects 2 m SSTV and other instruments.
+    attempt = {"started_at": 1000.0, "window_s": 900}
+    for hz in (420_000_000, DEFAULT_SSTV_HZ, 450_000_000):
+        assert qualifies_leg(
+            leg,
+            attempt,
+            {"instrument": "sstv", "first_ts": 1010.0, "provenance": {"freq_hz": hz}},
+        ) is True
+    for bad_stamp in (
+        {"instrument": "sstv", "first_ts": 1010.0, "provenance": {"freq_hz": 145_800_000}},
+        {"instrument": "sstv", "first_ts": 1010.0, "provenance": {"freq_hz": 450_000_001}},
+        {"instrument": "ism", "first_ts": 1010.0, "provenance": {"freq_hz": 433_920_000}},
+    ):
+        assert qualifies_leg(leg, attempt, bad_stamp) is False
+
+    # Unit 8 solo stays hidden on default console routes (with shipped SOLO_AUDITS).
+    with TestClient(
+        create_app(
+            pack_dir=console.PACK_DIR,
+            data_dir=tmp_path / "default-hidden-u8",
+            probe=_absent,
+        )
+    ) as default_client:
+        assert "data-solo-tile" not in default_client.get("/unit/8").text
+        assert default_client.get("/unit/8/solo").status_code == 404
+        assert default_client.get("/api/solos/u8-solo").status_code == 404
+        assert default_client.post("/api/solos/u8-solo/start").status_code == 404
+        assert default_client.post("/api/solos/u8-solo/call", json={}).status_code == 404
+
+    # With a test-only independent audit record, pre-pass payloads and Hunt HTML leak nothing.
+    test_audits = {
+        leg.audit_id: SoloAuditRecord(
+            audit_id=leg.audit_id,
+            solo_id=u8.id,
+            slot=leg.slot,
+            author="test-author",
+            evaluator="test-evaluator",
+            verdict="pass",
+            date="2026-11-30",
+            item_revision=leg.item_revision,
+        )
+    }
+    validate_solo_catalog((u8,), test_audits, require_audit=True)
+
+    now = [1_764_460_000.0]
+    _pin_log_clock(monkeypatch, now)
+    audited_dir = tmp_path / "audited-u8"
+
+    with _solo_client(
+        audited_dir,
+        clock=lambda: now[0],
+        probe=_present,
+        pack_dir=console.PACK_DIR,
+        solos=(u8,),
+        solo_audits=test_audits,
+        sstv_factory=lambda: _make_u8_sstv_decoder(audited_dir),
+    ) as client:
+        for state_step in ("idle", "active", "expired"):
+            if state_step == "active":
+                assert client.post("/api/solos/u8-solo/start").status_code == 200
+            elif state_step == "expired":
+                now[0] += 1000.0
+            payload = client.get("/api/solos/u8-solo").json()
+            assert payload["state"] == state_step
+            raw = json.dumps(payload)
+            for secret in (
+                "legal_answers", "ambiguous", "supports", "feedback",
+                "allowed", "freq_hz", "rtl_fm", "sox",
+            ):
+                assert secret not in raw.lower(), (state_step, secret, raw)
+            assert find_leaked_words(raw) == [], (state_step, raw)
+
+        hunt_html = client.get("/unit/8/solo").text
+        assert "420\u2013450 MHz" in hunt_html
+        assert leg.hardware_note in hunt_html
+        for forbidden in ("sstv", "rtl_fm", "sox"):
+            assert not re.search(rf"\b{forbidden}\b", hunt_html, re.I), (forbidden, hunt_html)
+
+        # Start fresh, hear live 437.550 MHz SSTV image, and pass legal call.
+        now[0] += 10.0
+        assert client.post("/api/solos/u8-solo/start").status_code == 200
+        assert client.get("/api/sstv").status_code == 200
+        client.app.state.sstv.drain()
+        heard = client.get("/api/solos/u8-solo").json()
+        assert heard["state"] == "reception_passed"
+        assert heard["legs"][0]["heard"]["instrument"] == "sstv"
+        assert heard["legs"][0]["heard"]["freq_hz"] == DEFAULT_SSTV_HZ
+
+        ok_legal = score_legal_call(leg, "legal", legal_whys[0].key)
+        assert ok_legal["legal_passed"] is True
+        r_call = client.post(
+            "/api/solos/u8-solo/call",
+            json={
+                "attempt_id": heard["attempt_id"],
+                "started_at": heard["started_at"],
+                "band_slot": 0,
+                "call": "legal",
+                "why_key": legal_whys[0].key,
+            },
+        )
+        assert r_call.status_code == 200
+        assert r_call.json()["state"] == "passed"
+
+
+def test_u8_solo_scoring_matrix_passes_exact_supported_pairs(tmp_path, monkeypatch):
+    """Unit 8: Legal and Not sure pass only with their own reasons; distractor/crossed miss."""
+    from sigint101.solos import (
+        LEGAL_CALLS,
+        MAX_FEEDBACK_CHARS,
+        MAX_WHY_LABEL_CHARS,
+        SOLOS,
+        SoloAuditRecord,
+        score_legal_call,
+        validate_solo_catalog,
+    )
+
+    u8 = next(s for s in SOLOS if s.id == "u8-solo")
+    leg = u8.legs[0]
+
+    assert leg.ambiguous is True
+    assert leg.legal_answers == ("legal",)
+    assert len(leg.why_options) == 3
+
+    by_key = {opt.key: opt for opt in leg.why_options}
+    legal_why = by_key["amateur-band-exception"]
+    not_sure_why = by_key["image-radio-category-open"]
+    distractor = by_key["amateur-tx-licence"]
+    assert legal_why.supports == ("legal",)
+    assert not_sure_why.supports == ("not_sure",)
+    assert distractor.supports == ()
+
+    # Each option carries direct official URLs for its citations and fits text caps.
+    for opt in leg.why_options:
+        assert len(opt.label) <= MAX_WHY_LABEL_CHARS, (opt.key, len(opt.label))
+        assert len(opt.feedback) <= MAX_FEEDBACK_CHARS, (opt.key, len(opt.feedback))
+    assert "2511(2)(g)(ii)(III)" in legal_why.cite and "605(a)" in legal_why.cite
+    assert any("govinfo.gov" in u and "sec2511" in u for u in legal_why.source_urls)
+    assert any("govinfo.gov" in u and "sec605" in u for u in legal_why.source_urls)
+
+    assert re.search(r"\bJoffe\b", not_sure_why.cite)
+    assert "2510(16)" in not_sure_why.cite and "2511(2)(g)(i)" in not_sure_why.cite
+    assert any("cdn.ca9.uscourts.gov" in u for u in not_sure_why.source_urls)
+    assert any("govinfo.gov" in u and "sec2510" in u for u in not_sure_why.source_urls)
+    assert any("govinfo.gov" in u and "sec2511" in u for u in not_sure_why.source_urls)
+
+    assert "47 CFR 97.5(a)" in distractor.cite
+    assert any("govinfo.gov" in u and "sec97-5" in u for u in distractor.source_urls)
+
+    _check_u8_legal_prompt_facts(leg.legal_prompt)
+    _check_u8_why_claims(legal_why, not_sure_why, distractor)
+
+    # Exhaustive 4x3 scoring matrix: only the two matched (call, why) pairs pass.
+    expected_passing = {
+        ("legal", legal_why.key),
+        ("not_sure", not_sure_why.key),
+    }
+    for call in LEGAL_CALLS:
+        for opt in leg.why_options:
+            res = score_legal_call(leg, call, opt.key)
+            should_pass = (call, opt.key) in expected_passing
+            assert res["legal_passed"] is should_pass, (call, opt.key, res)
+            assert res["call_correct"] is (call in ("legal", "not_sure")), (call, opt.key, res)
+            assert res["why_correct"] is should_pass, (call, opt.key, res)
+
+    # End-to-end API flow: both supported pairs pass; crossed and distractor pairs miss.
+    test_audits = {
+        leg.audit_id: SoloAuditRecord(
+            audit_id=leg.audit_id,
+            solo_id=u8.id,
+            slot=leg.slot,
+            author="test-author",
+            evaluator="test-evaluator",
+            verdict="pass",
+            date="2026-11-30",
+            item_revision=leg.item_revision,
+        )
+    }
+    validate_solo_catalog((u8,), test_audits, require_audit=True)
+
+    now = [1_764_470_000.0]
+    _pin_log_clock(monkeypatch, now)
+    api_dir = tmp_path / "u8-matrix"
+
+    with _solo_client(
+        api_dir,
+        clock=lambda: now[0],
+        probe=_present,
+        pack_dir=console.PACK_DIR,
+        solos=(u8,),
+        solo_audits=test_audits,
+        sstv_factory=lambda: _make_u8_sstv_decoder(api_dir),
+    ) as client:
+        for call, why_key, expected_state, expected_pass in (
+            ("not_sure", not_sure_why.key, "passed", True),
+            ("legal", legal_why.key, "passed", True),
+            ("legal", not_sure_why.key, "call_missed", False),
+            ("not_sure", legal_why.key, "call_missed", False),
+            ("legal", distractor.key, "call_missed", False),
+            ("illegal", distractor.key, "call_missed", False),
+        ):
+            now[0] += 10.0
+            assert client.post("/api/solos/u8-solo/start").status_code == 200
+            assert client.get("/api/sstv").status_code == 200
+            client.app.state.sstv.drain()
+            heard = client.get("/api/solos/u8-solo").json()
+            assert heard["state"] == "reception_passed"
+            r_call = client.post(
+                "/api/solos/u8-solo/call",
+                json={
+                    "attempt_id": heard["attempt_id"],
+                    "started_at": heard["started_at"],
+                    "band_slot": 0,
+                    "call": call,
+                    "why_key": why_key,
+                },
+            )
+            assert r_call.status_code == 200
+            body = r_call.json()
+            assert body["state"] == expected_state
+            assert body["legs"][0]["call_result"]["legal_passed"] is expected_pass
+
+
+def test_u8_solo_prompt_supplies_amateur_and_passive_premises():
+    """Unit 8 solo prompt gives amateur 70 cm image facts without stipulating statutory category."""
+    from sigint101.solos import SOLOS
+
+    u8 = next(s for s in SOLOS if s.id == "u8-solo")
+    leg = u8.legs[0]
+    assert leg.ambiguous is True
+    _check_u8_legal_prompt_facts(leg.legal_prompt)
