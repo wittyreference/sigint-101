@@ -7,6 +7,7 @@
 #
 #   deploy/provision.sh                  provision (or re-run to update)
 #   deploy/provision.sh --check          report what would change; changes nothing
+#   deploy/provision.sh --configure-lora apply the bench LoRa defaults and power settings
 #   deploy/provision.sh --with-optional  also build dsd-fme, satdump and sstv (slow; see below)
 #   deploy/provision.sh --with-flock-adapter
 #                                        monitor mode at boot for the RTL8821CU Wi-Fi adapter;
@@ -28,6 +29,7 @@ SRC_DIR="$HOME/.cache/sigint101-src"
 STAMP_DIR="/usr/local/share/sigint101/builds"
 PROVISION_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK=0
+CONFIGURE_LORA=0
 OPTIONAL=0
 FLOCK_ADAPTER=0
 
@@ -1284,36 +1286,43 @@ step_meshtastic_defaults() {
   fi
   power_name="$power dBm"
   [ "$power" != 0 ] || power_name="radio default (0)"
-  ok "meshtasticd LoRa region $region_name, modem preset $preset_name (use preset: $use), configured tx_power $power_name"
+  ok "meshtasticd LoRa region $region_name, modem preset $preset_name (use preset: $use), configured tx_power $power_name, tx_enabled $enabled"
 
-  # Automatic power can exceed the ceiling. Otherwise preserve power unless explicitly requested.
-  local target_power="$power"
-  if [ -n "$requested" ]; then
-    target_power="$requested"
-  elif [ "$power" = 0 ] || (( power > ceiling )); then
-    target_power="$ceiling"
+  if [ "$CONFIGURE_LORA" = 0 ] && [ ! -d "$tx_pending" ]; then
+    return 0
   fi
-
-  # Region and preset are one-time defaults.
-  local changes=() target_profile="$region $preset $use"
-  local goal="tx_power $target_power dBm" action="tx_power to $target_power dBm"
-  if [ ! -d "$marker" ]; then
-    if [ "$target_profile" != "1 9 True" ]; then
-      changes=(--set lora.region US --set lora.modem_preset LONG_TURBO --set lora.use_preset true)
-      target_profile="1 9 True"
+  local changes=() target_profile="$region $preset $use" target_power="$power"
+  local goal="" action="" first_region_write=0
+  if [ "$CONFIGURE_LORA" = 1 ]; then
+    # Automatic power can exceed the ceiling. Otherwise preserve power unless explicitly requested.
+    if [ -n "$requested" ]; then
+      target_power="$requested"
+    elif [ "$power" = 0 ] || (( power > ceiling )); then
+      target_power="$ceiling"
     fi
-    goal="US / LONG_TURBO with $goal"
-    action="defaults to US / LONG_TURBO"
-    [ "$power" = "$target_power" ] || action="defaults to $goal"
+
+    # Region and preset are one-time defaults.
+    goal="tx_power $target_power dBm"
+    action="tx_power to $target_power dBm"
+    if [ ! -d "$marker" ]; then
+      if [ "$target_profile" != "1 9 True" ]; then
+        changes=(--set lora.region US --set lora.modem_preset LONG_TURBO --set lora.use_preset true)
+        target_profile="1 9 True"
+        [ "$region" != 0 ] || first_region_write=1
+      fi
+      goal="US / LONG_TURBO with $goal"
+      action="defaults to US / LONG_TURBO"
+      [ "$power" = "$target_power" ] || action="defaults to $goal"
+    fi
+    [ "$power" = "$target_power" ] || changes+=(--set lora.tx_power "$target_power")
   fi
-  [ "$power" = "$target_power" ] || changes+=(--set lora.tx_power "$target_power")
 
   # On the first region write the firmware enables TX even if it was off. Keep the
   # original off state across a failed restoration or a restart between the writes.
   local target_enabled="$enabled" restore_tx=0
   [ ! -d "$tx_pending" ] || target_enabled=False
   if [ "$target_enabled" = False ] &&
-     { [ "$enabled" = True ] || { [ "$region" = 0 ] && [ ! -d "$marker" ]; }; }; then
+     { [ "$enabled" = True ] || [ "$first_region_write" = 1 ]; }; then
     restore_tx=1
   fi
   if [ "$CHECK" = 1 ]; then
@@ -1324,11 +1333,13 @@ step_meshtastic_defaults() {
       else
         would "turn transmit back off (firmware may briefly enable transmit when setting the region)"
       fi
+    elif [ -d "$tx_pending" ]; then
+      would "clear pending LoRa transmit restoration (transmit is already off)"
     fi
     return 0
   fi
 
-  if [ "$restore_tx" = 1 ]; then
+  if [ "$first_region_write" = 1 ] && [ "$restore_tx" = 1 ]; then
     mkdir -p "$tx_pending"
   fi
   if [ "${#changes[@]}" -ne 0 ]; then
@@ -1366,7 +1377,15 @@ step_meshtastic_defaults() {
     die "could not confirm lora.tx_enabled $target_enabled on meshtasticd. Check the node before use."
   fi
 
-  [ ! -d "$tx_pending" ] || rm -d -- "$tx_pending"
+  if [ -d "$tx_pending" ]; then
+    # A readback of the committed region and preset can finish an interrupted setup.
+    if [ "$CONFIGURE_LORA" = 0 ] && [[ "$settings" == "1 9 True "* ]]; then
+      mkdir -p "$marker"
+    fi
+    rm -d -- "$tx_pending"
+    [ "$restore_tx" = 1 ] || did "clear pending LoRa transmit restoration (transmit is off)"
+  fi
+  [ "$CONFIGURE_LORA" = 1 ] || return 0
   if [ "$settings" != "$target_profile $target_power $target_enabled" ]; then
     warn "could not confirm $goal on meshtasticd (retry on the next run)"
     return 0
@@ -1430,12 +1449,14 @@ step_handover_report() {
 
 usage() {
   cat <<'U'
-usage: provision.sh [--check] [--with-optional] [--with-flock-adapter] [--branch NAME]
+usage: provision.sh [--check] [--configure-lora] [--with-optional] [--with-flock-adapter] [--branch NAME]
   --check               report what would change; change nothing
+  --configure-lora      apply bench LoRa defaults and power settings (preview with --check)
   --with-optional       also build dsd-fme, satdump and sstv (hours on a Pi 4)
   --with-flock-adapter  monitor mode at boot for the RTL8821CU adapter (needs a powered USB hub)
   --branch NAME         follow a course branch other than main
 
+  With --configure-lora:
   SIGINT101_MESHTASTIC_TX_POWER_DBM      request an exact power at or below the ceiling
   SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM  use the module's conducted power from its own FCC grant
 
@@ -1450,6 +1471,7 @@ main() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --check) CHECK=1 ;;
+      --configure-lora) CONFIGURE_LORA=1 ;;
       --with-optional) OPTIONAL=1 ;;
       --with-flock-adapter) FLOCK_ADAPTER=1 ;;
       --branch)
@@ -1465,11 +1487,13 @@ main() {
 
   local mesh_ceiling="${SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM-$MESH_TX_POWER_CEILING_DBM}"
   local mesh_target="${SIGINT101_MESHTASTIC_TX_POWER_DBM-}"
-  validate_mesh_tx_power SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM "$mesh_ceiling"
-  if [ "${SIGINT101_MESHTASTIC_TX_POWER_DBM+x}" = x ]; then
-    validate_mesh_tx_power SIGINT101_MESHTASTIC_TX_POWER_DBM "$mesh_target"
-    if (( mesh_target > mesh_ceiling )); then
-      die "requested Meshtastic tx_power $mesh_target dBm exceeds the $mesh_ceiling dBm ceiling"
+  if [ "$CONFIGURE_LORA" = 1 ]; then
+    validate_mesh_tx_power SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM "$mesh_ceiling"
+    if [ "${SIGINT101_MESHTASTIC_TX_POWER_DBM+x}" = x ]; then
+      validate_mesh_tx_power SIGINT101_MESHTASTIC_TX_POWER_DBM "$mesh_target"
+      if (( mesh_target > mesh_ceiling )); then
+        die "requested Meshtastic tx_power $mesh_target dBm exceeds the $mesh_ceiling dBm ceiling"
+      fi
     fi
   fi
 

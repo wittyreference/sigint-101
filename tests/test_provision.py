@@ -604,11 +604,11 @@ def test_check_does_not_flag_an_installed_course_launcher_that_matches_the_check
 def test_provision_sets_us_long_turbo_and_power_and_preserves_tx_enabled(
         box, region, preset, use_preset, tx_enabled):
     state = box.set_mesh(region, preset, use_preset, tx_power=30, tx_enabled=tx_enabled)
-    checked = box.run("--check")
+    checked = box.run("--check", "--configure-lora")
     assert checked.returncode == 0, checked.stdout + checked.stderr
     assert state.read_text() == f"{region} {preset} {use_preset} 30 {tx_enabled}\n"
     assert "--set lora." not in box.calls()
-    first = box.run()
+    first = box.run("--configure-lora")
     assert first.returncode == 0, first.stdout + first.stderr
     assert state.read_text() == f"1 9 True 8 {tx_enabled}\n"
     mesh_calls = [line for line in box.calls().splitlines() if line.startswith("meshtastic ")]
@@ -629,7 +629,7 @@ def test_provision_sets_us_long_turbo_and_power_and_preserves_tx_enabled(
 
 def test_provision_requires_tx_enabled_readback_before_changing_region(box):
     state = box.set_mesh(0, 0, False, show_tx_enabled=False)
-    result = box.run()
+    result = box.run("--configure-lora")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "could not read LoRa settings" in result.stdout
     assert state.read_text() == "0 0 False 8 False\n"
@@ -638,7 +638,7 @@ def test_provision_requires_tx_enabled_readback_before_changing_region(box):
 
 def test_provision_restores_tx_if_the_first_region_write_applied_but_reported_failure(box):
     state = box.set_mesh(0, 0, False, tx_power=30, profile_status=1)
-    result = box.run()
+    result = box.run("--configure-lora")
     assert result.returncode == 0, result.stdout + result.stderr
     assert state.read_text() == "1 9 True 8 False\n"
     assert "--set lora.tx_enabled false" in box.calls()
@@ -646,7 +646,7 @@ def test_provision_restores_tx_if_the_first_region_write_applied_but_reported_fa
 
 def test_provision_waits_for_region_write_before_restoring_tx(box):
     state = box.set_mesh(0, 0, False, tx_power=30, read_lag=True)
-    result = box.run()
+    result = box.run("--configure-lora")
     assert result.returncode == 0, result.stdout + result.stderr
     assert state.read_text() == "1 9 True 8 False\n"
 
@@ -654,7 +654,7 @@ def test_provision_waits_for_region_write_before_restoring_tx(box):
 @pytest.mark.parametrize("restart", ["after-region", "lost-restore"])
 def test_provision_restores_transmit_across_daemon_restart(box, restart):
     state = box.set_mesh(0, 0, False, tx_power=30, restart=restart)
-    result = box.run(timeout=45)
+    result = box.run("--configure-lora", timeout=45)
     assert result.returncode == 0, result.stdout + result.stderr
     assert state.read_text() == "1 9 True 8 False\n"
     calls = box.calls()
@@ -667,7 +667,7 @@ def test_provision_restores_transmit_across_daemon_restart(box, restart):
 @pytest.mark.parametrize("power", [0, 30])
 def test_provision_caps_power_in_the_first_region_write(box, power):
     box.set_mesh(0, 0, False, tx_power=power)
-    result = box.run()
+    result = box.run("--configure-lora")
     assert result.returncode == 0, result.stdout + result.stderr
     [region_write] = [line for line in box.calls().splitlines() if "--set lora.region US" in line]
     assert region_write.endswith("--set lora.tx_power 8")
@@ -675,7 +675,7 @@ def test_provision_caps_power_in_the_first_region_write(box, power):
 
 def test_check_previews_temporary_transmit_on_a_fresh_node_with_transmit_off(box):
     state = box.set_mesh(0, 0, False, tx_power=30)
-    result = box.run("--check")
+    result = box.run("--check", "--configure-lora")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "firmware may briefly enable transmit when setting the region" in result.stdout
     assert "turn transmit back off" in result.stdout
@@ -688,7 +688,7 @@ def test_provision_retries_unconfirmed_tx_restoration(box):
     state = box.set_mesh(0, 0, False, tx_writable=False)
     marker = box.home / ".local/state/sigint101/meshtastic-defaults"
     pending = marker.with_name(marker.name + "-tx-off-pending")
-    first = box.run(timeout=45)
+    first = box.run("--configure-lora", timeout=45)
     assert first.returncode != 0
     assert "could not confirm lora.tx_enabled False" in first.stderr
     assert "Transmit may be on now" in first.stderr
@@ -699,15 +699,109 @@ def test_provision_retries_unconfirmed_tx_restoration(box):
 
     # Another run must remember that the radio was off before the first region write.
     box.set_mesh(1, 9, tx_enabled=True)
+    check_start = len(box.calls())
     checked = box.run("--check")
     assert checked.returncode == 0, checked.stdout + checked.stderr
     assert "transmit is on now" in checked.stdout
     assert "turn transmit back off" in checked.stdout
     assert state.read_text() == "1 9 True 8 True\n"
+    assert pending.is_dir()
+    assert "--set lora." not in box.calls()[check_start:]
+    apply_start = len(box.calls())
     second = box.run()
     assert second.returncode == 0, second.stdout + second.stderr
+    mesh_calls = [line for line in box.calls()[apply_start:].splitlines()
+                  if line.startswith("meshtastic ")]
+    before, restore, after = mesh_calls[0], mesh_calls[-2], mesh_calls[-1]
+    assert "--get lora.tx_enabled" in before and "--get lora.tx_enabled" in after
+    assert restore.endswith("--set lora.tx_enabled false")
+    assert [line for line in mesh_calls if "--set lora." in line] == [restore]
     assert state.read_text() == "1 9 True 8 False\n"
     assert marker.is_dir() and not pending.exists()
+
+
+def test_provision_clears_pending_restore_before_first_region_write_without_writing(box):
+    state = box.set_mesh(0, 0, False, tx_power=0)
+    marker = box.home / ".local/state/sigint101/meshtastic-defaults"
+    pending = marker.with_name(marker.name + "-tx-off-pending")
+    pending.mkdir(parents=True)
+
+    checked = box.run("--check")
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    assert pending.is_dir()
+    assert "--set lora." not in box.calls()
+
+    applied = box.run()
+    assert applied.returncode == 0, applied.stdout + applied.stderr
+    assert "--set lora." not in box.calls()
+    assert "clear pending LoRa transmit restoration" in applied.stdout
+    assert state.read_text() == "0 0 False 0 False\n"
+    assert not pending.exists() and not marker.exists()
+
+
+@pytest.mark.parametrize("marked", [False, True], ids=["unmarked", "marked"])
+@pytest.mark.parametrize("power,tx_enabled,description", [
+    pytest.param(14, True, "14 dBm", id="above-default"),
+    pytest.param(0, False, "radio default (0)", id="automatic"),
+])
+def test_routine_provision_preserves_an_existing_bench_profile(
+        box, marked, power, tx_enabled, description):
+    marker = box.home / ".local/state/sigint101/meshtastic-defaults"
+    if marked:
+        marker.mkdir(parents=True)
+    state = box.set_mesh(2, 3, False, tx_power=power, tx_enabled=tx_enabled)
+    before = state.read_text()
+
+    checked = box.run("--check")
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    assert "--set lora." not in box.calls()
+    applied = box.run()
+    assert applied.returncode == 0, applied.stdout + applied.stderr
+    assert "--set lora." not in box.calls()
+    assert state.read_text() == before
+    assert marker.is_dir() == marked
+    for result in (checked, applied):
+        assert "ok     meshtasticd LoRa region 2, modem preset MEDIUM_SLOW" in result.stdout
+        assert f"configured tx_power {description}" in result.stdout
+        assert f"tx_enabled {tx_enabled}" in result.stdout
+        assert not re.search(r"^  would  .*LoRa", result.stdout, re.MULTILINE)
+
+
+def test_documented_update_preserves_bench_profile_from_old_checkout(box):
+    course = box.home / "sigint-101"
+    deployed = course / "deploy" / "provision.sh"
+    # Start with the actual pre-opt-in provision script. The pull stub replaces its
+    # directory entry just as a checkout update does, even if Bash is already running it.
+    deployed.write_text(subprocess.check_output(
+        ["git", "show", "41ce16c:deploy/provision.sh"], cwd=REPO, text=True), encoding="utf-8")
+    deployed.chmod(0o755)
+    for tool in ("bash", "cp"):
+        found = shutil.which(tool)
+        assert found, f"host lacks {tool}, needed to run the documented update"
+        (box.bin / tool).symlink_to(found)
+    git = box.bin / "git"
+    git.write_text(git.read_text(encoding="utf-8").replace(
+        'case "$*" in\n',
+        'case "$*" in\n'
+        f'  *"pull --ff-only"*) exec cp --remove-destination "{PROVISION}" "{deployed}" ;;\n'
+        '  *"ls-remote"*) printf "fedcba0987654321\\trefs/heads/main\\n" ;;\n',
+        1,
+    ), encoding="utf-8")
+    (box.home / ".local/state/sigint101/meshtastic-defaults").mkdir(parents=True)
+    state = box.set_mesh(1, 3, False, tx_power=14, tx_enabled=True)
+    before = state.read_text()
+
+    quickstart = (REPO / "docs" / "quickstart.md").read_text(encoding="utf-8")
+    commands = quickstart.split("\n## Updating\n", 1)[1].split("```", 2)[1]
+    result = subprocess.run([BASH, "-c", commands], env=box.env,
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = box.calls()
+    assert "pull --ff-only" in calls
+    assert "--set lora." not in calls
+    assert state.read_text() == before
+    assert calls.index("pull --ff-only") < calls.index("meshtastic ")
+    assert "check:" in result.stdout and "provision:" in result.stdout
 
 
 @pytest.mark.parametrize("args", [(), ("--check",)], ids=["apply", "check"])
@@ -726,13 +820,13 @@ def test_stopped_meshtasticd_warns_and_keeps_pending_tx_restore(box, args):
 
 def test_provision_check_reports_current_mesh_preset_without_writing(box):
     state = box.set_mesh(1, 0)
-    result = box.run("--check")
+    result = box.run("--check", "--configure-lora")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "region US, modem preset LONG_FAST" in result.stdout
     assert re.search(r"^  would  .*LONG_TURBO", result.stdout, re.MULTILINE)
     assert state.read_text() == "1 0 True 8 False\n"
     assert "--set lora." not in box.calls()
-    applied = box.run()
+    applied = box.run("--configure-lora")
     assert applied.returncode == 0, applied.stdout + applied.stderr
     assert state.read_text() == "1 9 True 8 False\n"
 
@@ -740,7 +834,7 @@ def test_provision_check_reports_current_mesh_preset_without_writing(box):
 @pytest.mark.parametrize("power,description", [(30, "30 dBm"), (0, "radio default (0)")])
 def test_provision_check_reports_mesh_power_drift_without_writing(box, power, description):
     state = box.set_mesh(1, 9, tx_power=power)
-    result = box.run("--check")
+    result = box.run("--check", "--configure-lora")
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"configured tx_power {description}" in result.stdout
     assert re.search(r"^  would  .*tx_power (?:to )?8 dBm", result.stdout, re.MULTILINE)
@@ -750,15 +844,15 @@ def test_provision_check_reports_mesh_power_drift_without_writing(box, power, de
 
 def test_provision_corrects_power_without_overwriting_the_learner_preset(box):
     state = box.set_mesh(1, 0)
-    first = box.run()
+    first = box.run("--configure-lora")
     assert first.returncode == 0, first.stdout + first.stderr
     assert state.read_text() == "1 9 True 8 False\n"
     state.write_text("1 0 True 30 False\n", encoding="utf-8")
-    checked = box.run("--check")
+    checked = box.run("--check", "--configure-lora")
     assert checked.returncode == 0, checked.stdout + checked.stderr
     assert re.search(r"^  would  .*tx_power to 8 dBm", checked.stdout, re.MULTILINE)
     assert state.read_text() == "1 0 True 30 False\n"
-    second = box.run()
+    second = box.run("--configure-lora")
     assert second.returncode == 0, second.stdout + second.stderr
     assert state.read_text() == "1 0 True 8 False\n"
     assert "region US, modem preset LONG_FAST" in second.stdout
@@ -777,10 +871,10 @@ def test_provision_leaves_power_at_or_below_the_ceiling(box, marked, power, ceil
     if ceiling:
         box.env["SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM"] = ceiling
 
-    checked = box.run("--check")
+    checked = box.run("--check", "--configure-lora")
     assert checked.returncode == 0, checked.stdout + checked.stderr
     assert not re.search(r"^  would  .*tx_power", checked.stdout, re.MULTILINE)
-    applied = box.run()
+    applied = box.run("--configure-lora")
     assert applied.returncode == 0, applied.stdout + applied.stderr
     assert state.read_text() == f"1 {0 if marked else 9} True {power} False\n"
     assert "--set lora.tx_power" not in box.calls()
@@ -793,7 +887,7 @@ def test_provision_refuses_requested_mesh_power_above_the_ceiling(box, ceiling, 
     box.env["SIGINT101_MESHTASTIC_TX_POWER_DBM"] = requested
     if ceiling is not None:
         box.env["SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM"] = ceiling
-    result = box.run()
+    result = box.run("--configure-lora")
     assert result.returncode != 0
     assert f"{requested} dBm" in result.stderr and f"{ceiling or '8'} dBm ceiling" in result.stderr
     assert state.read_text() == "1 9 True 8 False\n"
@@ -809,7 +903,7 @@ def test_provision_uses_an_explicit_module_ceiling(box, current, ceiling, reques
     box.env["SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM"] = ceiling
     if requested is not None:
         box.env["SIGINT101_MESHTASTIC_TX_POWER_DBM"] = requested
-    result = box.run()
+    result = box.run("--configure-lora")
     assert result.returncode == 0, result.stdout + result.stderr
     assert state.read_text() == f"1 9 True {wanted} False\n"
     assert "--set lora.tx_enabled" not in box.calls()
@@ -834,9 +928,9 @@ def test_provision_uses_an_explicit_module_ceiling(box, current, ceiling, reques
 def test_provision_refuses_invalid_mesh_power_inputs(box, variable, value):
     box.set_mesh(1, 9)
     box.env[variable] = value
-    result = box.run("--check")
+    result = box.run("--check", "--configure-lora")
     assert result.returncode != 0
-    assert variable in result.stderr and "nonzero" in result.stderr
+    assert f"provision: {variable} must be a nonzero whole number" in result.stderr
     assert not box.calls()
 
 
@@ -861,12 +955,12 @@ def test_provision_leaves_inactive_meshtasticd_alone(box):
 
 def test_provision_retries_an_unconfirmed_mesh_default(box):
     state = box.set_mesh(1, 0, writable=False)
-    first = box.run()
+    first = box.run("--configure-lora")
     assert first.returncode == 0, first.stdout + first.stderr
     assert "could not confirm US / LONG_TURBO" in first.stdout
     assert state.read_text() == "1 0 True 8 False\n"
     box.set_mesh(1, 0)
-    second = box.run()
+    second = box.run("--configure-lora")
     assert second.returncode == 0, second.stdout + second.stderr
     assert state.read_text() == "1 9 True 8 False\n"
     assert box.calls().count("--set lora.region") == 2
@@ -874,14 +968,14 @@ def test_provision_retries_an_unconfirmed_mesh_default(box):
 
 def test_provision_does_not_mark_an_unconfirmed_mesh_power_default_done(box):
     state = box.set_mesh(1, 9, tx_power=30, writable=False)
-    first = box.run()
+    first = box.run("--configure-lora")
     assert first.returncode == 0, first.stdout + first.stderr
     assert "could not confirm US / LONG_TURBO with tx_power 8 dBm" in first.stdout
     assert state.read_text() == "1 9 True 30 False\n"
     assert not (box.home / ".local/state/sigint101/meshtastic-defaults").exists()
 
     box.set_mesh(1, 9, tx_power=30)
-    second = box.run()
+    second = box.run("--configure-lora")
     assert second.returncode == 0, second.stdout + second.stderr
     assert state.read_text() == "1 9 True 8 False\n"
     assert box.calls().count("--set lora.tx_power 8") == 2
