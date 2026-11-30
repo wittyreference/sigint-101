@@ -48,6 +48,53 @@ def test_every_instrument_narration_reads_while_watching(lesson_id):
         f"lesson {lesson_id} narration over {NARRATION_MAX_WORDS} words: {long}")
 
 
+# Never-block copy invariant: lesson packs nudge the learner to predict first, and never claim
+# later stages stay hidden or locked until a prediction is submitted.
+_SEALED_PROSE_CLAIM = re.compile(
+    r"\b(?:stays?|remain[s]?|kept)\s+(?:hidden|locked|sealed)\s+until\b"
+    r"|\blocked\s+until\s+you\s+(?:predict|lock|commit|guess)\b"
+    r"|\bunlocks?\s+(?:the\s+)?(?:rest|next|later|stages?|reveal|answer)\b"
+    r"|\bcan(?:not|'t)\s+(?:see|open|reach|advance|continue)\b[^.?!]*\buntil\s+you\s+"
+    r"(?:predict|lock|commit|guess)\b",
+    re.I,
+)
+
+
+def _check_unsealed_copy(text: str) -> list[str]:
+    return [m.group(0) for m in _SEALED_PROSE_CLAIM.finditer(text)]
+
+
+@pytest.mark.parametrize("lesson_id", sorted(LESSONS))
+def test_no_lesson_pack_claims_stages_stay_hidden_until_prediction(lesson_id):
+    lesson = LESSONS[lesson_id]
+    texts = [lesson.concept, lesson.verdict, *lesson.stages.values()]
+    if lesson.check:
+        texts.append(lesson.check["prompt"])
+        texts.extend(choice["why"] for choice in lesson.check["choices"])
+    hits = [hit for text in texts for hit in _check_unsealed_copy(text)]
+    assert not hits, f"lesson {lesson_id} claims stages stay hidden/locked until predict: {hits}"
+
+
+def test_unsealed_copy_claim_guard_rejects_restatements_and_accepts_rewordings():
+    defects = [
+        "Lock it in — the rest stays hidden until you do.",
+        "Later stages remain locked until you commit a guess.",
+        "Commit your prediction to unlock the rest of the lesson.",
+        "You cannot see the explanation until you predict.",
+    ]
+    for bad in defects:
+        assert _check_unsealed_copy(bad), f"expected defect to fail: {bad!r}"
+
+    fair = [
+        "Will its error in kHz be SMALLER, about the SAME, or BIGGER? Lock it in.",
+        "Is that legal? Lock it in.",
+        "Predict first — it helps the answer stick.",
+        "The screen shows no lockouts; step ahead whenever you like.",
+    ]
+    for good in fair:
+        assert _check_unsealed_copy(good) == [], f"expected fair copy to pass: {good!r}"
+
+
 def _learner_copy(value):
     if isinstance(value, str):
         yield value

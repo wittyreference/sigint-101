@@ -21,7 +21,7 @@ from .exam import LEITNER_BOXES, ExamStore, Pool
 from .lessons import CHECK_STAGE, SORT_ANSWERS, Lesson
 from .migrations import EXAM_SCHEMA_VERSION, PROGRESS_SCHEMA_VERSION
 from .operate import INSTRUMENTS
-from .progress import CHECK, PREDICTION, Progress
+from .progress import CHECK, CHECK_RETRY, PREDICTION, PREDICTION_AFTER_REVEAL, Progress
 from .snapshot import GENERATION_MARKER_FILENAME
 from .units import unit_for_lesson
 
@@ -868,23 +868,23 @@ def validate_saved_state(
             if lesson is None:
                 errors.append(f"responses ({kind}) references unknown lesson_id {lid}")
                 continue
-            if kind == PREDICTION:
+            if kind in (PREDICTION, PREDICTION_AFTER_REVEAL):
                 if not str(body or "").strip():
-                    errors.append(f"responses prediction for lesson {lid} is blank")
+                    errors.append(f"responses {kind} for lesson {lid} is blank")
                 elif lesson.choices:
                     valid_keys = {c["key"] for c in lesson.choices}
                     if body not in valid_keys:
                         errors.append(
-                            f"responses prediction for lesson {lid} has unknown choice {body!r}"
+                            f"responses {kind} for lesson {lid} has unknown choice {body!r}"
                         )
-            elif kind == CHECK:
+            elif kind in (CHECK, CHECK_RETRY):
                 if not lesson.check or CHECK_STAGE not in lesson.stage_order:
-                    errors.append(f"responses check for lesson {lid}, but lesson has no check")
+                    errors.append(f"responses {kind} for lesson {lid}, but lesson has no check")
                 else:
                     valid_check = {c["key"] for c in lesson.check["choices"]}
                     if body not in valid_check:
                         errors.append(
-                            f"responses check for lesson {lid} has unknown choice {body!r}"
+                            f"responses {kind} for lesson {lid} has unknown choice {body!r}"
                         )
             else:
                 errors.append(f"responses for lesson {lid} has unknown kind {kind!r}")

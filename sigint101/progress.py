@@ -207,20 +207,18 @@ CREATE TABLE IF NOT EXISTS bench_challenge_passes (
 );
 """
 
-# The `kind` key for the learner's pre-observation guess. A constant because the predict
-# gate and the lesson view must agree on the exact string, or the gate would never unlock.
+# The `kind` key for the learner's pre-reveal guess. Fresh-only readers read only this kind.
 PREDICTION = "prediction"
 
-# The `kind` key for the learner's answer to a lesson's post-explain check: the chip key chosen.
+# A prediction submitted after a post-predict stage was exposed, or revising an earlier call.
+# Kept separate from PREDICTION so fresh scoring and item analysis stay clean on SQLite v1.
+PREDICTION_AFTER_REVEAL = "prediction_after_reveal"
+
+# The `kind` key for the learner's first answer to a lesson's post-explain check.
 CHECK = "check"
 
-
-class PredictionAlreadyCommitted(RuntimeError):
-    """A second commit for a lesson whose prediction is already on record.
-
-    A prediction is the learner's word before the reveal. Once the explain has shown the answer,
-    accepting a new one would let the score copy the reveal, so the store refuses it outright.
-    """
+# Subsequent check answers, stored separately so the learner's first scored check row stays intact.
+CHECK_RETRY = "check_retry"
 
 
 class CheckAlreadyAnswered(RuntimeError):
@@ -346,35 +344,116 @@ class Progress:
             )
             self._conn.commit()
 
-    def record_prediction(self, lesson_id: int, body: str, *, correct=None, clock=None) -> None:
-        """Store what the learner expects to see, whether it was right, and open the lesson.
+    def record_prediction(
+        self,
+        lesson_id: int,
+        body: str,
+        *,
+        correct=None,
+        predict_position: int | None = None,
+        exposure_unverified: bool = False,
+        clock=None,
+    ) -> dict:
+        """Store a learner's prediction with atomic four-case freshness classification.
 
-        Fails closed on a blank answer: an empty prediction is not a prediction, and
-        accepting one would unlock the explanation without the learner committing first.
-        `correct` is the lesson's own scoring of the chip (None when the pack names no answer).
-        A lesson that already has a prediction refuses a second one (PredictionAlreadyCommitted).
+        Fails closed on a blank answer or negative predict position. Inside one BEGIN IMMEDIATE
+        transaction, reads monotonic `stages.furthest` and existing `prediction`,
+        `prediction_after_reveal`, and `check` rows, then classifies independently by:
+          - `exposed`: reveal already exposed (`furthest > predict_position`, a `check` row
+            exists, or `exposure_unverified=True` from a client reveal mark / unavailable state)
+          - `had_prior`: a prior `prediction` or `prediction_after_reveal` row already exists
+
+        1. not exposed, not had_prior -> insert fresh `prediction`.
+        2. not exposed, had_prior -> idempotent recovery when repeating the exact fresh choice
+           before reveal (no late row written); otherwise preserve fresh and upsert
+           `prediction_after_reveal`.
+        3. exposed, not had_prior -> upsert `prediction_after_reveal` only (`get_prediction()`
+           stays None).
+        4. exposed, had_prior -> leave any fresh `prediction` untouched and upsert
+           `prediction_after_reveal`.
         """
         body = (body or "").strip()
         if not body:
             raise ValueError("a prediction cannot be blank")
+        if predict_position is not None and predict_position < 0:
+            raise ValueError("a predict stage position cannot be negative")
 
         updated = clock() if clock else None
         with self._lock:
-            # Both writes share one lock and one commit: a prediction that saved without
-            # opening the lesson, or the reverse, would leave the console showing a state
-            # the learner never reached. DO NOTHING on a collision, then a zero rowcount, is
-            # how a second commit is caught: the first prediction stands untouched.
-            inserted = self._insert_response(lesson_id, PREDICTION, body, updated, correct)
-            if not inserted:
-                self._conn.rollback()
-                raise PredictionAlreadyCommitted(
-                    f"lesson {lesson_id} already has a committed prediction")
-            self._conn.execute(
-                "INSERT INTO progress(lesson_id, opened, updated) VALUES(?, 1, ?) "
-                "ON CONFLICT(lesson_id) DO UPDATE SET opened=1, updated=excluded.updated",
-                (lesson_id, updated),
-            )
-            self._conn.commit()
+            self._require_usable_unlocked()
+            self._begin_immediate_clean_unlocked()
+            try:
+                stage_row = self._conn.execute(
+                    "SELECT furthest FROM stages WHERE lesson_id=?",
+                    (lesson_id,),
+                ).fetchone()
+                furthest = stage_row["furthest"] if stage_row is not None else None
+                prog_row = self._conn.execute(
+                    "SELECT completed FROM progress WHERE lesson_id=?",
+                    (lesson_id,),
+                ).fetchone()
+                is_completed = bool(prog_row and prog_row["completed"])
+                rows = {
+                    row["kind"]: row["body"]
+                    for row in self._conn.execute(
+                        "SELECT kind, body FROM responses "
+                        "WHERE lesson_id=? AND kind IN (?, ?, ?)",
+                        (lesson_id, PREDICTION, PREDICTION_AFTER_REVEAL, CHECK),
+                    ).fetchall()
+                }
+                fresh_body = rows.get(PREDICTION)
+                late_body = rows.get(PREDICTION_AFTER_REVEAL)
+                has_check = CHECK in rows
+
+                exposed = (
+                    bool(exposure_unverified)
+                    or has_check
+                    or (
+                        predict_position is not None
+                        and (
+                            is_completed
+                            or (furthest is not None and furthest > predict_position)
+                        )
+                    )
+                )
+                had_prior = (fresh_body is not None) or (late_body is not None)
+
+                if not exposed and not had_prior:
+                    self._insert_response(lesson_id, PREDICTION, body, updated, correct)
+                    after_reveal, revised, recovered = False, False, False
+                elif not exposed and had_prior:
+                    if fresh_body is not None and late_body is None and body == fresh_body:
+                        after_reveal, revised, recovered = False, False, True
+                    else:
+                        self._upsert_response(
+                            lesson_id, PREDICTION_AFTER_REVEAL, body, updated, correct
+                        )
+                        after_reveal, revised, recovered = False, True, False
+                elif exposed and not had_prior:
+                    self._upsert_response(
+                        lesson_id, PREDICTION_AFTER_REVEAL, body, updated, correct
+                    )
+                    after_reveal, revised, recovered = True, False, False
+                else:
+                    self._upsert_response(
+                        lesson_id, PREDICTION_AFTER_REVEAL, body, updated, correct
+                    )
+                    after_reveal, revised, recovered = True, True, False
+
+                self._conn.execute(
+                    "INSERT INTO progress(lesson_id, opened, updated) VALUES(?, 1, ?) "
+                    "ON CONFLICT(lesson_id) DO UPDATE SET opened=1, updated=excluded.updated",
+                    (lesson_id, updated),
+                )
+                self._conn.commit()
+            except BaseException as exc:
+                self._rollback_or_quarantine_unlocked(exc)
+                raise
+        return {
+            "after_reveal": after_reveal,
+            "revised": revised,
+            "recovered": recovered,
+        }
 
     def _insert_response(self, lesson_id: int, kind: str, body: str, updated, correct) -> bool:
         """Write one response row unless one of this kind is already there; True when written.
@@ -388,24 +467,66 @@ class Progress:
             (lesson_id, kind, body, updated, stored_correct),
         ).rowcount)
 
-    def record_check(self, lesson_id: int, body: str, *, correct: bool, clock=None) -> None:
+    def _upsert_response(self, lesson_id: int, kind: str, body: str, updated, correct) -> None:
+        """Insert or update one response row. The caller holds the lock and commits."""
+        stored_correct = None if correct is None else int(bool(correct))
+        self._conn.execute(
+            "INSERT INTO responses(lesson_id, kind, body, updated, correct) "
+            "VALUES(?, ?, ?, ?, ?) ON CONFLICT(lesson_id, kind) DO UPDATE SET "
+            "body=excluded.body, updated=excluded.updated, correct=excluded.correct",
+            (lesson_id, kind, body, updated, stored_correct),
+        )
+
+    def record_check(
+        self,
+        lesson_id: int,
+        body: str,
+        *,
+        correct: bool,
+        stage: str | None = None,
+        stage_position: int | None = None,
+        clock=None,
+    ) -> None:
         """Store the chip the learner chose on a lesson's check, and whether it was the key.
 
-        Fails closed on a blank answer, and refuses a second one (CheckAlreadyAnswered): the
-        feedback after the first names the key, so a later answer would only copy it.
+        Fails closed on a blank answer, and refuses a second one (CheckAlreadyAnswered). When
+        `stage` and `stage_position` are supplied, advances `stages.furthest` in the same SQLite
+        transaction so viewing check feedback always marks exposure durably.
         """
         body = (body or "").strip()
         if not body:
             raise ValueError("a check answer cannot be blank")
+        if (stage is None) != (stage_position is None):
+            raise ValueError("stage and stage_position must be provided together")
+        clean_stage = None
+        if stage is not None:
+            clean_stage = (stage or "").strip()
+            if not clean_stage:
+                raise ValueError("a stage cannot be blank")
+            if stage_position < 0:
+                raise ValueError("a stage position cannot be negative")
         updated = clock() if clock else None
         with self._lock:
-            if not self._insert_response(lesson_id, CHECK, body, updated, correct):
-                self._conn.rollback()
-                raise CheckAlreadyAnswered(f"lesson {lesson_id} already has a check answer")
-            self._conn.commit()
+            self._require_usable_unlocked()
+            self._begin_immediate_clean_unlocked()
+            try:
+                if not self._insert_response(lesson_id, CHECK, body, updated, correct):
+                    raise CheckAlreadyAnswered(f"lesson {lesson_id} already has a check answer")
+                if clean_stage is not None:
+                    self._conn.execute(
+                        "INSERT INTO stages(lesson_id, stage, furthest, updated) "
+                        "VALUES(?, ?, ?, ?) "
+                        "ON CONFLICT(lesson_id) DO UPDATE SET stage=excluded.stage, "
+                        "furthest=MAX(furthest, excluded.furthest), updated=excluded.updated",
+                        (lesson_id, clean_stage, stage_position, updated),
+                    )
+                self._conn.commit()
+            except BaseException as exc:
+                self._rollback_or_quarantine_unlocked(exc)
+                raise
 
     def get_check(self, lesson_id: int):
-        """The check answer as {"choice", "correct"}, or None if the check is unanswered."""
+        """The first check answer as {"choice", "correct"}, or None if unanswered (first-only)."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT body, correct FROM responses WHERE lesson_id=? AND kind=?",
@@ -414,6 +535,25 @@ class Progress:
         if row is None:
             return None
         return {"choice": row["body"], "correct": bool(row["correct"])}
+
+    def get_latest_check(self, lesson_id: int):
+        """Latest check answer for display: `check_retry` if present, otherwise `check`."""
+        with self._lock:
+            rows = {
+                row["kind"]: row
+                for row in self._conn.execute(
+                    "SELECT kind, body, correct FROM responses "
+                    "WHERE lesson_id=? AND kind IN (?, ?)",
+                    (lesson_id, CHECK, CHECK_RETRY),
+                ).fetchall()
+            }
+        if CHECK_RETRY in rows:
+            row = rows[CHECK_RETRY]
+            return {"choice": row["body"], "correct": bool(row["correct"]), "retry": True}
+        if CHECK in rows:
+            row = rows[CHECK]
+            return {"choice": row["body"], "correct": bool(row["correct"]), "retry": False}
+        return None
 
     def record_sort_answer(self, lesson_id: int, card_key: str, choice: str, *,
                            correct: bool, clock=None) -> None:
@@ -447,11 +587,7 @@ class Progress:
         }
 
     def get_prediction(self, lesson_id: int):
-        """What the learner said they expected to see, or None if they have not said.
-
-        None is what seals the lesson: everything downstream stays hidden until there
-        is an answer here.
-        """
+        """The learner's fresh pre-reveal prediction, or None if none was made (fresh-only)."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT body FROM responses WHERE lesson_id=? AND kind=?",
@@ -460,7 +596,7 @@ class Progress:
         return row["body"] if row else None
 
     def get_correct(self, lesson_id: int):
-        """Whether the committed prediction was right: True, False, or None (unscored/absent)."""
+        """Whether the fresh pre-reveal prediction was right: True, False, or None (fresh-only)."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT correct FROM responses WHERE lesson_id=? AND kind=?",
@@ -469,6 +605,48 @@ class Progress:
         if row is None or row["correct"] is None:
             return None
         return bool(row["correct"])
+
+    def get_latest_prediction(self, lesson_id: int):
+        """Latest prediction for display, whether fresh or after-reveal, plus fresh provenance."""
+        with self._lock:
+            rows = {
+                row["kind"]: row
+                for row in self._conn.execute(
+                    "SELECT kind, body, correct FROM responses "
+                    "WHERE lesson_id=? AND kind IN (?, ?)",
+                    (lesson_id, PREDICTION, PREDICTION_AFTER_REVEAL),
+                ).fetchall()
+            }
+        fresh = rows.get(PREDICTION)
+        late = rows.get(PREDICTION_AFTER_REVEAL)
+        if late is not None:
+            return {
+                "choice": late["body"],
+                "correct": None if late["correct"] is None else bool(late["correct"]),
+                "after_reveal": True,
+                "revised": fresh is not None,
+                "has_fresh": fresh is not None,
+                "fresh_choice": fresh["body"] if fresh is not None else None,
+            }
+        if fresh is not None:
+            return {
+                "choice": fresh["body"],
+                "correct": None if fresh["correct"] is None else bool(fresh["correct"]),
+                "after_reveal": False,
+                "revised": False,
+                "has_fresh": True,
+                "fresh_choice": fresh["body"],
+            }
+        return None
+
+    def has_any_response(self, lesson_id: int) -> bool:
+        """True if any response row (fresh/late prediction or check/retry) exists for the lesson."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM responses WHERE lesson_id=? LIMIT 1",
+                (lesson_id,),
+            ).fetchone()
+        return row is not None
 
     def record_stage(self, lesson_id: int, stage: str, position: int, *, clock=None) -> None:
         """Remember the stage the learner is on, and keep the furthest position ever reached.

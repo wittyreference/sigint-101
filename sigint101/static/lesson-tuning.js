@@ -16,7 +16,7 @@
 
   // The rail's note: hidden while all is well, so a restore that worked says nothing. It has two
   // short lines, the verdict and why, each read at a glance in the room the rail has left beside
-  // "Locked until you predict" (about 14 characters), so no word depends on a hover.
+  // "Predict first — it sticks" (about 14 characters), so no word depends on a hover.
   var note = document.querySelector("[data-lesson-tuning]");
   var head = note && note.querySelector("[data-lesson-tuning-head]");
   var why = note && note.querySelector("[data-lesson-tuning-why]");

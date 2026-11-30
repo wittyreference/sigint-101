@@ -11,7 +11,7 @@ const source = name => readFileSync(require.resolve(`../sigint101/static/${name}
 const RACK_HZ = 433_920_000;   // where the rack left the receivers
 const HOME_HZ = 315_000_000;   // where the lesson expects them
 const TIMEOUT_MS = 3000;       // how long the panels wait for the restore before polling anyway
-// The room the rail leaves the note beside "Locked until you predict" at 800 px: 113 px, about
+// The room the rail leaves the note beside "Predict first — it sticks" at 800 px: about
 // 14 characters of its 13 px type. Each line the script writes itself must fit there whole.
 const RAIL_CHARS = 14;
 

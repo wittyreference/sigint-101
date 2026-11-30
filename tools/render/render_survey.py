@@ -71,8 +71,8 @@ def fetch_shim(payload: dict) -> str:
 """
 
 
-def _render_unsealed_m39_html(shim: str) -> str:
-    """Render the real unsealed /lesson/39 HTML in an isolated temp app — zero console writes."""
+def _render_m39_fallback_html(shim: str) -> str:
+    """Render /lesson/39 with its operate stage in an isolated temp app — zero console writes."""
     from fastapi.testclient import TestClient
 
     from sigint101.app import create_app
@@ -189,19 +189,19 @@ def main(console):
         browser.call("Page.addScriptToEvaluateOnNewDocument", {"source": shim})
         lesson_url = f"{console}/lesson/39"
         load_page(browser, lesson_url)
-        # Never POST /api/predict into the running console (F1): if L39 is sealed on the target,
-        # render the unsealed HTML once from an isolated temp app and write it into the page.
-        unsealed_html = None
+        # Never POST /api/predict into the running console (F1): if L39 lacks the operate panel
+        # on the target, render the full lesson once from an isolated temp app and write it in.
+        fallback_html = None
         if browser.ev("!!document.querySelector('.stage-panel[data-stage=\"operate\"]')") is False:
-            unsealed_html = _render_unsealed_m39_html(shim)
+            fallback_html = _render_m39_fallback_html(shim)
 
         failed = False
         for theme in THEMES:
             browser.ev(f"localStorage.setItem('sigint101.theme', {json.dumps(theme)})")
             load_page(browser, lesson_url)
-            if unsealed_html is not None:
+            if fallback_html is not None:
                 browser.ev(
-                    f"document.open(); document.write({json.dumps(unsealed_html)}); "
+                    f"document.open(); document.write({json.dumps(fallback_html)}); "
                     "document.close();"
                 )
                 browser.call("Runtime.evaluate", {"expression": "document.fonts.ready",

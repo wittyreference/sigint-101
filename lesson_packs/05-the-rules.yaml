@@ -37,7 +37,7 @@ stages:
     Sort twelve real situations — each cites its rule; no lockouts.
   predict: >-
     You listened to the local ham repeater all evening. Now you key up and transmit on it yourself,
-    with no licence. Is that legal? Lock it in — the rest stays hidden until you do.
+    with no licence. Is that legal? Lock it in.
   observe: >-
     Hold your guess against the one line. Of the cards you just sorted and the one you just
     answered, which were receiving and which were transmitting — and once you knew which side a

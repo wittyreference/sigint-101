@@ -701,8 +701,8 @@ def test_a_fit_failure_on_lesson_39_fails_the_run(render_make):
 
 
 def test_the_lesson_39_fit_run_measures_its_predict_stage_only():
-    # L39 has no demo stage, and its stages past predict are sealed on a fresh console: its fit
-    # run measures predict, the one interactive stage the page shows before a commit.
+    # L39 has no demo stage, and its stages past predict are measured by render_survey.py:
+    # its fit run measures predict, the opening interactive stage.
     fit = next(check for check in CHECKS if check.path == render_tool("fit"))
     entries = fit.invocations("http://127.0.0.1:9", Path("/out"))
     assert [entry[0] for entry in entries] == ["http://127.0.0.1:9/lesson/29",
@@ -2437,7 +2437,7 @@ def test_survey_render_fails_when_populated_panel_overflows_or_stays_empty(devto
 def test_survey_render_never_posts_predict_to_console_and_stubs_fetch():
     # F1: render_survey.py must never POST /api/predict into the console it runs against.
     # First prove the script blocks /api/predict at the network layer and never calls
-    # fetch('/api/predict') even when L39 is sealed on the target console.
+    # fetch('/api/predict') even when L39 lacks the operate panel on the target console.
     import re
 
     seen_evals = []
@@ -3704,3 +3704,187 @@ console.log(JSON.stringify({{ captured }}));
         "chipsEnabledAfterDecode": captured["valueInView"] and captured["replayInView"],
     }
     assert render_bench._screen_ok(bad_metrics, "dark") is False
+
+
+# --- D-246: seven-pip rail with tuning note, predict/check rows, and observe labels -------------
+
+
+LESSON_SURFACES_UNCOMMITTED_FITS = {
+    "doc": [800, 480],
+    "pipCount": 7,
+    "railNoOverlap": True,
+    "predictFits": True,
+    "predictNoticeFits": True,
+    "predictWarnText": True,
+    "predictBottom": 477,
+    "checkFits": True,
+    "checkNoticeFits": True,
+    "checkBottom": 477,
+}
+
+LESSON_SURFACES_COMMITTED_FITS = {
+    "doc": [800, 480],
+    "committedPredictFits": True,
+    "committedPredictBottom": 477,
+    "observeCallFits": True,
+    "answeredCheckFits": True,
+    "answeredCheckBottom": 477,
+}
+
+
+def _lesson_surfaces_pages(*, uncommitted_defect=None, late_defect=None, revised_defect=None):
+    pages = {}
+    for theme in THEMES:
+        uncomm = {**LESSON_SURFACES_UNCOMMITTED_FITS, "theme": theme}
+        late = {**LESSON_SURFACES_COMMITTED_FITS, "theme": theme}
+        revised = {**LESSON_SURFACES_COMMITTED_FITS, "theme": theme, "answeredCheckBottom": 0}
+        if theme == "red-night":
+            uncomm.update(uncommitted_defect or {})
+            late.update(late_defect or {})
+            revised.update(revised_defect or {})
+        pages[f"measureUncommittedSurfaces({json.dumps(theme)},"] = uncomm
+        pages[f'measureCommittedSurfaces({json.dumps(theme)}, "After reveal:")'] = late
+        pages[f'measureCommittedSurfaces({json.dumps(theme)}, "Revised call:")'] = revised
+    return pages
+
+
+def test_lesson_rail_and_fit_surfaces_pass_in_all_three_themes(devtools):
+    port = devtools(_lesson_surfaces_pages())
+    proc = run(render_tool("lesson_surfaces"), "http://127.0.0.1:9", port=port)
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert _verdicts(proc) == [
+        "VERDICT: PASS - lesson-surfaces-uncommitted dark",
+        "VERDICT: PASS - lesson-surfaces-late dark",
+        "VERDICT: PASS - lesson-surfaces-revised dark",
+        "VERDICT: PASS - lesson-surfaces-uncommitted sunlight",
+        "VERDICT: PASS - lesson-surfaces-late sunlight",
+        "VERDICT: PASS - lesson-surfaces-revised sunlight",
+        "VERDICT: PASS - lesson-surfaces-uncommitted red-night",
+        "VERDICT: PASS - lesson-surfaces-late red-night",
+        "VERDICT: PASS - lesson-surfaces-revised red-night",
+    ]
+
+
+@pytest.mark.parametrize("kind, defect", [
+    ("uncommitted", {"railNoOverlap": False}),
+    ("uncommitted", {"predictBottom": 481}),
+    ("uncommitted", {"checkBottom": 481}),
+    ("uncommitted", {"predictNoticeFits": False}),
+    ("uncommitted", {"checkNoticeFits": False}),
+    ("uncommitted", {"predictWarnText": False}),
+    ("late", {"committedPredictFits": False}),
+    ("late", {"observeCallFits": False}),
+    ("late", {"answeredCheckFits": False}),
+    ("late", {"answeredCheckBottom": 481}),
+    ("revised", {"observeCallFits": False}),
+])
+def test_lesson_rail_and_fit_surfaces_fail_on_overflow_overlap_or_truncation(
+    devtools, kind, defect
+):
+    kwargs = {f"{kind}_defect": defect}
+    port = devtools(_lesson_surfaces_pages(**kwargs))
+    proc = run(render_tool("lesson_surfaces"), "http://127.0.0.1:9", port=port)
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert f"VERDICT: FAIL - lesson-surfaces-{kind} red-night" in _verdicts(proc)
+
+
+@pytest.mark.parametrize("clipped_stage", ["predict", "check"])
+def test_lesson_surfaces_notice_pass_rechecks_chips(clipped_stage):
+    """Swapping in the longer unscored notice must fail noticeFits if any chip clips or overlaps."""
+    snippet = _page_snippet(render_tool("lesson_surfaces"), "MEASURE_UNCOMMITTED")
+    harness = f"""
+globalThis.innerWidth = 800;
+globalThis.innerHeight = 480;
+globalThis.Event = function Event(type, opts) {{
+  this.type = type;
+  Object.assign(this, opts || {{}});
+}};
+globalThis.getComputedStyle = el => ({{
+  visibility: "visible",
+  overflowX: "hidden",
+  overflowY: "hidden",
+}});
+function box(left, top, width, height, extra) {{
+  return Object.assign({{
+    scrollWidth: width, clientWidth: width, scrollHeight: height, clientHeight: height,
+    getBoundingClientRect: () => ({{
+      left, top, width, height, right: left + width, bottom: top + height,
+    }}),
+    getClientRects: () => [{{ left, top, width, height }}],
+  }}, extra || {{}});
+}}
+const noticeText = "Saved progress unavailable — reading in unscored mode";
+function makeActionPanel(stageName, radioVal, clipOnNotice) {{
+  const status = box(150, 405, 220, 72, {{ textContent: "Not locked in — Next skips your call" }});
+  const radio = {{ checked: false, value: radioVal, dispatchEvent() {{}} }};
+  const chips = [0, 1, 2].map(i => {{
+    const top = 160 + i * 74;
+    const base = box(16, top, 768, 68);
+    return Object.defineProperties(base, {{
+      scrollHeight: {{
+        get() {{ return clipOnNotice && i === 2 && status.textContent === noticeText ? 96 : 68; }},
+      }},
+    }});
+  }});
+  const btns = [
+    box(16, 405, 110, 72),
+    box(400, 405, 180, 72),
+    box(600, 405, 184, 72),
+  ];
+  return {{
+    hidden: false,
+    querySelector(sel) {{
+      if (sel.includes('input[type="radio"]')) return radio;
+      if (sel === '[data-choice-status]') return status;
+      return null;
+    }},
+    querySelectorAll(sel) {{
+      if (sel === '.predict-chip') return chips;
+      if (sel === '.predict__actions button') return btns;
+      return [];
+    }},
+  }};
+}}
+const predict = makeActionPanel("predict", "ptt", {json.dumps(clipped_stage == "predict")});
+const check = makeActionPanel("check", "thin", {json.dumps(clipped_stage == "check")});
+const pips = Array.from({{ length: 7 }}, (_, i) => box(10 + i * 28, 72, 24, 24));
+const steps = Object.assign(box(10, 70, 210, 32), {{
+  querySelectorAll: sel => sel === '.rail-pip' ? pips : [],
+}});
+const rail = box(0, 66, 800, 40);
+const gate = box(240, 72, 200, 24);
+const tuning = Object.assign(box(460, 72, 320, 24), {{ hidden: true }});
+const tuningHead = {{ textContent: "" }};
+const tuningWhy = {{ textContent: "" }};
+const app = {{ dataset: {{ theme: "dark" }} }};
+globalThis.document = {{
+  documentElement: {{ scrollWidth: 800, scrollHeight: 480 }},
+  querySelector(sel) {{
+    return ({{
+      '.app': app,
+      '.rail': rail,
+      '.rail__steps': steps,
+      '.rail__gate': gate,
+      '[data-lesson-tuning]': tuning,
+      '[data-lesson-tuning-head]': tuningHead,
+      '[data-lesson-tuning-why]': tuningWhy,
+      '.stage-panel[data-stage="predict"]': predict,
+      '.stage-panel[data-stage="check"]': check,
+    }}[sel] || null);
+  }},
+  querySelectorAll(sel) {{
+    return sel === '.stage-panel' ? [predict, check] : [];
+  }},
+}};
+{snippet}
+console.log(JSON.stringify(measureUncommittedSurfaces("dark", "Long reason", noticeText)));
+"""
+    measured = _run_page_snippet(harness)
+    assert measured["predictFits"] is True
+    assert measured["checkFits"] is True
+    if clipped_stage == "predict":
+        assert measured["predictNoticeFits"] is False
+        assert measured["checkNoticeFits"] is True
+    else:
+        assert measured["predictNoticeFits"] is True
+        assert measured["checkNoticeFits"] is False
