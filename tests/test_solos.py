@@ -4075,11 +4075,37 @@ def _check_u8_why_claims(legal_opt, not_sure_opt, distractor_opt) -> None:
     assert re.search(r"\blegal\b", not_sure_opt.feedback, re.I)
     assert "2511(2)(g)(ii)(III)" in not_sure_opt.feedback
 
-    # True-law distractor: 47 CFR 97.5(a) + 97.107 reciprocal operator; transmitting, not reception.
+    # True-law distractor: 47 CFR 97.5(a) requires physical control by a person named in an
+    # amateur [station] license grant or authorized by 97.107 before transmitting (not passive
+    # reception); "control operator" belongs to 97.7, not 97.5(a).
     assert distractor_opt.supports == ()
     assert "97.5(a)" in distractor_opt.label and "97.107" in distractor_opt.label
+    assert re.search(r"\bphysical\s+control\b", distractor_opt.label, re.I)
     assert re.search(r"\btransmit\w*\b", distractor_opt.label, re.I)
+    if "97.7" not in distractor_opt.label:
+        assert not re.search(r"\bcontrol[-\s]+operator\b", distractor_opt.label, re.I), (
+            f"97.5(a) distractor label must not cite control operator without 97.7: "
+            f"{distractor_opt.label!r}"
+        )
     assert "97.5(a)" in distractor_opt.feedback and "97.107" in distractor_opt.feedback
+    if "97.7" not in distractor_opt.feedback:
+        assert not re.search(r"\bcontrol[-\s]+operator\b", distractor_opt.feedback, re.I), (
+            "97.5(a) distractor feedback must not attribute 97.7's control-operator rule to "
+            f"97.5(a): {distractor_opt.feedback!r}"
+        )
+    assert re.search(r"\bphysical\s+control\b", distractor_opt.feedback, re.I), (
+        f"97.5(a) distractor feedback must state physical control: {distractor_opt.feedback!r}"
+    )
+    assert re.search(
+        r"\b(?:person|someone)\s+named\s+(?:in|on)\s+an?\s+amateur(?:\s+station)?\s+"
+        r"licen[cs]e\s+grant\b",
+        distractor_opt.feedback,
+        re.I,
+    ), (
+        "97.5(a) distractor feedback must name a person in an amateur license grant: "
+        f"{distractor_opt.feedback!r}"
+    )
+    assert re.search(r"\b(authorized|reciprocal)\b", distractor_opt.feedback, re.I)
     assert re.search(r"\btransmit\w*\b", distractor_opt.feedback, re.I)
     assert re.search(r"\bnot\s+govern\s+passive\s+reception\b|\bpassive\s+reception\b",
                      distractor_opt.feedback, re.I)
@@ -4312,6 +4338,7 @@ def test_u8_solo_scoring_matrix_passes_exact_supported_pairs(tmp_path, monkeypat
 
     _check_u8_legal_prompt_facts(leg.legal_prompt)
     _check_u8_why_claims(legal_why, not_sure_why, distractor)
+    assert leg.item_revision == "rev-u8-2"
 
     # Exhaustive 4x3 scoring matrix: only the two matched (call, why) pairs pass.
     expected_passing = {

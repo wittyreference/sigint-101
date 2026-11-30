@@ -429,11 +429,11 @@ SOLOS: tuple[Solo, ...] = (
                         ),
                         supports=(),
                         feedback=(
-                            "47 CFR 97.5(a) is real law, but it requires a licensed or 97.107 "
-                            "reciprocal control operator before transmitting on amateur "
-                            "frequencies \u2014 it does not govern passive reception. Reception "
-                            "turns on 18 USC 2511(2)(g)(ii)(III) (and whether Joffe reaches "
-                            "still images)."
+                            "47 CFR 97.5(a) is real law, requiring physical control by a person "
+                            "named in an amateur station license grant or authorized by 97.107 "
+                            "before transmitting \u2014 it does not govern passive reception. "
+                            "Reception turns on 18 USC 2511(2)(g)(ii)(III) and whether Joffe "
+                            "reaches still images."
                         ),
                         cite="47 CFR 97.5(a)",
                         source_url=(
@@ -457,7 +457,7 @@ SOLOS: tuple[Solo, ...] = (
                     "47 CFR 2.106",
                 ),
                 audit_id="audit-u8-0",
-                item_revision="rev-u8-1",
+                item_revision="rev-u8-2",
             ),
         ),
     ),

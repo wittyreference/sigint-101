@@ -258,10 +258,11 @@ LAW_SECTIONS: tuple[LawSection, ...] = (
             "or utilizing the contents of any radio communication transmitted by an amateur radio "
             "station operator or a citizens band radio operator. FCC Part 97 governs amateur "
             "station licensing and transmission, not passive reception: 47 CFR 97.5(a) requires a "
-            "licensed or 97.107 reciprocal control operator in physical control before "
-            "transmitting on amateur frequencies, 97.301(a) and 97.305(c)(5)(i) authorize 70 cm "
-            "(420\u2013450 MHz) image transmissions, and 97.207 authorizes amateur space stations "
-            "to transmit one-way communications on segments including 435\u2013438 MHz."
+            "person named in an amateur station license grant, or a person authorized by 97.107, "
+            "to have physical control of the station apparatus before it transmits on amateur "
+            "frequencies; 97.301(a) and 97.305(c)(5)(i) authorize 70 cm (420\u2013450 MHz) image "
+            "transmissions, and 97.207 authorizes amateur space stations to transmit one-way "
+            "communications on segments including 435\u2013438 MHz."
         ),
         url=(
             "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"

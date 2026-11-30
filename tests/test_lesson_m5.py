@@ -866,8 +866,25 @@ def _check_wiretap_amateur_claim(cite: str, summary: str) -> None:
     assert re.search(r"\bcitizens\s+band\s+radio\s+operator\b", s_605, re.I)
 
     # Sentence 4: FCC Part 97 governs amateur station licensing and transmission, not reception.
+    # 47 CFR 97.5(a) requires physical control by a person named in an amateur [station] license
+    # grant or authorized by 97.107 before transmitting; "control operator" belongs to 97.7.
     assert "97.5(a)" in s_part97
     assert "97.107" in s_part97
+    if "97.7" not in s_part97:
+        assert not re.search(r"\bcontrol[-\s]+operator\b", s_part97, re.I), (
+            f"97.5(a) must not be credited with 97.7's control-operator rule: {s_part97!r}"
+        )
+    assert re.search(r"\bphysical\s+control\b", s_part97, re.I), (
+        f"97.5(a) claim must state physical control: {s_part97!r}"
+    )
+    assert re.search(
+        r"\b(?:person|someone)\s+named\s+(?:in|on)\s+an?\s+amateur(?:\s+station)?\s+"
+        r"licen[cs]e\s+grant\b",
+        s_part97,
+        re.I,
+    ), f"97.5(a) claim must name a person in an amateur license grant: {s_part97!r}"
+    assert re.search(r"\b(authorized|reciprocal)\b", s_part97, re.I)
+    assert re.search(r"\btransmit\w*\b", s_part97, re.I)
     assert "97.301" in s_part97 and "97.305" in s_part97
     assert "97.207" in s_part97 and re.search(r"435[\u2013-]438\s*MHz", s_part97)
     assert re.search(r"\bnot\s+passive\s+reception\b", s_part97, re.I)
