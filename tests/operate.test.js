@@ -82,6 +82,7 @@ test("a step reads in kHz or MHz the way the server rendered it", () => {
   assert.equal(rack.formatStep(6250), "6.25 kHz");
   assert.equal(rack.formatStep(1000000), "1 MHz");
   assert.equal(rack.formatStep(10000000), "10 MHz");
+  assert.equal(rack.formatStep(100000000), "100 MHz");
 });
 
 test("the step key walks the instrument's steps and wraps back to the first", () => {
@@ -158,65 +159,140 @@ test("the pager caption says the text is withheld, wherever the dial is", () => 
                "outside usual 144-148 MHz band");
 });
 
-test("out-of-band tune updates the dial caption and warning class, and survives a reload", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const classes = new Set(["tune__caption--warn"]);
+function openDecoderBench({ api, freqHz, stepHz, bandName, bandNote, textWithheld = false, replies }) {
+  const classes = new Set(bandNote ? ["tune__caption--warn"] : []);
   const caption = {
-    textContent: "framing only · text withheld · outside usual 138-932 MHz band",
+    textContent: bandNote
+      ? (textWithheld ? "framing only · text withheld · " + bandNote : bandNote)
+      : (textWithheld ? "framing only · text withheld" : bandName),
     title: "",
     getAttribute: (name) => ({
-      "data-band-name": "the VHF, UHF and 900 MHz paging bands",
-      "data-band-note": "outside usual 138-932 MHz band",
+      "data-band-name": bandName,
+      "data-band-note": bandNote || null,
     })[name] || null,
     classList: {
       toggle: (name, on) => { if (on) classes.add(name); else classes.delete(name); },
     },
   };
   const freqEl = { innerHTML: "", classList: { toggle: () => {} } };
-  const btnListeners = [];
-  const plusBtn = {
-    getAttribute: (name) => name === "data-tune-step" ? "1" : null,
-    addEventListener: (_type, fn) => btnListeners.push(fn),
+  const buttons = {};
+  const makeBtn = (step) => {
+    const btn = {
+      getAttribute: (name) => name === "data-tune-step" ? String(step) : null,
+      addEventListener: (_type, fn) => { buttons[step] = fn; },
+    };
+    return btn;
   };
+  const minusBtn = makeBtn(-1);
+  const plusBtn = makeBtn(1);
   const tuneStrip = {
     getAttribute: (name) => ({
-      "data-decoder-tune": "pocsag",
-      "data-freq-hz": "100000000",
-      "data-step-hz": "10000000",
+      "data-decoder-tune": api,
+      "data-freq-hz": String(freqHz),
+      "data-step-hz": String(stepHz),
     })[name] || null,
-    hasAttribute: (name) => name === "data-text-withheld",
+    hasAttribute: (name) => name === "data-text-withheld" && textWithheld,
     querySelector: (sel) => ({
       "[data-decoder-freq]": freqEl,
       "[data-tune-caption]": caption,
     })[sel] || null,
-    querySelectorAll: (sel) => sel === "[data-tune-step]" ? [plusBtn] : [],
+    querySelectorAll: (sel) => sel === "[data-tune-step]" ? [minusBtn, plusBtn] : [],
   };
   const bench = {
     querySelector: (sel) => sel === "[data-decoder-tune]" ? tuneStrip : null,
   };
-  const replies = [
-    { tuned: true, freq_hz: 110000000, out_of_band: true, note: "outside usual 138-932 MHz band" },
-    { tuned: true, freq_hz: 152840000, out_of_band: false, note: null },
-  ];
+  const requests = [];
+  const queue = replies.slice();
   runInNewContext(readFileSync(require.resolve("../sigint101/static/operate.js"), "utf8"), {
     document: { querySelector: (sel) => sel === ".rack__bench" ? bench : null },
-    fetch: () => Promise.resolve({ json: () => Promise.resolve(replies.shift()) }),
+    fetch: (url, init) => {
+      requests.push({ url, body: JSON.parse(init.body) });
+      return Promise.resolve({ json: () => Promise.resolve(queue.shift()) });
+    },
     setTimeout, clearTimeout,
     window: {},
   });
-  // Out-of-band tune keeps pager framing + warning text and warn class.
-  btnListeners[0]();
+  return { caption, classes, buttons, requests };
+}
+
+test("out-of-band tune updates the dial caption and warning class, and survives a reload", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const dom = openDecoderBench({
+    api: "pocsag",
+    freqHz: 120000000,
+    stepHz: 10000000,
+    bandName: "the VHF, UHF and 900 MHz paging bands",
+    bandNote: "outside usual 138-932 MHz band",
+    textWithheld: true,
+    replies: [
+      { tuned: true, freq_hz: 130000000, out_of_band: true, note: "outside usual 138-932 MHz band" },
+      { tuned: true, freq_hz: 140000000, out_of_band: false, note: null },
+    ],
+  });
+  // Out-of-band tune sends 130 MHz and keeps pager framing + warning text and warn class.
+  dom.buttons[1]();
   t.mock.timers.tick(450);
   await new Promise((r) => setImmediate(r));
-  assert.equal(caption.textContent,
+  assert.deepEqual(dom.requests[0], { url: "/api/pocsag/tune", body: { freq_hz: 130000000 } });
+  assert.equal(dom.caption.textContent,
                "framing only · text withheld · outside usual 138-932 MHz band");
-  assert.equal(classes.has("tune__caption--warn"), true);
-  // Tuning back into the usual band restores the plain pager framing caption and clears warn.
-  btnListeners[0]();
+  assert.equal(dom.classes.has("tune__caption--warn"), true);
+  // Stepping +10 MHz into 140 MHz sends 140 MHz, restores the plain pager caption, and clears warn.
+  dom.buttons[1]();
   t.mock.timers.tick(450);
   await new Promise((r) => setImmediate(r));
-  assert.equal(caption.textContent, "framing only · text withheld");
-  assert.equal(classes.has("tune__caption--warn"), false);
+  assert.deepEqual(dom.requests[1], { url: "/api/pocsag/tune", body: { freq_hz: 140000000 } });
+  assert.equal(dom.caption.textContent, "framing only · text withheld");
+  assert.equal(dom.classes.has("tune__caption--warn"), false);
+});
+
+test("a hardware-edge refusal keeps an active out-of-band warning and warn class", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const reason = "APRS tunes 24-1766 MHz (the RTL-SDR tuner range); 1866.0000 MHz is outside it";
+  const dom = openDecoderBench({
+    api: "aprs",
+    freqHz: 1766000000,
+    stepHz: 100000000,
+    bandName: "the 2 m band",
+    bandNote: "outside usual 144-148 MHz band",
+    replies: [
+      { tuned: false, reason },
+      { tuned: true, freq_hz: 1666000000, out_of_band: true, note: "outside usual 144-148 MHz band" },
+    ],
+  });
+  // Tapping past 1766 MHz refuses, keeps the out-of-band note appended, and preserves warn styling.
+  dom.buttons[1]();
+  t.mock.timers.tick(450);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(dom.requests[0], { url: "/api/aprs/tune", body: { freq_hz: 1866000000 } });
+  assert.equal(dom.caption.textContent,
+               "not tuned: " + reason + " · outside usual 144-148 MHz band");
+  assert.equal(dom.classes.has("tune__caption--warn"), true);
+  // Stepping back inside the hardware range clears the refusal while keeping the out-of-band note.
+  dom.buttons[-1]();
+  t.mock.timers.tick(450);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(dom.requests[1], { url: "/api/aprs/tune", body: { freq_hz: 1666000000 } });
+  assert.equal(dom.caption.textContent, "outside usual 144-148 MHz band");
+  assert.equal(dom.classes.has("tune__caption--warn"), true);
+});
+
+test("a refusal while in band shows only the refusal without the out-of-band warn class", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const reason = "APRS tunes 24-1766 MHz (the RTL-SDR tuner range); -55.6100 MHz is outside it";
+  const dom = openDecoderBench({
+    api: "aprs",
+    freqHz: 144390000,
+    stepHz: 200000000,
+    bandName: "the 2 m band",
+    bandNote: null,
+    replies: [{ tuned: false, reason }],
+  });
+  dom.buttons[-1]();
+  t.mock.timers.tick(450);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(dom.caption.textContent, "not tuned: " + reason);
+  assert.equal(dom.classes.has("tune__caption--warn"), false);
 });
 
 test("a decoder dial reads MHz, the pager to the 100 Hz its channels need", () => {

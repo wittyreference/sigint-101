@@ -9,13 +9,12 @@ import pytest
 from sigint101.operate import (
     DEFAULT_INSTRUMENT,
     INSTRUMENTS,
+    Band,
     command_gain,
-    decoder_band_note,
     instrument,
     reception_record,
     reception_summary,
     tunable,
-    validate_band_hz,
     validate_decoder_hz,
     without_page_words,
 )
@@ -70,6 +69,8 @@ def test_the_radios_each_instrument_rides():
 ])
 def test_each_decoder_accepts_the_tuner_range_and_notes_outside_its_usual_band(
         api, inside, outside):
+    from sigint101.operate import decoder_band_note
+
     inst = tunable(api)
     assert inst is not None
     assert validate_decoder_hz(inst, inside) == inside
@@ -79,7 +80,19 @@ def test_each_decoder_accepts_the_tuner_range_and_notes_outside_its_usual_band(
         assert validate_decoder_hz(inst, hz) == hz
         out_of_band, note = decoder_band_note(inst, hz)
         assert out_of_band is True
-        assert note is not None and expected_range in note
+        assert note == f"outside usual {expected_range} band"
+
+
+def test_sstv_usual_band_matches_the_us_70cm_allocation():
+    from sigint101.operate import decoder_band_note
+
+    sstv = instrument("sstv")
+    assert sstv is not None
+    assert sstv.band == Band(420_000_000, 450_000_000, "the 70 cm amateur band")
+    for in_band in (420_000_000, 425_000_000, 437_550_000, 445_000_000, 450_000_000):
+        assert decoder_band_note(sstv, in_band) == (False, None)
+    for out_of_band in (145_800_000, 419_999_999, 450_000_001):
+        assert decoder_band_note(sstv, out_of_band) == (True, "outside usual 420-450 MHz band")
 
 
 @pytest.mark.parametrize("api", ["decode", "aprs", "pocsag", "rds", "acars", "dmr", "sstv"])
@@ -89,17 +102,35 @@ def test_each_decoder_refuses_outside_the_hardware_tuner_range(api, hz):
     assert inst is not None
     with pytest.raises(TuneError) as caught:
         validate_decoder_hz(inst, hz)
-    assert "24" in str(caught.value)
-    assert "1766" in str(caught.value)
+    assert str(caught.value) == (
+        f"{inst.label} tunes {TUNER_MIN_HZ / 1e6:g}-{TUNER_MAX_HZ / 1e6:g} MHz "
+        f"(the RTL-SDR tuner range); {hz / 1e6:.4f} MHz is outside it"
+    )
 
 
 def test_validate_band_hz_keeps_the_strict_band_check_for_ism_contracts():
+    from sigint101.operate import validate_band_hz
+
     ism = instrument("ism")
     assert validate_band_hz(ism, 433_920_000) == 433_920_000
     for outside in (118_000_000, 930_000_000):
         with pytest.raises(TuneError) as caught:
             validate_band_hz(ism, outside)
-        assert "300" in str(caught.value) and "928" in str(caught.value)
+        assert str(caught.value) == (
+            f"{ism.label} tunes 300-928 MHz ({ism.band.name}); "
+            f"{outside / 1e6:.4f} MHz is outside it"
+        )
+
+
+@pytest.mark.parametrize("key", ["adsb", "waterfall", "ais"])
+def test_validate_band_hz_raises_tune_error_for_instrument_without_a_band(key):
+    from sigint101.operate import validate_band_hz
+
+    inst = instrument(key)
+    assert inst is not None and inst.band is None
+    with pytest.raises(TuneError) as caught:
+        validate_band_hz(inst, 1_090_000_000)
+    assert str(caught.value) == f"{inst.label} has no fixed band"
 
 
 @pytest.mark.parametrize("bad", [None, "", "abc", float("nan"), float("inf"), True, [1]])
@@ -125,6 +156,16 @@ def test_every_tunable_instrument_names_its_steps():
             assert inst.steps and all(s > 0 for s in inst.steps)
         else:
             assert inst.steps == ()
+
+
+def test_every_single_channel_decoder_offers_coarse_steps_up_to_100_mhz():
+    for inst in INSTRUMENTS:
+        if not inst.band:
+            continue
+        assert inst.steps[0] < 1_000_000, f"{inst.key} lost its fine default step"
+        assert 10_000_000 in inst.steps, f"{inst.key} lacks a 10 MHz step"
+        assert 100_000_000 in inst.steps, f"{inst.key} lacks a 100 MHz step"
+        assert len(set(inst.steps)) == len(inst.steps)
 
 
 # --- the gain a live command sets --------------------------------------------------------------

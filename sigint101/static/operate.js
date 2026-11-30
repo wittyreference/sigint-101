@@ -34,6 +34,16 @@
     return note || strip.bandName;
   }
 
+  // What the dial caption shows when settled: a refusal keeps any active out-of-usual-band note
+  // appended so the learner still sees the radio is outside its usual band after a hardware-edge
+  // refusal.
+  function decoderCaption(strip, note, refusal) {
+    if (refusal) {
+      return note ? refusal + " · " + note : refusal;
+    }
+    return tuneCaption(strip, note);
+  }
+
   // Gathers +/- taps on a decoder's dial into one retune at a time, counted from the frequency
   // the console last confirmed. A tool restarts on every retune, so a burst of taps costs one.
   //   opts.current()   -> the confirmed frequency
@@ -142,7 +152,8 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       formatStep: formatStep, parseSteps: parseSteps, nextStep: nextStep,
-      formatDecoderMHz: formatDecoderMHz, tuneCaption: tuneCaption, makeStepper: makeStepper,
+      formatDecoderMHz: formatDecoderMHz, tuneCaption: tuneCaption,
+      decoderCaption: decoderCaption, makeStepper: makeStepper,
       freqLabel: freqLabel, receptionLine: receptionLine, logQuery: logQuery, logText: logText,
       placeRequest: placeRequest, decoderTuneRequest: decoderTuneRequest,
     };
@@ -228,7 +239,7 @@
       onPending: function (hz) {
         if (hz === null) {
           showDial(confirmed, false);
-          showCaption(refusal || tuneCaption(info, bandNote), !refusal && !!bandNote);
+          showCaption(decoderCaption(info, bandNote, refusal), !!bandNote);
         } else {
           showDial(hz, true);
           showCaption("tuning to " + formatDecoderMHz(hz, pager) + " MHz…", false);

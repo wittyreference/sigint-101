@@ -3100,6 +3100,9 @@ body {
 }
 .rack__tune .tune__caption--warn {
   color: var(--warn);
+  font-weight: 700;
+  text-decoration: underline dashed;
+  text-underline-offset: 2px;
 }
 .rack__tune.tune--fixed .tune__dial {
   flex: 1 1 auto;

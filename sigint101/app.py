@@ -65,6 +65,7 @@ from .challenges import (
 from .challenges import (
     status as challenge_status,
 )
+from .childproc import command_line
 from .decode import Decoder, DecodeUnavailable
 from .dmr import DmrDecoder, DmrUnavailable
 from .events import log_event, read_events
@@ -124,6 +125,7 @@ from .provenance import (
     record_baseline_sample,
 )
 from .radio_control import (
+    CAPTURING,
     CLAIM_QUEUE_WAIT_S,
     TUNED,
     RadioArbiter,
@@ -1126,8 +1128,14 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
         def home(receiver):
             want = getattr(receiver, "home_hz", None)
-            if want is not None and receiver.freq_hz != want:
-                receiver.retune(want)
+            if want is None or receiver.freq_hz == want:
+                return None
+            # Leave an in-progress finite capture (SSTV) running so opening a lesson never
+            # silently discards a pass picture; the restore reports it and the next open restores.
+            if getattr(getattr(receiver, "watch", None), "finite", False) and receiver.running:
+                return CAPTURING
+            receiver.retune(want)
+            return None
 
         def fm(sweeper):
             if ((sweeper.low, sweeper.high, sweeper.bin_size) != (DEFAULT_LOW, DEFAULT_HIGH,
@@ -2819,10 +2827,15 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         decoder = app.state.sstv
         if not decoder.running:
             try:
-                _claim_sdr("sstv", decoder.start)
+                _, handle = _claim_sdr_owned("sstv", decoder.start)
             except SstvUnavailable as exc:
                 return _refused("sstv", exc, {"images": []}, decoder.watch)
-            _started("sstv", {"freq_hz": decoder.freq_hz, "command": decoder.live_command(),
+            run = handle.run_id if handle is not None else None
+            capture = (run.args[0] if run is not None and run.args
+                       else getattr(decoder, "_capture", None))
+            launched_hz = capture.freq_hz if capture is not None else decoder.freq_hz
+            cmd = command_line(run.proc) if run is not None else decoder.live_command()
+            _started("sstv", {"freq_hz": launched_hz, "command": cmd,
                               "command_from": "process"})
         return {
             "available": True,

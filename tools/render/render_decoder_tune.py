@@ -1,5 +1,5 @@
 # ABOUTME: Checks every single-channel decoder rack screen at 800x480 across all three themes.
-# ABOUTME: Verifies default and out-of-usual-band warning captions fit beside Replay and pager text.
+# ABOUTME: Verifies normal, warned, pending, and refusal captions plus 100 MHz step fit cleanly.
 
 import json
 import sys
@@ -31,16 +31,26 @@ from sigint101.spectrum import TUNER_MAX_HZ  # noqa: E402
 
 DECODERS = ("ism", "aprs", "pager", "acars", "rds", "dmr", "sstv")
 
+# The decoder list/panel above the tune strip must keep a usable visible height even when a
+# hardware-edge refusal plus out-of-usual-band note wraps across several lines.
+MIN_PANEL_HEIGHT = 120
+
 MEASURE = r"""
-function measureDecoder(expectedTheme, key, warnNote, maxDial) {
+function measureDecoder(expectedTheme, key, warnNote, maxDial, refusalText) {
   const app = document.querySelector('.app');
   const back = document.querySelector('.btn-back');
+  const panel = document.querySelector('.rack__panel');
   const strip = document.querySelector('[data-decoder-tune]');
   const dial = strip?.querySelector('.tune__dial');
   const freq = strip?.querySelector('[data-decoder-freq]');
   const caption = strip?.querySelector('[data-tune-caption]');
+  const stepBtn = strip?.querySelector('[data-step-cycle]');
+  const stepLabel = stepBtn?.querySelector('[data-step-label]');
   const log = document.querySelector('[data-rack-log]');
-  if (!app || !back || !strip || !dial || !freq || !caption || !log) return null;
+  if (!app || !back || !panel || !strip || !dial || !freq || !caption
+      || !stepBtn || !stepLabel || !log) {
+    return null;
+  }
 
   const within = (el) => {
     const r = el.getBoundingClientRect();
@@ -66,6 +76,7 @@ function measureDecoder(expectedTheme, key, warnNote, maxDial) {
       b => b.getClientRects().length && getComputedStyle(b).display !== 'none'
     );
     const replay = strip.querySelector('[data-replay-toggle]');
+    const capStyle = getComputedStyle(caption);
     return {
       doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
       back: within(back) && back.getBoundingClientRect().height >= 72,
@@ -75,36 +86,60 @@ function measureDecoder(expectedTheme, key, warnNote, maxDial) {
       replay: key !== 'ism' || (!!replay && within(replay)),
       dialFits: within(dial) && unclipped(freq),
       captionFits: unclipped(caption),
+      stepFits: within(stepBtn) && unclipped(stepLabel),
       captionText: caption.textContent.trim(),
       logFits: within(log),
-      warnContrast: contrast(
-        getComputedStyle(caption).color,
-        getComputedStyle(dial).backgroundColor,
-      ),
+      panelHeight: Math.round(panel.getBoundingClientRect().height),
+      warnContrast: contrast(capStyle.color, getComputedStyle(dial).backgroundColor),
+      captionFontWeight: parseInt(capStyle.fontWeight, 10) || 400,
+      captionUnderline: capStyle.textDecorationLine.includes('underline'),
+      captionUnderlineStyle: capStyle.textDecorationStyle,
     };
   };
 
   const normal = snapshot();
 
-  // Measure the longest out-of-usual-band warning caption beside the widest 4-digit MHz dial.
   const savedFreq = freq.innerHTML;
+  const savedPending = freq.classList.contains('tune__freq--pending');
   const savedCaption = caption.textContent;
   const hadWarn = caption.classList.contains('tune__caption--warn');
+  const savedStep = stepLabel.textContent;
+
+  // Measure the longest out-of-usual-band warning caption beside the widest dial and 100 MHz step.
   freq.innerHTML = maxDial + '<span>MHz</span>';
+  freq.classList.remove('tune__freq--pending');
+  stepLabel.textContent = '100 MHz';
   caption.textContent = key === 'pager'
     ? 'framing only · text withheld · ' + warnNote
     : warnNote;
   caption.classList.add('tune__caption--warn');
   const warned = snapshot();
+
+  // Measure the pending caption while stepping across the widest frequency.
+  freq.classList.add('tune__freq--pending');
+  caption.textContent = 'tuning to ' + maxDial + ' MHz…';
+  caption.classList.remove('tune__caption--warn');
+  const pending = snapshot();
+
+  // Measure the longest hardware-edge refusal with the active out-of-usual-band warning appended.
+  freq.classList.remove('tune__freq--pending');
+  caption.textContent = refusalText;
+  caption.classList.add('tune__caption--warn');
+  const refused = snapshot();
+
   freq.innerHTML = savedFreq;
+  freq.classList.toggle('tune__freq--pending', savedPending);
   caption.textContent = savedCaption;
   caption.classList.toggle('tune__caption--warn', hadWarn);
+  stepLabel.textContent = savedStep;
 
   return {
     theme: app.dataset.theme,
     key,
     normal,
     warned,
+    pending,
+    refused,
   };
 }
 """
@@ -119,7 +154,21 @@ def _state_ok(state):
         and state.get("replay") is True
         and state.get("dialFits") is True
         and state.get("captionFits") is True
+        and state.get("stepFits") is True
         and state.get("logFits") is True
+        and state.get("panelHeight", 0) >= MIN_PANEL_HEIGHT
+    )
+
+
+def _warn_distinct(normal, warned):
+    """Verify the warning caption has a non-hue cue distinct from normal (needed in red-night)."""
+    if not isinstance(normal, dict) or not isinstance(warned, dict):
+        return False
+    return (
+        warned.get("captionFontWeight", 400) >= 700
+        and warned.get("captionFontWeight", 400) > normal.get("captionFontWeight", 400)
+        and warned.get("captionUnderline") is True
+        and warned.get("captionUnderlineStyle") == "dashed"
     )
 
 
@@ -138,21 +187,37 @@ def main(console):
                 _, note = decoder_band_note(inst, TUNER_MAX_HZ)
                 max_dial = (f"{TUNER_MAX_HZ / 1e6:.4f}" if key == "pager"
                             else f"{TUNER_MAX_HZ / 1e6:.3f}")
+                refusal_text = (
+                    f"not tuned: {inst.label} tunes 24-1766 MHz (the RTL-SDR tuner range); "
+                    f"1866.0000 MHz is outside it · {note}"
+                )
                 load_page(browser, f"{console}/operate/{key}")
                 result = browser.ev(
                     f"{MEASURE}\nmeasureDecoder({json.dumps(theme)}, {json.dumps(key)}, "
-                    f"{json.dumps(note)}, {json.dumps(max_dial)})"
+                    f"{json.dumps(note)}, {json.dumps(max_dial)}, {json.dumps(refusal_text)})"
                 ) or {}
                 normal = result.get("normal") or {}
                 warned = result.get("warned") or {}
+                pending = result.get("pending") or {}
+                refused = result.get("refused") or {}
                 warn_text = warned.get("captionText", "")
+                pending_text = pending.get("captionText", "")
+                refused_text = refused.get("captionText", "")
                 ok = (
                     result.get("theme") == theme
                     and _state_ok(normal)
                     and _state_ok(warned)
+                    and _state_ok(pending)
+                    and _state_ok(refused)
                     and warned.get("warnContrast", 0) >= 4.5
+                    and refused.get("warnContrast", 0) >= 4.5
+                    and _warn_distinct(normal, warned)
+                    and _warn_distinct(normal, refused)
                     and (key != "pager" or "framing only · text withheld" in warn_text)
                     and (note or "") in warn_text
+                    and f"tuning to {max_dial} MHz" in pending_text
+                    and "not tuned:" in refused_text
+                    and (note or "") in refused_text
                 )
                 failed |= verdict(ok, f"decoder-tune {key} {theme}", result)
         return int(failed)

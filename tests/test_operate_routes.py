@@ -39,7 +39,7 @@ from sigint101.spectrum import (
 )
 from sigint101.sstv import DEFAULT_SSTV_HZ, SstvDecoder
 from sigint101.units import unit_for_lesson
-from tests.child_fakes import Child
+from tests.child_fakes import Child, LateProc
 
 FIXTURE_PACKS = Path(__file__).resolve().parent / "fixtures" / "lesson_packs"
 
@@ -625,7 +625,7 @@ def _decoder_factory_for(api, spawned, tmp_path):
     ("acars", "acars", 145_000_000, 131_725_000, "118-137 MHz"),
     ("rds", "rds", 144_390_000, 98_100_000, "87.5-108 MHz"),
     ("dmr", "dmr", 100_000_000, 462_562_500, "136-941 MHz"),
-    ("sstv", "sstv", 145_800_000, 437_550_000, "430-440 MHz"),
+    ("sstv", "sstv", 145_800_000, 445_000_000, "420-450 MHz"),
 ])
 def test_each_single_channel_decoder_tunes_outside_its_usual_band_with_note_and_survives_reload(
         tmp_path, api, key, outside_hz, inside_hz, expected_band):
@@ -816,6 +816,95 @@ def test_opening_a_lesson_restores_sstv_to_its_default_frequency(tmp_path):
         assert client.get("/api/sstv").status_code == 200
     assert spawned[-1] == DEFAULT_SSTV_HZ
     assert _events(tmp_path, "sstv_start")[-1]["payload"]["freq_hz"] == DEFAULT_SSTV_HZ
+
+
+def test_opening_a_lesson_leaves_an_in_progress_sstv_capture_running_and_reports_it(tmp_path):
+    launched = []
+
+    def spawn_sstv(freq_hz, device, output_path):
+        proc = LateProc(["rtl_fm", "-M", "fm", "-f", str(freq_hz), "-d", str(device)])
+        launched.append((proc, Path(output_path)))
+        return proc
+
+    def factory():
+        return SstvDecoder(
+            spawn=spawn_sstv, output_dir=tmp_path / "sstv", data_dir=tmp_path, **_tools())
+
+    with _client(tmp_path, probe=_present, pack_dir=LESSON_PACKS, sstv_factory=factory) as client:
+        assert client.post("/api/sstv/tune", json={"freq_hz": 145_800_000}).status_code == 200
+        assert client.get("/api/sstv").status_code == 200
+        proc, staged = launched[-1]
+        assert client.app.state.sstv.running is True
+        # Opening any lesson leaves the in-flight capture running and says so in the restore reply.
+        assert client.get("/lesson/1").status_code == 200
+        resp = client.post("/api/tuning?lesson_id=1")
+        assert resp.status_code == 200
+        assert resp.json() == {"tuned": False, "lesson_id": 1, "skipped": {"sstv": "capturing"}}
+        assert proc.terminated is False
+        assert client.app.state.sstv.running is True
+        assert client.app.state.sstv.freq_hz == 145_800_000
+        # The capture finishes and publishes with its tuned frequency intact.
+        staged.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+        proc.feed("Detected SSTV mode PD120\n")
+        proc.die(0)
+        proc.close_pipe()
+        client.app.state.sstv.drain()
+        images = client.app.state.sstv.images()
+        assert len(images) == 1
+        assert images[0]["mode"] == "PD120"
+        assert images[0]["meta"]["freq_hz"] == 145_800_000
+        # Once no capture is in progress, opening a lesson restores SSTV to its home frequency.
+        restored = client.post("/api/tuning?lesson_id=25")
+        assert restored.status_code == 200
+        assert restored.json() == {"tuned": True, "lesson_id": 25}
+        assert client.app.state.sstv.freq_hz == DEFAULT_SSTV_HZ
+    receptions = _events(tmp_path, "reception")
+    assert any(r["payload"]["instrument"] == "sstv" and r["payload"]["freq_hz"] == 145_800_000
+               for r in receptions)
+
+
+def test_sstv_start_logs_factory_frequency_without_calling_the_tune_route(tmp_path):
+    def spawn_sstv(freq_hz, device, output_path):
+        return Child(["rtl_fm", "-M", "fm", "-f", str(freq_hz), "-d", str(device)])
+
+    def factory():
+        return SstvDecoder(
+            freq_hz=145_800_000, spawn=spawn_sstv, output_dir=tmp_path / "sstv",
+            data_dir=tmp_path, **_tools())
+
+    with _client(tmp_path, probe=_present, sstv_factory=factory) as client:
+        resp = client.get("/api/sstv")
+        assert resp.status_code == 200
+    started = _events(tmp_path, "sstv_start")
+    assert started[-1]["payload"]["freq_hz"] == 145_800_000
+
+
+def test_sstv_start_logs_launched_frequency_even_when_retuned_before_event_is_logged(tmp_path):
+    def spawn_sstv(freq_hz, device, output_path):
+        return Child(["rtl_fm", "-M", "fm", "-f", str(freq_hz), "-d", str(device)])
+
+    def factory():
+        return SstvDecoder(
+            freq_hz=145_800_000, spawn=spawn_sstv, output_dir=tmp_path / "sstv",
+            data_dir=tmp_path, **_tools())
+
+    with _client(tmp_path, probe=_present, sstv_factory=factory) as client:
+        gate = client.app.state.tuning_gate
+        real_end_claim = gate.end_claim
+        raced = []
+
+        def end_claim_and_retune(owner=None):
+            real_end_claim(owner)
+            if owner == "sstv" and not raced:
+                raced.append(True)
+                client.app.state.sstv.retune(DEFAULT_SSTV_HZ)
+
+        gate.end_claim = end_claim_and_retune
+        assert client.get("/api/sstv").status_code == 200
+    assert raced == [True]
+    payload = _events(tmp_path, "sstv_start")[-1]["payload"]
+    assert payload["freq_hz"] == 145_800_000
+    assert payload["command"] is not None and "145800000" in payload["command"]
 
 
 def _radio_pack(pack_dir, *, tune=""):

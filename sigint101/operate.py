@@ -55,30 +55,30 @@ INSTRUMENTS = (
                steps=_WATERFALL_STEPS),
     Instrument("ism", "ISM", "rtl_433", "decoder", "decode", "rtl-sdr",
                band=Band(300_000_000, 928_000_000, "the sensor bands rtl_433 decodes"),
-               steps=(20_000, 100_000, 1_000_000, 10_000_000)),
+               steps=(20_000, 100_000, 1_000_000, 10_000_000, 100_000_000)),
     Instrument("adsb", "ADS-B", "dump1090", "adsb", "adsb", "rtl-sdr",
                fixed_hz=(1_090_000_000,)),
     Instrument("aprs", "APRS", "multimon-ng", "aprs", "aprs", "rtl-sdr",
                band=Band(144_000_000, 148_000_000, "the 2 m band"),
-               steps=(5_000, 25_000, 100_000, 1_000_000)),
+               steps=(5_000, 25_000, 100_000, 1_000_000, 10_000_000, 100_000_000)),
     Instrument("pager", "Pager framing", "multimon-ng", "pocsag", "pocsag", "rtl-sdr",
                band=Band(138_000_000, 932_000_000, "the VHF, UHF and 900 MHz paging bands"),
-               steps=(12_500, 25_000, 100_000, 1_000_000, 10_000_000)),
+               steps=(12_500, 25_000, 100_000, 1_000_000, 10_000_000, 100_000_000)),
     Instrument("acars", "ACARS", "acarsdec", "acars", "acars", "rtl-sdr",
                band=Band(118_000_000, 137_000_000, "the VHF air band"),
-               steps=(25_000, 5_000, 100_000, 1_000_000)),
+               steps=(25_000, 5_000, 100_000, 1_000_000, 10_000_000, 100_000_000)),
     Instrument("ais", "AIS", "rtl_ais", "ais", "ais", "rtl-sdr",
                fixed_hz=(161_975_000, 162_025_000)),
     Instrument("rds", "RDS", "redsea", "rds", "rds", "rtl-sdr",
                band=Band(87_500_000, 108_000_000, "FM broadcast"),
-               steps=(200_000, 100_000, 1_000_000)),
+               steps=(200_000, 100_000, 1_000_000, 10_000_000, 100_000_000)),
     Instrument("dmr", "DMR/P25", "dsd-fme", "dmr", "dmr", "rtl-sdr",
                band=Band(136_000_000, 941_000_000, "the land-mobile bands"),
-               steps=(12_500, 6_250, 25_000, 100_000, 1_000_000, 10_000_000)),
+               steps=(12_500, 6_250, 25_000, 100_000, 1_000_000, 10_000_000, 100_000_000)),
     Instrument("apt", "APT", "satdump", "apt", "apt", "rtl-sdr"),
     Instrument("sstv", "SSTV", "sstv", "sstv", "sstv", "rtl-sdr",
-               band=Band(430_000_000, 440_000_000, "the 70 cm amateur band"),
-               steps=(25_000, 5_000, 100_000, 1_000_000)),
+               band=Band(420_000_000, 450_000_000, "the 70 cm amateur band"),
+               steps=(25_000, 5_000, 100_000, 1_000_000, 10_000_000, 100_000_000)),
     Instrument("meteor", "Meteor", "satdump", "meteor", "meteor", "rtl-sdr"),
     Instrument("lora", "LoRa", "meshtasticd", "lora", "lora", "lora"),
     # The default source's tool. The rack, the panel and each logged reception name the tool of
@@ -138,9 +138,11 @@ def validate_decoder_hz(inst: Instrument, value) -> int:
 
 def validate_band_hz(inst: Instrument, value) -> int:
     """Validate a frequency against an instrument's usual band (for fixed-band ISM contracts)."""
-    hz = validate_decoder_hz(inst, value)
     band = inst.band
-    if band is None or not band.low_hz <= hz <= band.high_hz:
+    if band is None:
+        raise TuneError(f"{inst.label} has no fixed band")
+    hz = validate_decoder_hz(inst, value)
+    if not band.low_hz <= hz <= band.high_hz:
         raise TuneError(
             f"{inst.label} tunes {band.low_hz / 1e6:g}-{band.high_hz / 1e6:g} MHz "
             f"({band.name}); {hz / 1e6:.4f} MHz is outside it")
