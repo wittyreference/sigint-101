@@ -3598,12 +3598,15 @@ body {
   overscroll-behavior: contain;
   padding-right: 18px;
 }
-.law__entries::-webkit-scrollbar { width: 16px; }
-.law__entries::-webkit-scrollbar-track {
+.law__entries::-webkit-scrollbar,
+.solo-result__reading::-webkit-scrollbar { width: 16px; }
+.law__entries::-webkit-scrollbar-track,
+.solo-result__reading::-webkit-scrollbar-track {
   background: color-mix(in srgb, var(--fg) 10%, transparent);
   border-radius: 8px;
 }
-.law__entries::-webkit-scrollbar-thumb {
+.law__entries::-webkit-scrollbar-thumb,
+.solo-result__reading::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--fg) 45%, transparent);
   border-radius: 8px;
 }
@@ -4384,8 +4387,8 @@ body {
   display: none;
 }
 .solo-view--multi {
-  gap: 6px;
-  padding: 6px var(--gutter);
+  gap: 4px;
+  padding: 4px var(--gutter);
 }
 .solo-hunt__brief {
   display: flex;
@@ -4418,25 +4421,23 @@ body {
 .solo-legs {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .solo-leg {
-  padding: 6px 10px;
+  padding: 3px 10px;
   background: var(--surface-2);
   border: 2px solid var(--border);
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 10px;
 }
 .solo-leg__band {
   font-family: var(--font-mono);
-  font-size: 18px;
   color: var(--fg);
   text-shadow: none;
 }
 .solo-leg__tag {
-  flex: none;
   font-family: var(--font-mono);
   font-size: 18px;
   line-height: 1.2;
@@ -4444,13 +4445,15 @@ body {
   white-space: nowrap;
 }
 .solo-leg__clue {
-  flex: 1 1 auto;
-  min-width: 0;
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 18px;
-  line-height: 1.18;
+  font-size: 20px;
+  line-height: 1.15;
   color: var(--fg-dim);
+  text-shadow: none;
+}
+.solo-leg .solo-hunt__hw {
+  grid-column: 1 / -1;
   text-shadow: none;
 }
 .solo-hunt__row {
@@ -4489,6 +4492,9 @@ body {
   justify-content: center;
   font-size: 20px;
   text-decoration: none;
+}
+.solo-view--multi .solo-hunt__rack {
+  height: 76px;
 }
 .solo-hunt__evidence {
   margin: 0;
@@ -4618,6 +4624,24 @@ body {
   align-items: center;
   gap: 12px;
 }
+.solo-result__head--multi {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  justify-items: start;
+  gap: 6px 12px;
+}
+.solo-result__summary {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+}
+.solo-result__summary .solo-part-mark {
+  white-space: pre-line;
+  text-align: center;
+}
+.solo-result__summary .solo-part-mark:empty {
+  display: none;
+}
 .solo-result__heard {
   flex: 1 1 auto;
   min-width: 0;
@@ -4667,11 +4691,59 @@ body {
   line-height: 1.2;
   color: var(--fg-dim);
 }
+.solo-result__frame {
+  flex: 1 1 auto;
+}
+.solo-result__reading {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 8px;
+}
+.solo-result__frame[data-scrollable] > .solo-result__reading {
+  /* Let Chromium use the themed 16 px WebKit track. */
+  scrollbar-color: auto;
+}
+.solo-result__leg {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  background: var(--surface-2);
+  border: 2px solid var(--border);
+}
+.solo-result__leg + .solo-result__leg {
+  margin-top: 8px;
+}
+.solo-result__leg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.solo-result__band,
+.solo-result__call {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  color: var(--fg);
+  text-shadow: none;
+}
+.solo-result__band {
+  font-size: 20px;
+}
+.solo-result__leg .solo-result__heard {
+  margin: 0;
+  white-space: normal;
+}
 .solo-result__foot {
   margin-top: auto;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+}
+.solo-result__frame + .solo-result__foot {
+  flex: none;
 }
 .solo-result__retry,
 .solo-result__law {

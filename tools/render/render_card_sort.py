@@ -45,11 +45,12 @@ function measureCardSort(expectedTheme) {
   const card = panel.querySelector('.sort-card');
   const text = panel.querySelector('[data-sort-text]');
   const fb = panel.querySelector('[data-sort-feedback]');
+  const feedbackBody = fb && fb.firstElementChild;
   const tag = panel.querySelector('[data-sort-tag]');
   const deckEl = panel.querySelector('[data-sort-deck]');
   const prevBtn = panel.querySelector('[data-sort-prev]');
   const nextBtn = panel.querySelector('[data-sort-next]');
-  if (choices.length !== 3 || !card || !text || !fb || !deckEl || !prevBtn || !nextBtn) {
+  if (choices.length !== 3 || !card || !text || !feedbackBody || !deckEl || !prevBtn || !nextBtn) {
     return null;
   }
   const introFontPx = intro ? Math.round(parseFloat(getComputedStyle(intro).fontSize) || 0) : 0;
@@ -68,6 +69,7 @@ function measureCardSort(expectedTheme) {
   let choicesFit = true;
   let footerFit = true;
   let feedbackFits = true;
+  let maxFeedbackLines = 0;
   let cardScrolls = false;
   let cardsChecked = 0;
   let missesChecked = 0;
@@ -78,9 +80,8 @@ function measureCardSort(expectedTheme) {
 
   try {
     // Walk back to card 1, then visit every card of the deck and tap all 3 choices to measure
-    // every state. Two of them are wrong, so each card is measured with its "Missed" feedback,
-    // the longest text it shows. A card counts only once the page shows its text, so a step
-    // that does nothing or a Next card that stays disabled ends the walk short, and fails it.
+    // every state, including at least one "Missed" choice per card. A card counts only once the
+    // page shows its text, so an ineffective step or disabled Next card ends the walk short.
     for (let k = 0; k < deck.length && !prevBtn.disabled; k += 1) prevBtn.click();
 
     for (let i = 0; i < deck.length; i += 1) {
@@ -89,7 +90,8 @@ function measureCardSort(expectedTheme) {
       let missed = false;
       for (const btn of choices) {
         btn.click();
-        if (missShown() && btn.getAttribute('data-sort-choice') !== entry.answer) missed = true;
+        const choice = btn.getAttribute('data-sort-choice');
+        if (missShown() && ![].concat(entry.answer).includes(choice)) missed = true;
         maxDocW = Math.max(maxDocW, document.documentElement.scrollWidth);
         maxDocH = Math.max(maxDocH, document.documentElement.scrollHeight);
         const heights = choices.map(b => Math.round(b.getBoundingClientRect().height));
@@ -100,6 +102,9 @@ function measureCardSort(expectedTheme) {
         }
         const fbRect = fb.getBoundingClientRect();
         if (fb.hidden || !inViewport(fbRect)) feedbackFits = false;
+        const lineHeight = parseFloat(getComputedStyle(feedbackBody).lineHeight);
+        const lines = Math.round(feedbackBody.getBoundingClientRect().height / lineHeight);
+        maxFeedbackLines = Math.max(maxFeedbackLines, lines);
         const delta = card.scrollHeight - card.clientHeight;
         worstDelta = Math.max(worstDelta, delta);
         if (delta > 0) cardScrolls = true;
@@ -123,6 +128,7 @@ function measureCardSort(expectedTheme) {
     choiceHeights,
     footerFit,
     feedbackFits,
+    maxFeedbackLines,
     cardScrolls,
     deckSize: deck.length,
     cardsChecked,
@@ -210,6 +216,7 @@ def main(console):
                 and all(72 <= h <= 80 for h in sort["choiceHeights"])
                 and sort.get("footerFit") is True
                 and sort.get("feedbackFits") is True
+                and type(sort.get("maxFeedbackLines")) is int and 1 <= sort["maxFeedbackLines"] <= 2
                 and sort.get("cardScrolls") is False
                 and sort.get("worstDelta") == 0
                 # It walked the whole deck the page was served, and saw each card's miss.

@@ -4,6 +4,13 @@ The running ledger of surprising discoveries. Capture inline the moment you lear
 non-obvious (doc-flywheel skill: Capture → Promote → Clear). Dated section headers, newest
 first; bold the finding, then the context.
 
+## 2026-11-30: A fixed reading region can overflow without resizing
+**Finding.** Filling the capstone's Result cards changed `scrollHeight` while the visible
+reading region kept its size, so the scroll cue stayed hidden. Chromium also used a 15 px gutter
+when the scroll frame's `scrollbar-color` overrode the 16 px WebKit track.
+**How to apply.** Refresh the cue after inserting asynchronous content. When a region uses a
+WebKit track, check its rendered width with the cue active and leave `scrollbar-color` at `auto`.
+
 ## 2026-11-28: Private capture directories inherit a parent's setgid bit
 **Finding.** A mkdir requesting 0700 under a setgid data directory is born 02700 on Linux.
 A strict private-mode check refused the capture store on its first open.
@@ -708,3 +715,9 @@ either. Each test leaned on something its host supplied.
   host lacking it.
 - Ask a tool for its machine-readable output by name (`--test-reporter=tap`) and read numbers
   from it. The default report is written for people and changes between versions.
+
+## 2026-11-30: Zero card overflow can hide a third feedback line
+**Finding.** At 800x480 the aviation sort feedback wrapped to three lines in every theme even
+though the card reported zero overflow. The verdict, answer label, why and cite share the line budget.
+**How to apply.** Check the rendered feedback's line count as well as card overflow, and tap every
+choice. On a multi-answer card, let the why name both buckets and count misses by membership.
