@@ -480,7 +480,7 @@ body {
   height: var(--rail-h);
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 10px;
   padding: 0 var(--gutter);
   background: var(--surface);
   border-bottom: 3px double var(--border-strong);
@@ -493,7 +493,7 @@ body {
   flex: 1 1 auto;
   display: flex;
   justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
   list-style: none;
   padding: 0;
   margin: 0;
@@ -502,7 +502,7 @@ body {
 .rail-pip {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   padding-block: 3px;
   border-bottom: 2px dotted var(--border);
   color: var(--fg-mute);
@@ -515,7 +515,7 @@ body {
 
 .rail-pip::before {
   content: "\00b7";
-  width: 12px;
+  width: 9px;
   text-align: center;
 }
 
@@ -535,13 +535,12 @@ body {
 .rail-pip--done::before {
   content: "\2713";
 }
-
-.rail-pip--locked {
-  color: var(--warn);
-  border-bottom: 2px dashed var(--warn);
+.rail-pip--skipped {
+  color: var(--fg-dim);
+  border-bottom: 2px solid var(--border);
 }
-.rail-pip--locked::before {
-  content: "\25c7";
+.rail-pip--skipped::before {
+  content: "\00b7";
 }
 
 .rail__gate {
@@ -556,8 +555,8 @@ body {
 
 /* The lesson's tuning note (lesson-tuning.js): shown only while a slow restore is still running
    or after one was refused. Two short lines in the rail's height, the verdict over the reason,
-   so each is read whole in the room left beside "Locked until you predict" (113 px at 800 px);
-   a longer reason from the console ends in an ellipsis rather than pushing the steps off. */
+   so each is read whole in the room left beside "Predict first — it sticks" at 800 px; a longer
+   reason from the console ends in an ellipsis rather than crushing the steps. */
 .rail__tuning {
   flex: 0 1 auto;
   min-width: 9ch;
@@ -645,7 +644,7 @@ body {
   overflow: hidden;
 }
 
-/* One stage at a time: the template renders every unsealed panel and toggles the
+/* One stage at a time: the template renders every stage panel and toggles the
    `hidden` attribute to switch between them, so `hidden` must beat the panel's own
    display (an element with display:flex ignores the UA [hidden] rule otherwise). */
 .stage-panel[hidden] {
@@ -789,8 +788,9 @@ body {
   grid-column: 1 / -1;
   align-self: stretch;
 }
-/* On observe, show the learner's sealed call without spending any vertical pixels on an
-   instrument stage: it rides the title row between the short heading and the step eyebrow. */
+/* On observe, show the learner's call (or unlocked selection) without spending any vertical
+   pixels on an instrument stage: it rides the title row between the short heading and the step
+   eyebrow. */
 .observe-call {
   font-family: var(--font-mono);
   font-size: 14px;
@@ -803,6 +803,9 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.observe-call[hidden] {
+  display: none;
+}
 .observe-call b {
   color: var(--fg);
   font-weight: 400;
@@ -813,7 +816,7 @@ body {
   margin-bottom: 12px;
   white-space: normal;
 }
-.stage-panel--instrument:has(> .observe-call) {
+.stage-panel--instrument:has(> .observe-call:not([hidden])) {
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
 .stage-panel--instrument > .observe-call {
@@ -822,7 +825,7 @@ body {
   justify-self: start;
   max-width: 100%;
 }
-.stage-panel--instrument:has(> .observe-call) > .stage-panel__eyebrow {
+.stage-panel--instrument:has(> .observe-call:not([hidden])) > .stage-panel__eyebrow {
   grid-column: 3;
 }
 
@@ -990,22 +993,26 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .predict__hint {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 18px;
+  line-height: 1.25;
   color: var(--fg-dim);
 }
 
 /* The keys keep their one-line labels; the hint or committed note beside them wraps instead. */
 .predict__actions > .btn {
   flex: none;
+  padding: 0 14px;
   white-space: nowrap;
 }
 
 .btn-commit {
-  min-width: 240px;
+  min-width: 180px;
 }
 
 .app .btn-commit:disabled {
@@ -1020,15 +1027,38 @@ body {
   visibility: hidden;
 }
 
-.predict--committed .predict-chip {
-  cursor: default;
-}
-
 .predict__committed-note {
+  flex: 1 1 auto;
+  min-width: 0;
   font-family: var(--font-mono);
   font-size: 18px;
+  line-height: 1.25;
   color: var(--ok);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
+}
+
+.explain-nudge {
+  margin: 0 0 10px;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.3;
+  color: var(--warn);
+}
+
+.exposure-notice {
+  display: block;
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border: 2px solid var(--warn);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--warn);
+}
+
+.exposure-notice[hidden] {
+  display: none;
 }
 
 /* ===== Explain verdict (the predict reveal) and the check result ========== */

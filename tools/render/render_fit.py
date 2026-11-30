@@ -24,7 +24,7 @@ RENDER_CHECK = {
     "scratch": False,
     "order": 10,
     # M29 uses the default demo and predict. M39 opens on predict, which fits by 3 px;
-    # its later stages are sealed on a fresh console and measured by render_survey.py.
+    # its later stages render hidden on a fresh console and are measured by render_survey.py.
     "runs": (
         ("/lesson/29", ("{output}/predict.png",)),
         ("/lesson/39", ("{output}/survey-predict.png", "predict")),

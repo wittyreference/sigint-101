@@ -113,7 +113,6 @@ from .progress import (
     _UNSET,
     AttemptSuperseded,
     CheckAlreadyAnswered,
-    PredictionAlreadyCommitted,
     Progress,
     RecallNotDue,
     RollbackQuarantineError,
@@ -414,21 +413,19 @@ def _pool_refusal(exc: Exception) -> str:
     return f"pool file is malformed: {exc}"
 
 
-def _resume_stage(lesson, saved, committed: bool) -> tuple:
+def _resume_stage(lesson, saved) -> tuple:
     """The stage a lesson opens on and the furthest position reached, from the saved place.
 
-    Opens where the learner left it, provided that stage is one this visit renders: a sealed stage
-    never opens before a commit (commit-before-reveal), and an unknown name falls back to the
-    start. With nothing saved it opens on the first stage, or the first sealed one once committed.
-    The furthest position never passes predict before a commit, and always covers the open stage.
+    Every stage in the lesson's order is reachable on first load. Opens where the learner left
+    it when saved; with nothing saved it opens on the first stage (never jumping past predict
+    solely from a prediction row whose stage advance has not been durably recorded).
     """
     order = lesson.stage_order
-    open_now = order if committed else order[:order.index(COMMIT_STAGE) + 1]
-    current = lesson.sealed_stages[0] if committed else order[0]
-    if saved and saved["stage"] in open_now:
+    current = order[0]
+    if saved and saved["stage"] in order:
         current = saved["stage"]
     reached = max(saved["furthest"] if saved else 0, order.index(current))
-    return current, min(reached, len(open_now) - 1)
+    return current, min(reached, len(order) - 1)
 
 
 def build_receiver_factories(
@@ -853,11 +850,15 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             _backfill_stamps(state.progress, _stamp_window())
         except (OSError, sqlite3.Error) as exc:
             _stamp_failed(exc)
-        # Check lessons completed before enrolment moved to the completion post have no recall
-        # row yet: enrol them once here, at startup, so no page load ever has to write one.
+        # Check lessons completed with an answered check before enrolment moved to the completion
+        # post have no recall row yet: enrol them once here, at startup, so no page load ever has
+        # to write one. Never enrol a lesson whose check was not answered, or a recall card would
+        # show the check's answer before the learner's first fresh check.
         try:
             sources = [lid for lid, item in state.lessons.items()
-                       if item.check and (state.progress.get(lid) or {}).get("completed")]
+                       if item.check
+                       and (state.progress.get(lid) or {}).get("completed")
+                       and state.progress.get_check(lid) is not None]
             state.progress.enroll_recall(sources, now=clock())
         except (OSError, sqlite3.Error) as exc:
             logging.getLogger(__name__).error("recall enrolment backfill: %s", exc)
@@ -909,6 +910,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
     app = FastAPI(title="SIGINT 101", lifespan=lifespan)
     app.state.attempt_registry = {}
+    app.state.reveal_exposed_lessons = set()
     app.state.solos = active_solos
     app.state.solo_audits = active_solo_audits
     app.state.boot_id = uuid4().hex
@@ -1177,7 +1179,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             if not item.check:
                 continue
             row = app.state.progress.get(lid)
-            if row and row["completed"]:
+            if row and row["completed"] and app.state.progress.get_check(lid) is not None:
                 sources.append(lid)
         return sources
 
@@ -1287,38 +1289,102 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
         return None
 
-    @app.get("/lesson/{lesson_id}", response_class=HTMLResponse)
-    def lesson_view(request: Request, lesson_id: int):
-        """Render one lesson, sealing every post-predict stage until a prediction exists.
+    _UNSCORED_NOTICE = "Saved progress unavailable — reading in unscored mode"
+    _REVEAL_COOKIE_MAX_AGE = 10 * 365 * 86400
 
-        Commit-before-reveal is enforced here, server-side. Whether the learner has committed is
-        read from the persisted prediction (`get_prediction(...) is not None`); that single bool
-        is what the template uses to decide which stages it emits, so the sealed bodies are never
-        put into the HTML before the commit. Lesson.reveal() is asked for the sealed material only
-        once committed — it refuses otherwise — as the code-level backstop behind the template.
-        Opening a lesson counts as progress but never as completion; the page records it once
-        shown (POST /api/opened), so this GET writes no learner state. Nor does it touch a
-        receiver: the page puts the radios on the lesson's frequencies itself (POST /api/tuning)
-        before its panels start polling. It opens on the stage the learner last reached (a reload
-        or a power cut resumes in place), and Back leads to the lesson's unit rather than skipping
-        it.
-        """
-        _require_lesson(lesson_id)
-        lesson = app.state.lessons[lesson_id]
-        saved_stage = app.state.progress.get_stage(lesson_id)
-        prediction = app.state.progress.get_prediction(lesson_id)
+    def _reveal_cookie_name(lesson_id: int) -> str:
+        return f"s101_rv_{lesson_id}"
+
+    def _has_server_reveal_exposure(request: Request, lesson_id: int) -> bool:
+        return (
+            request.cookies.get(_reveal_cookie_name(lesson_id)) == "1"
+            or lesson_id in app.state.reveal_exposed_lessons
+        )
+
+    def _set_reveal_cookie(response, lesson_id: int) -> None:
+        response.set_cookie(
+            _reveal_cookie_name(lesson_id),
+            "1",
+            max_age=_REVEAL_COOKIE_MAX_AGE,
+            path="/",
+            samesite="strict",
+            httponly=True,
+        )
+
+    def _wants_json(request: Request) -> bool:
+        return (
+            "application/json" in request.headers.get("accept", "")
+            or "application/json" in request.headers.get("content-type", "")
+        )
+
+    def _valid_predict_choice(lesson, value: str | None) -> str | None:
+        clean = (value or "").strip()
+        if clean and clean in {c["key"] for c in lesson.choices}:
+            return clean
+        return None
+
+    def _render_lesson_response(
+        request: Request,
+        lesson,
+        *,
+        forced_stage: str | None = None,
+        exposure_unverified: bool = False,
+        progress_notice: str | None = None,
+        allow_recall: bool = True,
+        status_code: int = 200,
+        unlocked_choice: str | None = None,
+    ):
+        lesson_id = lesson.id
         unit = unit_for_lesson(lesson_id)
-        # Read-only: a completed check lesson is enrolled for recall when it is completed (POST
-        # /api/complete) or, for older completions, when the console starts; never by a GET.
-        sources = _recall_sources()
-        now = clock()
-        if saved_stage is None and prediction is None:
-            recall_page = _recall_response(request, lesson, unit, sources, now)
-            if recall_page is not None:
-                return recall_page
-        committed = prediction is not None
-        revealed = lesson.reveal(prediction_committed=True) if committed else None
-        current, reached = _resume_stage(lesson, saved_stage, committed)
+        saved_stage = None
+        latest_prediction = None
+        has_any = False
+        answered_check = None
+        sort_answers = {}
+        try:
+            saved_stage = app.state.progress.get_stage(lesson_id)
+            latest_prediction = app.state.progress.get_latest_prediction(lesson_id)
+            has_any = app.state.progress.has_any_response(lesson_id)
+            if lesson.check:
+                answered_check = app.state.progress.get_check(lesson_id)
+            if lesson.sort:
+                sort_answers = app.state.progress.get_sort_answers(lesson_id)
+            if allow_recall and saved_stage is None and not has_any:
+                # Read-only: completed check lessons enrol on /api/complete, /api/check, or startup.
+                sources = _recall_sources()
+                recall_page = _recall_response(request, lesson, unit, sources, clock())
+                if recall_page is not None:
+                    return recall_page
+        except sqlite3.Error:
+            exposure_unverified = True
+            progress_notice = progress_notice or _UNSCORED_NOTICE
+            saved_stage = None
+            latest_prediction = None
+            answered_check = None
+            sort_answers = {}
+
+        if forced_stage is not None and forced_stage in lesson.stage_order:
+            current = forced_stage
+            reached = max(
+                saved_stage["furthest"] if saved_stage else 0,
+                lesson.stage_order.index(forced_stage),
+            )
+        else:
+            current, reached = _resume_stage(lesson, saved_stage)
+
+        predict_idx = lesson.stage_order.index(COMMIT_STAGE)
+        server_exposed = _has_server_reveal_exposure(request, lesson_id)
+        # Durable/known reveal exposure only — a failed GET progress read on an unrevealed lesson
+        # keeps reveal_exposed False so lesson-nav.js never persists a permanent localStorage mark.
+        reveal_exposed = (
+            (reached > predict_idx)
+            or (answered_check is not None)
+            or server_exposed
+        )
+        committed = latest_prediction is not None
+        committed_choice = latest_prediction["choice"] if latest_prediction else None
+        unlocked = None if committed else _valid_predict_choice(lesson, unlocked_choice)
+        revealed = lesson.reveal(prediction_committed=committed)
         context = {
             "title": lesson.title,
             "back_href": f"/unit/{unit.id}" if unit else "/",
@@ -1328,7 +1394,16 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             "reached": reached,
             "complete_href": _after_complete_href(lesson_id, app.state.lessons),
             "prediction_committed": committed,
-            "committed_choice": prediction,
+            "committed_choice": committed_choice,
+            "unlocked_choice": unlocked,
+            "prediction_has_fresh": bool(latest_prediction and latest_prediction["has_fresh"]),
+            "prediction_after_reveal": bool(
+                latest_prediction and latest_prediction["after_reveal"]
+            ),
+            "prediction_revised": bool(latest_prediction and latest_prediction["revised"]),
+            "reveal_exposed": reveal_exposed,
+            "exposure_unverified": exposure_unverified,
+            "progress_notice": progress_notice,
             "predict_choices": lesson.choices,
             "commit_url": f"/api/predict?lesson_id={lesson.id}",
             "revealed": revealed,
@@ -1336,113 +1411,217 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         }
         if lesson.id == 28 and lesson.requires_tx and lesson.uses_lora:
             context["lora_send_permit"] = lora_send_permits["lesson-28"]
-        # A lesson with a check: where its answer posts, and once answered, the feedback to show.
-        # The check is sealed with the rest of the reveal, so none of this is read before a commit.
-        if lesson.check and committed:
-            answered = app.state.progress.get_check(lesson_id)
+        if lesson.check:
             context["check_url"] = f"/api/check?lesson_id={lesson.id}"
-            context["check_answer"] = answered["choice"] if answered else None
-            context["check_feedback"] = (lesson.check_feedback(answered["choice"])
-                                         if answered else None)
+            context["check_answer"] = answered_check["choice"] if answered_check else None
+            context["check_feedback"] = (
+                lesson.check_feedback(answered_check["choice"]) if answered_check else None
+            )
         if lesson.sort:
-            context["sort_answers"] = app.state.progress.get_sort_answers(lesson_id)
-        if lesson.field_instrument and committed:
+            context["sort_answers"] = sort_answers
+        if lesson.field_instrument:
             events, earned, field_error = _read_field_sources()
             context["field_row"] = field_row_for(
                 lesson.field_instrument, app.state, events, earned
             )
             context["field_lesson_prompt"] = LESSON_PROMPT_LINE
             context["field_error"] = field_error
-        # A lesson that names its own band starts the instrument there instead of the default FM
-        # sweep: the dial reads its centre and step, and the live waterfall carries the band edges
-        # the console retunes the sweep to. A lesson with no band leaves these unset, so the
-        # template's FM defaults stand and no retune edges are emitted.
         if lesson.tune:
             context["tuned_hz"] = lesson.tune["center_hz"]
             context["step_hz"] = lesson.tune["step_hz"]
             context["tune_band"] = lesson.tune
-        return templates.TemplateResponse(request=request, name="console.html", context=context)
+        return templates.TemplateResponse(
+            request=request, name="console.html", context=context, status_code=status_code
+        )
+
+    @app.get("/lesson/{lesson_id}", response_class=HTMLResponse)
+    def lesson_view(request: Request, lesson_id: int, unlocked: str | None = None):
+        """Render one lesson with every stage reachable and a predict-first nudge.
+
+        Opening a lesson writes no learner state and touches no receiver: POST /api/opened and
+        POST /api/tuning run from the page once shown. If saved progress cannot be read, the
+        lesson still renders in readable unscored mode and never defaults to fresh scoring.
+        """
+        _require_lesson(lesson_id)
+        return _render_lesson_response(
+            request, app.state.lessons[lesson_id], unlocked_choice=unlocked
+        )
 
     @app.post("/api/predict")
     async def predict(lesson_id: int, request: Request):
-        """Record the learner's guess. Nothing past predict unlocks without one.
+        """Record the learner's prediction with atomic fresh vs. after-reveal classification.
 
-        Fails closed on a blank guess (record_prediction raises), because an empty prediction is
-        not a commitment and accepting it would unlock the reveal for free. On success the browser
-        is redirected back to the now-unsealed lesson, so the gate works with no JavaScript.
+        Fails closed on a blank guess (400) or unreadable exposure state (503). When a post-predict
+        stage was already exposed — durably in stages.furthest, via a check answer, via the server
+        reveal cookie/in-memory set, or via the page's reveal mark — records
+        `prediction_after_reveal` without writing a fresh row. Native form posts on storage faults
+        land on a readable lesson screen with the reason and a way on, never raw JSON.
         """
         _require_lesson(lesson_id)
-        # The pack scores the chip (None when it names no answer); the score is stored with the
-        # prediction. A second commit is refused (409): once the explain has shown the answer, a
-        # re-answer would only copy it.
+        lesson = app.state.lessons[lesson_id]
         body = await _field(request, "prediction")
-        correct = app.state.lessons[lesson_id].is_correct((body or "").strip())
+        clean_choice = _valid_predict_choice(lesson, body)
+        exposure_flag = (await _field(request, "exposure_unverified")).strip().lower()
+        revealed_flag = (await _field(request, "revealed")).strip().lower()
+        exposure_unverified = (
+            exposure_flag in ("1", "true", "yes")
+            or revealed_flag in ("1", "true", "yes")
+            or _has_server_reveal_exposure(request, lesson_id)
+        )
+        correct = lesson.is_correct((body or "").strip())
+        predict_idx = lesson.stage_order.index(COMMIT_STAGE)
         try:
-            app.state.progress.record_prediction(lesson_id, body, correct=correct)
+            outcome = app.state.progress.record_prediction(
+                lesson_id,
+                body,
+                correct=correct,
+                predict_position=predict_idx,
+                exposure_unverified=exposure_unverified,
+            )
         except ValueError as exc:
             log_event(app.state.events_path, "prediction_refused",
                       {"lesson": lesson_id, "reason": str(exc)})
             return JSONResponse(status_code=400, content={"recorded": False, "reason": str(exc)})
-        except PredictionAlreadyCommitted as exc:
-            log_event(app.state.events_path, "prediction_refused",
-                      {"lesson": lesson_id, "reason": str(exc)})
-            return JSONResponse(status_code=409, content={"recorded": False, "reason": str(exc)})
+        except sqlite3.Error as exc:
+            if _wants_json(request):
+                return JSONResponse(status_code=503, content={
+                    "recorded": False, "reason": f"progress store unavailable: {exc}"})
+            return _render_lesson_response(
+                request,
+                lesson,
+                forced_stage=COMMIT_STAGE,
+                exposure_unverified=True,
+                progress_notice=_UNSCORED_NOTICE,
+                allow_recall=False,
+                status_code=503,
+                unlocked_choice=clean_choice,
+            )
         try:
             log_event(
                 app.state.events_path,
                 "prediction",
-                {"lesson": lesson_id, "correct": correct},
+                {
+                    "lesson": lesson_id,
+                    "correct": correct,
+                    "after_reveal": outcome["after_reveal"],
+                    "revised": outcome["revised"],
+                },
                 sync=managed,
             )
         except OSError as exc:
-            if not managed:
-                raise
-            return JSONResponse(status_code=500, content={
-                "recorded": False, "reason": f"event log sync failed: {exc}"})
-        # Committing walks the learner past the gate, so the lesson reopens on the first sealed
-        # stage rather than resuming on the predict screen they just left.
-        lesson = app.state.lessons[lesson_id]
+            reason = f"event log {'sync' if managed else 'write'} failed: {exc}"
+            if _wants_json(request):
+                return JSONResponse(status_code=500, content={
+                    "recorded": True, "event_logged": False, "reason": reason})
+            return _render_lesson_response(
+                request,
+                lesson,
+                forced_stage=COMMIT_STAGE,
+                progress_notice=(
+                    "Call saved, but the event log could not be written"
+                    " — tap Next step to continue"
+                ),
+                allow_recall=False,
+                status_code=500,
+            )
         first_sealed = lesson.sealed_stages[0]
-        app.state.progress.record_stage(lesson_id, first_sealed,
-                                        lesson.stage_order.index(first_sealed))
+        try:
+            app.state.progress.record_stage(lesson_id, first_sealed,
+                                            lesson.stage_order.index(first_sealed))
+        except sqlite3.Error as exc:
+            app.state.reveal_exposed_lessons.add(lesson_id)
+            if _wants_json(request):
+                resp = JSONResponse(status_code=503, content={
+                    "recorded": True, "stage_recorded": False,
+                    "reason": f"progress store unavailable: {exc}"})
+            else:
+                resp = _render_lesson_response(
+                    request,
+                    lesson,
+                    forced_stage=first_sealed,
+                    exposure_unverified=True,
+                    progress_notice=(
+                        "Call saved, but stage progress could not be saved"
+                        " — reading in unscored mode"
+                    ),
+                    allow_recall=False,
+                    status_code=503,
+                )
+            _set_reveal_cookie(resp, lesson_id)
+            return resp
         return RedirectResponse(f"/lesson/{lesson_id}", status_code=303)
 
     @app.post("/api/check")
     async def check(lesson_id: int, request: Request):
         """Record the learner's answer to a lesson's check, scored, then reopen on its feedback.
 
-        The check sits past the predict gate, so it is refused (400) before a prediction. The
-        answer must be one of the check's own chips (400 otherwise), and a second answer is refused
-        (409): the feedback names the key, so a re-answer would only copy it. A lesson with no
-        check has nothing here (404). Like the predict gate it posts a plain form, no JavaScript.
+        Allowed with or without a prior prediction. Commits the check row and advances
+        stages.furthest atomically in the same SQLite transaction so viewing check feedback
+        always marks post-predict exposure durably. If the lesson was already completed before its
+        check was answered, enrols recall here once the fresh check exists.
         """
         _require_lesson(lesson_id)
         lesson = app.state.lessons[lesson_id]
         if not lesson.check:
             return JSONResponse(status_code=404, content={
                 "recorded": False, "reason": f"lesson {lesson_id} has no check"})
-        if app.state.progress.get_prediction(lesson_id) is None:
-            return JSONResponse(status_code=400, content={
-                "recorded": False, "reason": "predict before the check"})
         choice = (await _field(request, "choice")).strip()
         if choice not in [c["key"] for c in lesson.check["choices"]]:
             return JSONResponse(status_code=400, content={
                 "recorded": False, "reason": f"'{choice}' is not one of the check's choices"})
         correct = choice == lesson.check["answer"]
         try:
-            app.state.progress.record_check(lesson_id, choice, correct=correct)
+            has_fresh = app.state.progress.get_prediction(lesson_id) is not None
+            app.state.progress.record_check(
+                lesson_id,
+                choice,
+                correct=correct,
+                stage=CHECK_STAGE,
+                stage_position=lesson.stage_order.index(CHECK_STAGE),
+            )
         except CheckAlreadyAnswered as exc:
             return JSONResponse(status_code=409, content={"recorded": False, "reason": str(exc)})
+        except sqlite3.Error as exc:
+            if _wants_json(request):
+                return JSONResponse(status_code=503, content={
+                    "recorded": False, "reason": f"progress store unavailable: {exc}"})
+            return _render_lesson_response(
+                request,
+                lesson,
+                forced_stage=CHECK_STAGE,
+                exposure_unverified=True,
+                progress_notice=_UNSCORED_NOTICE,
+                allow_recall=False,
+                status_code=503,
+            )
         try:
-            log_event(app.state.events_path, "check", {"lesson": lesson_id, "correct": correct},
-                      sync=managed)
+            if (app.state.progress.get(lesson_id) or {}).get("completed"):
+                app.state.progress.enroll_recall([lesson_id], now=clock())
+        except sqlite3.Error as exc:
+            logging.getLogger(__name__).warning("recall enrolment after check: %s", exc)
+        try:
+            log_event(
+                app.state.events_path,
+                "check",
+                {"lesson": lesson_id, "correct": correct, "predicted_first": has_fresh},
+                sync=managed,
+            )
         except OSError as exc:
-            if not managed:
-                raise
-            return JSONResponse(status_code=500, content={
-                "recorded": False, "reason": f"event log sync failed: {exc}"})
-        app.state.progress.record_stage(lesson_id, CHECK_STAGE,
-                                        lesson.stage_order.index(CHECK_STAGE))
+            reason = f"event log {'sync' if managed else 'write'} failed: {exc}"
+            if _wants_json(request):
+                return JSONResponse(status_code=500, content={
+                    "recorded": True, "event_logged": False, "reason": reason})
+            return _render_lesson_response(
+                request,
+                lesson,
+                forced_stage=CHECK_STAGE,
+                progress_notice=(
+                    "Answer saved, but the event log could not be written"
+                    " — tap Complete lesson to continue"
+                ),
+                allow_recall=False,
+                status_code=500,
+            )
         return RedirectResponse(f"/lesson/{lesson_id}", status_code=303)
 
     @app.post("/api/recall")
@@ -1454,8 +1633,9 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "recorded": False, "reason": f"recall card must be 1 or 2, got {card}"})
         src_lesson = app.state.lessons.get(source)
         src_progress = app.state.progress.get(source) if src_lesson is not None else None
+        src_check = app.state.progress.get_check(source) if src_lesson is not None else None
         if (src_lesson is None or not src_lesson.check or source == lesson_id
-                or not src_progress or not src_progress["completed"]):
+                or not src_progress or not src_progress["completed"] or src_check is None):
             return JSONResponse(status_code=400, content={
                 "recorded": False, "reason": f"lesson {source} is not a recall source"})
         choice = (await _field(request, "choice")).strip()
@@ -1630,45 +1810,75 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         return {"opened": True, "lesson_id": lesson_id}
 
     @app.post("/api/stage")
-    async def stage(lesson_id: int, request: Request):
+    async def stage(lesson_id: int, request: Request, redirect: bool = False):
         """Remember the stage the learner is on, so a reload or a power cut resumes there.
 
-        The lesson screen posts this on every step, forward or back. A stage the lesson does not
-        have is refused, and so is any sealed stage before a prediction exists: commit-before-reveal
-        covers where a learner can be, not only what the page shows.
+        Any stage in the lesson's order is allowed with or without a prediction. When `redirect=1`
+        (the native no-JS Next button), commits durably before redirecting 303 to the lesson; if
+        the save fails, renders the requested stage directly in readable unscored mode and sets a
+        persistent server cookie plus in-memory mark whenever the stage is past predict.
         """
         _require_lesson(lesson_id)
         lesson = app.state.lessons[lesson_id]
         name = (await _field(request, "stage")).strip()
+        unlocked = _valid_predict_choice(lesson, await _field(request, "prediction"))
         if name not in lesson.stage_order:
             return JSONResponse(status_code=400, content={
                 "recorded": False, "reason": f"lesson {lesson_id} has no stage '{name}'"})
-        if name in lesson.sealed_stages and app.state.progress.get_prediction(lesson_id) is None:
-            return JSONResponse(status_code=400, content={
-                "recorded": False, "reason": "predict before going past the gate"})
-        app.state.progress.record_stage(lesson_id, name, lesson.stage_order.index(name))
-        furthest = app.state.progress.get_stage(lesson_id)["furthest"]
-        return {"recorded": True, "stage": name, "furthest": furthest}
+        pos = lesson.stage_order.index(name)
+        predict_idx = lesson.stage_order.index(COMMIT_STAGE)
+        try:
+            app.state.progress.record_stage(lesson_id, name, pos)
+            furthest = app.state.progress.get_stage(lesson_id)["furthest"]
+        except sqlite3.Error as exc:
+            if pos > predict_idx:
+                app.state.reveal_exposed_lessons.add(lesson_id)
+            if redirect:
+                resp = _render_lesson_response(
+                    request,
+                    lesson,
+                    forced_stage=name,
+                    exposure_unverified=True,
+                    progress_notice=_UNSCORED_NOTICE,
+                    allow_recall=False,
+                    unlocked_choice=unlocked,
+                )
+            else:
+                resp = JSONResponse(status_code=503, content={
+                    "recorded": False, "reason": f"progress store unavailable: {exc}"})
+            if pos > predict_idx:
+                _set_reveal_cookie(resp, lesson_id)
+            return resp
+        if redirect:
+            dest = f"/lesson/{lesson_id}"
+            if unlocked and app.state.progress.get_latest_prediction(lesson_id) is None:
+                dest = f"{dest}?unlocked={unlocked}"
+            return RedirectResponse(dest, status_code=303)
+        return {
+            "recorded": True,
+            "stage": name,
+            "furthest": furthest,
+            "reveal_exposed": furthest > predict_idx,
+        }
 
     @app.post("/api/complete")
     def complete(lesson_id: int):
-        """Mark a lesson finished — refused (400) until its prediction was made.
-
-        The teaching loop starts with a guess, so a completion with no recorded prediction is a
-        loop run in the wrong order; it is refused rather than silently accepted.
-        """
+        """Mark a lesson finished, recording whether a fresh prediction was made."""
         _require_lesson(lesson_id)
-        if app.state.progress.get_prediction(lesson_id) is None:
-            reason = "predict before completing; the loop starts with a guess"
-            log_event(app.state.events_path, "completion_refused",
-                      {"lesson": lesson_id, "reason": reason})
-            return JSONResponse(status_code=400, content={"completed": False, "reason": reason})
+        has_fresh = app.state.progress.get_prediction(lesson_id) is not None
         app.state.progress.mark_completed(lesson_id)
-        # A completed lesson with a check becomes a pre-lesson recall source from now (box 1).
-        if app.state.lessons[lesson_id].check:
+        # Enrol in pre-lesson recall only once the lesson's own check has been answered, so recall
+        # never reveals the check's answer before the learner's first fresh check.
+        if (app.state.lessons[lesson_id].check
+                and app.state.progress.get_check(lesson_id) is not None):
             app.state.progress.enroll_recall([lesson_id], now=clock())
         try:
-            log_event(app.state.events_path, "completed", {"lesson": lesson_id}, sync=managed)
+            log_event(
+                app.state.events_path,
+                "completed",
+                {"lesson": lesson_id, "predicted": has_fresh},
+                sync=managed,
+            )
         except OSError as exc:
             if not managed:
                 raise

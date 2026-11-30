@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from sigint101.app import create_app
 from sigint101.events import read_events
 from sigint101.hardware import RadioProbe
-from sigint101.lessons import LessonError, RevealLockedError, load_lessons, parse_lesson
+from sigint101.lessons import LessonError, load_lessons, parse_lesson
 from sigint101.progress import CheckAlreadyAnswered, Progress
 from tests.test_templates import APP_CSS, THEMES, _contrast, _theme_tokens
 
@@ -85,13 +85,15 @@ def test_the_check_parses_onto_the_lesson():
                                    "why": "WHY_HD digital sidebands flank it."}
 
 
-def test_the_check_rides_the_sealed_reveal_only():
+def test_the_check_rides_the_reveal_before_and_after_prediction():
     lesson = parse_lesson(_pack())
-    with pytest.raises(RevealLockedError):
-        lesson.reveal(prediction_committed=False)
+    unpredicted = lesson.reveal(prediction_committed=False)
+    assert unpredicted["predicted"] is False
+    assert unpredicted["check"]["answer"] == "hd"
+    assert unpredicted["stages"] == {"observe": "OBSERVE_marker", "explain": "EXPLAIN_marker"}
     revealed = lesson.reveal(prediction_committed=True)
+    assert revealed["predicted"] is True
     assert revealed["check"]["answer"] == "hd"
-    assert revealed["stages"] == {"observe": "OBSERVE_marker", "explain": "EXPLAIN_marker"}
 
 
 @pytest.mark.parametrize("check, complaint", [
@@ -192,18 +194,29 @@ def _panel(html, stage):
     return html[start:html.index("</section>", start)]
 
 
-def test_the_check_is_refused_before_a_prediction(tmp_path):
+def test_the_check_succeeds_before_a_prediction_and_marks_exposure(tmp_path):
     with _client(tmp_path, _pack()) as client:
         resp = _answer(client, "hd")
-        assert resp.status_code == 400
-        assert "predict" in resp.json()["reason"]
-        assert client.app.state.progress.get_check(3) is None
+        assert resp.status_code == 303
+        assert resp.headers["location"] == "/lesson/3"
+        prog = client.app.state.progress
+        assert prog.get_check(3) == {"choice": "hd", "correct": True}
+        assert prog.get_stage(3) == {"stage": "check", "furthest": 6}
+        events = [e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "check"]
+        assert events[-1]["payload"] == {"lesson": 3, "correct": True, "predicted_first": False}
+        # Predicting after answering the check records late, never fresh.
+        pred = client.post("/api/predict?lesson_id=3", data={"prediction": "c"},
+                           follow_redirects=False)
+        assert pred.status_code == 303
+        assert prog.get_prediction(3) is None
+        assert prog.get_latest_prediction(3)["choice"] == "c"
+        assert prog.get_latest_prediction(3)["after_reveal"] is True
 
 
-def test_the_check_prompt_stays_sealed_until_a_prediction(tmp_path):
+def test_the_check_prompt_is_reachable_before_a_prediction(tmp_path):
     with _client(tmp_path, _pack()) as client:
         html = client.get("/lesson/3").text
-    assert CHECK["prompt"] not in html
+    assert CHECK["prompt"] in html
     assert "WHY_HD" not in html
 
 
@@ -213,7 +226,7 @@ def test_six_and_seven_stage_lessons_share_the_same_progress_rail(tmp_path, with
         html = client.get("/lesson/3").text
     rail = html.split('<div class="rail">', 1)[1].split("</div>", 1)[0]
     assert rail.count('<li class="rail-pip ') == steps
-    assert '<span class="rail__gate">Locked until you predict</span>' in rail
+    assert '<span class="rail__gate">Predict first &mdash; it sticks</span>' in rail
 
 
 def test_answering_the_check_scores_it_and_reopens_on_the_feedback(tmp_path):
@@ -225,7 +238,7 @@ def test_answering_the_check_scores_it_and_reopens_on_the_feedback(tmp_path):
         assert client.app.state.progress.get_check(3) == {"choice": "power", "correct": False}
         assert client.app.state.progress.get_stage(3)["stage"] == "check"
         events = [e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "check"]
-        assert events[-1]["payload"] == {"lesson": 3, "correct": False}
+        assert events[-1]["payload"] == {"lesson": 3, "correct": False, "predicted_first": True}
 
 
 @pytest.mark.parametrize("choice", ["", "wide"])
@@ -253,21 +266,38 @@ def test_a_lesson_without_a_check_has_no_check_to_answer(tmp_path):
         assert stage.status_code == 400
 
 
-def test_before_the_answer_the_check_offers_chips_and_commit_but_no_complete(tmp_path):
+def test_before_the_answer_the_check_offers_chips_commit_and_complete(tmp_path):
     with _client(tmp_path, _pack()) as client:
-        _predict(client)
         html = client.get("/lesson/3").text
     check = _panel(html, "check")
     assert CHECK["prompt"] in check
     assert 'action="/api/check?lesson_id=3"' in check
     assert check.count('name="choice"') == 3
     assert "Commit answer" in check
-    assert "data-complete" not in html
+    assert "data-complete" in check
+    assert "Complete lesson" in check
     # The whys are the feedback: none reaches the page before the answer.
     assert "WHY_" not in html
     # The explain is no longer the last stage, so it steps on to the check.
     explain = _panel(html, "explain")
     assert 'data-nav="next"' in explain
+
+
+def test_walk_skipping_both_predict_and_check_completes_cleanly(tmp_path):
+    with _client(tmp_path, _pack()) as client:
+        assert client.get("/lesson/3").status_code == 200
+        for stage in ("demo", "try", "predict", "observe", "explain", "check"):
+            resp = client.post("/api/stage?lesson_id=3", data={"stage": stage})
+            assert resp.status_code == 200
+            assert resp.json()["recorded"] is True
+        done = client.post("/api/complete?lesson_id=3")
+        assert done.status_code == 200
+        assert done.json() == {"completed": True, "lesson": 3}
+        prog = client.app.state.progress
+        assert prog.get(3)["completed"] == 1
+        assert prog.get_prediction(3) is None
+        assert prog.get_check(3) is None
+        assert prog.get_retrieval([3]) == {}
 
 
 def test_a_wrong_answer_shows_missed_marks_the_right_chip_both_whys_and_complete(tmp_path):

@@ -225,9 +225,12 @@ def test_managed_mode_recall_syncs_event_and_answers_500_on_sync_failure(tmp_pat
         managed=True,
     )
     with TestClient(app, raise_server_exceptions=False) as client:
-        # Complete L1 through real routes and open L5 to enrol L1 in managed mode.
+        # Complete L1 through real routes (including its check) and open L5 to enrol L1.
         assert client.post(
             "/api/predict?lesson_id=1", data={"prediction": "one"}, follow_redirects=False
+        ).status_code == 303
+        assert client.post(
+            "/api/check?lesson_id=1", data={"choice": "beta"}, follow_redirects=False
         ).status_code == 303
         assert client.post("/api/complete?lesson_id=1").status_code == 200
         assert client.get("/lesson/5").status_code == 200
@@ -320,6 +323,7 @@ def test_retrieval_module_is_pure_no_sqlite_or_exam_imports():
 def _seed_completed(data_dir: Path, lesson_ids: tuple[int, ...]) -> None:
     prog = Progress(data_dir / "progress.db")
     for lid in lesson_ids:
+        prog.record_check(lid, "beta", correct=True)
         prog.mark_completed(lid)
     prog.close()
 
@@ -328,27 +332,33 @@ def test_only_completed_lessons_with_check_feed_cards_and_never_self(tmp_path):
     pack_dir = _make_packs(tmp_path)
     data_dir = tmp_path / "data"
     # L1 completed (has check), L2 incomplete (has check), L4 completed (no check),
-    # L5 completed (has check) -> opening L5 must NOT serve L5, only L1!
+    # L5 completed (has check) -> opening L5 must never serve L5; opening untouched L6 serves
+    # L1 (and L5 as card 2), never incomplete L2 or checkless L4.
     _seed_completed(data_dir, (1, 4, 5))
     now = [1_700_000_000.0]
 
     with _recall_client(data_dir, pack_dir, lambda: now[0]) as client:
-        # First open enrols L1 and L5 at t0 -> nothing due yet, opens L5 on frame.
-        first = client.get("/lesson/5")
+        # First open at t0 -> nothing due yet, opens L6 on frame.
+        first = client.get("/lesson/6")
         assert first.status_code == 200
         assert 'data-stage="recall"' not in first.text
         assert 'data-stage="frame"' in first.text
 
-        # Advance 1 day: L1 and L5 are both past 1 day, but opening L5 fresh excludes L5.
-        # L2 is incomplete and L4 has no check, so ONLY L1 is served (card 1 of 1).
+        # Advance 1 day: opening L5 never serves L5 to itself; opening untouched L6 serves
+        # L1 (card 1 of 2, with L5 queued behind it) and excludes L2 (incomplete) and L4 (no check).
         now[0] += DAY
-        due_resp = client.get("/lesson/5")
+        self_resp = client.get("/lesson/5")
+        assert self_resp.status_code == 200
+        assert "FROM LESSON 5" not in self_resp.text
+        assert 'data-stage="recall"' not in self_resp.text
+
+        due_resp = client.get("/lesson/6")
         assert due_resp.status_code == 200
         assert 'data-stage="recall"' in due_resp.text
-        assert "RECALL &middot; CARD 1 OF 1 &middot; FROM LESSON 1" in due_resp.text
+        assert "RECALL &middot; CARD 1 OF 2 &middot; FROM LESSON 1" in due_resp.text
         assert "Check prompt for lesson 1?" in due_resp.text
-        assert "Check prompt for lesson 5?" not in due_resp.text
         assert "Check prompt for lesson 2?" not in due_resp.text
+        assert "Lesson 4" not in due_resp.text
 
 
 @pytest.mark.parametrize("source_id", range(5, 13))
@@ -566,7 +576,7 @@ def test_answering_recall_leaves_other_tables_and_exam_db_unchanged(tmp_path):
 def test_m5_m12_completed_before_check_keeps_own_check_open_and_answered_check_intact(tmp_path):
     pack_dir = _make_packs(tmp_path)
     data_dir = tmp_path / "data"
-    # L1: completed before it had a check (no responses check row, only prediction + completed).
+    # L1: completed before its check was answered (no responses check row).
     # L2: completed AND its own check was already answered ("alpha").
     prog = Progress(data_dir / "progress.db")
     prog.record_prediction(1, "one", correct=True)
@@ -581,20 +591,25 @@ def test_m5_m12_completed_before_check_keeps_own_check_open_and_answered_check_i
         client.get("/lesson/5")
         now[0] += DAY
 
-        # Answer recall for L1 (right -> beta) and L2 (right -> beta).
+        # L1 has no check answer yet, so recall must NOT serve or reveal L1's answer.
+        # Only L2 (whose own check was answered) is due on recall.
+        card_html = client.get("/lesson/5").text
+        assert "FROM LESSON 2" in card_html
+        assert "FROM LESSON 1" not in card_html
         r1 = client.post("/api/recall?lesson_id=5&source=1&card=1",
                          data={"choice": "beta"}, follow_redirects=False)
-        assert r1.status_code == 303
-        r2 = client.post("/api/recall?lesson_id=5&source=2&card=2",
+        assert r1.status_code == 400
+        r2 = client.post("/api/recall?lesson_id=5&source=2&card=1",
                          data={"choice": "beta"}, follow_redirects=False)
         assert r2.status_code == 303
 
-        # L1's own check is STILL None and POST /api/check succeeds (303, not 409).
+        # L1's own check is STILL fresh and unspoiled; answering it succeeds (303) and enrols L1.
         assert client.app.state.progress.get_check(1) is None
         own_check = client.post("/api/check?lesson_id=1", data={"choice": "alpha"},
                                 follow_redirects=False)
         assert own_check.status_code == 303
         assert client.app.state.progress.get_check(1) == {"choice": "alpha", "correct": False}
+        assert 1 in client.app.state.progress.get_retrieval([1])
 
         # L2's previously answered check is unchanged.
         assert client.app.state.progress.get_check(2) == {"choice": "alpha", "correct": False}

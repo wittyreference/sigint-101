@@ -30,18 +30,17 @@ REQUIRED_STAGES = {
     "consolidation": ("predict", "operate", "observe", "explain"),
 }
 
-# The predict stage is the commit point of the teaching loop. Everything the console would
-# otherwise reveal — the later stages, the tiered hints, the quiz, the captured waterfall
-# artifact — stays sealed until the learner has written a prediction down. Both pack shapes
-# place predict partway through the walk, so the seal is "every stage after predict" rather
-# than a fixed list, which is why it is derived from each lesson's own order below.
+# The predict stage is the commit point of the teaching loop. Every stage renders on load so
+# stepping ahead is never blocked, and entering any stage past predict records reveal exposure
+# so only pre-reveal calls count as fresh. Both pack shapes place predict partway through the
+# walk, so post-predict stages are derived from each lesson's own order below.
 COMMIT_STAGE = "predict"
 
 # The post-lesson check: an optional, scored stage a pack adds with a `check:` block. It walks
-# after explain, so it is past the predict gate and sealed with the rest of the reveal. It poses one
-# new situation on the lesson's concept (near transfer), never the predict re-asked; unlike the
-# predict, which is a guess before the teaching, the check is scored, because it measures whether
-# the teaching landed.
+# after explain, so answering it also marks post-predict exposure. It poses one new situation
+# on the lesson's concept (near transfer), never the predict re-asked; unlike the predict,
+# which is a guess before the teaching, the check is scored, because it measures whether the
+# teaching landed.
 CHECK_STAGE = "check"
 
 # The allowed bucket keys on an optional `sort:` card deck (M5's 12-card law sort).
@@ -111,16 +110,6 @@ KNOWN_HARDWARE = (*BUILT_IN_HARDWARE, *HARDWARE_BADGES)
 
 class LessonError(ValueError):
     """Raised when a lesson pack is missing required fields or is malformed."""
-
-
-class RevealLockedError(RuntimeError):
-    """Raised when post-predict content is requested before a prediction is committed.
-
-    The console must commit the learner's prediction before it asks a lesson for the
-    reveal. This is the code-level backstop for the predict -> operate/observe -> explain
-    gate: a caller that forgets the order fails loudly here instead of quietly handing the
-    learner the answer they were about to guess.
-    """
 
 
 @dataclass(frozen=True)
@@ -365,32 +354,24 @@ class Lesson:
 
     @property
     def sealed_stages(self) -> tuple:
-        """The stages that sit past the predict gate, withheld until a commit.
+        """The post-predict stages in this lesson's order: stepping into them marks reveal exposure.
 
-        Intro and consolidation packs place predict at different points in the walk, so
-        the sealed set is read off this lesson's own order rather than hard-coded — the
-        one definition that stays correct as pack shapes are added.
+        Intro and consolidation packs place predict at different points in the walk, so the
+        post-predict set is read off this lesson's own order rather than hard-coded — the one
+        definition that stays correct as pack shapes are added.
         """
         order = self.stage_order
         return order[order.index(COMMIT_STAGE) + 1:]
 
-    def reveal(self, *, prediction_committed: bool) -> dict:
-        """Hand back everything sealed behind the predict gate — only once committed.
+    def reveal(self, *, prediction_committed: bool = False) -> dict:
+        """Hand back the post-predict material for this lesson, noting whether a call was made.
 
-        Commit-before-reveal is the rule the whole console is built to keep: the
-        explanation, the stages after predict, the tiered hints, the quiz and the captured
-        artifact (the waterfall a learner produces) stay out of reach until a prediction is
-        written down. This refuses rather than returning an empty view, mirroring how the
-        console declines to complete a lesson whose prediction was never made, so a
-        mis-ordered caller breaks loudly instead of spoiling the answer. The raw `stages`
-        map still holds the full curriculum; this method is the gate the console routes the
-        reveal through, for both the four-stage and six-stage pack shapes.
+        The console nudges the learner to predict first and never blocks stepping ahead;
+        `predicted` records whether a prediction was committed so callers can render the
+        appropriate call summary or nudge.
         """
-        if not prediction_committed:
-            raise RevealLockedError(
-                f"lesson {self.id}: the reveal stays sealed until a prediction is committed"
-            )
         return {
+            "predicted": bool(prediction_committed),
             "stages": {stage: self.stages[stage] for stage in self.sealed_stages
                        if stage != CHECK_STAGE},
             "hints": list(self.hints),

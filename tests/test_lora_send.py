@@ -84,7 +84,9 @@ def test_m28_try_can_send_one_fixed_test_with_the_antenna_notice(tmp_path):
     radio = Radio()
     with console(tmp_path, lambda *_: radio) as client:
         before = client.get("/lesson/28").text
-        assert not re.search(r'<section class="stage-panel[^"\n]*" data-stage="observe"', before)
+        assert re.search(
+            r'<section class="stage-panel[^"\n]*" data-stage="observe" hidden>', before
+        )
         assert client.post("/api/predict?lesson_id=28", data={"prediction": "relayed"},
                            follow_redirects=False).status_code == 303
         page = client.get("/lesson/28").text
