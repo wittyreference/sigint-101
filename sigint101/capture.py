@@ -34,7 +34,7 @@ _FOUND = re.compile(r"Found (\d+) device\(s\):")
 _USING = re.compile(r"Using device (\d+):.*")
 _USB_FAILURE = re.compile(r"usb.*(?:error|fail)|rtlsdr_read_async.*(?:returned with|error)|"
                           r"short write, samples lost|error during transfer", re.I)
-_TUNER_FAILURE = re.compile(r"failed to (?:set|reset|allocate)|pll not locked|"
+_TUNER_FAILURE = re.compile(r"failed to (?:set|reset|allocate)|"
                             r"buffer.*(?:error|failed)|tuner.*(?:error|failed)", re.I)
 
 

@@ -311,7 +311,7 @@ def test_capture_checks_the_rtl_sdr_device_it_selected(tmp_path, inventory):
                                   "tuner", "usb", "head", "tail", "stop"])
 def test_capture_requires_exact_samples_and_eof(tmp_path, monkeypatch, case):
     diagnostic = INVENTORY + {
-        "tuner": "[R82XX] PLL not locked!\n",
+        "tuner": "WARNING: Failed to set center freq.\n",
         "usb": "Short write, samples lost\nusb transfer error\n",
     }.get(case, "")
     proc = Recorder(tmp_path, diagnostic=diagnostic)
@@ -353,8 +353,22 @@ def test_capture_requires_exact_samples_and_eof(tmp_path, monkeypatch, case):
         assert not cap.store.catalog()
         if case in ("head", "tail"):
             assert "diagnostic" in status["reason"]
+        if case == "tuner":
+            assert status["reason"] == "The recorder could not set up the tuner"
         if case == "usb":
             assert "radio stopped answering" in status["reason"]
+
+
+def test_capture_saves_complete_stream_after_pll_startup_warning(tmp_path):
+    proc = Recorder(tmp_path, diagnostic=INVENTORY + "[R82XX] PLL not locked!\n")
+    cap = capture(tmp_path, proc)
+    start(cap)
+    proc.feed(IQ, code=0).join(3)
+    cap.drain()
+    status = cap.snapshot()
+    assert status["bytes"] == len(IQ)
+    assert status["state"] == "saved", status["reason"]
+    assert cap.store.catalog() == [status["last_saved"]]
 
 
 @pytest.mark.parametrize("case", ["queue", "spawn", "silent", "no-eof"])
