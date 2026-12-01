@@ -99,7 +99,6 @@ def _validate_threshold_v(value: float) -> float:
 
 _THRESHOLD_LINE_RE = re.compile(r"^SIGINT101_POWER_THRESHOLD_V=([0-9]+(?:\.[0-9]+)?)$")
 _RECOVER_LINE_RE = re.compile(r"^SIGINT101_POWER_RECOVER_V=([0-9]+(?:\.[0-9]+)?)$")
-_SLICE_2B_LOCK_REASON = "locked disarmed in slice 2b (arming unlocks in slice 2c)"
 
 
 def _has_disallowed_control(line: str) -> bool:
@@ -108,7 +107,7 @@ def _has_disallowed_control(line: str) -> bool:
 
 
 def parse_threshold(raw: str | None) -> tuple[float | None, str]:
-    """Validate SIGINT101_POWER_THRESHOLD_V; slice 2b keeps the hard-disarm lock engaged."""
+    """Parse SIGINT101_POWER_THRESHOLD_V; unset, invalid, or out-of-range stays disarmed."""
     if raw is None or not raw.strip():
         return None, "unset"
     text = raw.strip()
@@ -121,8 +120,7 @@ def parse_threshold(raw: str | None) -> tuple[float | None, str]:
             None,
             f"{ENV_THRESHOLD_V}={text} outside ({THRESHOLD_MIN_V}, {THRESHOLD_MAX_V}) V",
         )
-    # Slice 2b hard-disarm lock (restored from 2a): never arm until slice 2c lifts this at bench.
-    return None, _SLICE_2B_LOCK_REASON
+    return value, ""
 
 
 def parse_recover_v(raw: str | None) -> tuple[float, str]:
