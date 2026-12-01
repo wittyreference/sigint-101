@@ -307,7 +307,6 @@ test("F2 (r4): seeded banner survives first-poll timeout as unreadable and ignor
     const sBad = ctrl.startPoll();
     const vBad = ctrl.applyReply(sBad, bad, 3000);
     assert.equal(vBad.visible, true, `malformed reply ${JSON.stringify(bad)} must act as read failure`);
-    assert.match(vBad.headline, /POWERING OFF IN 38 s/);
   }
   const sClear = ctrl.startPoll();
   assert.equal(ctrl.applyReply(sClear, { active: false }, 4000).visible, false);
@@ -433,4 +432,33 @@ test("F2 (r5): contradictory inactive reply and stale reply after error cannot h
   const sC = ctrl.startPoll();
   assert.equal(ctrl.applyReply(sC, { active: false }, 4000).visible, false);
   assert.equal(ctrl.hasActive(), false);
+});
+
+test("C92 N2: a malformed reply marks a live-polled warning unreadable until a valid reply", () => {
+  const ctrl = p.createPowerNoticeController({ lifetimeMs: 15000 });
+  const s1 = ctrl.startPoll();
+  const initial = ctrl.applyReply(
+    s1,
+    { active: true, failed: false, remaining_s: 40, voltage: 9.21, threshold_v: 9.5 },
+    1000,
+  );
+  assert.equal(initial.visible, true);
+
+  const s2 = ctrl.startPoll();
+  const unreadable = ctrl.applyReply(s2, { active: true }, 3000);
+  assert.match(unreadable.headline, /UNREADABLE/);
+  assert.doesNotMatch(unreadable.headline, /POWERING OFF IN/);
+  assert.equal(unreadable.visible, true);
+  assert.match(ctrl.renderAt(3500).headline, /UNREADABLE/);
+
+  const s3 = ctrl.startPoll();
+  const restored = ctrl.applyReply(
+    s3,
+    { active: true, failed: false, remaining_s: 30, voltage: 9.21, threshold_v: 9.5 },
+    4000,
+  );
+  assert.match(restored.headline, /POWERING OFF IN 30 s/);
+
+  const s4 = ctrl.startPoll();
+  assert.equal(ctrl.applyReply(s4, { active: false }, 5000).visible, false);
 });

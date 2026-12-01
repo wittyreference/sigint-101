@@ -99,7 +99,11 @@ def _make_watcher(
     return watcher, clk, notice_path, poweroffs, sleeps
 
 
-# --- Test 1: threshold parsing (slice 2b arms valid (8.0, 12.6), invalid stays disarmed) ---
+def _forbid_watcher_subprocess(*_args, **_kwargs):
+    raise AssertionError("unexpected real subprocess in watcher test")
+
+
+# --- Test 1: threshold parsing (valid (8.0, 12.6) arms, invalid stays disarmed) ---
 
 
 @pytest.mark.parametrize("raw,expected_fragment", [
@@ -154,9 +158,79 @@ def test_unset_or_invalid_threshold_stays_disarmed_logs_once_and_makes_zero_bus_
 
 @pytest.mark.parametrize("raw", ["9.50", " 8.01 ", "12.59"])
 def test_valid_threshold_stays_hard_disarmed_in_slice_2b(raw):
-    threshold_v, reason = parse_threshold(raw)
-    assert threshold_v is None
-    assert "slice 2b" in reason and "2c" in reason
+    """Slice 2c arms valid voltages. Keep the historical name for the red check."""
+    tv, reason = parse_threshold(raw)
+    assert tv == pytest.approx(float(raw.strip()))
+    assert reason == ""
+
+
+def test_c92_valid_power_conf_arms_with_empty_reason_and_refusals_still_disarm(
+    tmp_path, monkeypatch, caplog,
+):
+    from sigint101.power import load_power_config
+
+    conf = tmp_path / "power.conf"
+    conf.write_text(
+        "SIGINT101_POWER_THRESHOLD_V=9.50\nSIGINT101_POWER_RECOVER_V=0.20\n",
+        encoding="utf-8",
+    )
+    armed_config = load_power_config(conf)
+    assert armed_config == (pytest.approx(9.5), "", pytest.approx(0.20), [])
+    threshold_v, _, recover_v, _ = armed_config
+
+    for raw in ("8.01", "12.59"):
+        conf.write_text(f"SIGINT101_POWER_THRESHOLD_V={raw}\n", encoding="utf-8")
+        assert load_power_config(conf) == (pytest.approx(float(raw)), "", 0.0, [])
+
+    for raw in ("8.0", "12.6", "7.5", "96"):
+        conf.write_text(f"SIGINT101_POWER_THRESHOLD_V={raw}\n", encoding="utf-8")
+        tv, reason, recover, diags = load_power_config(conf)
+        assert tv is None and "outside" in reason, (raw, reason)
+        assert recover == 0.0 and diags == [reason], (raw, diags)
+
+    for raw in ("1e1", "９.50", "9_5", "+9.5", " 9.5"):
+        conf.write_text(f"SIGINT101_POWER_THRESHOLD_V={raw}\n", encoding="utf-8")
+        tv, reason, recover, diags = load_power_config(conf)
+        assert tv is None and "invalid line" in reason, (raw, reason)
+        assert recover == 0.0 and diags == [reason], (raw, diags)
+
+    conf.write_text(
+        "SIGINT101_POWER_THRESHOLD_V=9.50\nSIGINT101_POWER_RECOVER_V=1.5\n",
+        encoding="utf-8",
+    )
+    tv, reason, recover, diags = load_power_config(conf)
+    assert tv is None and "outside" in reason, reason
+    assert recover == 0.0 and diags == [reason], diags
+
+    auth_calls = 0
+
+    def fail_if_read():
+        raise AssertionError("startup must not read I2C")
+
+    def fail_if_poweroff():
+        raise AssertionError("startup must not request shutdown")
+
+    def fake_auth():
+        nonlocal auth_calls
+        auth_calls += 1
+        return True, 's "yes"'
+
+    monkeypatch.setattr(subprocess, "run", _forbid_watcher_subprocess)
+    monkeypatch.setattr(subprocess, "Popen", _forbid_watcher_subprocess)
+    watcher, _, notice_path, _, _ = _make_watcher(
+        tmp_path,
+        threshold_v=threshold_v,
+        recover_v=recover_v,
+        reader=fail_if_read,
+        poweroff=fail_if_poweroff,
+        can_power_off=fake_auth,
+    )
+    with caplog.at_level(logging.INFO, logger="sigint101.power"):
+        watcher.startup()
+    assert "armed at 9.50 V (recover_v=0.20 V)" in caplog.messages
+    assert auth_calls == 1
+    assert watcher.state == "NORMAL"
+    assert not notice_path.exists()
 
 
 @pytest.mark.parametrize("bad_threshold", [float("nan"), float("inf"), 8.0, 7.5, 12.6, 96.0])
@@ -807,6 +881,9 @@ def test_poweroff_command_hygiene_timeout_and_startup_can_power_off_check(
     assert c_kw["timeout"] == 10.0
     assert c_kw["env"] == MINIMAL_ENV
 
+    monkeypatch.setattr(subprocess, "run", _forbid_watcher_subprocess)
+    monkeypatch.setattr(subprocess, "Popen", _forbid_watcher_subprocess)
+
     for reply in ('s "no"\n', 's "challenge"\n'):
         caplog.clear()
         watcher, _, _, _, _ = _make_watcher(
@@ -829,44 +906,63 @@ def test_poweroff_command_hygiene_timeout_and_startup_can_power_off_check(
     def boom(*_a, **_kw):
         nonlocal bus_touched
         bus_touched = True
-        raise AssertionError("disarmed --startup-only must not read I2C")
+        raise AssertionError("--startup-only must not read I2C")
+
+    def fail_poweroff():
+        raise AssertionError("--startup-only must not request shutdown")
+
+    auth_calls = 0
+
+    def fake_auth():
+        nonlocal auth_calls
+        auth_calls += 1
+        return True, 's "yes"'
+
+    class StartupWatcher(PowerWatcher):
+        def __init__(self, **kwargs):
+            super().__init__(
+                **kwargs, reader=boom, poweroff=fail_poweroff, can_power_off=fake_auth,
+            )
 
     import sigint101.power as power_mod
 
-    monkeypatch.setattr(battery, "read_battery_once", boom)
+    monkeypatch.setattr(power_mod, "PowerWatcher", StartupWatcher)
     monkeypatch.delenv("SIGINT101_POWER_THRESHOLD_V", raising=False)
     missing_conf = tmp_path / "missing-power.conf"
+    notice_path = tmp_path / "cli-notice.json"
     monkeypatch.setattr(power_mod, "DEFAULT_CONFIG_PATH", missing_conf)
     caplog.clear()
     with caplog.at_level(logging.INFO, logger="sigint101.power"):
         rc = main([
             "--startup-only",
             "--notice-path",
-            str(tmp_path / "cli-notice.json"),
+            str(notice_path),
         ])
     assert rc == 0
     assert bus_touched is False
     msgs = "\n".join(r.getMessage() for r in caplog.records)
     assert "power.py" in msgs and "battery.py" in msgs
     assert "disarmed (unset)" in msgs
+    assert auth_calls == 0
 
-    # Even with a valid single assignment in power.conf, slice 2b's hard-disarm lock keeps the
-    # watcher disarmed with zero I2C reads and zero polkit calls.
-    monkeypatch.setattr(power_mod, "check_can_power_off", lambda: (True, 's "yes"'))
+    # A valid single assignment arms at startup and checks authorization without polling I2C.
     valid_conf = tmp_path / "armed-power.conf"
     valid_conf.write_text("SIGINT101_POWER_THRESHOLD_V=9.50\n", encoding="utf-8")
     monkeypatch.setattr(power_mod, "DEFAULT_CONFIG_PATH", valid_conf)
     caplog.clear()
     with caplog.at_level(logging.INFO, logger="sigint101.power"):
-        rc_locked = main([
+        rc = main([
             "--startup-only",
             "--notice-path",
-            str(tmp_path / "cli-notice.json"),
+            str(notice_path),
         ])
-    assert rc_locked == 0
+    assert rc == 0
+    msgs = "\n".join(r.getMessage() for r in caplog.records)
+    assert "armed at 9.50 V" in msgs
+    assert "disarmed" not in msgs
+    assert auth_calls == 1
     assert bus_touched is False
-    locked_msgs = "\n".join(r.getMessage() for r in caplog.records)
-    assert "disarmed" in locked_msgs and "armed at" not in locked_msgs
+    assert not notice_path.exists()
 
 
 # --- Test 9: systemd unit file is non-root and hardened -------------------------
@@ -1244,20 +1340,11 @@ def test_f1_power_conf_is_sole_arming_input_and_rejects_duplicates_through_insta
     assert "EnvironmentFile=" not in unit_text
 
     # Stage the real installed layout in a temporary sysroot.
-    sysroot = tmp_path / "sysroot"
-    lib_pkg = sysroot / "usr" / "local" / "lib" / "sigint101-power" / "sigint101"
-    lib_pkg.mkdir(parents=True)
-    for py_name in ("__init__.py", "battery.py", "power.py"):
-        (lib_pkg / py_name).write_bytes((REPO / "sigint101" / py_name).read_bytes())
-    bin_dir = sysroot / "usr" / "local" / "bin"
-    bin_dir.mkdir(parents=True)
-    launcher = bin_dir / "sigint101-power"
-    launcher.write_bytes((REPO / "deploy" / "system" / "sigint101-power").read_bytes())
-    launcher.chmod(0o755)
+    _, lib_root = _stage_installed_power_sysroot(tmp_path / "sysroot")
     notice_path = tmp_path / "notice.json"
+    result_path = tmp_path / "result.json"
     base_env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
 
-    lib_root = sysroot / "usr" / "local" / "lib" / "sigint101-power"
     snippet = (
         "import pathlib, sys; sys.path.insert(0, sys.argv[1]); "
         "import sigint101.power as p; "
@@ -1265,8 +1352,17 @@ def test_f1_power_conf_is_sole_arming_input_and_rejects_duplicates_through_insta
         "sys.exit(p.main(['--startup-only', '--notice-path', sys.argv[3]]))"
     )
 
-    def _run_installed(conf_path: Path, *, extra_env: dict[str, str] | None = None) -> str:
-        env = {**base_env, **(extra_env or {})}
+    def _run_installed(
+        conf_path: Path, *, extra_env: dict[str, str] | None = None,
+    ) -> tuple[str, dict]:
+        result_path.unlink(missing_ok=True)
+        env = {
+            **base_env,
+            **(extra_env or {}),
+            "TEST_LAUNCHER_CONF": str(conf_path),
+            "TEST_LAUNCHER_NOTICE": str(notice_path),
+            "TEST_LAUNCHER_RESULT": str(result_path),
+        }
         proc = subprocess.run(
             [
                 "/usr/bin/python3",
@@ -1283,17 +1379,24 @@ def test_f1_power_conf_is_sole_arming_input_and_rejects_duplicates_through_insta
             timeout=15,
         )
         assert proc.returncode == 0, (proc.stdout, proc.stderr)
-        return proc.stdout + proc.stderr
+        out = proc.stdout + proc.stderr
+        assert result_path.is_file(), out
+        data = json.loads(result_path.read_text(encoding="utf-8"))
+        assert data["injected_verified"] is True, (data, out)
+        assert data["unexpected_subprocesses"] == [], (data, out)
+        return out, data
 
     # 1) Absent file stays disarmed.
-    out_absent = _run_installed(tmp_path / "missing.conf")
+    out_absent, data = _run_installed(tmp_path / "missing.conf")
     assert "disarmed" in out_absent and "armed at" not in out_absent
+    assert data["auth_calls"] == 0
 
     # 2) Threshold-free file (comments + recover_v only) stays disarmed.
     no_thresh = tmp_path / "no-thresh.conf"
     no_thresh.write_text("# comment\nSIGINT101_POWER_RECOVER_V=0.20\n", encoding="utf-8")
-    out_nothresh = _run_installed(no_thresh)
+    out_nothresh, data = _run_installed(no_thresh)
     assert "disarmed" in out_nothresh and "armed at" not in out_nothresh
+    assert data["auth_calls"] == 0
 
     # 3) Conflicting duplicate threshold assignments (bad+valid and two valid) refused + disarmed.
     for name, body, expect in (
@@ -1310,9 +1413,10 @@ def test_f1_power_conf_is_sole_arming_input_and_rejects_duplicates_through_insta
     ):
         p = tmp_path / name
         p.write_text(body, encoding="utf-8")
-        out = _run_installed(p)
+        out, data = _run_installed(p)
         assert "disarmed" in out and "armed at" not in out, out
         assert expect in out.lower(), out
+        assert data["auth_calls"] == 0
 
     # 4) Identical duplicate threshold assignments also refused + disarmed.
     dup_same = tmp_path / "dup-same.conf"
@@ -1320,26 +1424,32 @@ def test_f1_power_conf_is_sole_arming_input_and_rejects_duplicates_through_insta
         "SIGINT101_POWER_THRESHOLD_V=9.50\nSIGINT101_POWER_THRESHOLD_V=9.50\n",
         encoding="utf-8",
     )
-    out_same = _run_installed(dup_same)
+    out_same, data = _run_installed(dup_same)
     assert "disarmed" in out_same and "armed at" not in out_same, out_same
     assert "duplicate" in out_same.lower(), out_same
+    assert data["auth_calls"] == 0
 
     # 5) Environment variable with no file NEVER arms.
-    out_env = _run_installed(
+    out_env, data = _run_installed(
         tmp_path / "still-absent.conf",
         extra_env={"SIGINT101_POWER_THRESHOLD_V": "9.50"},
     )
     assert "disarmed" in out_env and "armed at" not in out_env, out_env
+    assert data["auth_calls"] == 0
 
-    # 6) Under slice 2b's hard-disarm lock, a valid single assignment also stays disarmed.
+    # 6) A valid file arms and checks authorization before --startup-only exits.
     valid_conf = tmp_path / "valid.conf"
     valid_conf.write_text(
         "# bench calibrated\nSIGINT101_POWER_THRESHOLD_V=9.50\nSIGINT101_POWER_RECOVER_V=0.20\n",
         encoding="utf-8",
     )
-    out_valid = _run_installed(valid_conf)
-    assert "disarmed" in out_valid and "armed at" not in out_valid, out_valid
-    assert "slice 2b" in out_valid, out_valid
+    out_valid, data = _run_installed(valid_conf)
+    assert "armed at 9.50 V (recover_v=0.20 V)" in out_valid, out_valid
+    assert "disarmed" not in out_valid, out_valid
+    assert data["auth_calls"] == 1
+    assert data["gauge_calls"] == 0
+    assert data["shutdown_calls"] == 0
+    assert data["final_state"] == "NORMAL"
 
 
 def test_f3_malformed_notices_never_crash_or_pass_as_active(tmp_path):
@@ -1668,27 +1778,15 @@ if _CONF_ENV:
 '''
 
 
-def _stage_installed_power_sysroot(
-    sysroot: Path, *, revert_lock: bool = False
-) -> tuple[Path, Path]:
-    """Stage the actual deploy/system/sigint101-power launcher and library files in a temp sysroot.
-
-    When revert_lock=True, lifts ONLY the single slice-2b lock line in the disposable copy of
-    power.py to prove that the fixture reaches only the injected fake shutdown and never a real
-    subprocess when armed.
-    """
+def _stage_installed_power_sysroot(sysroot: Path) -> tuple[Path, Path]:
+    """Stage the actual launcher and unmodified watcher with the test guard in a temp sysroot."""
     lib_root = sysroot / "usr" / "local" / "lib" / "sigint101-power"
     lib_pkg = lib_root / "sigint101"
     lib_pkg.mkdir(parents=True, exist_ok=True)
     (lib_pkg / "__init__.py").write_text(_LAUNCHER_TEST_INIT, encoding="utf-8")
     (lib_pkg / "battery.py").write_bytes((REPO / "sigint101" / "battery.py").read_bytes())
 
-    power_src = (REPO / "sigint101" / "power.py").read_text(encoding="utf-8")
-    if revert_lock:
-        lock_line = "return None, _SLICE_2B_LOCK_REASON"
-        assert power_src.count(lock_line) == 1, "expected exact single slice 2b lock return"
-        power_src = power_src.replace(lock_line, 'return value, ""', 1)
-    (lib_pkg / "power.py").write_text(power_src, encoding="utf-8")
+    (lib_pkg / "power.py").write_bytes((REPO / "sigint101" / "power.py").read_bytes())
 
     bin_dir = sysroot / "usr" / "local" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
@@ -1737,28 +1835,34 @@ def _run_installed_power_launcher(
 
 @pytest.mark.slow
 def test_r4_lock_f1a_f1b_hard_disarm_canonical_path_and_strict_grammar(tmp_path):
-    """LOCK + F1a + F1b: 2b restores 2a's hard-disarm in parse_threshold; production launcher
-    binds strictly to /etc/sigint101/power.conf (refusing --config-path); power.conf enforces a
-    strict allowlisted grammar (rejecting BOM, unknown keys, quotes, export, key whitespace, and
-    duplicates). Every case stays disarmed through the installed entry point with zero shutdowns."""
-    # LOCK: parse_threshold never returns an armed threshold for any input in slice 2b.
+    """F1a + F1b: the launcher refuses --config-path and enforces the strict canonical grammar.
+
+    A single valid assignment arms the installed watcher. Keep the historical name for the red
+    check.
+    """
     for raw in ("9.50", "8.01", "12.59", "10.0"):
         tv, reason = parse_threshold(raw)
-        assert tv is None, f"slice 2b lock must keep parse_threshold({raw!r}) disarmed"
-        assert reason, f"expected disarmed reason for {raw!r}"
+        assert tv == pytest.approx(float(raw)), raw
+        assert reason == "", raw
 
     # Stage the real installed layout in a temporary sysroot.
-    launcher, _ = _stage_installed_power_sysroot(tmp_path / "sysroot", revert_lock=False)
+    launcher, _ = _stage_installed_power_sysroot(tmp_path / "sysroot")
     notice_path = tmp_path / "notice.json"
     result_path = tmp_path / "result.json"
-    base_env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
 
     # F1a: installed launcher refuses --config-path with a valid alternate file (canonical absent).
     alt_conf = tmp_path / "alt-power.conf"
     alt_conf.write_text("SIGINT101_POWER_THRESHOLD_V=9.50\n", encoding="utf-8")
     proc_alt = subprocess.run(
         [str(launcher), "--config-path", str(alt_conf), "--notice-path", str(notice_path)],
-        env=base_env,
+        env={
+            "HOME": str(tmp_path),
+            "PATH": "/usr/bin:/bin",
+            "LANG": "C.UTF-8",
+            "TEST_LAUNCHER_CONF": str(tmp_path / "missing-power.conf"),
+            "TEST_LAUNCHER_NOTICE": str(notice_path),
+            "TEST_LAUNCHER_RESULT": str(tmp_path / "alt-result.json"),
+        },
         capture_output=True,
         text=True,
         timeout=15,
@@ -1767,6 +1871,7 @@ def test_r4_lock_f1a_f1b_hard_disarm_canonical_path_and_strict_grammar(tmp_path)
         "installed launcher must refuse --config-path, got rc=0: "
         f"{proc_alt.stdout}{proc_alt.stderr}"
     )
+    assert "unrecognized arguments: --config-path" in proc_alt.stderr
 
     def _run_loop(conf_path: Path, *, extra_env: dict[str, str] | None = None) -> tuple[dict, str]:
         rc, data, combined = _run_installed_power_launcher(
@@ -1823,16 +1928,6 @@ def test_r4_lock_f1a_f1b_hard_disarm_canonical_path_and_strict_grammar(tmp_path)
         ("key_trailing_space", b"SIGINT101_POWER_THRESHOLD_V =9.50\n", None, "invalid"),
         ("semicolon_comment", b"; comment\nSIGINT101_POWER_THRESHOLD_V=9.50\n", None, "invalid"),
         ("env_only", None, {"SIGINT101_POWER_THRESHOLD_V": "9.50"}, "disarmed"),
-        (
-            "valid_single_assignment_locked_in_2b",
-            (
-                b"# bench calibrated\n"
-                b"SIGINT101_POWER_THRESHOLD_V=9.50\n"
-                b"SIGINT101_POWER_RECOVER_V=0.20\n"
-            ),
-            None,
-            "disarmed",
-        ),
     ]
 
     for label, content, extra_env, expected_diag in cases:
@@ -1849,6 +1944,21 @@ def test_r4_lock_f1a_f1b_hard_disarm_canonical_path_and_strict_grammar(tmp_path)
         assert "armed at" not in output, (label, output)
         assert "disarmed" in output.lower(), (label, output)
         assert expected_diag in output.lower(), f"{label}: missing {expected_diag!r} in:\n{output}"
+
+    valid_conf = tmp_path / "valid-single-assignment.conf"
+    valid_conf.write_bytes(
+        b"# bench calibrated\n"
+        b"SIGINT101_POWER_THRESHOLD_V=9.50\n"
+        b"SIGINT101_POWER_RECOVER_V=0.20\n"
+    )
+    res, output = _run_loop(valid_conf)
+    assert res["gauge_calls"] > 0, (res, output)
+    assert res["auth_calls"] == 1, (res, output)
+    assert res["shutdown_calls"] == 1, (res, output)
+    assert res["final_state"] == "POWERING_OFF", (res, output)
+    assert res["notice_exists"] is True, (res, output)
+    assert "armed at 9.50 V" in output, output
+    assert "invoking systemctl poweroff" in output, output
 
 
 def test_r4_f2_base_html_seeds_structured_power_notice_state(tmp_path):
@@ -2055,13 +2165,14 @@ def test_r4_f4_retains_notification_id_and_retries_pending_close_for_each_transp
             assert close_attempts == [30, 30]
 
 
-# --- Round 5 (LOCK fixture + revert proof, F1b control chars, F3 retry interval, F4 refusal) ---
+# --- Round 5 (launcher fakes, F1b control chars, F3 retry interval, F4 refusal) ---
 
 
 def test_r5_lock_installed_launcher_explicit_fakes_and_revert_proof(tmp_path):
-    """LOCK TEST: running the actual installed launcher with explicit fake callbacks and a hard
-    subprocess guard stays disarmed under slice 2b's lock, and when the lock is reverted in a
-    disposable temporary copy reaches ONLY the injected fake shutdown (zero real subprocesses)."""
+    """Slice 2c arms the production watcher and reaches the injected fake shutdown.
+
+    Keep the historical test name for the red check. The subprocess guard protects the run.
+    """
     conf = tmp_path / "power.conf"
     conf.write_text(
         "# bench calibrated\n"
@@ -2070,30 +2181,8 @@ def test_r5_lock_installed_launcher_explicit_fakes_and_revert_proof(tmp_path):
         encoding="utf-8",
     )
 
-    # 1) Production power.py (lock engaged): runs actual launcher, stays disarmed for all 90 ticks.
-    locked_launcher, _ = _stage_installed_power_sysroot(tmp_path / "locked", revert_lock=False)
-    rc_locked, data_locked, out_locked = _run_installed_power_launcher(
-        locked_launcher,
-        conf_path=conf,
-        notice_path=tmp_path / "locked-notice.json",
-        result_path=tmp_path / "locked-result.json",
-        max_ticks=90,
-    )
-    assert rc_locked == 0, out_locked
-    assert data_locked["injected_verified"] is True
-    assert data_locked["unexpected_subprocesses"] == [], (data_locked, out_locked)
-    assert data_locked["ticks"] == 90
-    assert data_locked["gauge_calls"] == 0
-    assert data_locked["auth_calls"] == 0
-    assert data_locked["shutdown_calls"] == 0
-    assert data_locked["notice_exists"] is False
-    assert data_locked["final_state"] == "DISARMED"
-    assert "armed at" not in out_locked
-
-    # 2) Lock-revert proof (disposable copy with ONLY the slice-2b lock line reverted): the exact
-    # same actual-launcher fixture arms, checks fake auth once, counts down, calls ONLY the fake
-    # shutdown once, and NEVER invokes any real subprocess!
-    armed_launcher, _ = _stage_installed_power_sysroot(tmp_path / "armed", revert_lock=True)
+    # The unmodified installed watcher counts down and calls the injected shutdown once.
+    armed_launcher, _ = _stage_installed_power_sysroot(tmp_path / "armed")
     rc_armed, data_armed, out_armed = _run_installed_power_launcher(
         armed_launcher,
         conf_path=conf,
@@ -2104,16 +2193,16 @@ def test_r5_lock_installed_launcher_explicit_fakes_and_revert_proof(tmp_path):
     assert rc_armed == 0, out_armed
     assert data_armed["injected_verified"] is True
     assert data_armed["unexpected_subprocesses"] == [], (data_armed, out_armed)
-    assert data_armed["gauge_calls"] > 0, (data_armed, out_armed)
     assert data_armed["auth_calls"] == 1, (data_armed, out_armed)
+    assert data_armed["gauge_calls"] > 0, (data_armed, out_armed)
     assert data_armed["shutdown_calls"] == 1, (data_armed, out_armed)
     assert data_armed["final_state"] == "POWERING_OFF", (data_armed, out_armed)
     assert data_armed["notice_exists"] is True, (data_armed, out_armed)
     assert "armed at 9.50 V" in out_armed, out_armed
     assert "invoking systemctl poweroff" in out_armed, out_armed
 
-    # 3) Negative self-check: prove the subprocess guard immediately fails any unexpected call.
-    _, lib_root = _stage_installed_power_sysroot(tmp_path / "guard-check", revert_lock=False)
+    # Negative self-check: prove the subprocess guard immediately fails any unexpected call.
+    _, lib_root = _stage_installed_power_sysroot(tmp_path / "guard-check")
     guard_result = tmp_path / "guard-result.json"
     guard_proc = subprocess.run(
         [
@@ -2147,7 +2236,7 @@ def test_r5_lock_installed_launcher_explicit_fakes_and_revert_proof(tmp_path):
 def test_r5_f1b_rejects_control_chars_and_unicode_separators_in_comments(tmp_path):
     """F1b: control characters and non-LF line separators cannot split a comment into an
     assignment; any line with a control char other than the LF/CRLF line ending refuses the file."""
-    from sigint101.power import _SLICE_2B_LOCK_REASON, load_power_config
+    from sigint101.power import load_power_config
 
     separators: list[tuple[str, bytes]] = [
         ("vt_x0b", b"\x0b"),
@@ -2170,9 +2259,6 @@ def test_r5_f1b_rejects_control_chars_and_unicode_separators_in_comments(tmp_pat
         tv, reason, recover_v, diags = load_power_config(conf)
         assert tv is None, label
         assert recover_v == 0.0, label
-        assert reason != _SLICE_2B_LOCK_REASON, (
-            f"{label}: separator smuggled assignment past comment into parse_threshold: {reason}"
-        )
         assert diags and ("control" in reason.lower() or "invalid" in reason.lower()), (
             label,
             reason,
@@ -2186,10 +2272,15 @@ def test_r5_f1b_rejects_control_chars_and_unicode_separators_in_comments(tmp_pat
     ):
         conf = tmp_path / f"{label}.conf"
         conf.write_bytes(raw)
-        tv, reason, _, diags = load_power_config(conf)
-        assert tv is None and reason != _SLICE_2B_LOCK_REASON and diags, (label, reason, diags)
+        tv, reason, recover_v, diags = load_power_config(conf)
+        assert tv is None and recover_v == 0.0, label
+        assert diags and ("control" in reason.lower() or "invalid" in reason.lower()), (
+            label,
+            reason,
+            diags,
+        )
 
-    # Positive control: standard CRLF line endings stay valid grammar (and hit the 2b lock).
+    # Positive control: a valid assignment with standard CRLF line endings arms.
     crlf_conf = tmp_path / "valid-crlf.conf"
     crlf_conf.write_bytes(
         b"# bench calibrated\r\n"
@@ -2197,10 +2288,10 @@ def test_r5_f1b_rejects_control_chars_and_unicode_separators_in_comments(tmp_pat
         b"SIGINT101_POWER_RECOVER_V=0.20\r\n"
     )
     tv, reason, recover_v, diags = load_power_config(crlf_conf)
-    assert tv is None
-    assert reason == _SLICE_2B_LOCK_REASON
+    assert tv == pytest.approx(9.50)
+    assert reason == ""
     assert recover_v == pytest.approx(0.20)
-    assert diags == [_SLICE_2B_LOCK_REASON]
+    assert diags == []
 
 
 def test_r5_f3_rejects_unattainable_retry_deadline_and_allows_hysteresis_update(tmp_path):
