@@ -83,8 +83,8 @@
   }
 
   // Sequenced snapshot controller: seeds from structured server state, ignores superseded replies,
-  // treats malformed replies as read failures, advances countdown from a monotonic clock while
-  // fresh, and keeps the warning marked unreadable when live status cannot be confirmed.
+  // marks active warnings unreadable on malformed replies, advances countdown from a monotonic
+  // clock while fresh, and keeps the warning marked unreadable when live status cannot be confirmed.
   function createPowerNoticeController(opts) {
     var lifetimeMs = (opts && isFiniteNumber(opts.lifetimeMs) && opts.lifetimeMs > 0)
       ? opts.lifetimeMs
@@ -148,11 +148,14 @@
 
     function applyReply(seq, data, nowMs) {
       if (seq < appliedSeq) return null;
+      appliedSeq = seq;
       var cls = classifyPowerReply(data);
       if (cls.kind === "malformed") {
-        return applyError(seq, nowMs);
+        if (snapshot) {
+          snapshot.unreadable = true;
+        }
+        return renderAt(nowMs);
       }
-      appliedSeq = seq;
       if (cls.kind === "inactive") {
         snapshot = null;
         return HIDDEN;
