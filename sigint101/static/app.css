@@ -4032,19 +4032,26 @@ body {
   padding-inline: 10px;
 }
 .capture {
-  display: grid;
-  grid-template-rows: auto minmax(57px, auto) 28px var(--touch) auto;
-  align-content: start;
-  gap: 12px;
-  padding: 14px var(--gutter);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px var(--gutter);
   color: var(--fg);
 }
 .capture p {
   margin: 0;
   overflow-wrap: anywhere;
+  line-height: 1.2;
 }
 .capture [data-capture-tune] {
-  font-size: 22px;
+  font-size: 20px;
+}
+.capture__status {
+  font-size: 18px;
+}
+.capture [data-capture-saved] {
+  font-size: 16px;
+  color: var(--fg-dim);
 }
 .capture__actions {
   display: flex;
@@ -4054,12 +4061,74 @@ body {
   height: var(--touch);
   min-width: 180px;
 }
+.capture__clips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.capture__clips[hidden] {
+  display: none;
+}
+.capture__clip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 29px;
+  padding: 0 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 16px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.capture__clip-meta,
+.capture__clip-confirm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.capture__clip-actions {
+  display: inline-flex;
+  gap: 6px;
+  flex: none;
+}
+.capture__clip-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--fg);
+  background: var(--surface);
+  border: 2px solid var(--border-strong);
+  border-radius: 0;
+  height: 23px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+}
+.capture__clip-btn--confirm {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.capture__clip-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .capture__law {
   display: flex;
   align-items: center;
-  min-height: 72px;
+  min-height: 44px;
   color: var(--fg);
-  line-height: 1.25;
+  font-size: 18px;
+  line-height: 1.2;
 }
 
 /* ===== Low-battery safe-shutdown banner =================================== */

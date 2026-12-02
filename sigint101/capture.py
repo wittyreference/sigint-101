@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from . import childproc
-from .capture_store import CaptureStorageError, CaptureStore
+from .capture_store import CaptureNotFound, CaptureStorageError, CaptureStore
 from .hardware import DeviceSelectionError, parse_rtlsdr_inventory, rtlsdr_radio_for_run
 from .operate import command_gain, instrument, validate_band_hz
 from .receiver_lifecycle import SupervisedReceiver
@@ -281,7 +281,16 @@ class Capture(SupervisedReceiver):
 
     def delete(self, clip_id):
         """Remove a saved clip and clear its last-saved status when it matches."""
-        raise NotImplementedError
+        try:
+            receipt = self.store.delete(clip_id)
+        except CaptureNotFound as exc:
+            raise CaptureUnavailable(str(exc), status=404) from exc
+        except CaptureStorageError as exc:
+            raise CaptureUnavailable(str(exc), status=503 if exc.busy else 409) from exc
+        with self._life:
+            if self._last_saved and self._last_saved.get("id") == receipt["id"]:
+                self._last_saved = None
+        return receipt
 
     def shutdown(self):
         self._control_capture(super().shutdown)

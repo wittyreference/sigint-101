@@ -43,13 +43,15 @@ _LOG = logging.getLogger(__name__)
 
 
 class CaptureStorageError(RuntimeError):
-    def __init__(self, message, *, full=False):
+    def __init__(self, message, *, full=False, busy=False):
         super().__init__(message)
         self.full = full
+        self.busy = busy
 
 
 class CaptureNotFound(CaptureStorageError):
-    pass
+    def __init__(self, message="No such saved clip"):
+        super().__init__(message)
 
 
 def _invalid(what):
@@ -351,48 +353,67 @@ def _commit_pair(root, stem, owner, payload, mount, files):
         raise
 
 
+def _lock_exclusive(fd):
+    deadline = time.monotonic() + 0.25
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise CaptureStorageError("Capture storage is busy", busy=True) from None
+            time.sleep(0.01)
+
+
 class CaptureStore:
     def __init__(self, data_dir):
         self.data_dir = Path(data_dir)
 
     @contextmanager
-    def _root(self, *, create):
+    def _parent(self):
         parent = os.open(self.data_dir, _DIR_FLAGS)
         try:
             _private_dir(parent, parent=True)
-            mount = read_fd_mount_id(parent)
-            with _directory(parent, ROOT, mount, create=create) as root:
-                yield parent, root, mount
+            yield parent, read_fd_mount_id(parent)
         finally:
             os.close(parent)
 
     @contextmanager
-    def _writer(self):
+    def _root(self, *, create):
+        with self._parent() as (parent, mount):
+            with _directory(parent, ROOT, mount, create=create) as root:
+                yield parent, root, mount
+
+    @contextmanager
+    def _locked(self, *, create=True, check_space=True):
         try:
-            with self._root(create=True) as (parent, root, mount):
-                lock = _open_lock_file(root, LOCK, create=True)
+            with ExitStack() as stack:
+                parent, mount = stack.enter_context(self._parent())
                 try:
-                    _private_file(lock)
-                    deadline = time.monotonic() + 0.25
-                    while True:
-                        try:
-                            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                            break
-                        except BlockingIOError:
-                            if time.monotonic() >= deadline:
-                                raise CaptureStorageError("Capture storage is busy") from None
-                            time.sleep(0.01)
-                    if not _still_named(root, LOCK, lock) or not _still_named(parent, ROOT, root):
-                        raise _invalid("capture store lock or root")
-                    with _directory(root, STAGING, mount, create=True) as staging:
-                        sweep_owners(staging, _empty_stage, _warn_stage)
-                        _sweep_marked(root, mount)
-                        _space(root, staging, mount)
-                        yield parent, root, staging, mount
-                finally:
-                    os.close(lock)
+                    root = stack.enter_context(_directory(parent, ROOT, mount, create=create))
+                except FileNotFoundError as exc:
+                    if not create:
+                        raise CaptureNotFound() from exc
+                    raise
+                lock = _open_lock_file(root, LOCK, create=True)
+                stack.callback(os.close, lock)
+                _private_file(lock)
+                _lock_exclusive(lock)
+                if not _still_named(root, LOCK, lock) or not _still_named(parent, ROOT, root):
+                    raise _invalid("capture store lock or root")
+                staging = stack.enter_context(_directory(root, STAGING, mount, create=True))
+                sweep_owners(staging, _empty_stage, _warn_stage)
+                _sweep_marked(root, mount)
+                if check_space:
+                    _space(root, staging, mount)
+                yield parent, root, staging, mount
         except (OSError, SnapshotError) as exc:
             raise _storage_error(exc) from exc
+
+    @contextmanager
+    def _writer(self):
+        with self._locked(create=True, check_space=True) as context:
+            yield context
 
     def preflight(self):
         with self._writer():
@@ -400,7 +421,29 @@ class CaptureStore:
 
     def delete(self, clip_id):
         """Remove one verified saved pair and return its receipt."""
-        raise NotImplementedError
+        if not isinstance(clip_id, str) or not STEM.fullmatch(clip_id):
+            raise CaptureNotFound()
+        with self._locked(create=False, check_space=False) as (parent, root, _staging, mount):
+            try:
+                info = os.stat(clip_id, dir_fd=root, follow_symlinks=False)
+            except FileNotFoundError:
+                raise CaptureNotFound() from None
+            if not stat.S_ISDIR(info.st_mode):
+                raise _invalid("capture directory")
+            with _directory(root, clip_id, mount) as clip:
+                _lock_exclusive(clip)
+                if not _still_named(root, clip_id, clip) or not _still_named(parent, ROOT, root):
+                    raise _invalid("capture directory identity")
+                names = _names(clip_id)
+                if set(os.listdir(clip)) != set(names):
+                    raise _invalid("capture contents")
+                with _entries(clip, names, mount) as files:
+                    total_bytes = sum(entry_info.st_size for _, entry_info in files.values())
+                _sync_marker(clip, mount)
+                if not _reclaim_marked(root, clip_id, clip, mount):
+                    raise _invalid("marked capture marker")
+                fsync_fd(root)
+            return {"id": clip_id, "bytes": total_bytes}
 
     def catalog(self):
         """List complete private pairs without creating anything or taking the writer lock."""
