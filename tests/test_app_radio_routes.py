@@ -1,7 +1,10 @@
 # ABOUTME: Route tests for the radio panels: a dead tool reads stopped, every route shows its argv.
 # ABOUTME: Also the single claim lock, deduplicated refusal logging, and the ppm route's claim.
 
+import fcntl
 import json
+import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -766,3 +769,205 @@ def test_cancelled_capture_spawn_has_no_start_event_or_managed_sync(tmp_path, mo
     assert proc.poll() is not None and not cap.store.catalog()
     assert events == [("capture_end", False)]
     assert "capture_start" not in _kinds(generation)
+
+
+def test_capture_status_lists_saved_clips_without_creating_the_store(tmp_path):
+    from tests.test_capture import capture, client
+
+    cap = capture(tmp_path)
+    with client(tmp_path, cap) as c:
+        empty = c.get("/api/capture")
+        assert not (tmp_path / "captures").exists()
+        saved = [cap.store.save(data, b"{}") for data in (b"first IQ", b"other IQ")]
+        listed = c.get("/api/capture")
+
+    assert empty.status_code == listed.status_code == 200
+    assert empty.json().get("clips") == []
+    assert listed.json().get("clips") == sorted(saved, key=lambda clip: clip.get("id"))
+
+
+def test_capture_delete_route_deletes_one_clip_and_returns_the_rest(tmp_path):
+    from tests.test_capture import _clip_pair, _file_bytes, capture, client
+
+    cap = capture(tmp_path)
+    target = cap.store.save(b"selected IQ", b"{}")
+    other = cap.store.save(b"other IQ", b"{}")
+    data, meta = _clip_pair(tmp_path, target)
+    preserved = _file_bytes(*_clip_pair(tmp_path, other))
+    with client(tmp_path, cap) as c:
+        reply = c.post("/api/capture/delete", json={"id": target.get("id")})
+        status = c.get("/api/capture")
+
+    assert reply.status_code == 200, reply.text
+    assert reply.json() == {"deleted": target.get("id"), "clips": [other]}
+    assert not data.exists() and not meta.exists() and not data.parent.exists()
+    assert cap.store.catalog() == [other]
+    assert status.status_code == 200 and status.json().get("clips") == [other]
+    assert _file_bytes(*preserved) == preserved
+
+
+def _capture_delete_records(data_dir):
+    events = data_dir / "events.jsonl"
+    log_event(events, "prediction", {"lesson_id": 1})
+    return data_dir / "progress.db", events
+
+
+@pytest.mark.parametrize("case", [
+    "bad-id", "missing-id", "null-id", "non-string-id", "absent-clip",
+    "symlinked-directory", "hard-linked-file",
+])
+def test_capture_delete_route_refuses_bad_ids_and_unverifiable_clips(tmp_path, case):
+    from tests.test_capture import _clip_pair, _file_bytes, _store, capture, client
+
+    cap = capture(tmp_path)
+    target = cap.store.save(b"selected IQ", b"{}")
+    other = cap.store.save(b"other IQ", b"{}")
+    data, meta = _clip_pair(tmp_path, target)
+    clip_id = data.parent.name
+    paths = [data, meta, *_clip_pair(tmp_path, other)]
+    payload = {"id": clip_id}
+    expected_status = 404
+    if case == "bad-id":
+        payload = {"id": f"../{clip_id}"}
+    elif case == "missing-id":
+        payload = {}
+    elif case == "null-id":
+        payload = {"id": None}
+    elif case == "non-string-id":
+        payload = {"id": 123}
+    elif case == "absent-clip":
+        missing_id = clip_id[:-1] + ("0" if clip_id[-1] != "0" else "1")
+        assert not (data.parent.parent / missing_id).exists()
+        payload = {"id": missing_id}
+    elif case == "symlinked-directory":
+        elsewhere = tmp_path / "another-learner"
+        elsewhere.mkdir(mode=0o700)
+        foreign = _store(elsewhere).save(b"foreign IQ", b"{}")
+        foreign_data, foreign_meta = _clip_pair(elsewhere, foreign)
+        link = data.parent.parent / foreign_data.parent.name
+        os.symlink(foreign_data.parent, link, target_is_directory=True)
+        paths.extend([foreign_data, foreign_meta])
+        payload = {"id": foreign.get("id")}
+        expected_status = 409
+    elif case == "hard-linked-file":
+        twin = tmp_path / "untouched-data"
+        os.link(data, twin)
+        paths.append(twin)
+        expected_status = 409
+
+    listed = cap.store.catalog()
+    expected_clips = [other] if case == "hard-linked-file" else sorted(
+        [target, other], key=lambda clip: clip.get("id"))
+    assert listed == expected_clips
+    with client(tmp_path, cap) as c:
+        preserved = _file_bytes(*paths, *_capture_delete_records(tmp_path))
+        reply = c.post("/api/capture/delete", json=payload)
+        assert _file_bytes(*preserved) == preserved
+        assert cap.store.catalog() == listed
+        if case == "symlinked-directory":
+            assert link.is_symlink() and link.readlink() == foreign_data.parent
+            assert _store(elsewhere).catalog() == [foreign]
+        if case == "hard-linked-file":
+            assert data.samefile(twin) and data.stat().st_nlink == 2
+
+    assert reply.status_code == expected_status, reply.text
+    body = reply.json()
+    assert "deleted" in body and body.get("deleted") is None
+    assert body.get("clips") == listed
+    reason = body.get("reason")
+    assert isinstance(reason, str) and reason
+    if expected_status == 404:
+        assert reason == "No such saved clip"
+
+
+def test_capture_delete_route_reports_a_busy_store(tmp_path):
+    from tests.test_capture import _clip_pair, _file_bytes, capture, client
+
+    cap = capture(tmp_path)
+    target = cap.store.save(b"selected IQ", b"{}")
+    other = cap.store.save(b"other IQ", b"{}")
+    listed = cap.store.catalog()
+    assert target in listed and other in listed
+    with client(tmp_path, cap) as c:
+        preserved = _file_bytes(*_clip_pair(tmp_path, target), *_clip_pair(tmp_path, other),
+                                *_capture_delete_records(tmp_path))
+        with (tmp_path / "captures" / ".store.lock").open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            reply = c.post("/api/capture/delete", json={"id": target.get("id")})
+            assert cap.store.catalog() == listed
+        assert _file_bytes(*preserved) == preserved
+
+    assert reply.status_code == 503, reply.text
+    body = reply.json()
+    assert "deleted" in body and body.get("deleted") is None
+    assert body.get("clips") == listed
+    reason = body.get("reason")
+    assert isinstance(reason, str) and "busy" in reason.lower()
+
+
+def test_capture_full_quota_delete_then_record_again(tmp_path):
+    from sigint101.capture_store import PAIR_ALLOWANCE, QUOTA
+    from tests.test_capture import TUNE, Recorder, _clip_pair, capture, client
+
+    recorders = []
+
+    def spawn(*_args, **_opts):
+        proc = Recorder(tmp_path)
+        recorders.append(proc)
+        return proc
+
+    cap = capture(tmp_path, spawn=spawn)
+    samples = bytes(PAIR_ALLOWANCE - 2)
+    saved = [cap.store.save(samples, b"{}") for _ in range(5)]
+    before = sorted(saved, key=lambda clip: clip.get("id"))
+    assert sum(clip.get("bytes", 0) for clip in before) == QUOTA
+    oldest, *others = before
+    with client(tmp_path, cap) as c:
+        full = c.post("/api/capture/start", json=TUNE)
+        assert full.status_code == 507, full.text
+        reason = full.json().get("reason")
+        assert isinstance(reason, str) and reason.startswith("Capture storage is full")
+        assert not recorders and cap.store.catalog() == before
+
+        deleted = c.post("/api/capture/delete", json={"id": oldest.get("id")})
+        assert deleted.status_code == 200, deleted.text
+        assert deleted.json() == {"deleted": oldest.get("id"), "clips": others}
+        data, meta = _clip_pair(tmp_path, oldest)
+        assert not data.exists() and not meta.exists() and not data.parent.exists()
+
+        started = c.post("/api/capture/start", json=TUNE)
+        assert started.status_code == 200, started.text
+        assert len(recorders) == 1
+        (proc,) = recorders
+        proc.feed().join(3)
+        cap.drain()
+        status = c.get("/api/capture")
+
+    assert status.status_code == 200
+    body = status.json()
+    assert body.get("state") == "saved", body.get("reason")
+    following = body.get("last_saved")
+    assert following and following not in before
+    expected = sorted([*others, following], key=lambda clip: clip.get("id"))
+    assert body.get("clips") == cap.store.catalog() == expected
+
+
+def test_capture_page_embeds_clips_and_the_delete_list(tmp_path):
+    from tests.test_capture import capture, client
+
+    cap = capture(tmp_path)
+    saved = [cap.store.save(data, b"{}") for data in (b"first IQ", b"other IQ")]
+    with client(tmp_path, cap) as c:
+        page = c.get("/capture")
+
+    assert page.status_code == 200
+    clip_list = re.search(r"<ul\b[^>]*\sdata-capture-clips(?=[\s=>])", page.text)
+    assert clip_list, "the Capture page needs a saved-clips list"
+    for control in ("data-capture-start", "data-capture-stop"):
+        assert control in page.text[:clip_list.start()]
+    embedded = re.search(
+        r'<script\b[^>]*\sid=["\']capture-status["\'][^>]*>(.*?)</script>', page.text, re.S,
+    )
+    assert embedded, "the Capture page needs its initial status"
+    assert json.loads(embedded.group(1)).get("clips") == sorted(
+        saved, key=lambda clip: clip.get("id"))

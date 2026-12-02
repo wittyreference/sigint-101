@@ -11,28 +11,68 @@ const idle = { state: "idle", confirmed: tune };
 const recording = { state: "recording", run_id: "run", confirmed: tune, tune };
 const settled = () => new Promise(resolve => setImmediate(resolve));
 
+function element(tag = "div") {
+  let text = "";
+  return {
+    tagName: tag.toUpperCase(),
+    children: [],
+    dataset: {},
+    hidden: false,
+    disabled: false,
+    get firstChild() { return this.children[0] || null; },
+    get textContent() {
+      return text + this.children.map(child => child.textContent).join("");
+    },
+    set textContent(value) { text = String(value ?? ""); this.children.length = 0; },
+    append(...children) {
+      this.children.push(...children.map(child =>
+        typeof child === "string" ? { textContent: child } : child));
+    },
+    appendChild(child) { this.append(child); return child; },
+    removeChild(child) { this.children.splice(this.children.indexOf(child), 1); },
+    replaceChildren(...children) { this.textContent = ""; this.append(...children); },
+    setAttribute(name, value) { this[name] = String(value); },
+    addEventListener(type, listener) { this[`on${type}`] = listener; },
+    tap() {
+      assert.equal(this.disabled, false);
+      assert.equal(typeof this.onclick, "function", "the button needs a click handler");
+      return this.onclick({ target: this, currentTarget: this, preventDefault() {} });
+    },
+  };
+}
+
 function view(initial = idle) {
-  const nodes = Object.fromEntries(["start", "stop", "state", "tune", "saved"].map(key =>
-    [key, { addEventListener(_type, listener) { this.tap = listener; } }]));
+  const nodes = {
+    start: element("button"), stop: element("button"), state: element("p"),
+    tune: element("p"), saved: element("p"), clips: element("ul"),
+  };
   const waiting = [];
   const timers = [];
+  const confirms = [];
+  const confirm = message => { confirms.push(message); return false; };
   runInNewContext(readFileSync(require.resolve("../sigint101/static/capture.js"), "utf8"), {
     document: {
+      hidden: false,
+      createElement: element,
+      createTextNode: textContent => ({ textContent }),
       querySelector(selector) {
         return selector === "#capture-status" ? { textContent: JSON.stringify(initial) }
           : { querySelector: attr => nodes[attr.slice("[data-capture-".length, -1)] };
       },
     },
-    window: { addEventListener() {} },
+    window: { addEventListener() {}, confirm },
+    confirm,
     AbortSignal,
     fetch(url, options = {}) {
       return new Promise(resolve => waiting.push({
-        url, options, reply: (body, ok = true) => resolve({ ok, json: async () => body }),
+        url, options,
+        reply: (body, ok = true, status = ok ? 200 : 409) =>
+          resolve({ ok, status, json: async () => body }),
       }));
     },
     setInterval(listener) { timers.push(listener); },
   });
-  return { nodes, waiting, poll: timers[0], next: () => waiting.shift() };
+  return { nodes, waiting, confirms, poll: timers[0], next: () => waiting.shift() };
 }
 
 test("opening capture sends only a read and Record posts the exact dial confirmation", async () => {
@@ -93,4 +133,169 @@ test("a save can be discarded until the commit is admitted", () => {
   const committing = view({ ...state, finishing: true }).nodes;
   assert.equal(committing.state.textContent, "Finishing save…");
   assert.equal(committing.stop.disabled, true);
+});
+
+const clipA = { id: `c-20261202t012345z-${"a".repeat(32)}`, bytes: 1048576 };
+const clipB = { id: `c-20261202t172801z-${"b".repeat(32)}`, bytes: 2097152 };
+const clipC = { id: `c-20261202t215036z-${"c".repeat(32)}`, bytes: 3145728 };
+const withClips = { ...idle, clips: [clipA, clipB] };
+const question = "Delete this clip? It can't be undone.";
+
+function button(node, label) {
+  if (node.hidden) return undefined;
+  if (node.tagName === "BUTTON" && node.textContent.trim() === label) return node;
+  for (const child of node.children || []) {
+    const found = button(child, label);
+    if (found) return found;
+  }
+}
+
+function tap(node, label) {
+  const control = button(node, label);
+  assert.ok(control, `expected a visible ${label} button`);
+  control.tap();
+}
+
+function rows(panel, count) {
+  const list = panel.nodes.clips;
+  assert.equal(list.children.length, count, "expected one list row per clip");
+  assert.ok(list.children.every(row => row.tagName === "LI"));
+  return list.children;
+}
+
+function textParts(node) {
+  return [node.textContent, ...(node.children || []).flatMap(textParts)];
+}
+
+function assertTime(row, clip) {
+  const stamp = /c-(\d{4})(\d{2})(\d{2})t(\d{2})(\d{2})/.exec(clip.id);
+  assert.ok(stamp, "expected a timestamp in the clip id");
+  const [year, month, day, hour, minute] = stamp.slice(1).map(Number);
+  const local = new Date(Date.UTC(year, month - 1, day, hour, minute));
+  const candidates = [[hour, minute], [local.getHours(), local.getMinutes()]];
+  const parts = textParts(row);
+  const matches = candidates.some(([h, m]) => {
+    const mm = String(m).padStart(2, "0");
+    const time = new RegExp(`(?<!\\d)0?(?:${h}|${h % 12 || 12}):${mm}(?!\\d)`);
+    return parts.some(part => time.test(part));
+  });
+  assert.ok(matches, `expected the clip time in ${JSON.stringify(row.textContent)}`);
+}
+
+test("saved clips render one row each with a Delete button, and a status without clips empties the list", async () => {
+  const p = view(withClips);
+  assert.equal(p.waiting.length, 0);
+  const [first, second] = rows(p, 2);
+  for (const row of [first, second]) assert.ok(button(row, "Delete"));
+  assertTime(first, clipA);
+  assertTime(second, clipB);
+  const firstSize = /\b(?:1[, .]?048[, .]?576|1[, .]?024(?:[.,]\d+)?\s*Ki?B|1(?:[.,]\d+)?\s*Mi?B)\b/i;
+  const secondSize = /\b(?:2[, .]?097[, .]?152|2[, .]?048(?:[.,]\d+)?\s*Ki?B|2(?:[.,]\d+)?\s*Mi?B)\b/i;
+  assert.ok(textParts(first).some(part => firstSize.test(part)), "expected the first clip size");
+  assert.ok(textParts(second).some(part => secondSize.test(part)), "expected the second clip size");
+
+  p.poll();
+  const request = p.next();
+  assert.ok(request, "expected the usual capture status poll");
+  assert.equal(request.url, "/api/capture");
+  request.reply(idle);
+  await settled();
+  rows(p, 0);
+});
+
+test("Delete asks to confirm in the page and sends nothing until confirmed", async () => {
+  const p = view(withClips);
+  const [first] = rows(p, 2);
+  tap(first, "Delete");
+  await settled();
+
+  const [confirming, untouched] = rows(p, 2);
+  assert.ok(confirming.textContent.includes(question));
+  assert.ok(button(confirming, "Delete") && button(confirming, "Keep"));
+  assert.ok(button(untouched, "Delete") && !button(untouched, "Keep"));
+  assert.deepEqual(p.confirms, []);
+  assert.deepEqual(p.waiting, []);
+
+  p.poll();
+  const request = p.next();
+  assert.ok(request, "expected a capture status poll while confirming");
+  assert.equal(request.url, "/api/capture");
+  request.reply(withClips);
+  await settled();
+  const [afterPoll] = rows(p, 2);
+  assert.ok(afterPoll.textContent.includes(question) && button(afterPoll, "Keep"));
+  assert.deepEqual(p.waiting, []);
+});
+
+test("Keep cancels the delete and sends nothing", async () => {
+  const p = view(withClips);
+  const [first] = rows(p, 2);
+  tap(first, "Delete");
+  const [confirming] = rows(p, 2);
+  tap(confirming, "Keep");
+  await settled();
+
+  const [kept, other] = rows(p, 2);
+  assert.ok(button(kept, "Delete") && button(other, "Delete"));
+  assert.ok(!button(kept, "Keep") && !kept.textContent.includes(question));
+  assertTime(kept, clipA);
+  assert.deepEqual(p.waiting, []);
+});
+
+function confirmSecond(p) {
+  const [, second] = rows(p, 2);
+  tap(second, "Delete");
+  assert.deepEqual(p.waiting, []);
+  const [, confirming] = rows(p, 2);
+  tap(confirming, "Delete");
+  assert.equal(p.waiting.length, 1);
+  const request = p.next();
+  assert.ok(request, "expected the confirmed delete request");
+  assert.equal(request.url, "/api/capture/delete");
+  assert.equal(request.options.method, "POST");
+  assert.equal(typeof request.options.body, "string");
+  assert.doesNotThrow(() => JSON.parse(request.options.body));
+  assert.deepEqual(JSON.parse(request.options.body), { id: clipB.id });
+  return request;
+}
+
+test("confirming sends one delete for that clip and takes the list from the reply", async () => {
+  const p = view(withClips);
+  confirmSecond(p).reply({ deleted: clipB.id, clips: [clipC] });
+  await settled();
+
+  const [remaining] = rows(p, 1);
+  assertTime(remaining, clipC);
+  assert.ok(button(remaining, "Delete"));
+  assert.deepEqual(p.waiting, []);
+});
+
+test("a refused delete shows its reason and keeps the listed clips", async () => {
+  const p = view(withClips);
+  const reason = "Capture storage is busy";
+  confirmSecond(p).reply({ deleted: null, reason, clips: [clipA, clipB] }, false, 503);
+  await settled();
+
+  assert.ok(p.nodes.state.textContent.includes(reason));
+  const [first, second] = rows(p, 2);
+  assertTime(first, clipA);
+  assertTime(second, clipB);
+  assert.ok(button(first, "Delete") && button(second, "Delete"));
+  assert.deepEqual(p.waiting, []);
+});
+
+test("a full-store Record refusal points the learner at Delete", async () => {
+  for (const detail of ["25 MB capture quota", "keep 64 MiB free"]) {
+    const p = view(withClips);
+    p.nodes.start.tap();
+    const request = p.next();
+    assert.ok(request, "expected a record request");
+    assert.equal(request.url, "/api/capture/start");
+    const reason = `Capture storage is full: ${detail}`;
+    request.reply({ ...withClips, reason }, false, 507);
+    await settled();
+
+    assert.equal(p.nodes.state.textContent, `${reason} Delete a saved clip to make room.`);
+    for (const row of rows(p, 2)) assert.ok(button(row, "Delete"));
+  }
 });

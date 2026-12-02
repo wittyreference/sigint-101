@@ -48,6 +48,10 @@ class CaptureStorageError(RuntimeError):
         self.full = full
 
 
+class CaptureNotFound(CaptureStorageError):
+    pass
+
+
 def _invalid(what):
     return OSError(errno.EPERM, f"cannot verify {what}")
 
@@ -393,6 +397,10 @@ class CaptureStore:
     def preflight(self):
         with self._writer():
             pass
+
+    def delete(self, clip_id):
+        """Remove one verified saved pair and return its receipt."""
+        raise NotImplementedError
 
     def catalog(self):
         """List complete private pairs without creating anything or taking the writer lock."""

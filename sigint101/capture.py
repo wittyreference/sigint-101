@@ -279,6 +279,10 @@ class Capture(SupervisedReceiver):
                 return  # Commit won after confirmed reap. The report owns publication.
         self._control_capture(super().stop)
 
+    def delete(self, clip_id):
+        """Remove a saved clip and clear its last-saved status when it matches."""
+        raise NotImplementedError
+
     def shutdown(self):
         self._control_capture(super().shutdown)
 
