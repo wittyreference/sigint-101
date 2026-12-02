@@ -140,7 +140,8 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
 - **Also merged into `ux-polish`, 2026-11-03:**
   - #36: the bar's green rule runs the full width.
   - #37: the real battery from the UPS daemon.
-    - Open question for MC: the daemon is custom to the reference Recon, so the gift box shows "—".
+    - Gift-box decision (2026-11-27): read the INA219 directly. The status bar uses
+      `sigint101/app.py:780` and `sigint101/battery.py:192` (`07557bc`).
   - #38: Flipper module U10/M29. It supersedes #5, which is closed.
   - #39: explains ≤120 words and narration ≤60, enforced by a test.
   - #40: the Marauder Flock source.
@@ -185,10 +186,12 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
     - the temporary `theme-wt` worktree and `fapchk` and `items-iq` directories;
     - the headless Chromium with profile `items-prof`, if it's still running (kill by PID).
 - **Original hand-over target: 2026-11-08.**
+- **Hand-over date: 2026-12-09.** Confirmed on 2026-12-01 UTC.
 
 ## Current state
-- **Main through #114 and `8b47053` (2026-11-27):** the 28-lesson curriculum (U1–U9), plus
-  M29 (U10) in #15 and the changes in Shipped below. The 2026-11-02 checkpoint included:
+- **Main at `6508196` (2026-11-30).** The latest numbered first-parent PR is #234 (`2226fbf`).
+  Run `git log --first-parent 8b47053..6508196` for what shipped since #114.
+  The 2026-11-02 checkpoint included:
   - #6: exam diagrams, render harness
   - #7, #9: kiosk autostart with the browser watchdog
   - #10, #11: `provision.sh` and the quick-start
@@ -287,8 +290,7 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
    words "Draft until MC confirms on the panel (MC's gate)"; #15 merged to main on 2026-11-16
    (UTC) with no look recorded on the PR. The current deployment and panel checks are in
    NEXT ACTION.
-5. Battery on the gift box: ship the reference Recon's daemon, or read the INA219 directly
-   (read-only).
+5. **Answered 2026-11-27.** Read the INA219 directly over I²C (`sigint101/battery.py:192`).
 6. The recipient Recon's arrival date, and a spare SD card for the reference Recon. The provision
    proof is triage item 19.
 7. Paste the 11-01 written feedback list. Only 2 items from it made it into the record.
@@ -302,15 +304,15 @@ Sources are the owner's private plan, CLAUDE.md and the triage record.
 | Lesson completion | plan core | on main since #15 (2026-11-16 UTC) | land (S0) |
 | Kiosk autostart | P0 DoD | **done** (#7, #9); cold boot passed 2026-11-02 | — |
 | Provisioning + scrub of MC's data + recipient quick-start | P5/P6 | provisioning and quick-start on main (#10, #11); repo scrub and guards (#50, #92) | prove the fresh SD and recipient image at hand-over |
-| Updater (atomic apply, rollback, migrations) | P5 | provisioning can fast-forward the checkout; atomic apply, rollback and migrations remain open | triage |
+| Updater (atomic apply, rollback, migrations) | P5 | Standalone provisioning fast-forwards (`deploy/provision.sh:530`). Copy migrations, trial validation and the managed launcher are on main (`46f4530`, `c54aadb`, `47148ec`). Enrollment is fixture-only (`sigint101/enrollment.py:79`). The dispatcher exposes `serve` (`deploy/managed/dispatcher.py:82`), with atomic apply and rollback still open. | parked until after the 2026-12-09 hand-over |
 | Safe-shutdown + real battery readout | plan arch | #12 shows "—" without a reading; UPS INA219 readout (#37, via the battery daemon) on main since #15 | battery on the gift box: decision pending; shutdown: triage |
-| `safety.py` antenna-before-TX guard + any TX path | D16, CLAUDE.md | never existed; no TX route | triage |
-| Reception badges / replay marks | CLAUDE.md invariant | no code; `events.py` logs only | triage |
-| SigMF recorded walkthroughs R1–R6, sample recording | plan curriculum | none | triage |
-| Retrieval cards, challenge tiers, solo capstone | plan assessment | none; all packs are `intro` | triage |
-| "First 15 minutes" boot flow + band map | plan | none | triage |
-| M5 12-card sort + "show me the law" | plan | 3-choice predict only | triage |
-| GPS + Wi-Fi/BLE survey lessons | plan U5 | replaced by POCSAG/ACARS, never recorded | triage |
+| `safety.py` antenna-before-TX guard + any TX path | D16, CLAUDE.md | Non-blocking antenna notice and a LoRa text send route with a send permit (`sigint101/safety.py:15`, `sigint101/app.py:2722`). | triage |
+| Reception badges / replay marks | CLAUDE.md invariant | Logged live receptions earn badges. Replays earn a separate seen mark (`sigint101/app.py:4183`, `sigint101/templates/logbook.html:21`). | triage |
+| SigMF recorded walkthroughs R1–R6, sample recording | plan curriculum | Local SigMF capture and replay are on main (`sigint101/app.py:3074`, `sigint101/app.py:2635`). R1–R6 and a sample recording are absent from the tree. | triage |
+| Retrieval cards, challenge tiers, solo capstone | plan assessment | Pre-lesson retrieval (`sigint101/app.py:1193`), Tier A bench practice, Tier B live finds, Tier C solos and a three-band solo capstone (`b9c2d9e`, `88d4170`, `f0b21d3`, `456c532`). | triage |
+| "First 15 minutes" boot flow + band map | plan | `/bands` shows the course band map (`sigint101/app.py:996`). The boot flow remains open. | triage |
+| M5 12-card sort + "show me the law" | plan | M5 has a 12-card sort and Show me the law (`lesson_packs/05-the-rules.yaml:89`, `sigint101/templates/console.html:770`). | built (#157) |
+| GPS + Wi-Fi/BLE survey lessons | plan U5 | M39 adds a Wi-Fi metadata survey (`02d7fc2`, #161). GPS and BLE survey lessons remain open (`sigint101/units.py:35`). | triage |
 | Flock passive BLE scan | plan CS | Wi-Fi only | triage |
 | Flock provisioning (tcpdump caps, wlan1 monitor) | CS2 HIL | caps in `provision.sh`; the dongle browns out USB, so monitor mode is opt-in (#29); Marauder devboard is the replacement radio (#30) | capture source built (#40); RESET and live bridge proof still to check |
 | ☭ glyph comes from a system-font fallback | restyle | unconfirmed on a fresh image | provisioning check |
@@ -319,7 +321,7 @@ Sources are the owner's private plan, CLAUDE.md and the triage record.
 | Kit add-ons (DS3231 RTC, nRF52840, hub) | plan hardware | not bought | MC |
 | Cold-boot panel fix, LoRa pin fix | plan arch | status unknown on the reference Recon | check |
 | SD baseline image | flipper spec §6a | does not exist | MC-gated |
-| Garden → rack → field (command strip, `/operate`, field card, solos) | MC's question 2026-11-02 | designed in the plan of record | triage |
+| Garden → rack → field (command strip, `/operate`, field card, solos) | MC's question 2026-11-02 | The rack and its command strip are on main (#15, `sigint101/templates/operate.html:149`), along with `/field`, audited solos and M40 Leave the Garden (`sigint101/app.py:4296`, `sigint101/app.py:5071`, `e58ce55`). | triage |
 
 ## Deferred live HIL (hardware or physical, not code)
 Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live capture needs:

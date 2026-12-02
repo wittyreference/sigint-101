@@ -5,9 +5,10 @@ Power on the Recon. In a minute or two the Raspberry Pi desktop starts and the c
 full-screen on top of it, by itself. Everything is driven by touch. **Back** is in the status bar at
 the top of every screen except home, and the home screen lists the units in order.
 
-**The check.** Each lesson asks you to predict before you watch, and that call is never scored.
-Unit 1's lessons then end on a one-question **check**: a new situation on the same idea, scored
-Right or Not yet with the reason, and **Complete lesson** appears once you answer it.
+**The check.** Each lesson invites you to predict before you watch, with no score shown for that
+call. Lessons 1–12 end on a scored, one-question **check** about a new situation on the same idea.
+Your answer shows **Right** or **Missed** with the reason. You can tap **Try another** to see the
+reason for a different choice. Your first answer stays on record. Tap **Complete lesson** to finish.
 
 ## Leaving the course, and coming back
 - **Exit.** On the home screen, the top-left control is **Exit SIGINT 101**. Tap it to close the
@@ -99,9 +100,8 @@ Exit the course and open **Terminal** from the desktop menu, or SSH in. The cour
 `~/sigint-101`.
 
 ## Updating
-For a standalone kiosk, connect the box to a network. An enrolled kit updates through its managed
-updater. When the box is offline, keep using the installed course and retry the update once it is
-online.
+Connect the box to a network to update. When the box is offline, keep using the installed course
+and retry the update once it is online.
 
 ### One-time update for older checkouts
 If `~/sigint-101/deploy/provision.sh --help` omits the line about restarting after a guarded
@@ -129,8 +129,8 @@ If it cannot reach the repository, keep using the installed course until the con
 ### Apply the update
 Provisioning waits for any active installer or desktop Open, checks the checkout, fast-forwards
 it, and restarts in the updated script before applying the remaining steps. If the fast-forward
-fails, resolve the Git error before retrying. If provisioning reports enrollment, use the managed
-updater.
+fails, resolve the Git error before retrying. If provisioning reports enrollment, it stops without
+changing the course. The installed course keeps working.
 
 ```
 ~/sigint-101/deploy/provision.sh && sudo reboot
