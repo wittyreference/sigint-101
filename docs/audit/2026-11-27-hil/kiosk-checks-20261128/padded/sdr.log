@@ -1,0 +1,22 @@
+Number of frequency hops: 2
+Dongle bandwidth: 2250000Hz
+Downsampling by: 1x
+Cropping by: 0.00%
+Total FFT bins: 256
+Logged FFT bins: 256
+FFT bin size: 17578.12Hz
+Buffer size: 16384 bytes (3.64ms)
+Reporting every 2 seconds
+Found 1 device(s):
+  0:  Realtek, RTL2838UHIDIR, SN: <serial>
+
+Using device 0: Generic RTL2832U OEM
+Detached kernel driver
+Found Rafael Micro R828D tuner
+Tuner gain set to 0.00 dB.
+Exact sample rate is: 2250000.134110 Hz
+[R82XX] PLL not locked!
+Signal caught, finishing scan pass.
+
+User cancel, exiting...
+Reattached kernel driver

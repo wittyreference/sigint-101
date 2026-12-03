@@ -1,0 +1,11 @@
+{"t": 1795803983.1, "check": "R24-run1", "api": "adsb", "state": "running", "command": "dump1090-fa --device-index 0 --net --net-bind-address 127.0.0.1 --net-ri-port 0 --net-bi-port 0 --net-ro-port 0 --net-bo-port 0 --net-sbs-port 30003 --quiet", "reason": null, "items": {"aircraft": 0}}
+{"t": 1795803983.2, "check": "ADSB-ss", "listening": ["tcp   LISTEN 0      511                                 127.0.0.1:30003      0.0.0.0:*    users:((\"dump1090-fa\",pid=309910,fd=8))"]}
+{"t": 1795803999.3, "check": "R24-run2", "api": "adsb", "state": "running", "reason": null, "items": {"aircraft": 0}}
+{"t": 1795804013.5, "check": "R25", "api": "adsb", "killed": 310012, "state": "stopped", "reason": "dump1090-fa stopped (exited on its own, status 0): Fri Nov 27 18:26:47 2026 UTC  Waiting for receive thread termination | Fri Nov 27 18:26:47 2026 UTC  Normal exit.", "items": {"aircraft": 0}}
+{"t": 1795804017.7, "check": "R26", "api": "adsb", "left_in_group": []}
+{"t": 1795804027.9, "check": "R24-run1", "api": "ais", "state": "running", "command": "rtl_ais -d 0 -h 127.0.0.1 -P 10110", "reason": null, "items": {"vessels": 0}}
+{"t": 1795804043.3, "check": "R24-run2", "api": "ais", "state": "running", "reason": null, "items": {"vessels": 0}}
+{"t": 1795804057.4, "check": "R25", "api": "ais", "killed": 310358, "state": "stopped", "reason": "rtl_ais stopped (killed by SIGSEGV)", "items": {"vessels": 0}}
+{"t": 1795804061.6, "check": "R26", "api": "ais", "left_in_group": []}
+{"t": 1795804076.0, "check": "R25", "api": "aprs", "killed": 311175, "state": "stopped", "reason": "multimon-ng stopped (killed by SIGTERM)", "items": {"stations": 0}}
+{"t": 1795804080.2, "check": "R26", "api": "aprs", "left_in_group": []}

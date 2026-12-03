@@ -1,0 +1,328 @@
+[
+ {
+  "lesson": 5,
+  "step": 0,
+  "shot": "L05-dark-00-frame",
+  "url": "/lesson/5",
+  "theme": "dark",
+  "stage": "frame",
+  "panels": 4,
+  "idx": 0,
+  "committed": false,
+  "hasCommit": false,
+  "title": "The setup",
+  "primary": [
+   {
+    "t": "Next step",
+    "top": 397,
+    "bottom": 473,
+    "right": 782,
+    "dis": false
+   }
+  ],
+  "badges": [],
+  "scrollers": [
+   "stage-panel__body"
+  ],
+  "doc": [
+   800,
+   480
+  ]
+ },
+ {
+  "lesson": 5,
+  "step": 1,
+  "shot": "L05-dark-01-demo",
+  "url": "/lesson/5",
+  "theme": "dark",
+  "stage": "demo",
+  "panels": 4,
+  "idx": 1,
+  "committed": false,
+  "hasCommit": false,
+  "title": "The idea",
+  "primary": [
+   {
+    "t": "Next step",
+    "top": 397,
+    "bottom": 473,
+    "right": 782,
+    "dis": false
+   }
+  ],
+  "badges": [],
+  "scrollers": [
+   "stage-panel__body"
+  ],
+  "doc": [
+   800,
+   480
+  ]
+ },
+ {
+  "lesson": 5,
+  "step": 2,
+  "shot": "L05-dark-02-try",
+  "url": "/lesson/5",
+  "theme": "dark",
+  "stage": "try",
+  "panels": 4,
+  "idx": 2,
+  "committed": false,
+  "hasCommit": false,
+  "title": "UNIT 2 THE ONE RULE RADIO PPM \u2014 92% FRAME DEMO TRY PREDICT OBSERVE EXPLAIN LOCKE",
+  "primary": [
+   {
+    "t": "Next step",
+    "top": 398,
+    "bottom": 474,
+    "right": 782,
+    "dis": false
+   }
+  ],
+  "badges": [],
+  "scrollers": [],
+  "doc": [
+   800,
+   480
+  ]
+ },
+ {
+  "lesson": 5,
+  "step": 3,
+  "shot": "L05-dark-03-predict",
+  "url": "/lesson/5",
+  "theme": "dark",
+  "stage": "predict",
+  "panels": 4,
+  "idx": 3,
+  "committed": false,
+  "hasCommit": true,
+  "title": "\u262d You listened to the local ham repeater all evening. Now you key up and transmi",
+  "primary": [
+   {
+    "t": "Lock it in",
+    "top": 401,
+    "bottom": 477,
+    "right": 782,
+    "dis": true
+   }
+  ],
+  "badges": [],
+  "scrollers": [],
+  "doc": [
+   800,
+   480
+  ],
+  "early_commit": {
+   "tap": {
+    "x": 662,
+    "y": 439
+   },
+   "status": "Choose one, comrade",
+   "url": "/lesson/5",
+   "invalid": "Please select one of these options.",
+   "commitDisabled": true
+  },
+  "chosen_status": "Choice set. Lock it in to unlock.",
+  "commit_tap": {
+   "x": 662,
+   "y": 439
+  }
+ },
+ {
+  "lesson": 5,
+  "step": 4,
+  "shot": "L05-dark-04-observe",
+  "url": "/lesson/5",
+  "theme": "dark",
+  "stage": "observe",
+  "panels": 6,
+  "idx": 4,
+  "committed": false,
+  "hasCommit": false,
+  "title": "Check your call",
+  "primary": [
+   {
+    "t": "Next step",
+    "top": 397,
+    "bottom": 473,
+    "right": 782,
+    "dis": false
+   }
+  ],
+  "badges": [],
+  "scrollers": [],
+  "doc": [
+   800,
+   480
+  ]
+ },
+ {
+  "lesson": 5,
+  "step": 5,
+  "shot": "L05-dark-05-explain",
+  "url": "/lesson/5",
+  "theme": "dark",
+  "stage": "explain",
+  "panels": 6,
+  "idx": 5,
+  "committed": false,
+  "hasCommit": false,
+  "title": "Why it holds",
+  "primary": [
+   {
+    "t": "Complete lesson",
+    "top": 397,
+    "bottom": 473,
+    "right": 782,
+    "dis": false
+   }
+  ],
+  "badges": [],
+  "scrollers": [
+   "stage-panel__body"
+  ],
+  "doc": [
+   800,
+   480
+  ]
+ },
+ {
+  "lesson": 39,
+  "step": 0,
+  "shot": "L39-dark-00-predict",
+  "url": "/lesson/39",
+  "theme": "dark",
+  "stage": "predict",
+  "panels": 1,
+  "idx": 0,
+  "committed": false,
+  "hasCommit": true,
+  "title": "\u262d An open Wi-Fi network has no encryption. Under Joffe v. Google (9th Cir.), doe",
+  "primary": [
+   {
+    "t": "Lock it in",
+    "top": 401,
+    "bottom": 477,
+    "right": 782,
+    "dis": true
+   }
+  ],
+  "badges": [],
+  "scrollers": [],
+  "doc": [
+   800,
+   480
+  ],
+  "early_commit": {
+   "tap": {
+    "x": 662,
+    "y": 439
+   },
+   "status": "Choose one, comrade",
+   "url": "/lesson/39",
+   "invalid": "Please select one of these options.",
+   "commitDisabled": true
+  },
+  "chosen_status": "Choice set. Lock it in to unlock.",
+  "commit_tap": {
+   "x": 662,
+   "y": 439
+  }
+ },
+ {
+  "lesson": 39,
+  "step": 1,
+  "shot": "L39-dark-01-operate",
+  "url": "/lesson/39",
+  "theme": "dark",
+  "stage": "operate",
+  "panels": 4,
+  "idx": 1,
+  "committed": false,
+  "hasCommit": false,
+  "title": "Operate the radio",
+  "primary": [
+   {
+    "t": "Next step",
+    "top": 292,
+    "bottom": 368,
+    "right": 782,
+    "dis": false
+   }
+  ],
+  "badges": [
+   "nmcli \u00b7 Wi-Fi survey nmcli -t -f SSID,BSSID,CHAN,FREQ,SIGNAL,SECURITY dev wifi list --rescan no CACHED 5G CH 149 1 AP <ssid> 67%",
+   "CACHED",
+   "WI-FI \u00b7 METADATA ONLY, NO PAYLOAD"
+  ],
+  "scrollers": [],
+  "doc": [
+   800,
+   480
+  ]
+ },
+ {
+  "lesson": 39,
+  "step": 2,
+  "shot": "L39-dark-02-observe",
+  "url": "/lesson/39",
+  "theme": "dark",
+  "stage": "observe",
+  "panels": 4,
+  "idx": 2,
+  "committed": false,
+  "hasCommit": false,
+  "title": "Observe",
+  "primary": [
+   {
+    "t": "Next step",
+    "top": 292,
+    "bottom": 368,
+    "right": 782,
+    "dis": false
+   }
+  ],
+  "badges": [
+   "nmcli \u00b7 Wi-Fi survey nmcli -t -f SSID,BSSID,CHAN,FREQ,SIGNAL,SECURITY dev wifi list --rescan no CACHED 5G CH 149 1 AP <ssid> 67%",
+   "CACHED",
+   "WI-FI \u00b7 METADATA ONLY, NO PAYLOAD"
+  ],
+  "scrollers": [],
+  "doc": [
+   800,
+   480
+  ]
+ },
+ {
+  "lesson": 39,
+  "step": 3,
+  "shot": "L39-dark-03-explain",
+  "url": "/lesson/39",
+  "theme": "dark",
+  "stage": "explain",
+  "panels": 4,
+  "idx": 3,
+  "committed": false,
+  "hasCommit": false,
+  "title": "What happened",
+  "primary": [
+   {
+    "t": "Complete lesson",
+    "top": 397,
+    "bottom": 473,
+    "right": 782,
+    "dis": false
+   }
+  ],
+  "badges": [],
+  "scrollers": [
+   "stage-panel__body"
+  ],
+  "doc": [
+   800,
+   480
+  ]
+ }
+]

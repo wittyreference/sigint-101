@@ -1,0 +1,1 @@
+<ssid>:<BSSID>:149:5745 MHz:68:WPA2

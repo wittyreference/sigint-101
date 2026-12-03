@@ -1,0 +1,28 @@
+
+DevTools listening on ws://127.0.0.1:42925/devtools/browser/08286902-9867-4424-9482-0c1cec0404b2
+800x480  demo Next bottom = 368px  predict Commit bottom = 477px  (max 480)
+screenshot: /tmp/sigint101-render-y8_qareu/predict.png
+VERDICT: PASS
+home => {"overflowY": "auto", "gridAutoRows": "max-content", "tiles": 10, "tilesWithClippedMeta": 0, "clipped": [], "scrollH": 594, "clientH": 311, "viewportH": 480}
+VERDICT: PASS
+card {"theme": "dark", "commitBottom": 470, "openW": 120, "openH": 76, "docScroll": 480, "vh": 480}
+overlay {"imgW": 588, "imgH": 392, "barBottom": 476, "barH": 76, "loaded": 1800}
+VERDICT: PASS
+rack dark {"theme": "dark", "doc": [800, 480], "target": [76, 72], "visible": true, "stripVisible": true}
+VERDICT: PASS - rack dark
+logbook dark {"theme": "dark", "back": true, "doc": [800, 480], "scrolls": true, "lastVisible": true, "contrast": [11.407399611779324, 12.127298149966856], "differentMarks": true}
+VERDICT: PASS - logbook dark
+rack sunlight {"theme": "sunlight", "doc": [800, 480], "target": [76, 72], "visible": true, "stripVisible": true}
+VERDICT: PASS - rack sunlight
+logbook sunlight {"theme": "sunlight", "back": true, "doc": [800, 480], "scrolls": true, "lastVisible": true, "contrast": [10.930450252828862, 10.930450252828862], "differentMarks": true}
+VERDICT: PASS - logbook sunlight
+rack red-night {"theme": "red-night", "doc": [800, 480], "target": [76, 72], "visible": true, "stripVisible": true}
+VERDICT: PASS - rack red-night
+logbook red-night {"theme": "red-night", "back": true, "doc": [800, 480], "scrolls": true, "lastVisible": true, "contrast": [6.191342725235527, 6.3600307870299915], "differentMarks": true}
+VERDICT: PASS - logbook red-night
+LoRa send dark {"theme": "dark", "doc": [800, 480], "send": [76, 72], "visible": true, "refusalVisible": true, "shapes": true}
+VERDICT: PASS - LoRa send dark
+LoRa send sunlight {"theme": "sunlight", "doc": [800, 480], "send": [76, 72], "visible": true, "refusalVisible": true, "shapes": true}
+VERDICT: PASS - LoRa send sunlight
+LoRa send red-night {"theme": "red-night", "doc": [800, 480], "send": [76, 72], "visible": true, "refusalVisible": true, "shapes": true}
+VERDICT: PASS - LoRa send red-night
