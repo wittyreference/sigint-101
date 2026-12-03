@@ -57,7 +57,7 @@ transmitting on most bands takes a licence, and this is the on-ramp to one.
 | USB Wi-Fi adapter (RTL8821CU) + a **self-powered USB hub** | M18 Flock detector. Plug the adapter into the powered hub, never straight into the Recon: the Recon's own ports can't feed it in monitor mode and brown out, which resets the touch panel too. Then run `provision.sh --with-flock-adapter` once, and it switches to listen-only monitor mode by itself |
 | Orbic hotspot running Rayhunter | M19 IMSI-catcher detection. Power it on and join the box's Wi-Fi to the Orbic's network; the lesson reads its report from there |
 | A second Meshtastic node | M11 LoRa and M28 Meshtastic need someone to hear. Attach the antenna before powering it and leave it on. Match the box's region, Long Turbo preset and default primary channel |
-| An antenna for the band | ADS-B (1090 MHz), APRS (2 m), ISS SSTV (437.550 MHz), NOAA APT (137 MHz), AIS (marine VHF), pager framing (929 MHz). A lesson says when it needs one |
+| An antenna for the band | ADS-B (1090 MHz), APRS (2 m), ISS SSTV (437.550 MHz), Meteor-M LRPT (137.9 MHz), AIS (marine VHF), pager framing (929 MHz). A lesson says when it needs one |
 
 ## Set it up for your site
 A few lessons need facts about where the box lives. Set them once, at provisioning. Each one has a
@@ -174,8 +174,9 @@ the SX1262 range. For a module with an amplifier, configure its gain in meshtast
 [Meshtastic amplifier gain handling](https://github.com/meshtastic/firmware/blob/6d41e279f1f5/src/mesh/RadioInterface.cpp#L951-L973)
 
 ### Optional decoders
-Three decoders are not installed by default: digital voice (M27), NOAA APT (M24) and SSTV
-(M25). Until they are, those lessons say so. To build them, run
+Three decoders are not installed by default: digital voice (M27), SatDump (for the rack's Meteor-M
+LRPT instrument) and SSTV (M25). Until they are, those instruments say so; lesson 24 ships a
+recorded NOAA-19 APT image instead. To build them, run
 `~/sigint-101/deploy/provision.sh --with-optional` (expect a few hours on a Pi 4).
 
 ## When something's off

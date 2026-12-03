@@ -234,7 +234,8 @@ def test_apt_rack_is_labelled_replay_and_cannot_start_live_apt(tmp_path, monkeyp
     assert 'src="/static/meteor.js"' in meteor_html
     assert "gallery-ink-red" in meteor_html
     assert "137.100" in meteor_html
-    assert "data-apt-panel" in lesson_html
+    assert "data-apt-panel" not in lesson_html
+    assert re.search(r'<img\b[^>]*\ssrc="/static/apt/noaa19-apt-2021-06-18\.jpg"', lesson_html)
 
 
 def test_the_waterfall_view_has_free_tuning_a_step_key_and_gain(tmp_path):

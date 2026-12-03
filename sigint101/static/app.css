@@ -1643,6 +1643,8 @@ body {
   padding: 6px;
 }
 .gallery__img {
+  flex: 0 1 auto;
+  min-height: 0;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
@@ -1660,6 +1662,32 @@ body {
   font-size: 13px;
   letter-spacing: 0.06em;
   color: var(--accent);
+}
+/* Recorded NOAA-19 APT panel (M24): mirrors the ADS-B radar split so the weather image gets the
+   instrument's full height beside the narration, with the tune strip under both. */
+.instrument--decode:has(> .gallery--recording) {
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.gallery--recording {
+  grid-row: 1;
+  grid-column: 1;
+  height: auto;
+  min-height: 0;
+}
+.instrument--decode:has(> .gallery--recording) > .scroll-frame {
+  grid-row: 1;
+  grid-column: 2;
+}
+.instrument--decode:has(> .gallery--recording) > .tune {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.gallery--recording .gallery__cap {
+  text-align: center;
+  line-height: 1.25;
 }
 /* Rayhunter's recording "line" (M19): the one-glance status the device itself shows — green while
    it records and nothing is wrong, red when a heuristic fires, grey when it is not recording or has

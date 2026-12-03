@@ -5,8 +5,10 @@ import re
 from pathlib import Path
 
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
+from tests.test_lesson_sources_and_facts import LABELLED_RECORDING
 
 PACK = (Path(__file__).resolve().parent.parent / "lesson_packs" / "24-noaa-apt.yaml")
+RECORDING_DATE = re.compile(r"\b(?:18\s+Jun(?:e)?\s+2021|Jun(?:e)?\s+18,?\s+2021)\b", re.I)
 
 # A23: the pack said "A packet with one flipped bit fails its checksum and is thrown away whole."
 # The course's decoders correct errors before they give a packet up: multimon-ng repairs up to two
@@ -160,3 +162,21 @@ def test_m24_never_says_analog_only_gets_noisier():
 def test_m24_never_says_noise_only_speckles_the_picture():
     claims = [s for s in _learner_text(load_lesson_file(PACK)) if NOISE_ONLY.search(s)]
     assert not claims, f"M24 still says noise only speckles an analog picture: {claims}"
+
+
+def test_m24_copy_names_the_shipped_recording():
+    lesson = load_lesson_file(PACK)
+    assert lesson.band_map is not None, "M24 needs a band-map note for the recording"
+    note = lesson.band_map["note"]
+    assert "noaa-19" in note.lower(), "the band-map note must name NOAA-19"
+    assert re.search(r"\brecord(?:ed|ing)\b", note, re.I), "the band map must label the recording"
+    assert RECORDING_DATE.search(note), "the band map must give the recording date"
+
+    for name, prose in (("concept", lesson.concept), ("explain", lesson.stages["explain"])):
+        assert LABELLED_RECORDING.search(prose), f"M24 {name} must say labelled recording"
+        assert "noaa-19" in prose.lower(), f"M24 {name} must name NOAA-19"
+        assert RECORDING_DATE.search(prose), f"M24 {name} must give the recording date"
+
+    prose = " ".join(" ".join(_learner_text(lesson)).lower().split())
+    assert "(satdump, aptdec or noaa-apt)" not in prose, "WXtoImg decoded this recording"
+    assert "empty? honestly so" not in prose, "the demo shows a recording"
