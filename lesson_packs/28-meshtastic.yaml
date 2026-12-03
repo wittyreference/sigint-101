@@ -18,19 +18,15 @@ panels: [lora]
 
 stages:
   frame: >-
-    Lesson 11, comrade, you did the hard physics: you dug a single LoRa chirp out from under the
-    noise and read one packet. Tonight you climb one floor up. That same radio does not just carry
-    packets — it runs a network. Meshtastic: small nodes that find each other, join channels, and
-    hand short encrypted messages down a chain until they reach someone no single node could hear
-    alone. The box ships with transmit off, and the course never turns it on for you. To turn it
-    on yourself, fit the antenna first and run ~/sigint-101/.venv/bin/meshtastic --host 127.0.0.1
-    --set lora.tx_enabled true. At the bench, provisioning keeps the Recon's power at or below
-    8 dBm under the module's FCC grant and sets US region and Long Turbo (500 kHz) for the US
-    Part 15 bandwidth rule in Lesson 05. At that stock bench setup — US region, Long Turbo, at or
-    below 8 dBm on the 915 MHz band — Meshtastic is licence-free under FCC Part 15, and
-    transmitting beyond that stock setup needs an amateur licence. You are responsible for what
-    you transmit, and the course's authors accept no liability. The chirp was the wire. This is
-    what talks over it.
+    After Lesson 11's chirp comes the mesh, comrade. Meshtastic nodes join channels and relay short
+    encrypted messages beyond direct range. The box ships with transmit off and the course never
+    turns it on. Bench provisioning keeps the Recon on US Long Turbo, 500 kHz in the 902–928 MHz
+    band, with an 8 dBm ceiling under the module's FCC grant (Lesson 05). It's licence-free under
+    FCC Part 15 when the installation meets § 15.247 and the grant. For amateur operation beyond
+    Part 15, Part 97 requires an amateur licence, call-sign ID and messages sent in the clear. You
+    are responsible for what you transmit. The authors accept no liability. Fit the LoRa antenna
+    first, then run this in Terminal — ~/sigint-101/.venv/bin/meshtastic --host 127.0.0.1 --set
+    lora.tx_enabled true
   demo: >-
     Watch — hands off. The Nomad's LoRa radio runs meshtasticd: node id, SNR, and text — or
     "(encrypted — not on our channel)". Empty? A mesh of one hears nothing.
