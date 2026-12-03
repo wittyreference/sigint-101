@@ -15,7 +15,9 @@ import termios
 import textwrap
 import time
 import zlib
+from itertools import count
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -434,6 +436,46 @@ def test_roster_orders_newest_first():
     assert [r.mac for r in rows] == ["b4:1e:52:00:00:0b", "b4:1e:52:00:00:0a"]
 
 
+def test_roster_holds_at_most_roster_cap_devices():
+    roster = FlockRoster()
+    for i in range(1001):
+        mac = FLOCK_OUI + i.to_bytes(3, "big")
+        frame = mgmt_frame(8, BROADCAST, mac, mac)
+        roster.absorb(match_signatures(parse_management_frame(frame)), now=i)
+        assert mac.hex(":") in roster._by_mac
+
+    assert len(roster._by_mac) == 1000
+    assert "b4:1e:52:00:00:00" not in roster._by_mac
+    assert getattr(flock_module, "ROSTER_CAP", None) == 1000
+
+
+def test_roster_over_its_cap_drops_the_lowest_tier_then_least_recently_heard(monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(flock_module, "ROSTER_CAP", 3, raising=False)
+        roster = FlockRoster()
+
+    strong, refreshed, older, fourth, weak = (
+        FLOCK_OUI + bytes((0, 0, i)) for i in range(1, 6))
+    fingerprint = mgmt_frame(4, BROADCAST, strong, BROADCAST, FLOCK_IES)
+    from_refreshed, from_older, from_fourth = (
+        mgmt_frame(8, BROADCAST, mac, mac) for mac in (refreshed, older, fourth))
+    to_weak = mgmt_frame(5, weak, NON_FLOCK + b"\x00\x00\x01", BROADCAST)
+
+    # The old tier-4 hit stays even after a long gap. Refreshing one tier-2 hit
+    # makes the other tier-2 hit the least recently heard at that tier.
+    for now, frame in ((0, fingerprint), (4000, from_refreshed), (4001, from_older),
+                       (4002, from_refreshed)):
+        roster.absorb(match_signatures(parse_management_frame(frame)), now=now)
+    assert roster._by_mac.keys() == {mac.hex(":") for mac in (strong, refreshed, older)}
+
+    roster.absorb(match_signatures(parse_management_frame(from_fourth)), now=4003)
+    assert roster._by_mac.keys() == {mac.hex(":") for mac in (strong, refreshed, fourth)}
+
+    # The device just heard stays, even at tier 1 when all the others are stronger.
+    roster.absorb(match_signatures(parse_management_frame(to_weak)), now=4004)
+    assert roster._by_mac.keys() == {mac.hex(":") for mac in (strong, fourth, weak)}
+
+
 # --------------------------------------------------------------------------- detector
 
 
@@ -471,6 +513,24 @@ def test_detector_populates_the_roster_from_a_pcap_stream():
     assert rows[0]["tier"] == 4
     assert rows[0]["count"] == 2
     assert dec.error is None
+
+
+def test_detector_reports_a_device_again_once_the_roster_dropped_it(monkeypatch):
+    monkeypatch.setattr(flock_module, "ROSTER_CAP", 3, raising=False)
+    monkeypatch.setattr(flock_module, "time", SimpleNamespace(
+        time=count().__next__, monotonic=time.monotonic))
+    a, b, c, d = (FLOCK_OUI + bytes((0, 0, i)) for i in range(1, 5))
+    frames = [mgmt_frame(4, BROADCAST, mac, BROADCAST, FLOCK_IES)
+              for mac in (a, a, b, c, d, a)]
+    dec = _detector(pcap_stream(frames))
+    reported = []
+    dec.on_reception = lambda item: reported.append(item["mac"])
+    dec.start()
+    try:
+        dec.drain()
+        assert reported == [mac.hex(":") for mac in (a, b, c, d, a)]
+    finally:
+        dec.stop()
 
 
 def test_the_tcpdump_source_strips_only_an_fcs_that_radiotap_flags():

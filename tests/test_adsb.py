@@ -1,8 +1,12 @@
 # ABOUTME: Tests the ADS-B backend — parsing SBS lines, tracking aircraft, range/bearing geometry.
 # ABOUTME: The dump1090 feed is a fake at the boundary; no radio / no dump1090 is honest, not faked.
 
+from itertools import count
+from types import SimpleNamespace
+
 import pytest
 
+import sigint101.adsb as adsb_module
 from sigint101.adsb import (
     DEFAULT_ADSB_HZ,
     AdsbDecoder,
@@ -120,6 +124,45 @@ def test_tracker_ignores_a_none_message():
     assert t.aircraft(now=1.0) == []
 
 
+def test_tracker_holds_at_most_roster_cap_aircraft():
+    tracker = AircraftTracker()
+    for i in range(1001):
+        hex_ident = f"{i + 1:06X}"
+        message = parse_sbs_message(IDENT.replace("A1B2C3", hex_ident))
+        tracker.absorb(message, now=i * 0.01)
+        assert hex_ident in tracker._by_hex
+
+    assert len(tracker._by_hex) == 1000
+    assert "000001" not in tracker._by_hex
+    assert getattr(adsb_module, "ROSTER_CAP", None) == 1000
+
+
+def test_tracker_over_its_cap_drops_the_least_recently_heard_aircraft(monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(adsb_module, "ROSTER_CAP", 3, raising=False)
+        tracker = AircraftTracker()
+
+    # Hearing the first aircraft again makes the second one the least recent.
+    for now, hex_ident in enumerate(("A1B2C3", "A1B2C4", "A1B2C5", "A1B2C3", "A1B2C6")):
+        tracker.absorb(parse_sbs_message(IDENT.replace("A1B2C3", hex_ident)), now=now)
+
+    assert tracker._by_hex.keys() == {"A1B2C3", "A1B2C5", "A1B2C6"}
+
+
+def test_tracker_forgets_aircraft_outside_its_window_on_the_next_message():
+    tracker = AircraftTracker()
+    for i in range(10):
+        tracker.absorb(parse_sbs_message(IDENT.replace("A1B2C3", f"{i + 1:06X}")), now=0.0)
+
+    tracker.absorb(parse_sbs_message(IDENT), now=60.0)
+    assert len(tracker._by_hex) == 11
+
+    tracker.absorb(parse_sbs_message(POS_GEOM), now=60.5)
+    assert len(tracker._by_hex) == 2
+    assert tracker._by_hex.keys() == {"A1B2C3", "DDEEFF"}
+    assert getattr(tracker, "max_age_s", None) == 60.0
+
+
 def test_great_circle_one_degree_of_latitude_is_sixty_nautical_miles():
     dist, bearing = great_circle(0.0, 0.0, 1.0, 0.0)
     assert dist == pytest.approx(60.0, abs=0.1)
@@ -163,6 +206,34 @@ def test_decoder_builds_the_picture_from_the_feed():
     assert len(planes) == 1
     assert planes[0]["callsign"] == "UAL123"
     assert planes[0]["altitude_ft"] == 37000
+
+
+def test_decoder_builds_its_tracker_with_its_own_window():
+    dec = _decoder([], max_age_s=5.0)
+    before_clear = getattr(dec._tracker, "max_age_s", None)
+    dec._clear()
+    assert (before_clear, getattr(dec._tracker, "max_age_s", None)) == (5.0, 5.0)
+
+    dec._tracker.absorb(parse_sbs_message(IDENT), now=0.0)
+    dec._tracker.absorb(parse_sbs_message(POS_GEOM), now=5.5)
+    assert dec._tracker._by_hex.keys() == {"DDEEFF"}
+
+
+def test_decoder_reports_an_aircraft_again_once_the_tracker_dropped_it(monkeypatch):
+    monkeypatch.setattr(adsb_module, "ROSTER_CAP", 3, raising=False)
+    monkeypatch.setattr(adsb_module, "time", SimpleNamespace(
+        time=count().__next__, monotonic=adsb_module.time.monotonic))
+    a, b, c, d = "A1B2C3", "A1B2C4", "A1B2C5", "A1B2C6"
+    lines = [IDENT.replace("A1B2C3", key) for key in (a, a, b, c, d, a)]
+    dec = _decoder(lines)
+    reported = []
+    dec.on_reception = lambda item: reported.append(item["hex_ident"])
+    dec.start()
+    try:
+        dec.drain()
+        assert reported == [a, b, c, d, a]
+    finally:
+        dec.stop()
 
 
 def test_decoder_computes_range_and_bearing_from_the_receiver():
