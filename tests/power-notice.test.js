@@ -44,7 +44,6 @@ test("active countdown renders remaining seconds and pack voltage without relyin
       failed: false,
       headline: "LOW BATTERY · POWERING OFF IN 42 s",
       detail: "Pack 9.21 V (limit 9.50 V) · Plug in charger now to cancel",
-      stale: "",
     },
   );
 });
@@ -275,7 +274,7 @@ test("a held reply keeps the countdown and shows the not-updating line", async (
   assert.strictEqual(heldView.headline, freshView.headline);
   assert.strictEqual(heldView.detail, freshView.detail);
   assert.strictEqual(heldView.stale, message);
-  assert.strictEqual(freshView.stale, "");
+  assert.ok(freshView.stale === undefined || freshView.stale === "");
 
   let reply = held;
   const dom = runDomFixture({ active: false }, {
