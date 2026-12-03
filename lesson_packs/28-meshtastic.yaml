@@ -22,9 +22,15 @@ stages:
     noise and read one packet. Tonight you climb one floor up. That same radio does not just carry
     packets — it runs a network. Meshtastic: small nodes that find each other, join channels, and
     hand short encrypted messages down a chain until they reach someone no single node could hear
-    alone. At the bench, provisioning caps the Recon's power at 8 dBm under the module's FCC
-    grant and sets Long Turbo (500 kHz) for the US Part 15 bandwidth rule in Lesson 05. The chirp
-    was the wire. This is what talks over it.
+    alone. The box ships with transmit off, and the course never turns it on for you. To turn it
+    on yourself, fit the antenna first and run ~/sigint-101/.venv/bin/meshtastic --host 127.0.0.1
+    --set lora.tx_enabled true. At the bench, provisioning keeps the Recon's power at or below
+    8 dBm under the module's FCC grant and sets US region and Long Turbo (500 kHz) for the US
+    Part 15 bandwidth rule in Lesson 05. At that stock bench setup — US region, Long Turbo, at or
+    below 8 dBm on the 915 MHz band — Meshtastic is licence-free under FCC Part 15, and
+    transmitting beyond that stock setup needs an amateur licence. You are responsible for what
+    you transmit, and the course's authors accept no liability. The chirp was the wire. This is
+    what talks over it.
   demo: >-
     Watch — hands off. The Nomad's LoRa radio runs meshtasticd: node id, SNR, and text — or
     "(encrypted — not on our channel)". Empty? A mesh of one hears nothing.
