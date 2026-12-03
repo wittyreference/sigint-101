@@ -750,11 +750,40 @@ DPkg::Post-Invoke { "if [ -x /usr/bin/tcpdump ] && [ -x /usr/sbin/setcap ]; then
 
 step_tcpdump_caps() {
   step "tcpdump capture rights (the Flock detector runs it as $USER, not root)"
-  local bin="/usr/bin/tcpdump" caps=""
-  if [ -x "$bin" ] && command -v getcap >/dev/null; then
+  local group="sigint101-capture" bin="/usr/bin/tcpdump" groups=""
+  local override_changed=0 out="" ov_owner="" ov_group="" ov_mode="" ov_path="" caps=""
+  # Keep /usr/bin/tcpdump executable only by root and the capture group (as Debian does for
+  # wireshark's capture helper). Set caps after any override change, since changing ownership
+  # clears file capabilities.
+  if getent group "$group" >/dev/null 2>&1; then
+    ok "group $group exists"
+  else
+    apply "create system group $group" sudo groupadd --system "$group"
+  fi
+  groups=" $(id -nG "$USER") "
+  if [[ "$groups" == *" $group "* ]]; then
+    ok "$USER is in $group"
+  else
+    apply "add $USER to $group (takes effect at the next login)" sudo usermod -aG "$group" "$USER"
+  fi
+  out="$(dpkg-statoverride --list "$bin" 2>/dev/null)" || out=""
+  if [ -z "$out" ]; then
+    apply "make $bin root:$group 0750 (dpkg-statoverride)" \
+      sudo dpkg-statoverride --update --add root "$group" 0750 "$bin"
+    override_changed=1
+  else
+    read -r ov_owner ov_group ov_mode ov_path <<< "$out" || true
+    if [[ "$out" != *$'\n'* ]] && [ "$ov_owner" = root ] && [ "$ov_group" = "$group" ] &&
+       [[ "$ov_mode" =~ ^[0-7]{1,5}$ ]] && (( 8#$ov_mode == 8#0750 )) && [ "$ov_path" = "$bin" ]; then
+      ok "$bin is root:$group 0750 (dpkg-statoverride)"
+    else
+      warn "$bin already has a dpkg-statoverride ($out); leaving it as is"
+    fi
+  fi
+  if [ "$override_changed" = 0 ] && [ -f "$bin" ] && command -v getcap >/dev/null; then
     caps="$(getcap "$bin" 2>/dev/null)" || caps=""
   fi
-  if [[ "$caps" == *"cap_net_admin,cap_net_raw=eip"* ]]; then
+  if [ "$override_changed" = 0 ] && [[ "$caps" == *"cap_net_admin,cap_net_raw=eip"* ]]; then
     ok "$bin has cap_net_raw,cap_net_admin+eip"
   else
     apply "setcap cap_net_raw,cap_net_admin+eip $bin" \
