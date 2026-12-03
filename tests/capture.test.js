@@ -317,6 +317,42 @@ test("confirming a clip keeps that clip's time and size visible beside the quest
   assert.deepEqual(p.waiting, []);
 });
 
+test("two clips saved 20 s apart in one minute show different labels in the list and in the confirm row", async () => {
+  const p = view({ ...idle, clips: [
+    { id: `c-20261202t172801z-${"a".repeat(32)}`, bytes: 4_500_000 },
+    { id: `c-20261202t172821z-${"b".repeat(32)}`, bytes: 4_500_000 },
+  ] });
+
+  function clipLabel(row) {
+    const children = row.children;
+    const meta = [...children, ...children.flatMap(child => child.children || [])]
+      .find(child => child.className === "capture__clip-meta");
+    assert.ok(meta, "expected a clip label in the row");
+    return meta.textContent;
+  }
+
+  const [first, second] = rows(p, 2);
+  const firstLabel = clipLabel(first);
+  const secondLabel = clipLabel(second);
+  assert.notEqual(firstLabel, secondLabel,
+    `expected different list labels, got ${JSON.stringify(firstLabel)} and ${JSON.stringify(secondLabel)}`);
+  assert.match(firstLabel, /\b17:28:01 UTC\b/);
+  assert.match(secondLabel, /\b17:28:21 UTC\b/);
+
+  tap(second, "Delete");
+  await settled();
+
+  const [untouched, confirming] = rows(p, 2);
+  assert.ok(textParts(confirming).includes(question), "expected the delete question in the second row");
+  const untouchedLabel = clipLabel(untouched);
+  const confirmLabel = clipLabel(confirming);
+  assert.notEqual(untouchedLabel, confirmLabel,
+    `expected different labels during confirmation, got ${JSON.stringify(untouchedLabel)} and ${JSON.stringify(confirmLabel)}`);
+  assert.match(untouchedLabel, /\b17:28:01 UTC\b/);
+  assert.match(confirmLabel, /\b17:28:21 UTC\b/);
+  assert.deepEqual(p.waiting, []);
+});
+
 test("while a confirmed delete is pending, its controls disable and a second tap sends no second POST", async () => {
   const p = view(withClips);
   const [, second] = rows(p, 2);
