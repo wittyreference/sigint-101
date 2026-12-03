@@ -44,6 +44,7 @@ test("active countdown renders remaining seconds and pack voltage without relyin
       failed: false,
       headline: "LOW BATTERY · POWERING OFF IN 42 s",
       detail: "Pack 9.21 V (limit 9.50 V) · Plug in charger now to cancel",
+      stale: "",
     },
   );
 });
