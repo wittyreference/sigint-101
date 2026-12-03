@@ -1,5 +1,5 @@
 # ABOUTME: Tests for the /field command field card: live/logged/badge resolution, isolation,
-# ABOUTME: Flock source honesty, five sentence rows, read-only guarantee, and CSS font/wrap rules.
+# ABOUTME: Flock source honesty, sentence rows, read-only guarantee, and CSS font/wrap rules.
 
 from __future__ import annotations
 
@@ -27,6 +27,10 @@ REPO = Path(__file__).resolve().parent.parent
 FIELD_HTML = REPO / "sigint101" / "templates" / "field.html"
 
 PROMPT_LINE = "run it once in the rack to see its command"
+APT_RETIREMENT_SENTENCE = (
+    "No command line. NOAA satellites stopped sending APT in August 2025, "
+    "so the console no longer runs it; lesson 24 shows a recorded NOAA-19 image."
+)
 SERVICE_STOP = "systemctl --user stop sigint101"
 SERVICE_START = "systemctl --user start sigint101"
 MARAUDER_NOTE = (
@@ -139,7 +143,7 @@ def _all_start_routes(tmp_path):
     return items
 
 
-def test_rows_match_all_17_instruments_in_order_and_never_run_shows_prompt(tmp_path):
+def test_rows_match_rack_instruments_in_order_and_never_run_shows_prompt(tmp_path):
     with _client(tmp_path, **_strict_factories()) as client:
         resp = client.get("/field")
     assert resp.status_code == 200
@@ -159,7 +163,7 @@ def test_rows_match_all_17_instruments_in_order_and_never_run_shows_prompt(tmp_p
 
     # All 12 command rows show their tool, the prompt line, honest chip, and no <code>.
     assert "Not run yet" not in html
-    sentence_keys = {"lora", "rayhunter", "flipper", "clock", "health"}
+    sentence_keys = {"lora", "rayhunter", "flipper", "clock", "health", "apt"}
     for inst in INSTRUMENTS:
         row = _row_html(html, inst.key)
         expected_label = "POCSAG" if inst.key == "pager" else inst.label
@@ -169,12 +173,57 @@ def test_rows_match_all_17_instruments_in_order_and_never_run_shows_prompt(tmp_p
             assert "No command on record" in unescape(row)
             assert PROMPT_LINE in unescape(row).lower()
             assert _codes(row) == []
+        else:
+            assert "No command on record" not in unescape(row)
+            assert 'class="field__tool"' not in row
+            assert PROMPT_LINE not in unescape(row).lower()
+            assert _codes(row) == []
 
     # Pager row carries lesson 15's law line as knowledge (D16).
     assert PAGER_LAW in unescape(_row_html(html, "pager"))
 
 
-def test_five_sentence_rows_never_show_code_or_prompt_even_with_events(tmp_path):
+def test_apt_row_explains_retirement_with_an_empty_event_log(tmp_path):
+    with _client(tmp_path, **_strict_factories()) as client:
+        resp = client.get("/field")
+
+    assert resp.status_code == 200
+    row = _row_html(resp.text, "apt")
+    assert APT_RETIREMENT_SENTENCE in unescape(row)
+    assert _codes(row) == []
+    assert PROMPT_LINE not in unescape(row).lower()
+
+
+def test_apt_row_hides_historical_commands_and_preserves_the_event_log(tmp_path):
+    events_path = tmp_path / "events.jsonl"
+    start_cmd = "satdump live noaa_apt apt-start --source rtlsdr --frequency 137100000"
+    reception_cmd = "satdump live noaa_apt apt-reception --source rtlsdr --frequency 137100000"
+    log_event(events_path, "apt_start", {
+        "tool": "satdump", "command": start_cmd, "command_from": "process",
+    })
+    log_event(events_path, "reception", {
+        "instrument": "apt", "tool": "satdump", "command": reception_cmd,
+        "freq_hz": 137_100_000, "radio": {"kind": "rtl-sdr", "index": 0, "serial": None},
+        "item": {"path": "noaa-19.png"},
+    })
+    before = events_path.read_bytes()
+
+    with _client(tmp_path, **_strict_factories()) as client:
+        resp = client.get("/field")
+
+    assert resp.status_code == 200
+    assert events_path.read_bytes() == before
+    row = _row_html(resp.text, "apt")
+    assert "Last run" not in row
+    assert APT_RETIREMENT_SENTENCE in unescape(row)
+    assert _codes(row) == []
+    assert PROMPT_LINE not in unescape(row).lower()
+    page_text = unescape(re.sub(r"<[^>]+>", "", resp.text))
+    assert start_cmd not in page_text
+    assert reception_cmd not in page_text
+
+
+def test_sentence_rows_never_show_code_or_prompt_even_with_events(tmp_path):
     events_path = tmp_path / "events.jsonl"
     for key in ("lora", "rayhunter", "flipper", "clock", "health"):
         log_event(events_path, "reception", {
@@ -182,6 +231,9 @@ def test_five_sentence_rows_never_show_code_or_prompt_even_with_events(tmp_path)
             "freq_hz": 915_000_000, "radio": {"kind": "meshtasticd", "host": "127.0.0.1:4403"},
             "item": {"text": "hi"},
         })
+    log_event(events_path, "reception", {
+        "instrument": "apt", "tool": "satdump", "command": "satdump live noaa_apt apt-output",
+    })
     running_lora = _LiveStub(running=True, port=4499)
     running_ray = _LiveStub(running=True)
     with _client(tmp_path, **_strict_factories({
@@ -215,6 +267,7 @@ def test_five_sentence_rows_never_show_code_or_prompt_even_with_events(tmp_path)
             "the reference level off the live sweep. The sweep's command, when the console "
             "has run it, is on the Waterfall row."
         ),
+        "apt": APT_RETIREMENT_SENTENCE,
     }
     for key, sentence in expected.items():
         row = unescape(_row_html(html, key))
@@ -351,6 +404,9 @@ def test_ignored_events_legacy_spectrum_start_and_recorded_receptions(tmp_path):
         ({},
          {"instrument": "apt", "tool": "satdump", "command": "satdump a.wav",
           "source": "sample"}),
+        ({},
+         {"instrument": "meteor", "tool": "satdump", "command": "satdump b.wav",
+          "source": "sample"}),
     ]
     with open(events_path, "a", encoding="utf-8") as handle:
         for top_extra, payload in bad_records:
@@ -360,10 +416,14 @@ def test_ignored_events_legacy_spectrum_start_and_recorded_receptions(tmp_path):
     with _client(tmp_path, **_strict_factories()) as client:
         html = client.get("/field").text
 
-    for key in ("waterfall", "ism", "adsb", "aprs", "acars", "rds", "ais", "dmr", "apt"):
+    for key in ("waterfall", "ism", "adsb", "aprs", "acars", "rds", "ais", "dmr", "meteor"):
         row = _row_html(html, key)
         assert _codes(row) == [], (key, row)
         assert PROMPT_LINE in unescape(row).lower()
+    apt_row = _row_html(html, "apt")
+    assert _codes(apt_row) == []
+    assert APT_RETIREMENT_SENTENCE in unescape(apt_row)
+    assert PROMPT_LINE not in unescape(apt_row).lower()
 
 
 def test_rotation_falls_back_to_reception_badge_marked_first_heard(tmp_path):
@@ -551,17 +611,20 @@ def test_rack_views_link_to_field_card(tmp_path):
 
 
 def test_field_command_tokens_are_wrapped_in_field_tok_spans_with_unchanged_text(tmp_path):
-    # F2: hyphenated flags (--samplerate, -t) must sit in inline-block spans so browsers break
-    # between tokens rather than leaving a dangling hyphen at line end, keeping text unchanged.
-    cmd = "satdump live noaa_apt /tmp/out --source rtlsdr --samplerate 1024000 | multimon-ng -t raw"
+    # F2: inline-block spans keep flags like --samplerate and --frequency intact.
+    # Browsers wrap between tokens, and the command text stays unchanged.
+    cmd = (
+        "satdump live meteor_m2-x_lrpt meteor-output --source rtlsdr "
+        "--samplerate 1024000 --frequency 137900000 --finish_processing"
+    )
     events_path = tmp_path / "events.jsonl"
-    log_event(events_path, "apt_start",
+    log_event(events_path, "meteor_start",
               {"command": cmd, "command_from": "process"},
               clock=lambda: 1700000900.0)
     with _client(tmp_path, **_strict_factories()) as client:
         html = client.get("/field").text
 
-    row = _row_html(html, "apt")
+    row = _row_html(html, "meteor")
     match = re.search(r"<code\b[^>]*>(.*?)</code>", row, re.S)
     assert match, row
     inner = match.group(1)
@@ -573,6 +636,11 @@ def test_field_command_tokens_are_wrapped_in_field_tok_spans_with_unchanged_text
     assert "display: inline-block" in tok_rule
     assert "max-width: 100%" in tok_rule
     assert "overflow-wrap: anywhere" in tok_rule
+
+    # Meteor still renders its SatDump command alongside the APT retirement sentence.
+    apt_row = _row_html(html, "apt")
+    assert APT_RETIREMENT_SENTENCE in unescape(apt_row)
+    assert _codes(apt_row) == []
 
 
 def test_flock_start_does_not_fabricate_tcpdump_when_detector_has_no_tool(tmp_path):

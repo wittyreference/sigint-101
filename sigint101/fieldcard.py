@@ -23,7 +23,6 @@ COMMAND_SOURCES: dict[str, tuple[str, str, str | None]] = {
     "ais": ("ais", "ais_start", "ais"),
     "rds": ("rds", "rds_start", "rds"),
     "dmr": ("dmr", "dmr_start", "dmr"),
-    "apt": ("apt", "apt_start", "apt"),
     "sstv": ("sstv", "sstv_start", "sstv"),
     "meteor": ("meteor", "meteor_start", "meteor"),
     "flock": ("flock", "flock_start", "flock"),
@@ -44,6 +43,10 @@ PAGER_LAW_NOTE = (
 )
 
 _FIXED_SENTENCES: dict[str, str] = {
+    "apt": (
+        "No command line. NOAA satellites stopped sending APT in August 2025, "
+        "so the console no longer runs it; lesson 24 shows a recorded NOAA-19 image."
+    ),
     "rayhunter": (
         "No command line. Rayhunter runs on the Orbic itself; "
         "the console only polls its web API over Wi-Fi, read-only."
