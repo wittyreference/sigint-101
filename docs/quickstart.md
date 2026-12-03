@@ -136,6 +136,9 @@ changing the course. The installed course keeps working.
 ~/sigint-101/deploy/provision.sh && sudo reboot
 ```
 
+The reboot also puts the desktop account in the `sigint101-capture` capture group; until then,
+the Flock source reports that `tcpdump` is not installed.
+
 The script can be re-run safely, and it skips anything already in place. Your progress lives in
 `~/sigint-101/data` and survives updates. Routine provisioning reports the radio's region, preset,
 power and transmit state and preserves those settings. It warns when the region is unset. A routine
