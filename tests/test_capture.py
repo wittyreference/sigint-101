@@ -3,6 +3,7 @@
 
 import ast
 import errno
+import fcntl
 import hashlib
 import json
 import os
@@ -1045,3 +1046,323 @@ def test_capture_reclaim_warns_and_keeps_marker_when_it_cannot_finish(
     else:
         store.preflight()
         assert not clip.exists()
+
+
+def _clip_pair(data_dir, receipt):
+    clip_id = receipt.get("id")
+    assert isinstance(clip_id, str)
+    clip = data_dir / "captures" / clip_id
+    return clip / f"{clip_id}.sigmf-data", clip / f"{clip_id}.sigmf-meta"
+
+
+def _file_bytes(*paths):
+    contents = {}
+    for path in paths:
+        assert path.is_file(), path
+        contents[path] = path.read_bytes()
+    return contents
+
+
+@pytest.fixture
+def learner_records(tmp_path):
+    records = {tmp_path / "progress.db": b"learner progress",
+               tmp_path / "events.jsonl": b'{"kind":"learner_event"}\n'}
+    for path, contents in records.items():
+        path.write_bytes(contents)
+    return records
+
+
+def test_delete_removes_only_the_named_pair(tmp_path, learner_records):
+    store = _store(tmp_path)
+    target = store.save(b"selected IQ", b"{}")
+    other = store.save(b"other IQ", b'{"keep":true}')
+    data, meta = _clip_pair(tmp_path, target)
+    preserved = _file_bytes(*_clip_pair(tmp_path, other), *learner_records)
+    pair_bytes = data.stat().st_size + meta.stat().st_size
+    expected = {"id": target.get("id"), "bytes": pair_bytes}
+
+    assert store.delete(target.get("id")) == expected
+    assert not data.exists() and not meta.exists() and not data.parent.exists()
+    assert store.catalog() == [other]
+    assert _file_bytes(*preserved) == preserved
+
+
+@pytest.mark.parametrize("bad_id", [
+    "traversal", "parent", "absolute", ".staging", ".store.lock", "captures", "empty",
+    "newline", "nul", "uppercase", "short", 123, None,
+])
+def test_delete_refuses_ids_that_are_not_clip_names(tmp_path, monkeypatch, learner_records, bad_id):
+    from sigint101.capture_store import CaptureNotFound
+
+    store = _store(tmp_path)
+    target = store.save(b"selected IQ", b"{}")
+    other = store.save(b"other IQ", b"{}")
+    data, meta = _clip_pair(tmp_path, target)
+    clip_id = data.parent.name
+    invalid = {
+        "traversal": f"../{clip_id}", "parent": "..", "absolute": str(data.parent),
+        "empty": "", "newline": clip_id + "\n", "nul": clip_id + "\x00",
+        "uppercase": clip_id[:-32] + "A" * 32, "short": clip_id[:-1],
+    }.get(bad_id, bad_id)
+    listed = store.catalog()
+    assert target in listed and other in listed
+    preserved = _file_bytes(data, meta, *_clip_pair(tmp_path, other), *learner_records)
+    root_entries = set(data.parent.parent.iterdir())
+
+    def touched(*_args, **_kwargs):
+        raise AssertionError("an invalid clip id reached the filesystem")
+
+    with monkeypatch.context() as patch:
+        for operation in ("open", "stat", "listdir"):
+            patch.setattr(os, operation, touched)
+        with pytest.raises(CaptureNotFound):
+            store.delete(invalid)
+    assert set(data.parent.parent.iterdir()) == root_entries
+    assert store.catalog() == listed
+    assert _file_bytes(*preserved) == preserved
+
+
+def test_delete_refuses_a_symlinked_clip_directory(tmp_path, learner_records):
+    from sigint101.capture import CaptureUnavailable
+    from sigint101.capture_store import CaptureNotFound, CaptureStorageError
+
+    cap = capture(tmp_path)
+    store = cap.store
+    other = store.save(b"own IQ", b"{}")
+    elsewhere = tmp_path / "another-learner"
+    elsewhere.mkdir(mode=0o700)
+    foreign = _store(elsewhere).save(b"foreign IQ", b'{"foreign":true}')
+    data, meta = _clip_pair(elsewhere, foreign)
+    link = tmp_path / "captures" / data.parent.name
+    os.symlink(data.parent, link, target_is_directory=True)
+    preserved = _file_bytes(data, meta, *_clip_pair(tmp_path, other), *learner_records)
+
+    with pytest.raises(CaptureStorageError) as refused:
+        store.delete(foreign.get("id"))
+    assert not isinstance(refused.value, CaptureNotFound)
+    with pytest.raises(CaptureUnavailable) as unavailable:
+        cap.delete(foreign.get("id"))
+    assert unavailable.value.status == 409
+    assert link.is_symlink() and link.readlink() == data.parent
+    assert store.catalog() == [other]
+    assert _store(elsewhere).catalog() == [foreign]
+    assert _file_bytes(*preserved) == preserved
+
+
+@pytest.mark.parametrize("case", [
+    "file-symlink", "hard-link", "other-owner", "file-mode", "dir-mode", "extra-file",
+])
+def test_delete_refuses_clip_files_it_cannot_verify(tmp_path, monkeypatch, learner_records, case):
+    from sigint101.capture_store import CaptureNotFound, CaptureStorageError
+
+    store = _store(tmp_path)
+    target = store.save(b"selected IQ", b"{}")
+    other = store.save(b"other IQ", b"{}")
+    data, meta = _clip_pair(tmp_path, target)
+    twin = tmp_path / "untouched-data"
+    extra = data.parent / "extra"
+    paths = [data, meta, *_clip_pair(tmp_path, other), *learner_records]
+    if case == "file-symlink":
+        data.rename(twin)
+        os.symlink(twin, data)
+        paths.append(twin)
+    elif case == "hard-link":
+        os.link(data, twin)
+        paths.append(twin)
+    elif case == "file-mode":
+        os.chmod(data, 0o644)
+    elif case == "dir-mode":
+        os.chmod(data.parent, 0o755)
+    elif case == "extra-file":
+        extra.write_bytes(b"leave this here")
+        extra.chmod(0o600)
+        paths.append(extra)
+    preserved = _file_bytes(*paths)
+    clip_entries = sorted(os.listdir(data.parent))
+    real_fstat = os.fstat
+    data_stat = data.stat()
+
+    def report_other_owner(fd):
+        info = real_fstat(fd)
+        if os.path.samestat(info, data_stat):
+            fields = list(info)
+            fields[stat.ST_UID] = os.geteuid() + 1
+            return os.stat_result(fields)
+        return info
+
+    with monkeypatch.context() as patch:
+        if case == "other-owner":
+            patch.setattr(os, "fstat", report_other_owner)
+        assert store.catalog() == [other]
+        with pytest.raises(CaptureStorageError) as refused:
+            store.delete(target.get("id"))
+        assert not isinstance(refused.value, CaptureNotFound)
+        assert store.catalog() == [other]
+    assert sorted(os.listdir(data.parent)) == clip_entries
+    assert _file_bytes(*preserved) == preserved
+    if case == "file-symlink":
+        assert data.is_symlink() and data.readlink() == twin
+    if case == "hard-link":
+        assert data.samefile(twin) and data.stat().st_nlink == 2
+    if case in ("file-mode", "dir-mode"):
+        path, mode = (data, 0o644) if case == "file-mode" else (data.parent, 0o755)
+        assert stat.S_IMODE(path.stat().st_mode) == mode
+
+
+def test_delete_refuses_while_the_store_is_busy(tmp_path, learner_records):
+    from sigint101.capture import CaptureUnavailable
+    from sigint101.capture_store import CaptureNotFound, CaptureStorageError
+
+    cap = capture(tmp_path)
+    store = cap.store
+    target = store.save(b"selected IQ", b"{}")
+    other = store.save(b"other IQ", b"{}")
+    listed = store.catalog()
+    assert target in listed and other in listed
+    preserved = _file_bytes(*_clip_pair(tmp_path, target), *_clip_pair(tmp_path, other),
+                            *learner_records)
+
+    with (tmp_path / "captures" / ".store.lock").open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(CaptureStorageError, match="busy") as refused:
+            store.delete(target.get("id"))
+        assert not isinstance(refused.value, CaptureNotFound)
+        with pytest.raises(CaptureUnavailable) as unavailable:
+            cap.delete(target.get("id"))
+        assert unavailable.value.status == 503
+        assert store.catalog() == listed
+    assert _file_bytes(*preserved) == preserved
+
+
+def test_delete_refuses_while_the_clip_is_busy(tmp_path, learner_records):
+    from sigint101.capture import CaptureUnavailable
+    from sigint101.capture_store import CaptureNotFound, CaptureStorageError
+
+    cap = capture(tmp_path)
+    store = cap.store
+    target = store.save(b"selected IQ", b"{}")
+    other = store.save(b"other IQ", b"{}")
+    listed = store.catalog()
+    assert target in listed and other in listed
+    data, meta = _clip_pair(tmp_path, target)
+    preserved = _file_bytes(data, meta, *_clip_pair(tmp_path, other), *learner_records)
+
+    clip_fd = os.open(data.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        fcntl.flock(clip_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        with pytest.raises(CaptureStorageError, match="busy") as refused:
+            store.delete(target.get("id"))
+        assert not isinstance(refused.value, CaptureNotFound)
+        assert refused.value.busy is True
+        with pytest.raises(CaptureUnavailable) as unavailable:
+            cap.delete(target.get("id"))
+        assert unavailable.value.status == 503
+        assert store.catalog() == listed
+    finally:
+        os.close(clip_fd)
+    assert store.catalog() == listed
+    assert _file_bytes(*preserved) == preserved
+
+
+def test_delete_never_creates_the_captures_directory(tmp_path, learner_records):
+    from sigint101.capture import CaptureUnavailable
+    from sigint101.capture_store import CaptureNotFound
+
+    cap = capture(tmp_path)
+    store = cap.store
+    root = tmp_path / "captures"
+    clip_id = "c-20261202t000000z-" + "0" * 32
+    assert not root.exists()
+    with pytest.raises(CaptureNotFound):
+        store.delete(clip_id)
+    assert not root.exists() and not root.is_symlink()
+    with pytest.raises(CaptureUnavailable) as unavailable:
+        cap.delete(clip_id)
+    assert unavailable.value.status == 404
+    assert not root.exists() and not root.is_symlink()
+    assert store.catalog() == []
+    assert _file_bytes(*learner_records) == learner_records
+
+
+def test_delete_works_at_full_quota_and_then_admits_a_new_clip(tmp_path, monkeypatch):
+    from sigint101 import capture_store
+
+    allowance = 32
+    monkeypatch.setattr(capture_store, "PAIR_ALLOWANCE", allowance)
+    monkeypatch.setattr(capture_store, "QUOTA", 5 * allowance)
+    store = _store(tmp_path)
+    saved = [store.save(bytes(allowance - 2), b"{}") for _ in range(5)]
+    before = store.catalog()
+    assert before == sorted(saved, key=lambda clip: clip.get("id"))
+    assert sum(clip.get("bytes", 0) for clip in before) == capture_store.QUOTA
+    with pytest.raises(capture_store.CaptureStorageError, match="full") as full:
+        store.preflight()
+    assert full.value.full
+    assert store.catalog() == before
+
+    oldest, *others = before
+    data, meta = _clip_pair(tmp_path, oldest)
+    assert store.delete(oldest.get("id")) == oldest
+    assert not data.exists() and not meta.exists() and not data.parent.exists()
+    assert store.catalog() == others
+    store.preflight()
+    following = store.save(b"following IQ", b"{}")
+    assert store.catalog() == sorted([*others, following], key=lambda clip: clip.get("id"))
+
+
+def test_interrupted_delete_lists_no_half_pair_and_the_next_writer_reclaims_it(
+        tmp_path, monkeypatch, learner_records):
+    from sigint101.capture_store import CaptureStorageError
+
+    store = _store(tmp_path)
+    target = store.save(b"selected IQ", b"{}")
+    other = store.save(b"other IQ", b"{}")
+    data, meta = _clip_pair(tmp_path, target)
+    root = data.parent.parent
+    clip_info = data.parent.stat()
+    pair_names = {data.name, meta.name}
+    preserved = _file_bytes(*_clip_pair(tmp_path, other), *learner_records)
+    unlink = os.unlink
+    pair_unlinks = []
+
+    def fail_second_pair_unlink(path, *args, **kwargs):
+        name = Path(os.fsdecode(path)).name
+        if name in pair_names:
+            pair_unlinks.append(name)
+            if len(pair_unlinks) == 2:
+                raise OSError(errno.EIO, "fixture interrupted delete")
+        return unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "unlink", fail_second_pair_unlink)
+        with pytest.raises(CaptureStorageError):
+            store.delete(target.get("id"))
+    assert set(pair_unlinks) == pair_names
+    assert store.catalog() == [other]
+    assert sum(path.name in pair_names for path in root.rglob("*")) == 1
+
+    reopened = _store(tmp_path)
+    reopened.preflight()
+    assert not any(data.parent.name in path.name or os.path.samestat(path.lstat(), clip_info)
+                   for path in root.rglob("*"))
+    assert reopened.catalog() == [other]
+    assert _file_bytes(*preserved) == preserved
+
+
+def test_delete_clears_last_saved_only_for_that_clip(tmp_path):
+    proc = Recorder(tmp_path)
+    cap = capture(tmp_path, proc)
+    earlier = cap.store.save(b"earlier IQ", b"{}")
+    start(cap)
+    proc.feed().join(3)
+    cap.drain()
+    saved = cap.snapshot().get("last_saved")
+    assert saved and saved != earlier
+
+    cap.delete(earlier.get("id"))
+    assert cap.snapshot().get("last_saved") == saved
+    assert cap.store.catalog() == [saved]
+    cap.delete(saved.get("id"))
+    status = cap.snapshot()
+    assert "last_saved" in status and status.get("last_saved") is None
+    assert cap.store.catalog() == []

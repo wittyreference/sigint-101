@@ -3069,7 +3069,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     @app.get("/api/capture")
     def capture_status():
         state = app.state
-        return state.capture.snapshot(state.sweeper.capture_settings())
+        return {
+            **state.capture.snapshot(state.sweeper.capture_settings()),
+            "clips": state.capture.store.catalog(),
+        }
 
     @app.post("/api/capture/start")
     def capture_start(payload=Body(default={})):
@@ -3091,7 +3094,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             })
         with capture_refusal_lock:
             last_refusal.pop("capture", None)
-        return result
+        return {**result, "clips": state.capture.store.catalog()}
 
     @app.post("/api/capture/stop")
     def capture_stop():
@@ -3104,6 +3107,20 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         if app.state.capture.release_failure(pending=True):
             return JSONResponse(status_code=503, content=capture_status())
         return capture_status()
+
+    @app.post("/api/capture/delete")
+    def capture_delete(payload=Body(default={})):
+        state = app.state
+        clip_id = payload.get("id") if isinstance(payload, dict) else None
+        try:
+            receipt = state.capture.delete(clip_id)
+        except CaptureUnavailable as exc:
+            return JSONResponse(status_code=exc.status, content={
+                "deleted": None,
+                "reason": str(exc),
+                "clips": state.capture.store.catalog(),
+            })
+        return {"deleted": receipt["id"], "clips": state.capture.store.catalog()}
 
     @app.get("/api/meteor")
     def meteor_status():
