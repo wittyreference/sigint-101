@@ -820,7 +820,8 @@ def _load_render_check():
     return module
 
 
-def _capture_render_fixture(devtools, *, header=True):
+def _capture_render_fixture(devtools, *, header=True, confirm_height=76, confirm_width=82,
+                            law_height=72):
     reasons = set()
 
     def measure(url):
@@ -834,18 +835,63 @@ def _capture_render_fixture(devtools, *, header=True):
                     return json.loads(expr[len(prefix):-1])
             return None
 
+        def clicked_since_load(selector):
+            target = f"document.querySelector('{selector}').click()"
+            for method, params in reversed(calls):
+                if method == "Page.navigate":
+                    return False
+                if method == "Runtime.evaluate" and params.get("expression") == target:
+                    return True
+            return False
+
         theme = setting("localStorage", "sigint101.theme")
         result = {"theme": theme, "width": 800, "height": 480, "back": True, "entry": True}
         if url.endswith("/operate/waterfall"):
             return {**result, "header": header, "capture": None}
         state = setting("sessionStorage", "capture-fixture-state")
         reason = setting("sessionStorage", "capture-fixture-reason")
+        clips = json.loads(setting("sessionStorage", "capture-fixture-clips") or "[]")
         if reason:
             reasons.add((theme, reason))
-        label = {"idle": "Ready to record", "recording": "Recording…",
-                 "saving": "Saving…", "saved": "Capture saved"}.get(state, reason)
-        return {**result, "capture": {"state": label, "discard": state == "saving",
-                                      "record": True, "stop": True, "law": True, "status": True}}
+        refused = bool(clips) and clicked_since_load("[data-capture-start]")
+        confirming = bool(clips) and clicked_since_load("[data-capture-clips] li button")
+        if refused:
+            label = (
+                "Capture storage is full: 25 MB capture quota"
+                " Delete a saved clip to make room."
+            )
+        else:
+            label = {"idle": "Ready to record", "recording": "Recording…",
+                     "saving": "Saving…", "saved": "Capture saved"}.get(state, reason)
+        confirm = {
+            "inView": True,
+            "meta": True,
+            "prompt": True,
+            "deleteInView": True,
+            "deleteWidth": confirm_width,
+            "deleteHeight": confirm_height,
+            "keepInView": True,
+            "keepWidth": confirm_width,
+            "keepHeight": confirm_height,
+            "noOverlap": True,
+        } if confirming else None
+        return {**result, "capture": {
+            "state": label,
+            "discard": state == "saving",
+            "record": True,
+            "stop": True,
+            "law": True,
+            "lawHeight": law_height,
+            "status": True,
+            "noOverlap": True,
+            "clips": {
+                "count": len(clips),
+                "inView": True,
+                "oneLine": True,
+                "savedVisible": bool(clips) or state == "saved",
+            },
+            "confirm": confirm,
+        }}
 
     port = devtools({"const law = pick('.capture__law')": measure})
     return run(render_tool("capture"), TEST_CONSOLE, port=port), reasons
@@ -861,6 +907,14 @@ def test_capture_render_checks_full_storage_refusals_in_every_theme(devtools):
 
 def test_capture_render_fails_if_the_waterfall_header_does_not_fit(devtools):
     proc, _ = _capture_render_fixture(devtools, header=False)
+    assert _verdicts(proc) == [
+        f"VERDICT: FAIL - capture {theme}" for theme in ("dark", "sunlight", "red-night")
+    ]
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+
+
+def test_capture_render_fails_if_a_confirm_button_is_under_72_px(devtools):
+    proc, _ = _capture_render_fixture(devtools, confirm_height=71)
     assert _verdicts(proc) == [
         f"VERDICT: FAIL - capture {theme}" for theme in ("dark", "sunlight", "red-night")
     ]
