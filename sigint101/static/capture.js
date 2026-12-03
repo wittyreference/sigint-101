@@ -28,7 +28,7 @@
 
   function clipTime(id) {
     const match = /^c-(\d{4})(\d{2})(\d{2})t(\d{2})(\d{2})(\d{2})z-/.exec(String(id || ""));
-    return match ? `${match[1]}-${match[2]}-${match[3]} ${match[4]}:${match[5]} UTC` : String(id || "");
+    return match ? `${match[1]}-${match[2]}-${match[3]} ${match[4]}:${match[5]}:${match[6]} UTC` : String(id || "");
   }
 
   function clipSize(bytes) {

@@ -4136,6 +4136,10 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.capture__clip--confirm .capture__clip-meta {
+  white-space: normal;
+  line-height: 1.15;
+}
 .capture__clip-confirm {
   font-size: 15px;
   line-height: 1.15;
