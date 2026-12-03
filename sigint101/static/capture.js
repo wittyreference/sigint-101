@@ -52,11 +52,17 @@
     clipsList.hidden = clips.length === 0;
     const rows = clips.map((clip) => {
       const row = document.createElement("li");
-      row.className = "capture__clip";
+      const meta = document.createElement("span");
+      meta.className = "capture__clip-meta";
+      meta.textContent = `${clipTime(clip.id)} · ${clipSize(clip.bytes)}`;
       if (confirming === clip.id) {
+        row.className = "capture__clip capture__clip--confirm";
+        const copy = document.createElement("span");
+        copy.className = "capture__clip-copy";
         const prompt = document.createElement("span");
         prompt.className = "capture__clip-confirm";
         prompt.textContent = confirmPrompt;
+        copy.append(meta, prompt);
         const buttons = document.createElement("span");
         buttons.className = "capture__clip-actions";
         buttons.append(
@@ -67,11 +73,9 @@
             paint();
           }, pending === "delete"),
         );
-        row.append(prompt, buttons);
+        row.append(copy, buttons);
       } else {
-        const meta = document.createElement("span");
-        meta.className = "capture__clip-meta";
-        meta.textContent = `${clipTime(clip.id)} · ${clipSize(clip.bytes)}`;
+        row.className = "capture__clip";
         const del = makeButton("Delete", "capture__clip-btn", () => {
           confirming = clip.id;
           paint();
