@@ -316,10 +316,7 @@ class FlockRoster:
         entry = self._by_mac.pop(hit.mac, None)
         if entry is None:
             while len(self._by_mac) >= self.cap and self._by_mac:
-                victim = min(
-                    self._by_mac,
-                    key=lambda mac: (self._by_mac[mac].tier, self._by_mac[mac].last_seen),
-                )
+                victim = min(self._by_mac, key=lambda mac: self._by_mac[mac].tier)
                 del self._by_mac[victim]
             entry = FlockDetection(mac=hit.mac, oui=hit.oui, tier=hit.tier,
                                    rule=hit.rule, ssid=hit.ssid)
@@ -329,7 +326,7 @@ class FlockRoster:
 
     def detections(self, limit: int | None = None) -> list[FlockDetection]:
         """Every detected device, most-recently-heard first, optionally capped at `limit`."""
-        rows = sorted(self._by_mac.values(), key=lambda d: d.last_seen, reverse=True)
+        rows = list(reversed(self._by_mac.values()))
         return rows[:limit] if limit else rows
 
 

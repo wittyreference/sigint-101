@@ -334,6 +334,7 @@ class Vessel:
     ship_type: int | None = None
     message_count: int = 0
     last_seen: float = 0.0
+    _heard: float = field(default=0.0, init=False, repr=False, compare=False)
     _reported_run: int | None = field(default=None, init=False, repr=False, compare=False)
 
     # The fields a later report may carry; each is kept from the last report that set it, so a
@@ -377,13 +378,16 @@ class VesselRoster:
         self.max_age_s = ROSTER_MAX_AGE_S
         self._by_mmsi: dict[int, Vessel] = {}
 
-    def absorb(self, report: AisReport | None, now: float) -> Vessel | None:
+    def absorb(
+        self, report: AisReport | None, now: float, mono: float | None = None
+    ) -> Vessel | None:
         """Fold one report into its vessel's entry, and return that vessel as it now stands."""
         if report is None:
             return None
+        heard = now if mono is None else mono
         while self._by_mmsi:
             oldest = next(iter(self._by_mmsi))
-            if now - self._by_mmsi[oldest].last_seen <= self.max_age_s:
+            if heard - self._by_mmsi[oldest]._heard <= self.max_age_s:
                 break
             del self._by_mmsi[oldest]
         vessel = self._by_mmsi.pop(report.mmsi, None)
@@ -392,12 +396,13 @@ class VesselRoster:
                 del self._by_mmsi[next(iter(self._by_mmsi))]
             vessel = Vessel(mmsi=report.mmsi)
         vessel.absorb(report, now)
+        vessel._heard = heard
         self._by_mmsi[report.mmsi] = vessel
         return vessel
 
     def vessels(self, limit: int | None = None) -> list:
         """Every vessel heard, freshest first, optionally capped at `limit`."""
-        rows = sorted(self._by_mmsi.values(), key=lambda v: v.last_seen, reverse=True)
+        rows = list(reversed(self._by_mmsi.values()))
         return rows[:limit] if limit else rows
 
 
@@ -712,7 +717,7 @@ class AisDecoder(SupervisedReceiver):
                 with self._runs:
                     if not self._runs.is_current(run):
                         continue
-                    vessel = self._roster.absorb(report, now=time.time())
+                    vessel = self._roster.absorb(report, now=time.time(), mono=time.monotonic())
                     contact = vessel.as_dict() if vessel._reported_run != run else None
                     cmd = command_line(proc)
                     hook = self._admit() if contact is not None else None

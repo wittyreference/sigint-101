@@ -291,7 +291,7 @@ class AprsDecoder(SupervisedReceiver):
                 with self._runs:
                     if not self._runs.is_current(run):
                         continue
-                    station = _station_dict(self._roster.absorb(packet, now=time.time()))
+                    station = _station_dict(self._roster.absorb(packet, now=time.monotonic()))
                     freq_hz = self.freq_hz
                     cmd = command_line(proc)
                     report = self._admit()
@@ -303,7 +303,7 @@ class AprsDecoder(SupervisedReceiver):
 
     def stations(self) -> list:
         """The roster so far, as plain dicts for the API, freshest station first."""
-        now = time.time()
+        now = time.monotonic()
         with self._runs:
             rows = self._roster.stations(now=now)
         return [_station_dict(s) for s in rows]

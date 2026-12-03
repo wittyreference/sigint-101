@@ -555,7 +555,7 @@ class AdsbDecoder(SupervisedReceiver):
                 with self._runs:
                     if not self._runs.is_current(run):
                         continue
-                    plane = self._tracker.absorb(msg, now=time.time())
+                    plane = self._tracker.absorb(msg, now=time.monotonic())
                     contact = self._row(plane) if plane._reported_run != run else None
                     cmd = command_line(proc)
                     hook = self._admit() if contact is not None else None
@@ -570,7 +570,7 @@ class AdsbDecoder(SupervisedReceiver):
 
     def aircraft(self) -> list[dict]:
         """The live sky as plain dicts for the API, closest-ranged aircraft first when located."""
-        now = time.time()
+        now = time.monotonic()
         with self._runs:
             planes = self._tracker.aircraft(now=now, max_age_s=self.max_age_s)
         out = [self._row(p) for p in planes]
