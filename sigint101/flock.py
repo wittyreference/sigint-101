@@ -13,7 +13,7 @@ import termios
 import threading
 import time
 import tty
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .childproc import (
     ChildWatch,
@@ -84,6 +84,9 @@ FLOCK_SSID_KEYWORDS = ("flock", "penguin", "fs ext battery")
 
 VENDOR_SPECIFIC_TAG = 221
 SSID_TAG = 0
+
+# Upper bound on how many detected devices the roster holds at once.
+ROSTER_CAP = 1000
 
 
 class FlockUnavailable(RuntimeError):
@@ -269,6 +272,7 @@ class FlockDetection:
     ssid: str | None
     count: int = 0
     last_seen: float = 0.0
+    _reported_run: int | None = field(default=None, init=False, repr=False, compare=False)
 
     def observe(self, hit: FlockHit, now: float) -> None:
         """Fold one hit in: always count it, and keep the strongest tier and its rule."""
@@ -298,21 +302,29 @@ class FlockRoster:
 
     A sibling of the ADS-B tracker: newest sighting wins on a device's mutable fields, but unlike
     the sky this never ages a device out — a camera seen once is a camera seen.
+    It holds at most ROSTER_CAP devices.
     """
 
     def __init__(self):
+        self.cap = ROSTER_CAP
         self._by_mac: dict[str, FlockDetection] = {}
 
     def absorb(self, hit: FlockHit | None, now: float) -> FlockDetection | None:
         """Fold one hit into its device's entry, and return that device as it now stands."""
         if hit is None:
             return None
-        entry = self._by_mac.get(hit.mac)
+        entry = self._by_mac.pop(hit.mac, None)
         if entry is None:
+            while len(self._by_mac) >= self.cap and self._by_mac:
+                victim = min(
+                    self._by_mac,
+                    key=lambda mac: (self._by_mac[mac].tier, self._by_mac[mac].last_seen),
+                )
+                del self._by_mac[victim]
             entry = FlockDetection(mac=hit.mac, oui=hit.oui, tier=hit.tier,
                                    rule=hit.rule, ssid=hit.ssid)
-            self._by_mac[hit.mac] = entry
         entry.observe(hit, now)
+        self._by_mac[hit.mac] = entry
         return entry
 
     def detections(self, limit: int | None = None) -> list[FlockDetection]:
@@ -596,7 +608,6 @@ class FlockDetector(SupervisedReceiver):
 
     def _read(self, proc, run: int, radio: dict) -> None:
         """Consume the pcap stream on a background thread, feeding matched frames to the roster."""
-        detected = set()   # the MACs this capture has already reported as new detections
         try:
             for dot11, has_fcs in self._frames(proc):
                 frame = parse_management_frame(dot11, has_fcs=has_fcs)
@@ -609,11 +620,12 @@ class FlockDetector(SupervisedReceiver):
                     if not self._runs.is_current(run):
                         continue
                     entry = self._roster.absorb(hit, now=time.time())
-                    first = entry.as_dict() if hit.mac not in detected else None
+                    first = entry.as_dict() if entry._reported_run != run else None
                     cmd = command_line(proc)
                     hook = self._admit() if first is not None else None
+                    if first is not None:
+                        entry._reported_run = run
                 if first is not None:
-                    detected.add(hit.mac)
                     self._emit(hook, first, command=cmd, freq_hz=None, radio=radio)
         except (OSError, ValueError, struct.error) as exc:  # loud, never silent
             with self._runs:

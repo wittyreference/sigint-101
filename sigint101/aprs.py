@@ -32,6 +32,11 @@ DEFAULT_APRS_HZ = 144_390_000
 # multimon-ng expects 16-bit signed mono at 22050 Hz on its raw input; rtl_fm is told to match.
 APRS_SAMPLE_RATE = 22050
 
+# Bounds on the station roster: how many callsigns it holds at once, and how long a silent
+# station stays before the next packet drops it.
+ROSTER_CAP = 1000
+ROSTER_MAX_AGE_S = 3600.0
+
 # The prefix multimon-ng prints before each decoded APRS frame (TNC2 monitor format).
 _APRS_PREFIX = "APRS: "
 
@@ -157,19 +162,28 @@ class StationRoster:
     """
 
     def __init__(self):
+        self.cap = ROSTER_CAP
+        self.max_age_s = ROSTER_MAX_AGE_S
         self._by_source: dict[str, Station] = {}
 
     def absorb(self, packet: AprsPacket | None, now: float) -> Station | None:
         """Fold one packet into its sender's entry, and return that station as it now stands."""
         if packet is None:
             return None
-        station = self._by_source.get(packet.source)
+        while self._by_source:
+            oldest = next(iter(self._by_source))
+            if now - self._by_source[oldest].last_seen <= self.max_age_s:
+                break
+            del self._by_source[oldest]
+        station = self._by_source.pop(packet.source, None)
         if station is None:
+            while len(self._by_source) >= self.cap and self._by_source:
+                del self._by_source[next(iter(self._by_source))]
             station = Station(source=packet.source, packet=packet)
-            self._by_source[packet.source] = station
         station.packet = packet
         station.packet_count += 1
         station.last_seen = now
+        self._by_source[packet.source] = station
         return station
 
     def stations(self, now: float) -> list:
