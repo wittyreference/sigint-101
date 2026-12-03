@@ -5,9 +5,11 @@
 {% block page_title %}Capture{% endblock %}
 {% block content %}
 <section class="capture" data-capture>
-    <p data-capture-tune></p>
+    <div class="capture__head">
+        <p data-capture-tune></p>
+        <p data-capture-saved hidden></p>
+    </div>
     <p class="capture__status" role="status" data-capture-state>Checking capture…</p>
-    <p data-capture-saved hidden></p>
     <div class="capture__actions">
         <button class="btn" type="button" data-capture-start disabled>Record 9 s</button>
         <button class="btn" type="button" data-capture-stop disabled>Stop</button>
