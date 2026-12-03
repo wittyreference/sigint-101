@@ -3,30 +3,37 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import os
 import subprocess
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
-from sigint101 import battery
+from sigint101 import battery, power
 from sigint101.battery import BatteryReading, ConversionNotReadyError, INA219Config
 from sigint101.power import (
+    HOLD_S,
     MAX_GAP_S,
     MINIMAL_ENV,
+    NOTICE_POLL_S,
     NOTICE_S,
     NOTICE_STALE_S,
     PLAUSIBLE_MAX_V,
     PLAUSIBLE_MIN_V,
+    POLL_INTERVAL_S,
     POWEROFF_RETRY_S,
     POWEROFF_TIMEOUT_S,
     PowerWatcher,
     check_can_power_off,
     cnvr_retry_wait_s,
+    format_power_notice,
     main,
     parse_recover_v,
     parse_threshold,
@@ -36,6 +43,7 @@ from sigint101.power import (
 
 REPO = Path(__file__).resolve().parent.parent
 UNIT_FILE = REPO / "deploy" / "system" / "sigint101-power.service"
+NOT_UPDATING = "This warning is no longer updating."
 
 CFG_DEFAULT = INA219Config.from_word(0x399F)   # continuous shunt+bus, 12-bit 1-sample
 CFG_128 = INA219Config.from_word(0x3FFF)       # continuous shunt+bus, 12-bit 128-sample
@@ -843,6 +851,46 @@ def test_notice_file_schema_contract_staleness_and_rejects_corrupt_symlink_or_fi
     assert not w_notice.exists()
 
 
+def test_stale_notice_is_held_until_its_own_deadline(tmp_path):
+    clk = _Clock(500.0)
+    notice_path = tmp_path / "notice.json"
+    countdown = {"active": True, "failed": False, "voltage": 9.21, "threshold_v": 9.5}
+    deadline = 530.0
+    notice = {**countdown, "started_mono": deadline - NOTICE_S, "deadline_mono": deadline}
+
+    notice_path.write_text(json.dumps({**notice, "updated_mono": 499.0}), encoding="utf-8")
+    assert read_power_notice(notice_path, clock=clk) == {**countdown, "remaining_s": 30}
+
+    notice_path.write_text(json.dumps({**notice, "updated_mono": 480.0}), encoding="utf-8")
+    for now, seconds_left in (
+        (500.0, 30), (deadline - 0.25, 1), (deadline, 0), (deadline + NOTICE_STALE_S, 0),
+    ):
+        clk.now = now
+        assert read_power_notice(notice_path, clock=clk) == {
+            **countdown, "remaining_s": seconds_left, "live": False,
+        }
+
+    clk.advance(0.25)
+    assert read_power_notice(notice_path, clock=clk) == {"active": False}
+
+
+def test_format_power_notice_says_not_updating_only_when_held():
+    countdown = {
+        "active": True, "failed": False, "remaining_s": 30, "voltage": 9.21, "threshold_v": 9.5,
+    }
+    fresh = format_power_notice(countdown)
+    held = format_power_notice({**countdown, "live": False})
+
+    assert held.get("stale") == NOT_UPDATING
+    assert fresh.get("stale") == ""
+    assert held["visible"] is fresh["visible"] is True
+    assert held["failed"] is fresh["failed"] is False
+    assert held["headline"] == fresh["headline"] == "LOW BATTERY · POWERING OFF IN 30 s"
+    assert held["detail"] == fresh["detail"] == (
+        "Pack 9.21 V (limit 9.50 V) · Plug in charger now to cancel"
+    )
+
+
 # --- Test 8: poweroff command hygiene, CanPowerOff check, digests, --startup-only ---
 
 
@@ -1082,6 +1130,150 @@ def test_notice_write_failure_logs_error_and_does_not_block_poweroff(tmp_path, c
 # --- Slice 2b: GET /api/power, base.html banner, and learner-side desktop notice ---
 
 
+def _make_power_notice_client(tmp_path, notice_path, clk):
+    from fastapi.testclient import TestClient
+
+    from sigint101.app import create_app
+    from sigint101.hardware import RadioProbe
+
+    return TestClient(create_app(
+        pack_dir=REPO / "lesson_packs",
+        data_dir=tmp_path / "data",
+        probe=lambda: RadioProbe(False, "lsusb", "test"),
+        list_devices=lambda: (),
+        battery_gauge=SimpleNamespace(read=lambda: None, reason="test gauge"),
+        power_notice_path=notice_path,
+        power_clock=clk,
+    ))
+
+
+def test_failed_notice_writes_keep_the_warning_up_until_the_deadline(
+    tmp_path, monkeypatch, caplog,
+):
+    from sigint101.power_desktop import DesktopNoticeMonitor
+
+    monkeypatch.setattr(subprocess, "run", _forbid_watcher_subprocess)
+    monkeypatch.setattr(subprocess, "Popen", _forbid_watcher_subprocess)
+    watcher, clk, notice_path, poweroffs, _ = _make_watcher(
+        tmp_path, reader=lambda: (CFG_DEFAULT, _reading(9.2)),
+    )
+    notifier = Mock()
+    notifier.show.return_value = True
+    notifier.clear.return_value = True
+    monitor = DesktopNoticeMonitor(notice_path=notice_path, clock=clk, notifier=notifier)
+
+    def full_disk(_path, _payload):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    with _make_power_notice_client(tmp_path, notice_path, clk) as client:
+        watcher.startup()
+        assert watcher.tick() == "HOLDING"
+        for _ in range(int(HOLD_S / POLL_INTERVAL_S)):
+            clk.advance(POLL_INTERVAL_S)
+            watcher.tick()
+        assert watcher.state == "NOTICE"
+        started = clk()
+        timeline = []
+
+        def record_warning():
+            response = client.get("/api/power")
+            assert response.status_code == 200
+            timeline.append((clk(), response.json(), monitor.tick()))
+
+        record_warning()
+        clk.advance(NOTICE_POLL_S)
+        assert watcher.tick() == "NOTICE"
+        record_warning()
+        last_notice = notice_path.read_text(encoding="utf-8")
+        deadline = json.loads(last_notice)["deadline_mono"]
+        last_good_write = clk()
+        monkeypatch.setattr(power, "_write_notice_file", full_disk)
+
+        # Collect every reading before checking it so even a hidden warning reaches fake shutdown.
+        while clk() < deadline:
+            clk.advance(NOTICE_POLL_S)
+            watcher.tick()
+            if clk() < deadline:
+                record_warning()
+
+        assert poweroffs == [deadline]
+        assert notice_path.read_text(encoding="utf-8") == last_notice
+        assert any(
+            record.levelno == logging.ERROR
+            and "failed to write power notice" in record.getMessage()
+            and f"[Errno {errno.ENOSPC}]" in record.getMessage()
+            for record in caplog.records
+        )
+        clk.advance(NOTICE_STALE_S + 0.25)
+        assert client.get("/api/power").json() == {"active": False}
+
+    for now, notice, desktop_state in timeline:
+        assert notice.get("active") is True, (
+            f"/api/power returned {notice} at +{now - started:g} s of the countdown, "
+            f"{now - last_good_write:g} s since the last good write. "
+            f"Fake shutdown ran at +{poweroffs[0] - started:g} s."
+        )
+        if now - last_good_write > NOTICE_STALE_S:
+            assert notice.get("live") is False
+        else:
+            assert "live" not in notice
+        assert desktop_state == "ACTIVE"
+    notifier.clear.assert_not_called()
+    assert notifier.show.call_count == len(timeline)
+
+
+def test_page_renders_the_not_updating_line_for_a_held_notice(tmp_path):
+    class _Banner(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.attrs = None
+            self.stale = None
+            self.stale_text = []
+            self._open = []
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if "data-power-notice" in attrs:
+                self.attrs = attrs
+            elif not self._open:
+                return
+            if "data-power-stale" in attrs and any(
+                "power-notice__text" in (parent.get("class") or "").split()
+                for _, parent in self._open
+            ):
+                self.stale = attrs
+            self._open.append((tag, attrs))
+
+        def handle_endtag(self, tag):
+            if self._open and self._open[-1][0] == tag:
+                self._open.pop()
+
+        def handle_data(self, data):
+            if self.stale is not None and any(attrs is self.stale for _, attrs in self._open):
+                self.stale_text.append(data)
+
+    clk = _Clock(500.0)
+    notice_path = tmp_path / "notice.json"
+    countdown = {
+        "active": True, "failed": False, "voltage": 9.21, "threshold_v": 9.5,
+        "started_mono": 470.0, "deadline_mono": 530.0,
+    }
+
+    with _make_power_notice_client(tmp_path, notice_path, clk) as client:
+        for updated, expected in ((480.0, NOT_UPDATING), (499.0, "")):
+            notice_path.write_text(
+                json.dumps({**countdown, "updated_mono": updated}), encoding="utf-8",
+            )
+            page = client.get("/")
+            assert page.status_code == 200
+            banner = _Banner()
+            banner.feed(page.text)
+            assert banner.stale is not None, "missing [data-power-stale] under .power-notice__text"
+            assert banner.attrs is not None and "hidden" not in banner.attrs
+            assert "".join(banner.stale_text).strip() == expected
+            assert ("hidden" in banner.stale) == (expected == "")
+
+
 def test_api_power_is_strictly_read_only_and_base_html_renders_notice(tmp_path):
     from fastapi.testclient import TestClient
 
@@ -1190,6 +1382,22 @@ def test_api_power_is_strictly_read_only_and_base_html_renders_notice(tmp_path):
         # Confirm zero DB or event-log mutation across all /api/power and GET / calls.
         assert (db_path.read_bytes() if db_path.exists() else None) == db_before
         assert (events_path.read_bytes() if events_path.exists() else None) == events_before
+
+
+def test_desktop_notice_says_not_updating_only_when_held():
+    from sigint101.power_desktop import format_desktop_notice
+
+    countdown = {
+        "active": True, "failed": False, "remaining_s": 30, "voltage": 9.21, "threshold_v": 9.5,
+    }
+    fresh = format_desktop_notice(countdown)
+    held = format_desktop_notice({**countdown, "live": False})
+
+    assert fresh is not None and held is not None
+    summary, body = fresh
+    assert summary == "LOW BATTERY · POWERING OFF IN 30 s"
+    assert body == "Pack 9.21 V (limit 9.50 V). Plug in charger now to cancel."
+    assert held == (summary, f"{body} {NOT_UPDATING}")
 
 
 def test_desktop_notice_reads_contract_updates_in_place_and_clears(tmp_path):
