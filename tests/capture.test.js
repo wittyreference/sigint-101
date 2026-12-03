@@ -299,3 +299,20 @@ test("a full-store Record refusal points the learner at Delete", async () => {
     for (const row of rows(p, 2)) assert.ok(button(row, "Delete"));
   }
 });
+
+test("confirming a clip keeps that clip's time and size visible beside the question", async () => {
+  const p = view(withClips);
+  const [, second] = rows(p, 2);
+  tap(second, "Delete");
+  await settled();
+
+  const [untouched, confirming] = rows(p, 2);
+  assert.ok(confirming.textContent.includes(question));
+  assertTime(confirming, clipB);
+  const secondSize = /\b(?:2[, .]?097[, .]?152|2[, .]?048(?:[.,]\d+)?\s*Ki?B|2(?:[.,]\d+)?\s*Mi?B)\b/i;
+  assert.ok(textParts(confirming).some(part => secondSize.test(part)),
+    "expected clipB's size in its confirm row");
+  assert.ok(button(confirming, "Delete") && button(confirming, "Keep"));
+  assertTime(untouched, clipA);
+  assert.deepEqual(p.waiting, []);
+});
