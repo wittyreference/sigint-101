@@ -217,7 +217,7 @@ def test_bands_page_markup_honest_wording_and_replay_mark(tmp_path):
     m24_html = m24_match.group(1)
     assert "logbook-mark--replay" in m24_html
     assert "REPLAY ONLY" in m24_html
-    assert "No APT recording ships on this kit yet" in m24_html
+    assert "Recorded NOAA-19 APT image, 18 Jun 2021" in m24_html
 
     # F2: M26's pin line says the course tunes 162.0 MHz between the two AIS channels.
     m26_text = dict(parser.rows)["/lesson/26"]

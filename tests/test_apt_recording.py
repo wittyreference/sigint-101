@@ -6,9 +6,12 @@ from hashlib import sha256
 from html import unescape
 
 from sigint101.app import BASE_DIR, PACK_DIR
+from sigint101.lessons import load_lesson_file
 from tests.test_app import _stage
-from tests.test_lesson_m24 import RECORDING_DATE
+from tests.test_lesson_m24 import PACK, RECORDING_DATE, _sentences
+from tests.test_lesson_sources_and_facts import NO_NOAA_SINCE_AUG_2025
 from tests.test_operate_routes import _client, _events
+from tests.test_quickstart import QUICKSTART, _markdown_section
 
 ASSET_DIR = BASE_DIR / "static" / "apt"
 IMAGE_NAME = "noaa19-apt-2021-06-18.jpg"
@@ -93,3 +96,48 @@ def test_lesson_24_page_starts_no_live_apt_pass(tmp_path):
         [apt] = [row for row in catalog["stamps"] if row["instrument"] == "apt"]
         assert apt["count"] == 0
         assert "logbook-mark--stamp" not in demo
+
+
+def test_quickstart_points_no_learner_at_a_live_noaa_pass():
+    assert QUICKSTART.is_file()
+    quickstart = QUICKSTART.read_text(encoding="utf-8")
+    antenna_rows = [line for line in quickstart.splitlines()
+                    if line.startswith("| An antenna for the band |")]
+    assert not any(re.search(r"\b(?:NOAA|APT)\b", row, re.I) for row in antenna_rows), (
+        "the antenna list must not ask learners to equip for a NOAA APT pass"
+    )
+
+    decoders = _markdown_section(quickstart, "Optional decoders")
+    for sentence in _sentences(" ".join(decoders.split())):
+        if re.search(r"\b(?:NOAA\s+APT|M24|lesson\s+24)\b", sentence, re.I):
+            assert re.search(r"\brecord(?:ed|ing)\b", sentence, re.I), (
+                f"the optional decoder list must not treat lesson 24 as a live pass: {sentence}"
+            )
+
+
+def test_lesson_24_sealed_stage_names_the_recording(tmp_path):
+    with _client(tmp_path, pack_dir=PACK_DIR) as client:
+        assert _stage(client, 24, "predict").status_code == 200
+        response = client.get("/lesson/24")
+    assert response.status_code == 200
+    predict = re.search(r'<section\b[^>]*\sdata-stage="predict">(.*?)</section>',
+                        response.text, re.S)
+    assert predict is not None, "lesson 24 must show its predict stage"
+    axis = re.search(r'<div class="decoder__axis"[^>]*>(.*?)</div>', predict[1], re.S)
+    assert axis is not None, "the sealed picture panel needs a label"
+    label = " ".join(unescape(axis[1]).split())
+    assert "satdump · NOAA APT on 137.1 MHz" not in label
+    assert re.search(r"\bNOAA\b", label, re.I)
+    assert re.search(r"\brecord(?:ed|ing)\b", label, re.I), (
+        f"the sealed panel must identify the NOAA recording: {label!r}"
+    )
+
+
+def test_m24_demo_says_why_the_live_step_is_gone():
+    assert PACK.is_file()
+    demo = load_lesson_file(PACK).stages["demo"]
+    reason = NO_NOAA_SINCE_AUG_2025.search(demo)
+    assert reason and re.search(r"\bsince\b", reason[0], re.I), (
+        "the demo must explain that no NOAA satellite has sent APT since August 2025"
+    )
+    assert re.search(r"\brecord(?:ed|ing)\b", demo, re.I), "the demo must point to the recording"

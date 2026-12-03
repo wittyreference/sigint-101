@@ -107,7 +107,7 @@ def test_real_packs_frequencies_separate_rows_sorting_and_tools():
 
     # M24 is replay-only and says no APT recording ships on this kit yet; no other row has a status.
     assert by_id[24].status == "replay-only"
-    assert by_id[24].note == "No APT recording ships on this kit yet"
+    assert by_id[24].note == "Recorded NOAA-19 APT image, 18 Jun 2021"
     for row in (*band_map.dial_rows, *band_map.off_dial):
         if row.lesson_id != 24:
             assert row.status is None

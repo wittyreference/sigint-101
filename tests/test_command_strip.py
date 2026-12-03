@@ -12,7 +12,7 @@ from tests.test_templates import APP_CSS, _console, _css_rule, _font_px
 PANELS = {
     "decode": "data-decode-panel", "rds": "data-rds-panel", "adsb": "data-adsb-panel",
     "aprs": "data-aprs-panel", "pocsag": "data-pocsag-panel", "acars": "data-acars-panel",
-    "ais": "data-ais-panel", "dmr": "data-dmr-panel", "apt": "data-apt-panel",
+    "ais": "data-ais-panel", "dmr": "data-dmr-panel",
     "sstv": "data-sstv-panel", "flock": "data-flock-panel",
 }
 
