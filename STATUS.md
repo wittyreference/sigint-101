@@ -1,48 +1,48 @@
 # SIGINT 101 — STATUS
 
 ## NEXT ACTION (resume here)
-**First, deploy current `main` to the reference Recon** while MC isn't using the panel.
-This restarts the server. Main includes #114 (`3fa2720`) and the provision-test fix (`8b47053`)
-as of 2026-11-27. Record the deployed SHA before starting the checks. The last recorded
-deployment was ux-polish at `4ac1e67` on 2026-11-16, the same tree as #15's `02c2095`.
+**Newest recorded deployment on the reference Recon: `6508196`, 2026-11-30**, for the
+learner capture re-run [owner] (`docs/audit/2026-11-27-hil/SUMMARY.md:78`). The rest of the
+11-30 bench ran on `2226fbf` (`docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:4`),
+after nine deploys in the 11-29 set and `71ff5d6` on 11-27 (`docs/audit/2026-11-27-hil/SUMMARY.md:116`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r03-provision-check.log:21`).
 
-**Then run the pending kiosk checks.** The board records no Recon run for #93–#113 as of
-2026-11-27, and #114's merge message records none. Use the deployed build and record which
-hardware and theme each result covers. The test and setup rows apply where the needed tools
-are present or at the next spare-SD provision.
+**Kiosk checks after deployment.** The 11-27 and 11-28 runs, the 11-29 deploy and render
+set, and section 0 of the 11-30 bench account for the results below
+(`docs/audit/2026-11-27-hil/SUMMARY.md:74`). The live panel look, supported-Node selftest
+and spare-SD provision are still open (`docs/audit/2026-11-27-hil/SUMMARY.md:146-149`).
 
 | PR | Check after deployment |
 |---|---|
-| #88 | On a stalled live waterfall, press Restart sweep. Check that it recovers with the retained rows, and that a failed restart shows its reason without cutting the caption. Check for key flash and a wedged process on repeated presses. #97 covers the first-row badge. |
-| #93 | On a supported Node, run `make selftest` on the Recon and confirm the wrapper runs each JS file separately and requires a real passing test in each. |
+| #88 | Recovery settled. On 11-27 the stalled waterfall kept its rows and recovered. Five repeat presses returned 409 with one `rtl_power` process (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/live-sweep.log:1-6`). On 11-30 a failed restart showed its full reason and recovered to one process (`docs/audit/2026-11-27-hil/bench-20261130/r20/waterfall-dark.png`, `docs/audit/2026-11-27-hil/bench-20261130/r20/restart1.json`, `docs/audit/2026-11-27-hil/bench-20261130/data8064/events.jsonl:17-34`). Panel key flash remains open. #97 covers the first-row badge. |
+| #93 | `make selftest` failed on the Recon on 11-27 and 11-28 with Node.js and jq off PATH. The second run also had eight failures unrelated to those tools. The per-file JS runner check on a supported Node is open (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/r04-selftest.log:71`, `docs/audit/2026-11-27-hil/kiosk-checks-20261128/r04-selftest.log`, `docs/audit/2026-11-27-hil/SUMMARY.md:146`). |
 | #94 | Disconnect the separate headless Chromium while a fit or scroll check is waiting on DevTools. Both checks should exit 1 with the connection-closed message. |
 | #95 | At spare-SD provisioning, check the Python 3.10+ prerequisite and that bootstrap warns and continues if jq is missing. |
-| #96 | Check `deploy/provision.sh --check` on the Recon and the JS runner on a supported Node. On an image with missing or old Node, the provisioning check should report it and the kiosk should still open. |
-| #97 | After a gain step, retune, crash, ppm capture or Restart sweep, check that the badge reads WAITING before the first row of the current sweep and LIVE once that row arrives. |
-| #98 | Run APT with a serial-selected RTL-SDR. Read back the command's `--source_id` and `--gain`, and compare the serial and rack gain with the run's settings. |
-| #99 | Check the decoder API when its device survey comes back empty: the refusal names a signal. The waterfall keeps its sweep-specific reason. Check the visible No radio badge with #113. |
-| #100 | Start APT with the network unavailable. Check that SatDump starts capture with the local TLE override and does not wait on CelesTrak. |
-| #101 | Kill `rtl_fm` during an APRS decode and retune at once. Check listings, the reception log and the retry reason for the new run. Repeat as traffic permits on ACARS, DMR/P25, POCSAG and RDS. |
-| #102 | Run `make render-check` with the console and Chromium available. Check fit, home scroll and the exam figure at 800x480. Confirm a clipped control or an unreachable console fails the command. |
-| #103 | After a real APT pass, check each image's reception for the SatDump command and frequency of that capture. Cover both a timed pass and one ended by the console when available. |
-| #104 | Stop or hand off ADS-B, AIS and Flock during traffic, including Flock on the Marauder bridge. Check that the next run gets no stale items or failure, and that AIS fragments do not join across runs. |
+| #96 | Partly settled. `deploy/provision.sh --check` reported missing Node on the reference Recon on 11-27 and 11-30. The course opened on 11-27 (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/r03-provision-check.log:7`, `docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:11`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r01-home.png`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/course-open.log`). A fresh image and the JS runner on supported Node remain open. |
+| #97 | Settled (inferred) on 11-27. Gain, retune, crash recovery and ppm capture went WAITING → LIVE. Restart sweep went restarting → LIVE (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/live-sweep.log:8-15`). |
+| #98 | Settled for the 11-30 Meteor LRPT SatDump dry run. SatDump logged a serial-selected RTL-SDR and gain 49.6 (`docs/audit/2026-11-27-hil/bench-20261130/satdump-dry/satdump.log:598-633`). The live APT rack check is superseded. The rack's APT panel is passive even though the APT backend still takes a serial and gain. Meteor uses its own selector and fixed gain (`sigint101/templates/_panels.html:381`, `sigint101/apt.py:68`, `sigint101/meteor.py:1415`). |
+| #99 | API refusal settled on 11-28 (inferred). After deauthorization, sysfs reported the radio absent and APRS refused with `no_radio`. On 11-27 the survey still reported it present (`docs/audit/2026-11-27-hil/kiosk-checks-20261128/r19.log:3-8`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r19/api-deauth.txt`). The waterfall reason and the visible No radio badge with #113 remain open. |
+| #100 | Settled for startup in the 11-30 Meteor LRPT SatDump dry run. Capture started with the local TLE override path missing and no CelesTrak fetch logged (`docs/audit/2026-11-27-hil/bench-20261130/satdump-dry/satdump.log:584`, `docs/audit/2026-11-27-hil/bench-20261130/satdump-dry/satdump.log:616`). The APT backend also passes a local override, while the passive APT rack panel starts no capture (`sigint101/apt.py:75`, `sigint101/meteor.py:1419`, `sigint101/templates/_panels.html:381`). |
+| #101 | Kill and retune settled on 11-30 for APRS, ACARS, POCSAG and RDS. All four ran at the new frequency with a fresh start event, no stale reason and no old process group. Three stayed stopped on 11-27 (`docs/audit/2026-11-27-hil/bench-20261130/r23.jsonl:1-4`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/live-decoders.log:2,5,8,11`). A repeat with reception traffic and the DMR/P25 case remain open. |
+| #102 | Partly settled. R12 passed 12/12 on the second 11-27 run, covering fit, home scroll and the exam figure. The 11-29 render-check set reached 253/253 with 0 FAIL on `30bf7cd` (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/r12-render-check-run2.log`, `docs/audit/2026-11-27-hil/kiosk-checks-20261129/render_check-30bf7cd.txt`). R07's clipped-control and unreachable-console cases remain open. |
+| #103 | Closed by D13 (PR #244, `cac6ceb`, 2026-12-03). Lesson 24 ships a labelled NOAA-19 recording because NOAA has sent no APT since August 2025 (`lesson_packs/24-noaa-apt.yaml:13-16`). |
+| #104 | Partly settled. On 11-27 both ADS-B and AIS started again without stale items or a refusal (inferred, no traffic). Repeating under traffic, including the AIS fragment check, and Flock on the Marauder bridge remain open (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/live-adsb-ais.log`). |
 | #105 | Test and documentation check. Run the exam tests for SQLite cleanup. If reviewing a stored pager reception, check that readback clears the text and rebuilds the summary from its framing. |
 | #106 | Exercise a real Marauder reboot. Check for the last frame before the boot text, the restart reason, and no frames from the boot text itself. |
-| #107 | Start, stop and restart live sweeps. Check that stdout and stderr close once the reader finishes, with the failure reason still available if the sweep dies. |
-| #108 | When a poll or a release observes a natural exit, check that queued final items drain before retirement. Cover an `rtl_fm` pipeline, the ADS-B and AIS feeds, and Flock. Check that an explicit stop still cuts off the retired reader. |
+| #107 | Settled (inferred) on 11-27. The fd count was 19 after each run against a baseline of 20, and the killed sweep still reported its reason (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/live-sweep.log:16-17`). |
+| #108 | Partly settled. On 11-27 ADS-B reported a normal exit, AIS and the APRS child reported signals, and the process checks for those feeds and the `rtl_fm` pipelines were clear. Queued final items, cutoff on explicit stop and Flock remain open (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/live-adsb-ais.log`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/live-decoders.log:3,6,9,12`). |
 | #109 | Test only. Check the fake-child tests under `python -X dev` for unclosed stderr files. |
-| #110 | Swap the selected RTL-SDR between captures and read the logged radio, command and frequency. If a report arrives late, it should still name the first run's radio. Check the recorded interface on Flock as well. |
-| #111 | Try a failed Complete lesson save and Retry save. Check one emblem on both exam screens, arrow/Page key scrolling in the rack picker, and the left-aligned active tile code and Unit 4 grid at 800x480. |
-| #112 | Read the panel in dark, sunlight and red-night at 800x480, including the dark sunlight waterfall. Check dim text, warning and status badges, and clipping at the larger text sizes. Check the ADS-B labels with #114. |
-| #113 | Check the receiver states and retry or provision hints, the ADS-B count and APT dial on refusal, and distinct LIVE and SAMPLE colours. In Predict, Check, exam and practice exam, try Commit before and after a choice and check the status and lack of a browser validation pop-up. |
-| #114 | Render every interactive lesson stage at 800x480 with Next or Commit in view, especially M4/M9 Predict, M2/M3 Check and M18 with a long Flock refusal. Check Home's next-row peek, whole prose lines, cues that disappear at the end, the selected rack instrument, 72 px Back/Exit/Theme and the three-second Exit confirmation. Check live ADS-B labels and centred refusals with whole provision commands. |
+| #110 | Partly settled on 11-27. Five receptions logged radio, command and frequency with one RTL-SDR. The radio swap, attribution of a late report across a swap and the recorded Flock interface remain open (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/live-r27.log:1`). |
+| #111 | Settled. On 11-27 a failed Complete lesson save showed Retry save, which returned to the unit (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/r18/results-dark.json`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r18/L04-dark-00-check-after-retry.png`). On 11-30 both exam screens had one emblem, active tile codes aligned left, the Unit 4 grid had no phantom scroll and the rack picker scrolled by key (`docs/audit/2026-11-27-hil/bench-20261130/f.jsonl:1-7`). |
+| #112 | Partly settled. The 11-27 headless walk ran in dark, sunlight and red-night. The 11-30 larger-text clips were informational (R15 out of scope [owner]). The on-panel read and live ADS-B labels remain open (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/themes.log`, `docs/audit/2026-11-27-hil/SUMMARY.md:89`, `docs/audit/2026-11-27-hil/SUMMARY.md:134,149`). |
+| #113 | R17 settled for exam and practice exam. Browser validation fired in the 11-27 Predict walk. On 11-30 the exam and practice exam had Commit disabled before a choice and zero invalid events. It enabled after a choice with “Choice set. Ready to commit.” [owner], wording that differs from #113's PR text (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/r13-dark.log:6,10`, `docs/audit/2026-11-27-hil/bench-20261130/f.jsonl:2,4`, `docs/audit/2026-11-27-hil/SUMMARY.md:135`). #99 covers the R19 API result. R16, the Predict and Check re-run, and the remaining receiver and badge checks stay open. |
+| #114 | Partly settled at 800x480. The 11-27 headless R13 walk covered 182 screens per theme (`docs/audit/2026-11-27-hil/SUMMARY.md:89`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r13-dark.log`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r13-sunlight.log`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r13-red-night.log`). The 11-28 L05/L39 walk covered 10 screens and C59 Exit/reopen has no recorded verdict (`docs/audit/2026-11-27-hil/kiosk-checks-20261128/drive.log`, `docs/audit/2026-11-27-hil/SUMMARY.md:110`). The 11-29 set reached 253/253 render checks. All seven L1 stages opened before prediction and showed the nudge [owner], with no output kept (`docs/audit/2026-11-27-hil/kiosk-checks-20261129/render_check-30bf7cd.txt`, `docs/audit/2026-11-27-hil/SUMMARY.md:120-122`). R16 and live ADS-B labels remain open. |
 
 The provision fix (`8b47053`) is test-only. Its check is `tests/test_provision.py`, including the
 pipe-drain regression.
 
-Before the older live captures, clear any remaining render scratch (see follow-ups). Run the
-L1, L2 and L8 key captures (`docs/audit/captures/2026-11-03/`) with the course closed and inside
-the SDR flock, and re-render L2, L7 and L8 at 800x480.
+The L1, L2 and L8 key captures (`docs/audit/captures/2026-11-03/`) are still open after 11-30
+while the SDR jack has the attenuator stack (`docs/audit/2026-11-27-hil/SUMMARY.md:128,141`).
+The L2, L7 and L8 re-render at 800x480 is still open with those captures.
 
 ## Review and sprint record
 
@@ -277,7 +277,9 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
   P01 is still open, as are the hook items C17–C19 followed by D04.
 
 **Needed from MC, one at a time when reached:**
-1. **L3's key, a physical step.**
+1. **L3's key, still open.** On 11-30 the wide sweep ran with the attenuator stack on the SDR
+   jack and came back flat, so there was no valid pick
+   (`docs/audit/2026-11-27-hil/bench-20261130/sweep.log`, `docs/audit/2026-11-27-hil/SUMMARY.md:128`).
    - Record an empty 20 MHz span outside FM with the antenna on.
    - MC unscrews the SDR antenna, not the LoRa one.
    - Record the same span again, then MC screws the antenna back on.
@@ -285,11 +287,11 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
    - Also a ten-minute think-aloud on L1–L4: why "wider", why "smaller".
 2. Check Marauder answers: in the Flipper's WiFi Marauder app, Scan APs. Then put GPIO →
    USB-UART Bridge on channel 1 to prove the `-if02` port and live Flock frames.
-3. Extend the ANT500 fully, then re-measure FM SNR.
-4. One look at the panel, to confirm #15's work there. It was PR #15's gate, in the PR's
-   words "Draft until MC confirms on the panel (MC's gate)"; #15 merged to main on 2026-11-16
-   (UTC) with no look recorded on the PR. The current deployment and panel checks are in
-   NEXT ACTION.
+3. FM SNR with the ANT500 fully extended is still open. The 11-27 ppm run measured a
+   3.58 dB pilot ratio and gave no ppm result (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/live-sweep.log:12`).
+4. One look at the panel to confirm #15's work is still open. The PR merged on 2026-11-16
+   (UTC) with no look recorded. The bench found that `grim` cannot capture HDMI-A-1 [owner]
+   (`docs/audit/2026-11-27-hil/SUMMARY.md:149`). NEXT ACTION records the headless checks.
 5. **Answered 2026-11-27.** Read the INA219 directly over I²C (`sigint101/battery.py:192`).
 6. The recipient Recon's arrival date, and a spare SD card for the reference Recon. The provision
    proof is triage item 19.
@@ -303,23 +305,23 @@ Sources are the owner's private plan, CLAUDE.md and the triage record.
 |---|---|---|---|
 | Lesson completion | plan core | on main since #15 (2026-11-16 UTC) | land (S0) |
 | Kiosk autostart | P0 DoD | **done** (#7, #9); cold boot passed 2026-11-02 | — |
-| Provisioning + scrub of MC's data + recipient quick-start | P5/P6 | provisioning and quick-start on main (#10, #11); repo scrub and guards (#50, #92) | prove the fresh SD and recipient image at hand-over |
+| Provisioning + scrub of MC's data + recipient quick-start | P5/P6 | provisioning and quick-start on main (#10, #11), repo scrub and guards (#50, #92). The 11-30 reference Recon check reported 14 pending (Node and 13 power-watcher entries) and three hand-over warnings (`docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:76-80`). | fresh SD and recipient image still open |
 | Updater (atomic apply, rollback, migrations) | P5 | Standalone provisioning fast-forwards (`deploy/provision.sh:530`). Copy migrations, trial validation and the managed launcher are on main (`46f4530`, `c54aadb`, `47148ec`). Enrollment is fixture-only (`sigint101/enrollment.py:79`). The dispatcher exposes `serve` (`deploy/managed/dispatcher.py:82`), with atomic apply and rollback still open. | parked until after the 2026-12-09 hand-over |
-| Safe-shutdown + real battery readout | plan arch | #12 shows "—" without a reading; UPS INA219 readout (#37, via the battery daemon) on main since #15 | battery on the gift box: decision pending; shutdown: triage |
-| `safety.py` antenna-before-TX guard + any TX path | D16, CLAUDE.md | Non-blocking antenna notice and a LoRa text send route with a send permit (`sigint101/safety.py:15`, `sigint101/app.py:2722`). | triage |
+| Safe-shutdown + real battery readout | plan arch | #12 shows "—" without a reading. The INA219 readout (#37, via the battery daemon) is on main since #15 and the gauge read 12.296 V and 92% on 11-27. The 11-30 provision check confirms the power watcher ships disarmed (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/gauge-raw.txt:8-9`, `docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:51-64`). | battery on the gift box: decision pending. The charger-out run and shutdown are open. |
+| `safety.py` antenna-before-TX guard + any TX path | D16, CLAUDE.md | Non-blocking antenna notice and a LoRa text send route with a send permit (`sigint101/safety.py:15`, `sigint101/app.py:2722`). On 11-27 the bench set LoRa power from 30 to 8 dBm and read it back. Sends reached the radio and a node repeated the paired send. On 11-28 padded sends drew ACKs in both directions [owner] (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/txpower-20261127T215737Z.log:30,37,69`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r39/r39-run2.log`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r39p/send/r39-send2.png`, `docs/audit/2026-11-27-hil/SUMMARY.md:113`). | delivered case still open (`docs/audit/2026-11-27-hil/SUMMARY.md:140`) |
 | Reception badges / replay marks | CLAUDE.md invariant | Logged live receptions earn badges. Replays earn a separate seen mark (`sigint101/app.py:4183`, `sigint101/templates/logbook.html:21`). | triage |
-| SigMF recorded walkthroughs R1–R6, sample recording | plan curriculum | Local SigMF capture and replay are on main (`sigint101/app.py:3074`, `sigint101/app.py:2635`). R1–R6 and a sample recording are absent from the tree. | triage |
+| SigMF recorded walkthroughs R1–R6, sample recording | plan curriculum | Local SigMF capture and replay are on main (`sigint101/app.py:3074`, `sigint101/app.py:2635`). On 11-30 the 433.92 MHz learner capture failed on `2226fbf` and saved 4.5 MB on `6508196` [owner]. The evidence carries the metadata. The IQ file is excluded (`docs/audit/2026-11-27-hil/SUMMARY.md:130`, `docs/audit/2026-11-27-hil/bench-20261130/data8064/events.jsonl:4,36-38`, `docs/audit/2026-11-27-hil/bench-20261130/data8064/captures/c-20261130t221840z-9f6ba262452349d4b751a0d288162887/c-20261130t221840z-9f6ba262452349d4b751a0d288162887.sigmf-meta`). | R1–R6 and sample recording still absent |
 | Retrieval cards, challenge tiers, solo capstone | plan assessment | Pre-lesson retrieval (`sigint101/app.py:1193`), Tier A bench practice, Tier B live finds, Tier C solos and a three-band solo capstone (`b9c2d9e`, `88d4170`, `f0b21d3`, `456c532`). | triage |
 | "First 15 minutes" boot flow + band map | plan | `/bands` shows the course band map (`sigint101/app.py:996`). The boot flow remains open. | triage |
 | M5 12-card sort + "show me the law" | plan | M5 has a 12-card sort and Show me the law (`lesson_packs/05-the-rules.yaml:89`, `sigint101/templates/console.html:770`). | built (#157) |
-| GPS + Wi-Fi/BLE survey lessons | plan U5 | M39 adds a Wi-Fi metadata survey (`02d7fc2`, #161). GPS and BLE survey lessons remain open (`sigint101/units.py:35`). | triage |
+| GPS + Wi-Fi/BLE survey lessons | plan U5 | M39 adds a Wi-Fi metadata survey (`02d7fc2`, #161). It worked with real `nmcli` on 11-28 and showed one cached AP (`docs/audit/2026-11-27-hil/kiosk-checks-20261128/nmcli-real.txt:1`, `docs/audit/2026-11-27-hil/kiosk-checks-20261128/drive.log:11-12`). GPS and BLE survey lessons remain open (`sigint101/units.py:35`). | triage |
 | Flock passive BLE scan | plan CS | Wi-Fi only | triage |
 | Flock provisioning (tcpdump caps, wlan1 monitor) | CS2 HIL | caps in `provision.sh`; the dongle browns out USB, so monitor mode is opt-in (#29); Marauder devboard is the replacement radio (#30) | capture source built (#40); RESET and live bridge proof still to check |
-| ☭ glyph comes from a system-font fallback | restyle | unconfirmed on a fresh image | provisioning check |
+| ☭ glyph comes from a system-font fallback | restyle | Partly settled on 11-30. The reference Recon's provision check found DejaVu Sans Mono and R18 found one emblem on the exam screen (`docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:46`, `docs/audit/2026-11-27-hil/bench-20261130/f.jsonl:1`). | fresh image unconfirmed |
 | M8 predict 1px over at 800x480 | M8 HIL | measured before #43 rewrote the chips | re-render the current layout |
 | Flipper Companion FAP (Track E) | 10-29 roadmap | superseded 10-31 by the USB-CLI live mirror (`flipper-module` spec §11) | confirm dropped at triage |
 | Kit add-ons (DS3231 RTC, nRF52840, hub) | plan hardware | not bought | MC |
-| Cold-boot panel fix, LoRa pin fix | plan arch | status unknown on the reference Recon | check |
+| Cold-boot panel fix, LoRa pin fix | plan arch | Partly settled. LoRa was working on the reference Recon on 11-27. The radio took and read back the power setting and accepted sends (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/txpower-20261127T215737Z.log`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r39/r39-run2.log`). | cold-boot panel check still open |
 | SD baseline image | flipper spec §6a | does not exist | MC-gated |
 | Garden → rack → field (command strip, `/operate`, field card, solos) | MC's question 2026-11-02 | The rack and its command strip are on main (#15, `sigint101/templates/operate.html:149`), along with `/field`, audited solos and M40 Leave the Garden (`sigint101/app.py:4296`, `sigint101/app.py:5071`, `e58ce55`). | triage |
 
@@ -330,14 +332,15 @@ Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live
 - **APRS M14:** a 2m antenna, plus local traffic.
 - **POCSAG M15:** a pager-band antenna, plus traffic.
 - **ACARS M16:** VHF traffic. The chain is already proven with acarsdec's own `test.wav`.
-- **RDS M12 and M4 ppm:** a tuned FM antenna or a strong stereo station (the best measured
-  pilot ratio is 1.5 dB; 15 is needed).
-- **FSK M10:** an on-frequency transmitter. An ambient Acurite sensor was already decoded.
-- **DMR/P25 M27:** a dsd-fme source build, plus a repeater in range.
-- **APT M24 and SSTV M25:** builds of satdump and sstv, a 137 MHz antenna and a pass, or an
-  SSTV transmission.
+- **RDS M12 and M4 ppm:** the 11-27 pilot ratio reached 3.58 dB with no ppm result. A tuned FM
+  antenna or a strong stereo station is still needed (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/live-sweep.log:12`, `docs/audit/2026-11-27-hil/SUMMARY.md:94`).
+- **FSK M10:** an on-frequency transmitter is still needed. The 11-27 log has five ambient Acurite ASK receptions (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/live-r27.log:1`).
+- **DMR/P25 M27:** the 11-30 check found dsd-fme installed. A repeater in range is still needed (`docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:34`).
+- **APT M24 and SSTV M25:** the 11-30 check found SatDump and sstv installed (`docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:35-36`). APT M24's live-pass check is closed by the labelled NOAA-19 recording in D13 (PR #244, `cac6ceb`, `lesson_packs/24-noaa-apt.yaml:13-16`).
+  SSTV M25 still needs a live SSTV transmission. The 11-30 SatDump dry run covered Meteor LRPT, which still needs a real pass (`docs/audit/2026-11-27-hil/SUMMARY.md:131,142-143`).
 - **Rayhunter M19:** the Orbic powered on its Wi-Fi.
-- **Meshtastic M28:** MC's second node.
+- **Meshtastic M28:** a node repeated the paired send on 11-27. On 11-28 padded sends drew ACKs
+  both ways [owner]. The delivered case remains open (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/r39p/send/r39-send2.png`, `docs/audit/2026-11-27-hil/SUMMARY.md:113,140`).
 - **Flipper M29+:** the Flipper plugged in (M9's carrier blink was captured 10-27).
 
 ## Reference Recon / kiosk operations
@@ -365,9 +368,8 @@ Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live
 - **Deploy an already-published branch** (`main` for NEXT ACTION): on the reference Recon,
   `cd ~/sigint-101 && git fetch origin <branch> && git checkout -f -B <branch> FETCH_HEAD`,
   then restart the server. The clone has no `origin/<branch>` refs: use FETCH_HEAD.
-- **Screenshot the real panel:**
-  `XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-N grim /tmp/panel.png`. N climbs
-  after restarts.
+- **Screenshot the real panel:** `grim` could not capture HDMI-A-1 in the bench sittings
+  [owner]. The physical panel look remains open (`docs/audit/2026-11-27-hil/SUMMARY.md:149`).
 
 ## Render-verify (the UI test; no browser on the droplet)
 - **Harness:** `tools/render/` (stdlib CDP websocket, viewport forced to 800x480).
@@ -407,7 +409,8 @@ Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live
 
 ## HIL targets
 - **The reference Recon** is PRIMARY. It is a stock Nomad 2 Recon
-  twin: RTL2832U (now on the ANT500; deaf at 1090 and 2m), MeshAdv HAT (`/dev/ttyAMA0`) with a
+  twin: RTL2832U (deaf at 1090 and 2m, attenuator stack on the SDR jack on 11-30 per
+  `docs/audit/2026-11-27-hil/SUMMARY.md:128,141`), MeshAdv HAT (`/dev/ttyAMA0`) with a
   915 MHz whip on the LoRa jack, and the Flipper (fw 1.5.1, Marauder devboard on its GPIO) on
   `/dev/ttyACM0` when plugged in. The RTL8821CU dongle is unplugged: it browns out USB without a
   powered hub.
