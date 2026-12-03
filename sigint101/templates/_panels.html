@@ -361,6 +361,23 @@
               </div>
 {% endmacro %}
 
+{# ---- Recorded NOAA-19 APT image (M24): NOAA retired APT in August 2025, so lesson 24 shows a
+   labelled public-domain recording (NOAA-19, 18 June 2021, decoded with WXtoImg) instead of
+   polling /api/apt. No data-apt-panel attribute, so apt.js returns early and starts no pass. ---- #}
+{% macro apt_recording() %}
+              <div class="decoder gallery gallery--recording" data-apt-recording-panel aria-label="Recorded NOAA-19 APT weather image">
+                <div class="decoder__head">
+                  <span class="decoder__title">NOAA APT &middot; RECORDING</span>
+                  {{ replay_mark() }}
+                </div>
+                <figure class="gallery__frame">
+                  <img class="gallery__img" src="/static/apt/noaa19-apt-2021-06-18.jpg"
+                       alt="Recorded NOAA-19 APT weather image from 18 June 2021">
+                  <figcaption class="gallery__cap">RECORDING &middot; NOAA-19 &middot; 18 Jun 2021 01:14 UTC &middot; public domain (NOAA)</figcaption>
+                </figure>
+              </div>
+{% endmacro %}
+
 {# ---- Passive NOAA APT rack placeholder: NOAA APT retired in August 2025, so the rack never
    starts a live APT capture. Lesson 24 keeps its recorded-APT teaching panel; live 137 MHz weather
    satellites live on Meteor-M LRPT. ---- #}
