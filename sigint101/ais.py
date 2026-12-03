@@ -13,7 +13,7 @@ import threading
 import time
 from collections import Counter
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .childproc import (
     ChildWatch,
@@ -48,6 +48,11 @@ FEED_POLL_S = 0.5
 # How long the first part of a multi-part message waits for the rest. The parts of one message
 # leave rtl_ais back to back; a part older than this belongs to a message that will never finish.
 FRAGMENT_MAX_AGE_S = 2.0
+
+# Bounds on the vessel roster: how many MMSIs it holds at once, and how long a silent vessel
+# stays before the next report drops it.
+ROSTER_CAP = 1000
+ROSTER_MAX_AGE_S = 3600.0
 
 RTL_AIS = "rtl_ais"
 AIS_COMPANION = "rtl_ais-sigint101"
@@ -329,6 +334,8 @@ class Vessel:
     ship_type: int | None = None
     message_count: int = 0
     last_seen: float = 0.0
+    _heard: float = field(default=0.0, init=False, repr=False, compare=False)
+    _reported_run: int | None = field(default=None, init=False, repr=False, compare=False)
 
     # The fields a later report may carry; each is kept from the last report that set it, so a
     # type-5 name survives the type-1 positions that follow it and vice versa.
@@ -337,10 +344,10 @@ class Vessel:
     def absorb(self, report: AisReport, now: float) -> None:
         self.message_count += 1
         self.last_seen = now
-        for field in self._MERGE:
-            value = getattr(report, field)
+        for name in self._MERGE:
+            value = getattr(report, name)
             if value is not None:
-                setattr(self, field, value)
+                setattr(self, name, value)
 
     def as_dict(self) -> dict:
         return {
@@ -367,22 +374,35 @@ class VesselRoster:
     """
 
     def __init__(self):
+        self.cap = ROSTER_CAP
+        self.max_age_s = ROSTER_MAX_AGE_S
         self._by_mmsi: dict[int, Vessel] = {}
 
-    def absorb(self, report: AisReport | None, now: float) -> Vessel | None:
+    def absorb(
+        self, report: AisReport | None, now: float, mono: float | None = None
+    ) -> Vessel | None:
         """Fold one report into its vessel's entry, and return that vessel as it now stands."""
         if report is None:
             return None
-        vessel = self._by_mmsi.get(report.mmsi)
+        heard = now if mono is None else mono
+        while self._by_mmsi:
+            oldest = next(iter(self._by_mmsi))
+            if heard - self._by_mmsi[oldest]._heard <= self.max_age_s:
+                break
+            del self._by_mmsi[oldest]
+        vessel = self._by_mmsi.pop(report.mmsi, None)
         if vessel is None:
+            while len(self._by_mmsi) >= self.cap and self._by_mmsi:
+                del self._by_mmsi[next(iter(self._by_mmsi))]
             vessel = Vessel(mmsi=report.mmsi)
-            self._by_mmsi[report.mmsi] = vessel
         vessel.absorb(report, now)
+        vessel._heard = heard
+        self._by_mmsi[report.mmsi] = vessel
         return vessel
 
     def vessels(self, limit: int | None = None) -> list:
         """Every vessel heard, freshest first, optionally capped at `limit`."""
-        rows = sorted(self._by_mmsi.values(), key=lambda v: v.last_seen, reverse=True)
+        rows = list(reversed(self._by_mmsi.values()))
         return rows[:limit] if limit else rows
 
 
@@ -689,7 +709,6 @@ class AisDecoder(SupervisedReceiver):
         # Each reader owns its own multi-part assembler so a half message left by a retiring
         # reader can never combine with the new run's second half.
         assembler = AisAssembler()
-        contacts = set()   # the MMSIs this feed has already reported as new contacts
         try:
             for raw in proc.stdout:
                 report = assembler.push(raw)
@@ -698,12 +717,13 @@ class AisDecoder(SupervisedReceiver):
                 with self._runs:
                     if not self._runs.is_current(run):
                         continue
-                    vessel = self._roster.absorb(report, now=time.time())
-                    contact = vessel.as_dict() if report.mmsi not in contacts else None
+                    vessel = self._roster.absorb(report, now=time.time(), mono=time.monotonic())
+                    contact = vessel.as_dict() if vessel._reported_run != run else None
                     cmd = command_line(proc)
                     hook = self._admit() if contact is not None else None
+                    if contact is not None:
+                        vessel._reported_run = run
                 if contact is not None:
-                    contacts.add(report.mmsi)
                     self._emit(hook, contact, command=cmd,
                                freq_hz=[AIS_CHANNEL_A_HZ, AIS_CHANNEL_B_HZ], radio=radio)
         except AisFeedError as exc:

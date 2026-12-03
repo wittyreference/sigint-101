@@ -1,8 +1,11 @@
 # ABOUTME: Tests the APRS backend — parsing multimon-ng TNC2 lines into stations with position/text.
 # ABOUTME: The rtl_fm|multimon-ng pipeline is a fake at the boundary; no radio / no tool is honest.
 
+from types import SimpleNamespace
+
 import pytest
 
+import sigint101.aprs as aprs_module
 from sigint101.aprs import (
     DEFAULT_APRS_HZ,
     AprsDecoder,
@@ -100,6 +103,55 @@ def test_roster_ignores_a_none_packet():
     assert r.stations(now=1.0) == []
 
 
+def test_roster_holds_at_most_roster_cap_stations():
+    roster = StationRoster()
+    for i in range(1001):
+        source = f"N{i:04d}"
+        packet = parse_aprs_frame(parse_aprs_line(STATUS.replace("N0CALL", source)))
+        roster.absorb(packet, now=i)
+        assert source in roster._by_source
+
+    assert len(roster._by_source) == 1000
+    assert "N0000" not in roster._by_source
+    assert getattr(aprs_module, "ROSTER_CAP", None) == 1000
+
+
+def test_roster_over_its_cap_drops_the_least_recently_heard_station(monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(aprs_module, "ROSTER_CAP", 3, raising=False)
+        roster = StationRoster()
+
+    # Hearing POS again makes the station in STATUS the least recent.
+    for now, line in enumerate((POS, STATUS, MSG, POS, POS_TS)):
+        roster.absorb(parse_aprs_frame(parse_aprs_line(line)), now=now)
+
+    assert roster._by_source.keys() == {"KD2ABC-9", "K9XYZ", "W1AW-1"}
+
+
+def test_roster_drops_stations_not_heard_for_an_hour(monkeypatch):
+    roster = StationRoster()
+    pos, status, msg = (parse_aprs_frame(parse_aprs_line(line)) for line in (POS, STATUS, MSG))
+    roster.absorb(pos, now=0.0)
+    roster.absorb(status, now=3600.0)
+    assert roster._by_source.keys() == {"KD2ABC-9", "N0CALL"}
+
+    roster.absorb(msg, now=3600.5)
+    assert roster._by_source.keys() == {"N0CALL", "K9XYZ"}
+    assert getattr(aprs_module, "ROSTER_MAX_AGE_S", None) == 3600.0
+
+    with monkeypatch.context() as patch:
+        patch.setattr(aprs_module, "ROSTER_MAX_AGE_S", 2.0, raising=False)
+        short_window = StationRoster()
+    short_window.absorb(pos, now=0.0)
+    short_window.absorb(status, now=1.0)
+    short_window.absorb(msg, now=2.0)
+    assert short_window._by_source.keys() == {"KD2ABC-9", "N0CALL", "K9XYZ"}
+
+    # Hearing a stored station again also drops every station past the window.
+    short_window.absorb(msg, now=3.5)
+    assert short_window._by_source.keys() == {"K9XYZ"}
+
+
 class FakePipeline:
     """Stands in for the rtl_fm|multimon-ng pipeline at the process boundary."""
 
@@ -129,6 +181,32 @@ def test_decoder_builds_the_roster_from_the_pipeline():
     dec.drain()
     stations = dec.stations()
     assert {s["source"] for s in stations} == {"KD2ABC-9", "N0CALL", "K9XYZ"}
+
+
+def test_decoder_keeps_a_station_through_a_forward_clock_step(monkeypatch):
+    wall_time, elapsed = 10_000.0, 100.0
+    monkeypatch.setattr(aprs_module, "time", SimpleNamespace(
+        time=lambda: wall_time, monotonic=lambda: elapsed))
+
+    def lines():
+        nonlocal wall_time, elapsed
+        yield POS
+        wall_time += 1
+        elapsed += 1
+        yield POS
+        wall_time += 2 * 3600 + 1
+        elapsed += 1
+        yield STATUS
+
+    dec = _decoder(lines())
+    dec.start()
+    try:
+        dec.drain()
+        stations = {s["source"]: s["packet_count"] for s in dec.stations()}
+        assert stations.keys() == {"KD2ABC-9", "N0CALL"}
+        assert stations["KD2ABC-9"] == 2
+    finally:
+        dec.stop()
 
 
 def test_decoder_refuses_without_a_radio():

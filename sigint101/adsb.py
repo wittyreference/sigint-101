@@ -14,7 +14,7 @@ import subprocess
 import threading
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .childproc import (
     ChildWatch,
@@ -50,6 +50,9 @@ _EARTH_RADIUS_NM = 180.0 * 60.0 / math.pi
 # How long an aircraft stays on the scope after its last message. Mode S squitters arrive every
 # second or two; a minute of silence means it flew out of range or landed.
 DEFAULT_MAX_AGE_S = 60.0
+
+# Upper bound on how many aircraft the tracker holds at once.
+ROSTER_CAP = 1000
 
 # How often the feed's reader wakes from a quiet socket to check whether it was stopped or
 # dump1090 has died. A quiet sky sends nothing for seconds at a time; that is not an ended feed.
@@ -170,6 +173,7 @@ class Aircraft:
     squawk: str | None = None
     message_count: int = 0
     last_seen: float = 0.0
+    _reported_run: int | None = field(default=None, init=False, repr=False, compare=False)
 
     def absorb(self, msg: SBSMessage, now: float) -> None:
         """Fold one message in, keeping each field from the last message that carried it."""
@@ -190,18 +194,27 @@ class AircraftTracker:
     memory of what has already flown past.
     """
 
-    def __init__(self):
+    def __init__(self, max_age_s: float = DEFAULT_MAX_AGE_S):
+        self.max_age_s = max_age_s
+        self.cap = ROSTER_CAP
         self._by_hex: dict[str, Aircraft] = {}
 
     def absorb(self, msg: SBSMessage | None, now: float) -> Aircraft | None:
         """Fold one message into its aircraft's entry, and return that aircraft as it now stands."""
         if msg is None:
             return None
-        plane = self._by_hex.get(msg.hex_ident)
+        while self._by_hex:
+            oldest = next(iter(self._by_hex))
+            if now - self._by_hex[oldest].last_seen <= self.max_age_s:
+                break
+            del self._by_hex[oldest]
+        plane = self._by_hex.pop(msg.hex_ident, None)
         if plane is None:
+            while len(self._by_hex) >= self.cap and self._by_hex:
+                del self._by_hex[next(iter(self._by_hex))]
             plane = Aircraft(hex_ident=msg.hex_ident)
-            self._by_hex[msg.hex_ident] = plane
         plane.absorb(msg, now)
+        self._by_hex[msg.hex_ident] = plane
         return plane
 
     def aircraft(self, now: float, max_age_s: float = DEFAULT_MAX_AGE_S) -> list[Aircraft]:
@@ -487,7 +500,7 @@ class AdsbDecoder(SupervisedReceiver):
         self._spawn = spawn
         self._which = which
         self._radio_present = radio_present or (lambda: probe_rtlsdr().present)
-        self._tracker = AircraftTracker()
+        self._tracker = AircraftTracker(max_age_s=self.max_age_s)
         # Called with an aircraft's dict the first time each ICAO address is heard since the feed
         # (re)started — a new contact, not every squitter. From the reader thread only and outside
         # the tracker lock. The console's hook logs it as a reception and never raises, so the
@@ -503,7 +516,7 @@ class AdsbDecoder(SupervisedReceiver):
     _released_reason = "the radio was released to another program; resume ADS-B to take it back"
 
     def _clear(self):
-        self._tracker = AircraftTracker()
+        self._tracker = AircraftTracker(max_age_s=self.max_age_s)
 
     def _choose_radio(self) -> dict:
         try:
@@ -534,7 +547,6 @@ class AdsbDecoder(SupervisedReceiver):
 
     def _read(self, proc, run: int, radio: dict) -> None:
         """Consume dump1090's SBS lines on a background thread, assembling the sky until it ends."""
-        contacts = set()   # the ICAO addresses this feed has already reported as new contacts
         try:
             for raw in proc.stdout:
                 msg = parse_sbs_message(raw)
@@ -543,12 +555,13 @@ class AdsbDecoder(SupervisedReceiver):
                 with self._runs:
                     if not self._runs.is_current(run):
                         continue
-                    plane = self._tracker.absorb(msg, now=time.time())
-                    contact = self._row(plane) if msg.hex_ident not in contacts else None
+                    plane = self._tracker.absorb(msg, now=time.monotonic())
+                    contact = self._row(plane) if plane._reported_run != run else None
                     cmd = command_line(proc)
                     hook = self._admit() if contact is not None else None
+                    if contact is not None:
+                        plane._reported_run = run
                 if contact is not None:
-                    contacts.add(msg.hex_ident)
                     self._emit(hook, contact, command=cmd, freq_hz=DEFAULT_ADSB_HZ, radio=radio)
         except (OSError, ValueError) as exc:  # loud, never silent
             with self._runs:
@@ -557,7 +570,7 @@ class AdsbDecoder(SupervisedReceiver):
 
     def aircraft(self) -> list[dict]:
         """The live sky as plain dicts for the API, closest-ranged aircraft first when located."""
-        now = time.time()
+        now = time.monotonic()
         with self._runs:
             planes = self._tracker.aircraft(now=now, max_age_s=self.max_age_s)
         out = [self._row(p) for p in planes]

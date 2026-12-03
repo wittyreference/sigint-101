@@ -1,8 +1,12 @@
 # ABOUTME: Tests the AIS backend — AIVDM 6-bit decode, multi-part reassembly, the vessel roster.
 # ABOUTME: The rtl_ais feed is a fake at the boundary; no radio / no rtl_ais is honest, not faked.
 
+from itertools import count
+from types import SimpleNamespace
+
 import pytest
 
+import sigint101.ais as ais_module
 from sigint101.ais import (
     AIS_CHANNEL_A_HZ,
     AIS_CHANNEL_B_HZ,
@@ -133,6 +137,54 @@ def test_roster_ignores_a_none_report():
     assert roster.vessels() == []
 
 
+def test_roster_holds_at_most_roster_cap_vessels():
+    roster = VesselRoster()
+    for i in range(1001):
+        mmsi = 477553000 + i
+        roster.absorb(AisReport(msg_type=1, mmsi=mmsi), now=i)
+        assert mmsi in roster._by_mmsi
+
+    assert len(roster._by_mmsi) == 1000
+    assert 477553000 not in roster._by_mmsi
+    assert getattr(ais_module, "ROSTER_CAP", None) == 1000
+
+
+def test_roster_over_its_cap_drops_the_least_recently_heard_vessel(monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(ais_module, "ROSTER_CAP", 3, raising=False)
+        roster = VesselRoster()
+
+    # Hearing the first vessel again makes the second one the least recent.
+    for now, mmsi in enumerate((111, 222, 333, 111, 444)):
+        roster.absorb(AisReport(msg_type=1, mmsi=mmsi), now=now)
+
+    assert roster._by_mmsi.keys() == {111, 333, 444}
+
+
+def test_roster_drops_vessels_not_heard_for_an_hour(monkeypatch):
+    roster = VesselRoster()
+    a, b, c = (AisReport(msg_type=1, mmsi=mmsi) for mmsi in (111, 222, 333))
+    roster.absorb(a, now=0.0)
+    roster.absorb(b, now=3600.0)
+    assert roster._by_mmsi.keys() == {111, 222}
+
+    roster.absorb(c, now=3600.5)
+    assert roster._by_mmsi.keys() == {222, 333}
+    assert getattr(ais_module, "ROSTER_MAX_AGE_S", None) == 3600.0
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ais_module, "ROSTER_MAX_AGE_S", 2.0, raising=False)
+        short_window = VesselRoster()
+    short_window.absorb(a, now=0.0)
+    short_window.absorb(b, now=1.0)
+    short_window.absorb(c, now=2.0)
+    assert short_window._by_mmsi.keys() == {111, 222, 333}
+
+    # Hearing a stored vessel again also drops every vessel past the window.
+    short_window.absorb(c, now=3.5)
+    assert short_window._by_mmsi.keys() == {333}
+
+
 def test_roster_merges_static_into_a_vessels_position():
     asm = AisAssembler()
     asm.push(TYPE5_FRAG1)
@@ -188,6 +240,17 @@ def _decoder(lines, **kw):
     return AisDecoder(spawn=lambda device, host, port: FakeFeed(lines), **kw)
 
 
+def _type1_with_mmsi(mmsi):
+    """Replace the 30-bit MMSI in TYPE1 and re-encode the checksummed sentence."""
+    fields = TYPE1[1:].split("*", 1)[0].split(",")
+    bits = ais_module._unarmor(fields[5])
+    bits = bits[:8] + f"{mmsi:030b}" + bits[38:]
+    values = (int(bits[i:i + 6], 2) for i in range(0, len(bits), 6))
+    fields[5] = "".join(chr(value + (48 if value < 40 else 56)) for value in values)
+    body = ",".join(fields)
+    return f"!{body}*{ais_module._checksum(body)}"
+
+
 def test_decoder_builds_the_roster_from_the_feed():
     dec = _decoder([TYPE1, "garbage", TYPE5_FRAG1, TYPE5_FRAG2])
     dec.start()
@@ -198,6 +261,61 @@ def test_decoder_builds_the_roster_from_the_feed():
     assert by_mmsi[477553000]["lat"] == pytest.approx(47.58283, abs=1e-3)
     assert by_mmsi[351759000]["name"] == "EVER DIADEM"
     assert by_mmsi[351759000]["ship_type"] == 70
+
+
+def test_decoder_reports_a_vessel_again_once_the_roster_dropped_it(monkeypatch):
+    monkeypatch.setattr(ais_module, "ROSTER_CAP", 3, raising=False)
+    monkeypatch.setattr(ais_module, "time", SimpleNamespace(
+        time=count().__next__, monotonic=ais_module.time.monotonic))
+    a, b, c, d = 477553000, 477553001, 477553002, 477553003
+    dec = _decoder([_type1_with_mmsi(key) for key in (a, a, b, c, d, a)])
+    reported = []
+    dec.on_reception = lambda item: reported.append(item["mmsi"])
+    dec.start()
+    try:
+        dec.drain()
+        assert reported == [a, b, c, d, a]
+    finally:
+        dec.stop()
+
+
+def test_decoder_keeps_a_vessel_through_a_forward_clock_step(monkeypatch):
+    wall_time, elapsed = 10_000.0, 100.0
+    monkeypatch.setattr(ais_module, "time", SimpleNamespace(
+        time=lambda: wall_time, monotonic=lambda: elapsed))
+    a, b = 351759000, 477553000
+    position = _type1_with_mmsi(a)
+
+    def lines():
+        nonlocal wall_time, elapsed
+        yield position
+        wall_time += 1
+        elapsed += 1
+        yield TYPE5_FRAG1
+        yield TYPE5_FRAG2
+        wall_time += 2 * 3600 + 1
+        elapsed += 1
+        yield TYPE1
+        wall_time += 1
+        elapsed += 1
+        yield position
+
+    dec = _decoder(lines())
+    reported = []
+    dec.on_reception = lambda item: reported.append(item["mmsi"])
+    dec.start()
+    try:
+        dec.drain()
+        last_heard_wall_time = wall_time
+        wall_time += 1
+        elapsed += 1
+        vessels = {v["mmsi"]: v for v in dec.vessels()}
+        assert vessels.keys() == {a, b}
+        assert vessels[a]["name"] == "EVER DIADEM"
+        assert vessels[a]["last_seen"] == last_heard_wall_time
+        assert reported == [a, b]
+    finally:
+        dec.stop()
 
 
 def test_decoder_refuses_without_a_radio():
