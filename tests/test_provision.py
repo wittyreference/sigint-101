@@ -224,6 +224,124 @@ def box(tmp_path):
 
 
 @pytest.fixture
+def tcpdump_install(box):
+    """Run provision against the box's tcpdump and its package and account state."""
+    binary = box.bin / "tcpdump"
+    _stub(binary, "exit 0")
+    script = box.home / "sigint-101" / "deploy" / "provision.sh"
+    script.write_text(
+        PROVISION.read_text(encoding="utf-8").replace("/usr/bin/tcpdump", str(binary)),
+        encoding="utf-8",
+    )
+
+    def configure(*, group_exists=False, member=False, override=None, caps=True):
+        group_reply = 'echo "sigint101-capture:x:990:"' if group_exists else "exit 2"
+        _stub(box.bin / "getent",
+              '[[ $# == 2 && "$1" == group && "$2" == sigint101-capture ]] || exit 2\n'
+              f'{group_reply}')
+        groups = "learner dialout plugdev"
+        if member:
+            groups += " sigint101-capture"
+        _stub(box.bin / "id",
+              'case "$1" in\n'
+              '  -u) echo 1000 ;;\n'
+              '  -un) echo learner ;;\n'
+              f'  -nG) [[ $# == 2 && "$2" == learner ]] || exit 1; echo "{groups}" ;;\n'
+              '  *) echo learner ;;\n'
+              'esac')
+        override_reply = f'echo "{override} {binary}"' if override else "exit 1"
+        _stub(box.bin / "dpkg-statoverride",
+              f'echo "dpkg-statoverride $*" >> "{box.log}"\n'
+              f'[[ $# == 2 && "$1" == --list && "$2" == "{binary}" ]] || exit 1\n'
+              f'{override_reply}')
+        _stub(box.bin / "getcap", 'echo "$1 cap_net_admin,cap_net_raw=eip"' if caps else "exit 0")
+        return script, binary
+
+    return configure
+
+
+def _tcpdump_calls(box):
+    prefixes = ("sudo groupadd ", "sudo usermod ", "dpkg-statoverride ",
+                "sudo dpkg-statoverride ", "sudo setcap ")
+    return [line for line in box.calls().splitlines() if line.startswith(prefixes)]
+
+
+def _tcpdump_changes(binary):
+    return (
+        "create system group sigint101-capture",
+        "add learner to sigint101-capture (takes effect at the next login)",
+        f"make {binary} root:sigint101-capture 0750 (dpkg-statoverride)",
+        f"setcap cap_net_raw,cap_net_admin+eip {binary}",
+    )
+
+
+def _assert_tcpdump_setup(box, result, binary):
+    assert result.returncode == 0, result.stdout + result.stderr
+    # Setting the owner clears capabilities, so the override must precede setcap.
+    assert _tcpdump_calls(box) == [
+        "sudo groupadd --system sigint101-capture",
+        "sudo usermod -aG sigint101-capture learner",
+        f"dpkg-statoverride --list {binary}",
+        f"sudo dpkg-statoverride --update --add root sigint101-capture 0750 {binary}",
+        f"sudo setcap cap_net_raw,cap_net_admin+eip {binary}",
+    ]
+    for change in _tcpdump_changes(binary):
+        assert f"  did    {change}" in result.stdout.splitlines()
+
+
+def test_tcpdump_caps_moves_a_box_with_caps_to_the_capture_group(box, tcpdump_install):
+    script, binary = tcpdump_install()
+    _assert_tcpdump_setup(box, box.run(script=script), binary)
+
+
+def test_tcpdump_caps_on_a_fresh_box_sets_caps_after_the_override(box, tcpdump_install):
+    script, binary = tcpdump_install(caps=False)
+    _assert_tcpdump_setup(box, box.run(script=script), binary)
+
+
+def test_tcpdump_caps_changes_nothing_when_already_in_place(box, tcpdump_install):
+    for mode in ("750", "0750"):
+        script, binary = tcpdump_install(
+            group_exists=True, member=True, override=f"root sigint101-capture {mode}",
+        )
+        result = box.run(script=script)
+        assert result.returncode == 0, result.stdout + result.stderr
+        for message in (
+            "group sigint101-capture exists",
+            "learner is in sigint101-capture",
+            f"{binary} is root:sigint101-capture 0750 (dpkg-statoverride)",
+            f"{binary} has cap_net_raw,cap_net_admin+eip",
+        ):
+            assert f"  ok     {message}" in result.stdout.splitlines()
+    assert _tcpdump_calls(box) == [f"dpkg-statoverride --list {binary}"] * 2
+
+
+def test_tcpdump_caps_check_reports_pending_changes_and_runs_no_sudo(box, tcpdump_install):
+    script, binary = tcpdump_install()
+    result = box.run("--check", script=script)
+    assert result.returncode == 0, result.stdout + result.stderr
+    for change in _tcpdump_changes(binary):
+        assert f"  would  {change}" in result.stdout.splitlines()
+    assert _tcpdump_calls(box) == [f"dpkg-statoverride --list {binary}"]
+    assert not any(line.startswith("sudo ") for line in box.calls().splitlines())
+
+
+def test_tcpdump_caps_warns_and_leaves_a_different_override(box, tcpdump_install):
+    script, binary = tcpdump_install(override="root root 755")
+    result = box.run(script=script)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert any(
+        line.startswith("  WARN   ") and str(binary) in line and "dpkg-statoverride" in line
+        for line in result.stdout.splitlines()
+    ), result.stdout
+    assert _tcpdump_calls(box) == [
+        "sudo groupadd --system sigint101-capture",
+        "sudo usermod -aG sigint101-capture learner",
+        f"dpkg-statoverride --list {binary}",
+    ]
+
+
+@pytest.fixture
 def ais_install(box):
     """Redirect only installation paths and replace build commands at their boundaries."""
     course = box.home / "sigint-101"
