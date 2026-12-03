@@ -279,6 +279,45 @@ def test_decoder_reports_a_vessel_again_once_the_roster_dropped_it(monkeypatch):
         dec.stop()
 
 
+def test_decoder_keeps_a_vessel_through_a_forward_clock_step(monkeypatch):
+    wall_time, elapsed = 10_000.0, 100.0
+    monkeypatch.setattr(ais_module, "time", SimpleNamespace(
+        time=lambda: wall_time, monotonic=lambda: elapsed))
+    a, b = 351759000, 477553000
+    position = _type1_with_mmsi(a)
+
+    def lines():
+        nonlocal wall_time, elapsed
+        yield position
+        wall_time += 1
+        elapsed += 1
+        yield TYPE5_FRAG1
+        yield TYPE5_FRAG2
+        wall_time += 2 * 3600 + 1
+        elapsed += 1
+        yield TYPE1
+        wall_time += 1
+        elapsed += 1
+        yield position
+
+    dec = _decoder(lines())
+    reported = []
+    dec.on_reception = lambda item: reported.append(item["mmsi"])
+    dec.start()
+    try:
+        dec.drain()
+        last_heard_wall_time = wall_time
+        wall_time += 1
+        elapsed += 1
+        vessels = {v["mmsi"]: v for v in dec.vessels()}
+        assert vessels.keys() == {a, b}
+        assert vessels[a]["name"] == "EVER DIADEM"
+        assert vessels[a]["last_seen"] == last_heard_wall_time
+        assert reported == [a, b]
+    finally:
+        dec.stop()
+
+
 def test_decoder_refuses_without_a_radio():
     dec = _decoder([], radio_present=lambda: False)
     with pytest.raises(AisUnavailable):

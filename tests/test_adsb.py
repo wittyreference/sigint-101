@@ -236,6 +236,51 @@ def test_decoder_reports_an_aircraft_again_once_the_tracker_dropped_it(monkeypat
         dec.stop()
 
 
+def _read_through_clock_step(monkeypatch, *, step, silence):
+    wall_time, elapsed = 10_000.0, 100.0
+    monkeypatch.setattr(adsb_module, "time", SimpleNamespace(
+        time=lambda: wall_time, monotonic=lambda: elapsed))
+
+    def lines():
+        nonlocal wall_time, elapsed
+        yield POSITION
+        wall_time += step + silence
+        elapsed += silence
+        yield POS_GEOM
+        wall_time += 1
+        elapsed += 1
+        yield VELOCITY
+
+    dec = _decoder(lines())
+    reported = []
+    dec.on_reception = lambda item: reported.append(item["hex_ident"])
+    dec.start()
+    try:
+        dec.drain()
+        return {p["hex_ident"]: p for p in dec.aircraft()}, reported
+    finally:
+        dec.stop()
+
+
+def test_decoder_keeps_an_aircraft_through_a_forward_clock_step(monkeypatch):
+    a, b = "A1B2C3", "DDEEFF"
+    planes, reported = _read_through_clock_step(monkeypatch, step=120, silence=1)
+
+    assert planes.keys() == {a, b}
+    assert (planes[a]["lat"], planes[a]["lon"]) == pytest.approx((37.61950, -122.38680))
+    assert planes[a]["message_count"] == 2
+    assert reported == [a, b]
+
+
+def test_decoder_ages_out_by_elapsed_time_through_a_backward_clock_step(monkeypatch):
+    a, b = "A1B2C3", "DDEEFF"
+    for silence, expected_reports, expected_count in ((30, [a, b], 2), (61, [a, b, a], 1)):
+        planes, reported = _read_through_clock_step(monkeypatch, step=-120, silence=silence)
+
+        assert reported == expected_reports, f"after {silence}s of elapsed silence"
+        assert planes[a]["message_count"] == expected_count
+
+
 def test_decoder_computes_range_and_bearing_from_the_receiver():
     # Receiver one degree of latitude south of the aircraft -> ~60 nm due north.
     dec = _decoder([POSITION], receiver_lat=36.61950, receiver_lon=-122.38680)

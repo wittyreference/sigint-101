@@ -1,6 +1,8 @@
 # ABOUTME: Tests the APRS backend — parsing multimon-ng TNC2 lines into stations with position/text.
 # ABOUTME: The rtl_fm|multimon-ng pipeline is a fake at the boundary; no radio / no tool is honest.
 
+from types import SimpleNamespace
+
 import pytest
 
 import sigint101.aprs as aprs_module
@@ -179,6 +181,32 @@ def test_decoder_builds_the_roster_from_the_pipeline():
     dec.drain()
     stations = dec.stations()
     assert {s["source"] for s in stations} == {"KD2ABC-9", "N0CALL", "K9XYZ"}
+
+
+def test_decoder_keeps_a_station_through_a_forward_clock_step(monkeypatch):
+    wall_time, elapsed = 10_000.0, 100.0
+    monkeypatch.setattr(aprs_module, "time", SimpleNamespace(
+        time=lambda: wall_time, monotonic=lambda: elapsed))
+
+    def lines():
+        nonlocal wall_time, elapsed
+        yield POS
+        wall_time += 1
+        elapsed += 1
+        yield POS
+        wall_time += 2 * 3600 + 1
+        elapsed += 1
+        yield STATUS
+
+    dec = _decoder(lines())
+    dec.start()
+    try:
+        dec.drain()
+        stations = {s["source"]: s["packet_count"] for s in dec.stations()}
+        assert stations.keys() == {"KD2ABC-9", "N0CALL"}
+        assert stations["KD2ABC-9"] == 2
+    finally:
+        dec.stop()
 
 
 def test_decoder_refuses_without_a_radio():

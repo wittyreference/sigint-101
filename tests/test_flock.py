@@ -476,6 +476,17 @@ def test_roster_over_its_cap_drops_the_lowest_tier_then_least_recently_heard(mon
     assert roster._by_mac.keys() == {mac.hex(":") for mac in (strong, fourth, weak)}
 
 
+def test_roster_at_its_cap_evicts_the_first_heard_even_when_the_clock_went_back(monkeypatch):
+    monkeypatch.setattr(flock_module, "ROSTER_CAP", 3)
+    roster = FlockRoster()
+    a, b, c, d = (FLOCK_OUI + bytes((0, 0, i)) for i in range(1, 5))
+    for mac, now in ((a, 100), (b, 200), (c, 50), (d, 60)):
+        frame = mgmt_frame(8, BROADCAST, mac, mac)
+        roster.absorb(match_signatures(parse_management_frame(frame)), now=now)
+
+    assert {row.mac for row in roster.detections()} == {mac.hex(":") for mac in (b, c, d)}
+
+
 # --------------------------------------------------------------------------- detector
 
 
