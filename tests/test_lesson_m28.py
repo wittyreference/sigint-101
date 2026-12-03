@@ -98,3 +98,190 @@ def test_no_lesson_tells_a_second_node_to_use_longfast():
         assert not re.search(r"\blong[\s_-]?fast\b", ask, re.I), (
             f"{path.name} try still points a second node to LongFast: {ask!r}"
         )
+
+
+TX_ENABLE_CMD = "~/sigint-101/.venv/bin/meshtastic --host 127.0.0.1 --set lora.tx_enabled true"
+_TX_ENABLE_CMD_RE = re.compile(
+    r"(?:^|\s)" + re.escape(TX_ENABLE_CMD) + r"(?:\s|$)"
+)
+_SHIPS_TX_OFF_RE = re.compile(
+    r"\b(?:ships?|starts?|arrives?|comes?)\b[^.?!]*\b(?:transmit|tx)\b[^.?!]*\b(?:off|disabled)\b"
+    r"|\b(?:transmit|tx)\b[^.?!]*\b(?:off|disabled)\b[^.?!]*"
+    r"\b(?:ships?|out of the box|by default)\b",
+    re.I,
+)
+_COURSE_NEVER_ENABLES_RE = re.compile(
+    r"\bcourse\b[^.?!]*\b(?:never|does\s+not|doesn't|won't|will\s+not)\b[^.?!]*"
+    r"\b(?:turns?|switch(?:es)?|enables?)\b[^.?!]*\b(?:on|transmit|tx|it)\b",
+    re.I,
+)
+_ANTENNA_FIRST_RE = re.compile(
+    r"\bantenna\b[^.?!]*\b(?:first|before|always\s+on)\b"
+    r"|\b(?:fit|attach|connect)\b[^.?!]*\bantenna\b[^.?!]*\b(?:first|before)\b",
+    re.I,
+)
+_EIGHT_DBM_CEILING_RE = re.compile(
+    r"\b(?:at\s+or\s+below|caps?[^.?!]*\bat|ceiling\s+of|up\s+to|no\s+more\s+than)\s+8\s*dBm\b"
+    r"|\b8\s*dBm\b[^.?!]*\b(?:ceiling|cap|limit|max(?:imum)?)\b",
+    re.I,
+)
+_LICENCE_FREE_RE = re.compile(
+    r"\blicen[cs]e[- ]free\b|\bwithout\s+(?:a|an\s+individual)\s+licen[cs]e\b",
+    re.I,
+)
+_PART15_RE = re.compile(r"\bpart\s+15\b", re.I)
+_CFR_15_247_RE = re.compile(r"(?:§\s*)?\b15\.247\b")
+_BAND_915_RE = re.compile(r"\b(?:915\s*MHz|902\s*[-–—]\s*928\s*MHz)\b", re.I)
+_AMATEUR_BEYOND_RE = re.compile(
+    r"\bbeyond\b.*\b(?:amateur|ham)\s+licen[cs]e\b"
+    r"|\b(?:amateur|ham)\s+licen[cs]e\b.*\bbeyond\b",
+    re.I,
+)
+_PART97_RE = re.compile(r"\bpart\s+97\b", re.I)
+_CALL_SIGN_ID_RE = re.compile(
+    r"\bcall[- ]?sign\s+(?:id|identif\w+)\b"
+    r"|\bidentif\w+.*\bcall[- ]?sign\b",
+    re.I,
+)
+_MESSAGES_IN_CLEAR_RE = re.compile(
+    r"\b(?:messages?|traffic|transmissions?)\b.*\bin\s+the\s+clear\b"
+    r"|\bin\s+the\s+clear\b.*\b(?:messages?|traffic|transmissions?)\b"
+    r"|\bunencrypted\s+(?:messages?|traffic|transmissions?)\b",
+    re.I,
+)
+_RESPONSIBLE_TX_RE = re.compile(r"\byou\s+are\s+responsible\b[^.?!]*\btransmit", re.I)
+_NO_LIABILITY_RE = re.compile(
+    r"\bauthors?\b[^.?!]*\b(?:accept|assume|take)\s+no\s+liability\b"
+    r"|\bno\s+liability\b[^.?!]*\bauthors?\b",
+    re.I,
+)
+_LOCKOUT_RE = re.compile(
+    r"\byou\s+(?:may|must|can)\s+not\b|\byou\s+cannot\b|\bforbidden\b"
+    r"|\brefuses?\s+to\s+let\b|\bblocks?\s+you\b",
+    re.I,
+)
+
+
+def _sentences(text: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.?!])\s+|\n+", text) if s.strip()]
+
+
+def _check_m28_tx_enable_guidance(text: str) -> list[str]:
+    issues: list[str] = []
+    sentences = _sentences(text)
+    if not _SHIPS_TX_OFF_RE.search(text):
+        issues.append("missing statement that the box ships with transmit off")
+    if not _COURSE_NEVER_ENABLES_RE.search(text):
+        issues.append("missing statement that the course never turns transmit on for you")
+    if not _ANTENNA_FIRST_RE.search(text):
+        issues.append("missing antenna-first warning before enabling transmit")
+    if not _TX_ENABLE_CMD_RE.search(text):
+        issues.append(
+            f"missing exact transmit-enable command without attached punctuation: {TX_ENABLE_CMD}"
+        )
+    if not _EIGHT_DBM_CEILING_RE.search(text):
+        issues.append("missing 8 dBm transmit power ceiling")
+    part15_sentences = [
+        s for s in sentences if _LICENCE_FREE_RE.search(s) and _PART15_RE.search(s)
+    ]
+    if not part15_sentences:
+        issues.append("missing licence-free under FCC Part 15 statement")
+    elif not any(_CFR_15_247_RE.search(s) for s in part15_sentences):
+        issues.append("Part 15 statement must name § 15.247 (or 15.247)")
+    if not _BAND_915_RE.search(text):
+        issues.append("missing 915 MHz (902-928 MHz) band in stock setup")
+    amateur_sentences = [s for s in sentences if _AMATEUR_BEYOND_RE.search(s)]
+    if not amateur_sentences:
+        issues.append("missing amateur licence requirement beyond stock setup")
+    else:
+        qualifying = [
+            s for s in amateur_sentences
+            if (_PART97_RE.search(s)
+                and _CALL_SIGN_ID_RE.search(s)
+                and _MESSAGES_IN_CLEAR_RE.search(s))
+        ]
+        if not qualifying:
+            has_part97 = any(_PART97_RE.search(s) for s in amateur_sentences)
+            has_call_sign = any(_CALL_SIGN_ID_RE.search(s) for s in amateur_sentences)
+            has_in_clear = any(_MESSAGES_IN_CLEAR_RE.search(s) for s in amateur_sentences)
+            if not has_part97:
+                issues.append("amateur statement must name Part 97")
+            if not has_call_sign:
+                issues.append("amateur statement must require call-sign identification")
+            if not has_in_clear:
+                issues.append("amateur statement must require messages in the clear")
+            if has_part97 and has_call_sign and has_in_clear:
+                issues.append(
+                    "amateur statement must name Part 97, call-sign identification, "
+                    "and messages in the clear together"
+                )
+    if not _RESPONSIBLE_TX_RE.search(text):
+        issues.append("missing learner responsibility line for transmissions")
+    if not _NO_LIABILITY_RE.search(text):
+        issues.append("missing authors accept no liability line")
+    if _LOCKOUT_RE.search(text):
+        issues.append("uses refusal/lockout phrasing instead of warning and disclaiming")
+    return issues
+
+
+def test_m28_tx_enable_guidance_probe_rejects_defects_and_accepts_rewordings():
+    good_a = (
+        "The box ships with transmit off, and the course never turns it on for you. "
+        "At the bench, provisioning keeps power at or below 8 dBm under the module's FCC grant. "
+        "At the stock bench setup on the 915 MHz band, Meshtastic is licence-free under FCC "
+        "Part 15 when the installation meets § 15.247 and the grant. "
+        "For amateur operation beyond Part 15, Part 97 requires an amateur licence, call-sign "
+        "identification and messages sent in the clear. "
+        "You are responsible for what you transmit, and the course's authors accept no liability. "
+        f"Fit the antenna first and run {TX_ENABLE_CMD}"
+    )
+    good_b = (
+        "Transmit starts disabled out of the box, and this course does not enable transmit for "
+        f"you. Attach the antenna before running {TX_ENABLE_CMD} in Terminal. "
+        "Bench setup holds an 8 dBm ceiling on 902-928 MHz, which is license-free under Part 15 "
+        "when meeting 47 CFR 15.247; going beyond Part 15 under Part 97 takes a ham license, "
+        "identifying with your call sign, and unencrypted messages. "
+        "You are responsible for everything you transmit; the authors assume no liability."
+    )
+    assert _check_m28_tx_enable_guidance(good_a) == []
+    assert _check_m28_tx_enable_guidance(good_b) == []
+
+    trailing_period = good_a + "."
+    assert any("exact transmit-enable command" in i
+               for i in _check_m28_tx_enable_guidance(trailing_period))
+
+    trailing_comma = good_a + ","
+    assert any("exact transmit-enable command" in i
+               for i in _check_m28_tx_enable_guidance(trailing_comma))
+
+    wrong_cmd = good_a.replace("--host 127.0.0.1 ", "")
+    assert any("exact transmit-enable command" in i
+               for i in _check_m28_tx_enable_guidance(wrong_cmd))
+
+    missing_15_247 = good_a.replace(" when the installation meets § 15.247 and the grant", "")
+    assert any("15.247" in i for i in _check_m28_tx_enable_guidance(missing_15_247))
+
+    missing_part97 = good_a.replace("Part 97 requires", "the rules require")
+    assert any("Part 97" in i for i in _check_m28_tx_enable_guidance(missing_part97))
+
+    missing_call_sign = good_a.replace(", call-sign identification", "")
+    assert any("call-sign" in i for i in _check_m28_tx_enable_guidance(missing_call_sign))
+
+    missing_in_clear = good_a.replace(" and messages sent in the clear", "")
+    assert any("in the clear" in i for i in _check_m28_tx_enable_guidance(missing_in_clear))
+
+    missing_off = good_a.replace("The box ships with transmit off", "The radio is ready")
+    assert any("ships with transmit off" in i for i in _check_m28_tx_enable_guidance(missing_off))
+
+    missing_liability = good_a.replace("accept no liability", "wish you well")
+    assert any("no liability" in i for i in _check_m28_tx_enable_guidance(missing_liability))
+
+    lockout = good_a + "\nYou cannot transmit beyond Part 15."
+    assert any("lockout" in i for i in _check_m28_tx_enable_guidance(lockout))
+
+
+def test_m28_frame_or_try_explains_how_to_enable_transmit_and_states_rules():
+    lesson = load_lesson_file(PACK)
+    text = "\n".join((lesson.stages["frame"], lesson.stages["try"]))
+    issues = _check_m28_tx_enable_guidance(text)
+    assert issues == [], f"28-meshtastic.yaml frame/try guidance issues: {issues}"

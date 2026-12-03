@@ -54,3 +54,60 @@ def test_quickstart_says_how_to_set_up_the_second_meshtastic_node():
     missing = [words for words in ("antenna", "region", "long turbo", "primary channel")
                if words not in rows[0]]
     assert not missing, f"the second-node row must name {missing}"
+
+
+_BENCH_SHIPS_TX_OFF_RE = re.compile(
+    r"\b(?:ships?|arrives?|comes?)\b[^.?!]*\b(?:transmit|tx)\b[^.?!]*\b(?:off|disabled)\b"
+    r"|\b(?:transmit|tx)\b[^.?!]*\b(?:off|disabled)\b[^.?!]*\b(?:ships?|out of the box)\b",
+    re.I,
+)
+_LESSON_28_TX_ON_RE = re.compile(
+    r"\blesson\s+28\b[^.?!]*\b(?:turn(?:ing)?\s+(?:it|transmit|tx)\s+on"
+    r"|enabl(?:e|ing)\s+(?:it|transmit|tx))\b"
+    r"|\b(?:turn(?:ing)?\s+(?:it|transmit|tx)\s+on|enabl(?:e|ing)\s+(?:it|transmit|tx))\b"
+    r"[^.?!]*\blesson\s+28\b",
+    re.I,
+)
+
+
+def _markdown_section(text: str, heading: str) -> str:
+    match = re.search(
+        rf"^###\s+{re.escape(heading)}\s*$(.*?)(?=^##|\Z)",
+        text,
+        re.M | re.S,
+    )
+    assert match, f"docs/quickstart.md is missing section '### {heading}'"
+    return match.group(1)
+
+
+def _check_bench_radio_tx_off_note(section: str) -> list[str]:
+    issues: list[str] = []
+    if not _BENCH_SHIPS_TX_OFF_RE.search(section):
+        issues.append("missing statement that the box ships with transmit off")
+    if not _LESSON_28_TX_ON_RE.search(section):
+        issues.append("missing pointer to lesson 28 for turning transmit on")
+    return issues
+
+
+def test_bench_radio_tx_off_probe_rejects_defects_and_accepts_rewordings():
+    good_a = (
+        'The box ships with transmit off; lesson 28, "A Message That Hops", '
+        "shows how to turn it on."
+    )
+    good_b = "Transmit is disabled when the box ships, and Lesson 28 explains enabling transmit."
+    assert _check_bench_radio_tx_off_note(good_a) == []
+    assert _check_bench_radio_tx_off_note(good_b) == []
+
+    missing_l28 = "The box ships with transmit off until you enable it."
+    assert any("lesson 28" in i for i in _check_bench_radio_tx_off_note(missing_l28))
+
+    missing_ships_off = "Lesson 28 shows how to turn transmit on when you want to send."
+    assert any("ships with transmit off" in i
+               for i in _check_bench_radio_tx_off_note(missing_ships_off))
+
+
+def test_quickstart_bench_radio_section_notes_tx_ships_off_and_names_lesson_28():
+    quickstart = QUICKSTART.read_text(encoding="utf-8")
+    section = _markdown_section(quickstart, "Setting up the bench radio")
+    issues = _check_bench_radio_tx_off_note(section)
+    assert issues == [], f"Setting up the bench radio issues: {issues}"

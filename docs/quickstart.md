@@ -158,6 +158,8 @@ The module's FCC grant lists 0.0076 W conducted.
 Look up FCC ID 2ALPH-E22900M22S (grantee `2ALPH`, product `-E22900M22S`, granted October 29, 2021).
 [FCC Equipment Authorization records](https://apps.fcc.gov/oetcf/eas/reports/GenericSearch.cfm)
 
+The box ships with transmit off; lesson 28, "A Message That Hops", shows how to turn it on.
+
 If provisioning reports pending restoration with a set region, rerun provisioning to check and
 restore transmit-off before using the radio. If it reports that the region is still unset and
 transmit reads off, wait for the region to settle and retry bench setup if it stays unset.
