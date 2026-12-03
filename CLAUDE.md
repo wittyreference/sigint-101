@@ -94,7 +94,7 @@ capable instrument, not a locked toy.
   merge or push.
 - **Stack:** FastAPI + Jinja2 + polling JS + offline CSS + SQLite progress + append-only JSONL
   events, on a Pi 4 / Bookworm / aarch64 board (Chromium `--kiosk`).
-- **Hand-over:** 2026-11-08.
+- **Hand-over:** 2026-12-09.
 
 ## Corrections
 
