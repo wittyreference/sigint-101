@@ -1,0 +1,39 @@
+[
+ {
+  "lesson": 4,
+  "step": 0,
+  "shot": "L04-dark-00-check",
+  "url": "/lesson/4",
+  "theme": "dark",
+  "stage": "check",
+  "panels": 7,
+  "idx": 6,
+  "committed": true,
+  "hasCommit": false,
+  "title": "\u262d Say a friend's panel reads +150 ppm on a stereo station. Whose error is that n",
+  "primary": [
+   {
+    "t": "Complete lesson",
+    "top": 401,
+    "bottom": 477,
+    "right": 782,
+    "dis": false
+   }
+  ],
+  "badges": [],
+  "scrollers": [],
+  "doc": [
+   800,
+   480
+  ],
+  "r18": {
+   "intercepted": true,
+   "failed": {
+    "btn": "Retry save",
+    "status": "Progress couldn't be saved",
+    "url": "/lesson/4"
+   },
+   "after_retry_url": "/unit/1"
+  }
+ }
+]

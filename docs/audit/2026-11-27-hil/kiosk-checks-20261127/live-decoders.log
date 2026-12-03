@@ -1,0 +1,12 @@
+{"t": 1795803878.4, "check": "R23-start", "api": "aprs", "state": "running", "command": "rtl_fm -M fm -f 144390000 -s 22050 -g 49.6 -l 0 -d 0 | multimon-ng -t raw -a AFSK1200 -A -", "tool_pid": 309450, "pgid": 309450}
+{"t": 1795803886.5, "check": "R23-after", "api": "aprs", "tune": [200, {"tuned": true, "instrument": "aprs", "freq_hz": 144800000}], "state": "stopped", "command": null, "freq": null, "reason": "rtl_fm stopped (killed by SIGKILL)", "items": {"stations": 0}}
+{"t": 1795803890.6, "check": "R26", "api": "aprs", "left_in_group": [], "zombies": []}
+{"t": 1795803896.8, "check": "R23-start", "api": "acars", "state": "running", "command": "acarsdec -o 4 -g 49.6 -r 0 131.550", "tool_pid": 309517, "pgid": 309517}
+{"t": 1795803904.9, "check": "R23-after", "api": "acars", "tune": [200, {"tuned": true, "instrument": "acars", "freq_hz": 131725000}], "state": "stopped", "command": null, "freq": null, "reason": "acarsdec stopped (killed by SIGKILL)", "items": {"messages": 0}}
+{"t": 1795803909.2, "check": "R26", "api": "acars", "left_in_group": [], "zombies": []}
+{"t": 1795803915.5, "check": "R23-start", "api": "pocsag", "state": "running", "command": "rtl_fm -M fm -f 929612500 -s 22050 -g 49.6 -l 0 -d 0 | multimon-ng -t raw -a POCSAG512 -a POCSAG1200 -a POCSAG2400 -", "tool_pid": 309594, "pgid": 309594}
+{"t": 1795803923.6, "check": "R23-after", "api": "pocsag", "tune": [200, {"tuned": true, "instrument": "pager", "freq_hz": 931937500}], "state": "stopped", "command": null, "freq": null, "reason": "rtl_fm stopped (killed by SIGKILL)", "items": {"pages": 0}}
+{"t": 1795803927.8, "check": "R26", "api": "pocsag", "left_in_group": [], "zombies": []}
+{"t": 1795803934.1, "check": "R23-start", "api": "rds", "state": "running", "command": "rtl_fm -M fm -l 0 -A std -p 0 -s 171k -g 49 -F 9 -d 0 -f 106500000 | redsea -r 171000", "tool_pid": 309684, "pgid": 309684}
+{"t": 1795803942.3, "check": "R23-after", "api": "rds", "tune": [200, {"tuned": true, "instrument": "rds", "freq_hz": "[FM station]"}], "state": "starting", "command": "rtl_fm -M fm -l 0 -A std -p 0 -s 171k -g 49 -F 9 -d 0 -f [FM station] | redsea -r 171000", "freq": "[FM station]", "reason": null, "items": {}}
+{"t": 1795803946.6, "check": "R26", "api": "rds", "left_in_group": [], "zombies": []}

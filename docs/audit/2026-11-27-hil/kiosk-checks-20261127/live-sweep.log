@@ -1,0 +1,17 @@
+{"t": 1795803766.9, "check": "R20-start", "rows": 1, "stale": null}
+{"t": 1795803766.9, "check": "R20", "stopped": 308712}
+{"t": 1795803772.0, "check": "R20", "stale": "stalled", "rows_retained": 1}
+{"t": 1795803775.0, "check": "R20-restart", "status": 200, "body": {"restarted": true, "stalled_for_s": 5.6, "error": null}}
+{"t": 1795803777.7, "check": "R20-after", "rows": 2, "stale": null, "rtl_power": [[308749, 308749, "Ssl", "rtl_power -f 88000000:108000000:125000 -i 1 -d 0"]]}
+{"t": 1795803779.8, "check": "R20-five", "codes": [409, 409, 409, 409, 409], "rtl_power": [[308749, "Ssl"]]}
+{"t": 1795803780.1, "check": "gain", "r": [200, {"set": true, "gain": 20.7}]}
+{"t": 1795803782.5, "check": "R21", "action": "gain 20.7", "trace": [[0.1, "waiting"], [2.4, "LIVE"]]}
+{"t": 1795803782.9, "check": "tune", "r": [200, {"tuned": true, "low": "[FM station]", "high": "[FM station]", "bin_size": 125000, "center": "[FM station]"}]}
+{"t": 1795803785.1, "check": "R21", "action": "retune [FM station]", "trace": [[0.1, "waiting"], [2.2, "LIVE"]]}
+{"t": 1795803790.1, "check": "R21", "action": "crash (kill rtl_power)", "trace": [[0.0, "LIVE"], [0.2, "the sweep was killed mid-pass (signal 9): Dongle bandwidth: "], [2.5, "waiting"], [5.0, "LIVE"]]}
+{"t": 1795803804.0, "check": "ppm", "r": [200, {"hz": "[a local FM station]", "gain": 40.0, "soc_temp_c": 70.114, "apparent_hz": 19005.0255, "pilot_ratio_db": 3.58, "prominence_db": 9.48, "seconds": 8.0, "resolution_ppm": 6.579, "ppm": null, "reason": "no 19 kHz pilot here (3.6 dB above its shoulders) \u2014 a mono station carries none, and a weak one reads the same"}]}
+{"t": 1795803806.0, "check": "R21", "action": "ppm capture", "trace": [[0.1, "waiting"], [2.0, "LIVE"]]}
+{"t": 1795803813.1, "check": "restart", "r": [200, {"restarted": true, "stalled_for_s": 4.1, "error": null}]}
+{"t": 1795803815.1, "check": "R21", "action": "Restart sweep", "trace": [[0.1, "restarting"], [2.0, "LIVE"]]}
+{"t": 1795803865.3, "check": "R22", "base": 20, "after_each": [19, 19, 19, 19, 19, 19, 19, 19, 19, 19]}
+{"t": 1795803867.4, "check": "R22-killed", "body": {"available": false, "reason": "the sweep was killed mid-pass (signal 9): Dongle bandwidth: 2000000Hz | Downsampling by: 1x | Cropping by: 0.00% | Total FFT bins: 16 | Logged FFT bins: 16 | FFT bin size: 125000.00Hz | Buffer size: 16384 bytes (4.10ms) | Reporting every 1 seconds | Found Rafael Micro R828D tuner | Tuner gain set to 20.70 dB. | Exact sample rate is: 2000000.052982 Hz | [R82XX] PLL not locked!", "command": null, "cause": "stopped", "state": "stopped", "retry_in": 2.0}}

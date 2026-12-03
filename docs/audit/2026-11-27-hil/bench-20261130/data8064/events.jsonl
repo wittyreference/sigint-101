@@ -1,0 +1,38 @@
+{"kind": "capture_refused", "payload": {"reason": "ISM tunes 300-928 MHz (the sensor bands rtl_433 decodes); 98.0000 MHz is outside it"}, "ts": 1796074588.605}
+{"kind": "tune", "payload": {"bin_size": 125000, "center": 433920000, "high": 435420000, "low": 433420000}, "ts": 1796074605.833}
+{"kind": "capture_start", "payload": {"freq_hz": 433920000, "gain": null, "run_id": "e846b0bcba0941f692b680e22dea9ff6"}, "ts": 1796074617.923}
+{"kind": "capture_end", "payload": {"reason": "The recorder could not set up the tuner", "run_id": "e846b0bcba0941f692b680e22dea9ff6", "state": "error"}, "ts": 1796074628.313}
+{"kind": "aprs_start", "payload": {"command": "rtl_fm -M fm -f 144390000 -s 22050 -g 49.6 -l 0 -d 0 | multimon-ng -t raw -a AFSK1200 -A -", "command_from": "process", "freq_hz": 144390000}, "ts": 1796074835.912}
+{"kind": "decoder_tune", "payload": {"freq_hz": 144990000, "instrument": "aprs"}, "ts": 1796074864.67}
+{"kind": "aprs_start", "payload": {"command": "rtl_fm -M fm -f 144990000 -s 22050 -g 49.6 -l 0 -d 0 | multimon-ng -t raw -a AFSK1200 -A -", "command_from": "process", "freq_hz": 144990000}, "ts": 1796074865.843}
+{"kind": "acars_start", "payload": {"command": "acarsdec -o 4 -g 49.6 -r 0 131.550", "command_from": "process", "freq_hz": 131550000}, "ts": 1796074875.092}
+{"kind": "decoder_tune", "payload": {"freq_hz": 130025000, "instrument": "acars"}, "ts": 1796074881.146}
+{"kind": "acars_start", "payload": {"command": "acarsdec -o 4 -g 49.6 -r 0 130.025", "command_from": "process", "freq_hz": 130025000}, "ts": 1796074882.249}
+{"kind": "pocsag_start", "payload": {"command": "rtl_fm -M fm -f 929612500 -s 22050 -g 49.6 -l 0 -d 0 | multimon-ng -t raw -a POCSAG512 -a POCSAG1200 -a POCSAG2400 -", "command_from": "process", "freq_hz": 929612500}, "ts": 1796074891.608}
+{"kind": "decoder_tune", "payload": {"freq_hz": 152240000, "instrument": "pager"}, "ts": 1796074897.692}
+{"kind": "pocsag_start", "payload": {"command": "rtl_fm -M fm -f 152240000 -s 22050 -g 49.6 -l 0 -d 0 | multimon-ng -t raw -a POCSAG512 -a POCSAG1200 -a POCSAG2400 -", "command_from": "process", "freq_hz": 152240000}, "ts": 1796074898.811}
+{"kind": "rds_start", "payload": {"command": "rtl_fm -M fm -l 0 -A std -p 0 -s 171k -g 49 -F 9 -d 0 -f 106500000 | redsea -r 171000", "command_from": "process", "freq_hz": 106500000}, "ts": 1796074908.083}
+{"kind": "decoder_tune", "payload": {"freq_hz": 101100000, "instrument": "rds"}, "ts": 1796074914.161}
+{"kind": "rds_start", "payload": {"command": "rtl_fm -M fm -l 0 -A std -p 0 -s 171k -g 49 -F 9 -d 0 -f 101100000 | redsea -r 171000", "command_from": "process", "freq_hz": 101100000}, "ts": 1796074915.34}
+{"kind": "spectrum_start", "payload": {"command": "rtl_power -f 88000000:108000000:125000 -i 1 -d 0", "command_from": "process"}, "ts": 1796075101.512}
+{"kind": "spectrum_restart", "payload": {"error": null, "stalled_for_s": 6.1}, "ts": 1796075134.434}
+{"kind": "spectrum_start", "payload": {"command": "rtl_power -f 88000000:108000000:125000 -i 1 -d 0", "command_from": "process"}, "ts": 1796075136.598}
+{"kind": "spectrum_blocked", "payload": {"reason": "the sweep stopped (rtl_power status 1): Using device 0: Generic RTL2832U OEM | Number of frequency hops: 8 | Dongle bandwidth: 2500000Hz | Downsampling by: 1x | Cropping by: 0.00% | Total FFT bins: 256 | Logged FFT bins: 256 | FFT bin size: 78125.00Hz | Buffer size: 16384 bytes (3.28ms) | Reporting every 1 seconds | usb_claim_interface error -6 | Failed to open rtlsdr device #0."}, "ts": 1796075138.66}
+{"kind": "spectrum_start", "payload": {"command": "rtl_power -f 88000000:108000000:125000 -i 1 -d 0", "command_from": "process"}, "ts": 1796075140.842}
+{"kind": "spectrum_blocked", "payload": {"reason": "the sweep stopped (rtl_power status 1): Using device 0: Generic RTL2832U OEM | Number of frequency hops: 8 | Dongle bandwidth: 2500000Hz | Downsampling by: 1x | Cropping by: 0.00% | Total FFT bins: 256 | Logged FFT bins: 256 | FFT bin size: 78125.00Hz | Buffer size: 16384 bytes (3.28ms) | Reporting every 1 seconds | usb_claim_interface error -6 | Failed to open rtlsdr device #0."}, "ts": 1796075142.904}
+{"kind": "spectrum_start", "payload": {"command": "rtl_power -f 88000000:108000000:125000 -i 1 -d 0", "command_from": "process"}, "ts": 1796075147.214}
+{"kind": "spectrum_blocked", "payload": {"reason": "the sweep stopped (rtl_power status 1): Using device 0: Generic RTL2832U OEM | Number of frequency hops: 8 | Dongle bandwidth: 2500000Hz | Downsampling by: 1x | Cropping by: 0.00% | Total FFT bins: 256 | Logged FFT bins: 256 | FFT bin size: 78125.00Hz | Buffer size: 16384 bytes (3.28ms) | Reporting every 1 seconds | usb_claim_interface error -6 | Failed to open rtlsdr device #0."}, "ts": 1796075184.225}
+{"kind": "spectrum_start", "payload": {"command": "rtl_power -f 88000000:108000000:125000 -i 1 -d 0", "command_from": "process"}, "ts": 1796075184.443}
+{"kind": "spectrum_restart", "payload": {"error": null, "stalled_for_s": 6.3}, "ts": 1796075234.333}
+{"kind": "spectrum_start", "payload": {"command": "rtl_power -f 88000000:108000000:125000 -i 1 -d 0", "command_from": "process"}, "ts": 1796075241.82}
+{"kind": "spectrum_blocked", "payload": {"reason": "the sweep stopped (rtl_power status 1): Using device 0: Generic RTL2832U OEM | Number of frequency hops: 8 | Dongle bandwidth: 2500000Hz | Downsampling by: 1x | Cropping by: 0.00% | Total FFT bins: 256 | Logged FFT bins: 256 | FFT bin size: 78125.00Hz | Buffer size: 16384 bytes (3.28ms) | Reporting every 1 seconds | usb_claim_interface error -6 | Failed to open rtlsdr device #0."}, "ts": 1796075242.947}
+{"kind": "spectrum_start", "payload": {"command": "rtl_power -f 88000000:108000000:125000 -i 1 -d 0", "command_from": "process"}, "ts": 1796075315.175}
+{"kind": "spectrum_restart_refused", "payload": {"state": "live"}, "ts": 1796075334.659}
+{"kind": "spectrum_restart", "payload": {"error": null, "stalled_for_s": 5.9}, "ts": 1796075381.025}
+{"kind": "spectrum_start", "payload": {"command": "rtl_power -f 88000000:108000000:125000 -i 1 -d 0", "command_from": "process"}, "ts": 1796075387.641}
+{"kind": "spectrum_blocked", "payload": {"reason": "the sweep stopped (rtl_power status 1): Using device 0: Generic RTL2832U OEM | Number of frequency hops: 8 | Dongle bandwidth: 2500000Hz | Downsampling by: 1x | Cropping by: 0.00% | Total FFT bins: 256 | Logged FFT bins: 256 | FFT bin size: 78125.00Hz | Buffer size: 16384 bytes (3.28ms) | Reporting every 1 seconds | usb_claim_interface error -6 | Failed to open rtlsdr device #0."}, "ts": 1796075388.769}
+{"kind": "spectrum_start", "payload": {"command": "rtl_power -f 88000000:108000000:125000 -i 1 -d 0", "command_from": "process"}, "ts": 1796075574.13}
+{"kind": "tune", "payload": {"bin_size": 125000, "center": 433920000, "high": 435420000, "low": 433420000}, "ts": 1796077104.334}
+{"kind": "capture_start", "payload": {"freq_hz": 433920000, "gain": null, "run_id": "6e3c188c36f34bd2b8dff016f2ecd74c"}, "ts": 1796077110.599}
+{"kind": "capture_saved", "payload": {"bytes": 4501098, "id": "c-20261130t221840z-9f6ba262452349d4b751a0d288162887", "run_id": "6e3c188c36f34bd2b8dff016f2ecd74c"}, "ts": 1796077120.911}
+{"kind": "capture_end", "payload": {"reason": null, "run_id": "6e3c188c36f34bd2b8dff016f2ecd74c", "state": "saved"}, "ts": 1796077120.912}

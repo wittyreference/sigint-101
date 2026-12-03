@@ -1,0 +1,4 @@
+  ok     rtl_ais-sigint101: /usr/local/bin/rtl_ais-sigint101 @ d84764bd20, patch 88964d333eb2
+desktop theme: SIGINT101 applied (fonts, bar, frames, wallpaper, labels, terminal)
+install: server service enabled, course on the desktop with Exit and icon, journal persistent
+install: window and launcher changes reach the kiosk at its next launch; to apply them now, Exit the course and reopen it from the SIGINT 101 icon (or sigint101-course open)

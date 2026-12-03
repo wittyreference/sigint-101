@@ -1,0 +1,760 @@
+[21:39:42 - 30/11/2026] [32m(I)    _____       __  ____                      [m
+[21:39:42 - 30/11/2026] [32m(I)   / ___/____ _/ /_/ __ \__  ______ ___  ____ [m
+[21:39:42 - 30/11/2026] [32m(I)   \__ \/ __ `/ __/ / / / / / / __ `__ \/ __ \[m
+[21:39:42 - 30/11/2026] [32m(I)  ___/ / /_/ / /_/ /_/ / /_/ / / / / / / /_/ /[m
+[21:39:42 - 30/11/2026] [32m(I) /____/\__,_/\__/_____/\__,_/_/ /_/ /_/ .___/ [m
+[21:39:42 - 30/11/2026] [32m(I)                                     /_/      [m
+[21:39:42 - 30/11/2026] [32m(I) Starting SatDump v1.2.2-7aef0fe[m
+[21:39:42 - 30/11/2026] [32m(I) [m
+[21:39:42 - 30/11/2026] [32m(I) Loading config /usr/local/share/satdump/satdump_cfg.json[m
+[21:39:42 - 30/11/2026] [33m[1m(W) No user configuration found! Keeping defaults.[m
+[21:39:42 - 30/11/2026] [32m(I) Loading plugins from /usr/local/lib/satdump/plugins[m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libspacex_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin spacex_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libfengyun2_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin fengyun2_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libfengyun3_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin fengyun3_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libjpss_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin jpss_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libdvb_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin dvb_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libgoes_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin goes_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libbluewalker3_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin bluewalker3_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libproba_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin proba_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libnoaa_metop_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin noaa_metop_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/librtlsdr_sdr_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin rtlsdr_sdr_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/liboceansat_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin oceansat_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libnet_source_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin network_source_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libwsf_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin wsf_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libmirisdr_sdr_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin mirisdr_sdr_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libanalog_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin analog_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libmeteosat_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin meteosat_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libcluster_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin cluster_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libelektro_arktika_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin elektro_arktika_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libmeteor_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin meteor_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libmats_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin mats_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/librtltcp_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin rtltcp_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libothers_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin others_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libspyserver_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin spyserver_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/liborbcomm_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin orbcomm_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libjason3_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin jason3_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libcubesat_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin cubesat_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libsimd_neon.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin simd_neon loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libaws_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin aws_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libcpp_compos_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin standard_cpp_compos loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libeos_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin eos_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libumka_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin umka_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libinmarsat_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin inmarsat_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/liblandsat_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin landsat_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libremote_sdr_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin remote_sdr_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libhinode_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin hinode_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libgeonetcast_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin geonetcast_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libstereo_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin stereo_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libaim_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin aim_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/librfnm_sdr_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin rfnm_sdr_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libsdrpp_server_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin spyserver_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libhimawari_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin himawari_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libfengyun4_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin fenyun4_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libgcom_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin gcom_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libdscovr_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin dscovr_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libgk2a_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin gk2a_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libtubsat_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin tubsat_support loaded![m
+[21:39:42 - 30/11/2026] [37m(T) Loading plugin /usr/local/lib/satdump/plugins/libdmsp_support.so...[m
+[21:39:42 - 30/11/2026] [37m(T) Plugin dmsp_support loaded![m
+[21:39:42 - 30/11/2026] [36m(D) Loaded plugins (46) : [m
+[21:39:42 - 30/11/2026] [36m(D)  - aim_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - analog_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - aws_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - bluewalker3_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - cluster_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - cubesat_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - dmsp_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - dscovr_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - dvb_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - elektro_arktika_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - eos_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun2_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun3_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - fenyun4_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - gcom_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - geonetcast_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - gk2a_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - goes_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - himawari_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - hinode_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - inmarsat_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - jason3_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - jpss_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - landsat_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - mats_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteosat_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - mirisdr_sdr_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - network_source_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - noaa_metop_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - oceansat_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - orbcomm_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - others_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - proba_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - remote_sdr_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - rfnm_sdr_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - rtlsdr_sdr_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - rtltcp_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - simd_neon[m
+[21:39:42 - 30/11/2026] [36m(D)  - spacex_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - spyserver_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - standard_cpp_compos[m
+[21:39:42 - 30/11/2026] [36m(D)  - stereo_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - tubsat_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - umka_support[m
+[21:39:42 - 30/11/2026] [36m(D)  - wsf_support[m
+[21:39:42 - 30/11/2026] [36m(D) Registered modules (101) : [m
+[21:39:42 - 30/11/2026] [36m(D)  - aim_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - angels_argos[m
+[21:39:42 - 30/11/2026] [36m(D)  - aqua_db_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - aws_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - ax25_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - bw3_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - ccsds_conv_concat_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - ccsds_ldpc_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - ccsds_simple_psk_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - ccsds_turbo_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - cloudsat_cpr[m
+[21:39:42 - 30/11/2026] [36m(D)  - cluster_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - coriolis_windsat[m
+[21:39:42 - 30/11/2026] [36m(D)  - cryosat_siral[m
+[21:39:42 - 30/11/2026] [36m(D)  - dmsp_rtd_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - dmsp_rtd_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - dscovr_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - dvbs2_demod[m
+[21:39:42 - 30/11/2026] [36m(D)  - dvbs2_ts_extractor[m
+[21:39:42 - 30/11/2026] [36m(D)  - dvbs_demod[m
+[21:39:42 - 30/11/2026] [36m(D)  - elektro_arktika_msugs[m
+[21:39:42 - 30/11/2026] [36m(D)  - elektro_lrit_data_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - eos_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - falcon_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun_ahrpt_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun_mpt_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun_svissr_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun_svissr_image_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - fsk_demod[m
+[21:39:42 - 30/11/2026] [36m(D)  - fy3_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - fy4_lrit_data_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - gcom1_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - generic_analog_demod[m
+[21:39:42 - 30/11/2026] [36m(D)  - geonetcast_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - geoscan_data_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - geoscan_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - gk2a_lrit_data_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - goes_grb_cadu_extractor[m
+[21:39:42 - 30/11/2026] [36m(D)  - goes_grb_data_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - goes_gvar_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - goes_gvar_image_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - goes_lrit_data_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - goes_mdl_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - goes_sd_image_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - goesn_sd_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - goesr_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - himawaricast_data_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - hinode_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - inmarsat_aero_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - inmarsat_aero_parser[m
+[21:39:42 - 30/11/2026] [36m(D)  - inmarsat_stdc_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - inmarsat_stdc_parser[m
+[21:39:42 - 30/11/2026] [36m(D)  - jason3_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - jpss_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - ldcm_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - lucky7_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - lucky7_demod[m
+[21:39:42 - 30/11/2026] [36m(D)  - mats_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_hrpt_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_lrpt_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_msumr_lrpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_qpsk_kmss_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_xband_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_xband_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - metop_ahrpt_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - metop_dump_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - metop_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - msg_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - network_client[m
+[21:39:42 - 30/11/2026] [36m(D)  - network_server[m
+[21:39:42 - 30/11/2026] [36m(D)  - noaa_apt_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - noaa_apt_demod[m
+[21:39:42 - 30/11/2026] [36m(D)  - noaa_dsb_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - noaa_gac_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - noaa_hrpt_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - noaa_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - oceansat2_db_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - oceansat_ocm[m
+[21:39:42 - 30/11/2026] [36m(D)  - orb_decoder_test[m
+[21:39:42 - 30/11/2026] [36m(D)  - orbcomm_plotter[m
+[21:39:42 - 30/11/2026] [36m(D)  - orbcomm_stx_auto_demod[m
+[21:39:42 - 30/11/2026] [36m(D)  - orbcomm_stx_demod[m
+[21:39:42 - 30/11/2026] [36m(D)  - pm_demod[m
+[21:39:42 - 30/11/2026] [36m(D)  - proba_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - products_processor[m
+[21:39:42 - 30/11/2026] [36m(D)  - psk_demod[m
+[21:39:42 - 30/11/2026] [36m(D)  - s2_udp_cadu_extractor[m
+[21:39:42 - 30/11/2026] [36m(D)  - saral_argos[m
+[21:39:42 - 30/11/2026] [36m(D)  - scisat1_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - sdpsk_demod[m
+[21:39:42 - 30/11/2026] [36m(D)  - soft2hard[m
+[21:39:42 - 30/11/2026] [36m(D)  - spacex_tlm_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - spino_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - stereo_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - terra_db_demod[m
+[21:39:42 - 30/11/2026] [36m(D)  - tubin_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - umka1_decoder[m
+[21:39:42 - 30/11/2026] [36m(D)  - wsfm_instruments[m
+[21:39:42 - 30/11/2026] [36m(D)  - xfsk_burst_demod[m
+[21:39:42 - 30/11/2026] [36m(D)  - xrit_goesrecv_publisher[m
+[21:39:42 - 30/11/2026] [32m(I) Loading system pipelines from /usr/local/share/satdump/pipelines[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/MSG.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Hinode.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/DSCOVR.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/ORX.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Cosmos.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Sonate-2.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Inmarsat.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/AWS.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Meteor-M.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/ViaSat.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/UVSQ.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Coriolis.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/JPSS.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/SpaceX.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Others.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/GeoNetCast.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Sentinel-6.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/GCOM.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Peregrine.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Orbcomm.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/TGO.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Jason-3.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/GOES.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Geoscan.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Queqiao.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/LandSat.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Lucky7.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Aditya.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Psyche.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/FengYun-3.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Cluster.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Chandrayaan.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Elektro_Arktika.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Insat.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Cloudsat.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/FengYun-2.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/KPLO.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/FengYun-4.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Test.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Integral.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/TUBSAT.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Proba.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/SLIM.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Oceansat.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/AIM.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/GK2A.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/WSF-M.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Stereo.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/ODIN.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/ACE.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Work-In-Progress.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/NOAA.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/MATS.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Hera.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/UmKA.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/MetOp.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/XMM-Newton.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/DMSP.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/EOS.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/IM-1.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/BlueWalker3.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Iris.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Juice.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/FORMOSAT.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/VERONIKA.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/SAOCOM.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Cryosat.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Tianwen.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/DVB_Test.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Himawari.json[m
+[21:39:42 - 30/11/2026] [37m(T) Found system pipeline file /usr/local/share/satdump/pipelines/Orion.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/ACE.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/AIM.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/AWS.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Aditya.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/BlueWalker3.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Chandrayaan.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Cloudsat.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Cluster.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Coriolis.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Cosmos.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Cryosat.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/DMSP.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/DSCOVR.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/DVB_Test.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/EOS.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Elektro_Arktika.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/FORMOSAT.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/FengYun-2.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/FengYun-3.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/FengYun-4.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/GCOM.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/GK2A.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/GOES.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/GeoNetCast.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Geoscan.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Hera.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Himawari.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Hinode.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/IM-1.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Inmarsat.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Insat.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Integral.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Iris.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/JPSS.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Jason-3.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Juice.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/KPLO.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/LandSat.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Lucky7.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/MATS.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/MSG.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/MetOp.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Meteor-M.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/NOAA.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/ODIN.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/ORX.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Oceansat.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Orbcomm.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Orion.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Others.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Peregrine.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Proba.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Psyche.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Queqiao.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/SAOCOM.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/SLIM.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Sentinel-6.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Sonate-2.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/SpaceX.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Stereo.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/TGO.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/TUBSAT.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Test.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Tianwen.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/UVSQ.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/UmKA.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/VERONIKA.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/ViaSat.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/WSF-M.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/Work-In-Progress.json[m
+[21:39:42 - 30/11/2026] [32m(I) Loading pipelines from file /usr/local/share/satdump/pipelines/XMM-Newton.json[m
+[21:39:42 - 30/11/2026] [33m[1m(W) Module off2pro is not loaded. Skipping pipeline![m
+[21:39:42 - 30/11/2026] [36m(D) Registered pipelines :[m
+[21:39:42 - 30/11/2026] [36m(D)  - ace_s_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - adityal1_tlm_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - aeolus_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - aim_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - spino_2400[m
+[21:39:42 - 30/11/2026] [36m(D)  - angels_l_band[m
+[21:39:42 - 30/11/2026] [36m(D)  - aqua_db[m
+[21:39:42 - 30/11/2026] [36m(D)  - arktika_ggak[m
+[21:39:42 - 30/11/2026] [36m(D)  - arktika_rdas[m
+[21:39:42 - 30/11/2026] [36m(D)  - aura_db[m
+[21:39:42 - 30/11/2026] [36m(D)  - aws_pfm[m
+[21:39:42 - 30/11/2026] [36m(D)  - bluewalker3_narrow[m
+[21:39:42 - 30/11/2026] [36m(D)  - bluewalker3_wide[m
+[21:39:42 - 30/11/2026] [36m(D)  - CALIPSO[m
+[21:39:42 - 30/11/2026] [36m(D)  - cfosat1_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - chandrayaan3_link_1k[m
+[21:39:42 - 30/11/2026] [36m(D)  - chandrayaan3_link_2k[m
+[21:39:42 - 30/11/2026] [36m(D)  - chandrayaan3_link_4k[m
+[21:39:42 - 30/11/2026] [36m(D)  - chandrayaan3_link_8k[m
+[21:39:42 - 30/11/2026] [36m(D)  - cheops_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - chinese_spaceplane_sband[m
+[21:39:42 - 30/11/2026] [36m(D)  - cloudsat_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - cluster_hr_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - cluster_lr_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - colibri_s_uhf[m
+[21:39:42 - 30/11/2026] [36m(D)  - coriolis_db[m
+[21:39:42 - 30/11/2026] [36m(D)  - cosmos_2558_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - cosmos_2518_sband[m
+[21:39:42 - 30/11/2026] [36m(D)  - crew_dragon_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - cryosat_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - dmsp_rtd[m
+[21:39:42 - 30/11/2026] [36m(D)  - dscovr_hr[m
+[21:39:42 - 30/11/2026] [36m(D)  - dscovr_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - dvbs_test[m
+[21:39:42 - 30/11/2026] [36m(D)  - dvbs2_test[m
+[21:39:42 - 30/11/2026] [36m(D)  - elektro_ggak[m
+[21:39:42 - 30/11/2026] [36m(D)  - elektro_hrit[m
+[21:39:42 - 30/11/2026] [36m(D)  - elektro_lrit[m
+[21:39:42 - 30/11/2026] [36m(D)  - elektro_rdas[m
+[21:39:42 - 30/11/2026] [36m(D)  - eumetcast_africa[m
+[21:39:42 - 30/11/2026] [36m(D)  - falcon9_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun_svissr[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun3_ab_ahrpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun3_abc_dpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun3_abc_mpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun3_c_ahrpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun3_d_ahrpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun3_d_dpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun3_e_ahrpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun3_e_dpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun3_f_ahrpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun3_f_dpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun3_g_ahrpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun3_tlm_old[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun3_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun4_a_hrit23[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun4_a_lrit[m
+[21:39:42 - 30/11/2026] [36m(D)  - fengyun4_b_lrit[m
+[21:39:42 - 30/11/2026] [36m(D)  - formosat5_s_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - formosat7_s_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - gcom_s_band[m
+[21:39:42 - 30/11/2026] [36m(D)  - gcom_c1_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - gcom_w1_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - generic_analog_demod[m
+[21:39:42 - 30/11/2026] [36m(D)  - geonetcast[m
+[21:39:42 - 30/11/2026] [36m(D)  - gfsk_test[m
+[21:39:42 - 30/11/2026] [36m(D)  - gk2a_cdas[m
+[21:39:42 - 30/11/2026] [36m(D)  - gk2a_hrit[m
+[21:39:42 - 30/11/2026] [36m(D)  - gk2a_lrit[m
+[21:39:42 - 30/11/2026] [36m(D)  - gk2a_lrit_tcp[m
+[21:39:42 - 30/11/2026] [36m(D)  - goes_gvar[m
+[21:39:42 - 30/11/2026] [36m(D)  - goesn_cda[m
+[21:39:42 - 30/11/2026] [36m(D)  - goes_lrit[m
+[21:39:42 - 30/11/2026] [36m(D)  - goes_mdl[m
+[21:39:42 - 30/11/2026] [36m(D)  - goesn_sd[m
+[21:39:42 - 30/11/2026] [36m(D)  - goesn_sounder[m
+[21:39:42 - 30/11/2026] [36m(D)  - goesr_cda[m
+[21:39:42 - 30/11/2026] [36m(D)  - goesr_cda_4k[m
+[21:39:42 - 30/11/2026] [36m(D)  - goes_grb[m
+[21:39:42 - 30/11/2026] [36m(D)  - goes_hrit[m
+[21:39:42 - 30/11/2026] [36m(D)  - goes_hrit_tcp[m
+[21:39:42 - 30/11/2026] [36m(D)  - goesr_raw[m
+[21:39:42 - 30/11/2026] [36m(D)  - grace_fo_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - hera_x_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - himawaricast[m
+[21:39:42 - 30/11/2026] [36m(D)  - hinode_s_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - hinode_s_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - horizon_uhf[m
+[21:39:42 - 30/11/2026] [36m(D)  - im1_s_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - inmarsat_aero_6[m
+[21:39:42 - 30/11/2026] [36m(D)  - inmarsat_aero_12[m
+[21:39:42 - 30/11/2026] [36m(D)  - inmarsat_aero_105[m
+[21:39:42 - 30/11/2026] [36m(D)  - inmarsat_aero_84[m
+[21:39:42 - 30/11/2026] [36m(D)  - inmarsat_std_c[m
+[21:39:42 - 30/11/2026] [36m(D)  - insat_3d_imager[m
+[21:39:42 - 30/11/2026] [36m(D)  - inspiresat7_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - integral_s_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - iris_s_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - iris_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - jason3_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - jpss_hrd[m
+[21:39:42 - 30/11/2026] [36m(D)  - jpss_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - juice_x_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - kplo_sband_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - landsat_ldcm_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - landsat_ldcm_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - lucky7_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - tgo_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - mats_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_hrpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_m2_lrpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_m2-x_lrpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_m2-x_lrpt_80k[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_m_kmss_bpsk_db[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_m_kmss_qpsk_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - meteor_m_mtvza_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - metop_ahrpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - metop_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - msg_raw[m
+[21:39:42 - 30/11/2026] [36m(D)  - neossat_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - noaa_apt[m
+[21:39:42 - 30/11/2026] [36m(D)  - noaa_dsb[m
+[21:39:42 - 30/11/2026] [36m(D)  - noaa_gac[m
+[21:39:42 - 30/11/2026] [36m(D)  - noaa_hrpt[m
+[21:39:42 - 30/11/2026] [36m(D)  - oceansat2_db[m
+[21:39:42 - 30/11/2026] [36m(D)  - oceansat3_argos[m
+[21:39:42 - 30/11/2026] [36m(D)  - oceansat3_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - odin_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - ominous_orb[m
+[21:39:42 - 30/11/2026] [36m(D)  - ops_sat_s_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - orbcomm_stx[m
+[21:39:42 - 30/11/2026] [36m(D)  - orbcomm_stx_auto[m
+[21:39:42 - 30/11/2026] [36m(D)  - orbcomm_stx_auto_plotter[m
+[21:39:42 - 30/11/2026] [36m(D)  - orion_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - orx_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - gazelle_l_band[m
+[21:39:42 - 30/11/2026] [36m(D)  - paz_s_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - peregrine_x_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - pretty_s_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - prisma_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - proba1_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - proba2_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - probav_s_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - probav_x_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - pvcc_s_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - pvcc_x_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - psyche_hr[m
+[21:39:42 - 30/11/2026] [36m(D)  - queqiao2_bpsk_science_s_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - queqiao2_oqpsk_science_s_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - queqiao2_s_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - rtumirea1_uhf[m
+[21:39:42 - 30/11/2026] [36m(D)  - saocom_1ab_tlm_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - saral_l_band[m
+[21:39:42 - 30/11/2026] [36m(D)  - scisat1_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - sentinel6_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - sentinel6_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - slim_tlm_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - smap_s_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - smos_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - smos_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - sonate2_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - starship_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - stereo_hr[m
+[21:39:42 - 30/11/2026] [36m(D)  - stereo_lr[m
+[21:39:42 - 30/11/2026] [36m(D)  - stratosat_tk1_uhf[m
+[21:39:42 - 30/11/2026] [36m(D)  - npp_hrd[m
+[21:39:42 - 30/11/2026] [36m(D)  - swot_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - syracuse3b_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - terra_db[m
+[21:39:42 - 30/11/2026] [36m(D)  - test_custom[m
+[21:39:42 - 30/11/2026] [36m(D)  - tiahne1_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - tianwen1_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - timed_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - tubin_x_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - tusur_go_uhf[m
+[21:39:42 - 30/11/2026] [36m(D)  - umka_1_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - veronika_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - viasat3_tlm_12200[m
+[21:39:42 - 30/11/2026] [36m(D)  - viasat3_tlm[m
+[21:39:42 - 30/11/2026] [36m(D)  - vizard_ion_uhf[m
+[21:39:42 - 30/11/2026] [36m(D)  - wsf_m_db[m
+[21:39:42 - 30/11/2026] [36m(D)  - xmm_newton_s_link[m
+[21:39:42 - 30/11/2026] [36m(D)  - youthsat_dump[m
+[21:39:42 - 30/11/2026] [36m(D)  - yunhai_ahrpt[m
+[21:39:42 - 30/11/2026] [31m[1m(E) TLE File doesn't exist : ~/bench-20261130/satdump-dry/meteor/tle.txt[m
+[21:39:42 - 30/11/2026] [36m(D) Device File Source[m
+[21:39:42 - 30/11/2026] [36m(D) Device Network Source[m
+[21:39:42 - 30/11/2026] [36m(D) Device Realtek RTL2838UHIDIR #<serial>[m
+[21:39:42 - 30/11/2026] [36m(D) Device RTL-TCP[m
+[21:39:42 - 30/11/2026] [36m(D) Device SDR++ Server[m
+[21:39:42 - 30/11/2026] [36m(D) Device SpyServer[m
+Detached kernel driver
+Found Rafael Micro R828D tuner
+[21:39:42 - 30/11/2026] [36m(D) Set RTL-SDR samplerate to 1024000[m
+[R82XX] PLL not locked!
+[21:39:43 - 30/11/2026] [36m(D) Set RTL-SDR frequency to 137100000[m
+[21:39:43 - 30/11/2026] [36m(D) Set RTL-SDR Bias to 0[m
+[21:39:43 - 30/11/2026] [36m(D) Set RTL-SDR AGC to 0[m
+[21:39:43 - 30/11/2026] [36m(D) Set RTL-SDR Gain to 49.6[m
+[21:39:43 - 30/11/2026] [36m(D) Parameters :[m
+[21:39:43 - 30/11/2026] [36m(D)    - baseband_format : "cf32"[m
+[21:39:43 - 30/11/2026] [36m(D)    - buffer_size : 1000000[m
+[21:39:43 - 30/11/2026] [36m(D)    - constellation : "oqpsk"[m
+[21:39:43 - 30/11/2026] [36m(D)    - finish_processing : true[m
+[21:39:43 - 30/11/2026] [37m(T) RTL-SDR Buffer size 17408[m
+[21:39:43 - 30/11/2026] [36m(D)    - frequency : 137100000[m
+[21:39:43 - 30/11/2026] [36m(D)    - gain : 49.6[m
+Allocating 15 zero-copy buffers
+[21:39:43 - 30/11/2026] [36m(D)    - pll_bw : 0.002[m
+[21:39:43 - 30/11/2026] [36m(D)    - rrc_alpha : 0.5[m
+[21:39:43 - 30/11/2026] [36m(D)    - samplerate : 1024000[m
+[21:39:43 - 30/11/2026] [36m(D)    - source : "rtlsdr"[m
+[21:39:43 - 30/11/2026] [36m(D)    - source_id : "<serial>"[m
+[21:39:43 - 30/11/2026] [36m(D)    - start_timestamp : 1796074782.0[m
+[21:39:43 - 30/11/2026] [36m(D)    - symbolrate : 72000.0[m
+[21:39:43 - 30/11/2026] [36m(D)    - timeout : 25[m
+[21:39:43 - 30/11/2026] [36m(D)    - tle_override : "~/bench-20261130/satdump-dry/meteor/tle.txt"[m
+[21:39:43 - 30/11/2026] [32m(I) Module psk_demod[m
+[21:39:43 - 30/11/2026] [36m(D) Parameters :[m
+[21:39:43 - 30/11/2026] [36m(D)    - baseband_format : "cf32"[m
+[21:39:43 - 30/11/2026] [36m(D)    - buffer_size : 1000000[m
+[21:39:43 - 30/11/2026] [36m(D)    - constellation : "oqpsk"[m
+[21:39:43 - 30/11/2026] [36m(D)    - finish_processing : true[m
+[21:39:43 - 30/11/2026] [36m(D)    - frequency : 137100000[m
+[21:39:43 - 30/11/2026] [36m(D)    - gain : 49.6[m
+[21:39:43 - 30/11/2026] [36m(D)    - pll_bw : 0.002[m
+[21:39:43 - 30/11/2026] [36m(D)    - rrc_alpha : 0.5[m
+[21:39:43 - 30/11/2026] [36m(D)    - samplerate : 1024000[m
+[21:39:43 - 30/11/2026] [36m(D)    - source : "rtlsdr"[m
+[21:39:43 - 30/11/2026] [36m(D)    - source_id : "<serial>"[m
+[21:39:43 - 30/11/2026] [36m(D)    - start_timestamp : 1796074782.0[m
+[21:39:43 - 30/11/2026] [36m(D)    - symbolrate : 72000.0[m
+[21:39:43 - 30/11/2026] [36m(D)    - timeout : 25[m
+[21:39:43 - 30/11/2026] [36m(D)    - tle_override : "~/bench-20261130/satdump-dry/meteor/tle.txt"[m
+[21:39:43 - 30/11/2026] [36m(D) Parameters :[m
+[21:39:43 - 30/11/2026] [36m(D)    - baseband_format : "cf32"[m
+[21:39:43 - 30/11/2026] [36m(D)    - buffer_size : 1000000[m
+[21:39:43 - 30/11/2026] [36m(D)    - cadu_size : 8192[m
+[21:39:43 - 30/11/2026] [36m(D)    - constellation : "oqpsk"[m
+[21:39:43 - 30/11/2026] [36m(D)    - derandomize : true[m
+[21:39:43 - 30/11/2026] [36m(D)    - finish_processing : true[m
+[21:39:43 - 30/11/2026] [36m(D)    - frequency : 137100000[m
+[21:39:43 - 30/11/2026] [36m(D)    - gain : 49.6[m
+[21:39:43 - 30/11/2026] [36m(D)    - nrzm : true[m
+[21:39:43 - 30/11/2026] [36m(D)    - rs_dualbasis : false[m
+[21:39:43 - 30/11/2026] [36m(D)    - rs_i : 4[m
+[21:39:43 - 30/11/2026] [36m(D)    - rs_type : "rs223"[m
+[21:39:43 - 30/11/2026] [36m(D)    - rs_usecheck : true[m
+[21:39:43 - 30/11/2026] [36m(D)    - samplerate : 1024000[m
+[21:39:43 - 30/11/2026] [36m(D)    - source : "rtlsdr"[m
+[21:39:43 - 30/11/2026] [36m(D)    - source_id : "<serial>"[m
+[21:39:43 - 30/11/2026] [36m(D)    - start_timestamp : 1796074782.0[m
+[21:39:43 - 30/11/2026] [36m(D)    - timeout : 25[m
+[21:39:43 - 30/11/2026] [36m(D)    - tle_override : "~/bench-20261130/satdump-dry/meteor/tle.txt"[m
+[21:39:43 - 30/11/2026] [36m(D)    - viterbi_ber_thresold : 0.3[m
+[21:39:43 - 30/11/2026] [36m(D)    - viterbi_outsync_after : 20[m
+[21:39:43 - 30/11/2026] [32m(I) Module ccsds_conv_concat_decoder[m
+[21:39:43 - 30/11/2026] [36m(D) Parameters :[m
+[21:39:43 - 30/11/2026] [36m(D)    - baseband_format : "cf32"[m
+[21:39:43 - 30/11/2026] [36m(D)    - buffer_size : 1000000[m
+[21:39:43 - 30/11/2026] [36m(D)    - cadu_size : 8192[m
+[21:39:43 - 30/11/2026] [36m(D)    - constellation : "oqpsk"[m
+[21:39:43 - 30/11/2026] [36m(D)    - derandomize : true[m
+[21:39:43 - 30/11/2026] [36m(D)    - finish_processing : true[m
+[21:39:43 - 30/11/2026] [36m(D)    - frequency : 137100000[m
+[21:39:43 - 30/11/2026] [36m(D)    - gain : 49.6[m
+[21:39:43 - 30/11/2026] [36m(D)    - nrzm : true[m
+[21:39:43 - 30/11/2026] [36m(D)    - rs_dualbasis : false[m
+[21:39:43 - 30/11/2026] [36m(D)    - rs_i : 4[m
+[21:39:43 - 30/11/2026] [36m(D)    - rs_type : "rs223"[m
+[21:39:43 - 30/11/2026] [36m(D)    - rs_usecheck : true[m
+[21:39:43 - 30/11/2026] [36m(D)    - samplerate : 1024000[m
+[21:39:43 - 30/11/2026] [36m(D)    - source : "rtlsdr"[m
+[21:39:43 - 30/11/2026] [36m(D)    - source_id : "<serial>"[m
+[21:39:43 - 30/11/2026] [36m(D)    - start_timestamp : 1796074782.0[m
+[21:39:43 - 30/11/2026] [36m(D)    - timeout : 25[m
+[21:39:43 - 30/11/2026] [36m(D)    - tle_override : "~/bench-20261130/satdump-dry/meteor/tle.txt"[m
+[21:39:43 - 30/11/2026] [36m(D)    - viterbi_ber_thresold : 0.3[m
+[21:39:43 - 30/11/2026] [36m(D)    - viterbi_outsync_after : 20[m
+[21:39:43 - 30/11/2026] [37m(T) Volk has the neonspiral kernel, using it![m
+[21:39:43 - 30/11/2026] [37m(T) Volk has the neonspiral kernel, using it![m
+[21:39:43 - 30/11/2026] [36m(D) Input SPS : 14.222222[m
+[21:39:43 - 30/11/2026] [36m(D) Resample : 1[m
+[21:39:43 - 30/11/2026] [36m(D) Samplerate : 168000.000000[m
+[21:39:43 - 30/11/2026] [36m(D) Dec factor : 6.095238[m
+[21:39:43 - 30/11/2026] [36m(D) Final SPS : 2.333333[m
+[21:39:43 - 30/11/2026] [32m(I) Start processing...[m
+[21:39:43 - 30/11/2026] [32m(I) Constellation : oqpsk[m
+[21:39:43 - 30/11/2026] [32m(I) Using input baseband [m
+[21:39:43 - 30/11/2026] [32m(I) Start processing...[m
+[21:39:43 - 30/11/2026] [32m(I) Demodulating to ~/bench-20261130/satdump-dry/meteor/work/dry/meteor_m2-x_lrpt.soft[m
+[21:39:43 - 30/11/2026] [32m(I) Buffer size : 163840[m
+[21:39:43 - 30/11/2026] [32m(I) Using input symbols [m
+[21:39:43 - 30/11/2026] [32m(I) Decoding to ~/bench-20261130/satdump-dry/meteor/work/dry/meteor_m2-x_lrpt.cadu[m
+[21:39:50 - 30/11/2026] [32m(I) Progress nan%, Viterbi : NOSYNC BER : 0.410156, Deframer : NOSYNC[m
+[21:39:50 - 30/11/2026] [32m(I) Progress nan%, SNR : 0.000000dB, Peak SNR: 0.000000dB[m
+[21:40:00 - 30/11/2026] [32m(I) Progress nan%, SNR : 0.000000dB, Peak SNR: 0.000000dB[m
+[21:40:00 - 30/11/2026] [32m(I) Progress nan%, Viterbi : NOSYNC BER : 0.405273, Deframer : NOSYNC[m
+[21:40:08 - 30/11/2026] [33m[1m(W) Timeout is over! (25s >= 25s) Stopping.[m
+[21:40:08 - 30/11/2026] [32m(I) Waiting for the thread...[m
+[21:40:08 - 30/11/2026] [32m(I) Thread stopped[m
+Reattached kernel driver
+[21:40:08 - 30/11/2026] [32m(I) Stop processing[m
+[21:40:08 - 30/11/2026] [32m(I) Demodulation finished[m
+[21:40:08 - 30/11/2026] [1m[41m(C) cadu[m
+[21:40:08 - 30/11/2026] [36m(D) Starting meteor_m2-x_lrpt[m
+[21:40:08 - 30/11/2026] [32m(I) Data is already at level baseband, skipping[m
+[21:40:08 - 30/11/2026] [32m(I) Data is already at level soft, skipping[m
+[21:40:08 - 30/11/2026] [32m(I) Data is already at level cadu, skipping[m
+[21:40:08 - 30/11/2026] [32m(I) Processing data to level products[m
+[21:40:08 - 30/11/2026] [36m(D) Parameters :[m
+[21:40:08 - 30/11/2026] [36m(D)    - baseband_format : "cf32"[m
+[21:40:08 - 30/11/2026] [36m(D)    - buffer_size : 1000000[m
+[21:40:08 - 30/11/2026] [36m(D)    - finish_processing : true[m
+[21:40:08 - 30/11/2026] [36m(D)    - frequency : 137100000[m
+[21:40:08 - 30/11/2026] [36m(D)    - gain : 49.6[m
+[21:40:08 - 30/11/2026] [36m(D)    - m2x_mode : true[m
+[21:40:08 - 30/11/2026] [36m(D)    - max_fill_lines : 50[m
+[21:40:08 - 30/11/2026] [36m(D)    - samplerate : 1024000[m
+[21:40:08 - 30/11/2026] [36m(D)    - source : "rtlsdr"[m
+[21:40:08 - 30/11/2026] [36m(D)    - source_id : "<serial>"[m
+[21:40:08 - 30/11/2026] [36m(D)    - start_timestamp : 1796074782.0[m
+[21:40:08 - 30/11/2026] [36m(D)    - timeout : 25[m
+[21:40:08 - 30/11/2026] [36m(D)    - tle_override : "~/bench-20261130/satdump-dry/meteor/tle.txt"[m
+[21:40:08 - 30/11/2026] [32m(I) Using input frames ~/bench-20261130/satdump-dry/meteor/work/dry/meteor_m2-x_lrpt.cadu[m
+[21:40:08 - 30/11/2026] [32m(I) Decoding to ~/bench-20261130/satdump-dry/meteor/work/dry/MSU-MR[m
+[21:40:08 - 30/11/2026] [32m(I) Demultiplexing and deframing...[m
+[21:40:08 - 30/11/2026] [32m(I) Writing images.... (Can take a while)[m
+[21:40:08 - 30/11/2026] [37m(T) MSU-MR ID -1[m
+[21:40:08 - 30/11/2026] [32m(I) ----------- Satellite[m
+[21:40:08 - 30/11/2026] [32m(I) NORAD : 0[m
+[21:40:08 - 30/11/2026] [32m(I) Name  : Unknown Meteor[m
+[21:40:08 - 30/11/2026] [32m(I) MSU-MR Channel 1 Lines  : 0[m
+[21:40:08 - 30/11/2026] [32m(I) MSU-MR Channel 2 Lines  : 0[m
+[21:40:08 - 30/11/2026] [32m(I) MSU-MR Channel 3 Lines  : 0[m
+[21:40:08 - 30/11/2026] [32m(I) MSU-MR Channel 4 Lines  : 0[m
+[21:40:08 - 30/11/2026] [32m(I) MSU-MR Channel 5 Lines  : 0[m
+[21:40:08 - 30/11/2026] [32m(I) MSU-MR Channel 6 Lines  : 0[m
+[21:40:08 - 30/11/2026] [33m[1m(W) Analog telemetry missing from transmission. Calibration is disabled![m
+[21:40:08 - 30/11/2026] [36m(D) Products processing is enabled! Starting processing module.[m
+[21:40:08 - 30/11/2026] [32m(I) ~/bench-20261130/satdump-dry/meteor/work/dry/MSU-MR[m
+[21:40:08 - 30/11/2026] [32m(I) ~/bench-20261130/satdump-dry/meteor/work/dry/MSU-MR/product.cbor[m
+[21:40:08 - 30/11/2026] [32m(I) ~/bench-20261130/satdump-dry/meteor/work/dry/MSU-MR/product.cbor[m
+[21:40:08 - 30/11/2026] [36m(D) Skipping AVHRR 221 False Color as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping AVHRR 3a21 False Color as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping MSU-MR 124 False Color as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping AVHRR 124 False Color as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping Natural Color as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping 10.8µm Thermal IR (Uncalibrated) as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping Day Microphysics as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping Night Microphysics as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping AVHRR 543b IR False Color as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping AVHRR 3b45 IR False Color as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping NO enhancement as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping Cloud Top IR as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping MCIR as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping MSA as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping 3.9 µm Shortwave IR (Uncalibrated) as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping 3.9 µm Shortwave IR (Calibrated) as it can't be made![m
+[21:40:08 - 30/11/2026] [36m(D) Skipping 3.9 µm Cloud Tops (Transparent) as it can't be made![m
+[21:40:08 - 30/11/2026] [32m(I) Done! Goodbye[m

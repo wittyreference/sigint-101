@@ -1,0 +1,445 @@
+Started a scratch console at http://127.0.0.1:42695 (process 599085) with its own data folder.
+Fenced the console behind a render proxy at http://127.0.0.1:43153 (process 599105).
+
+DevTools listening on ws://127.0.0.1:40183/devtools/browser/5eda7cfd-8b5c-49c7-ad17-1756f3d0a493
+800x480  demo Next bottom = 368px  predict Commit bottom = 477px  (max 480)
+screenshot: /tmp/sigint101-render-k0hlfnmf/predict.png
+VERDICT: PASS
+800x480  predict Commit bottom = 477px  (max 480)
+screenshot: /tmp/sigint101-render-k0hlfnmf/survey-predict.png
+VERDICT: PASS
+home => {"overflowY": "auto", "gridAutoRows": "max-content", "tiles": 12, "tilesWithClippedMeta": 0, "clipped": [], "scrollH": 604, "clientH": 311, "viewportH": 480}
+VERDICT: PASS
+card {"theme": "dark", "commitBottom": 470, "openW": 120, "openH": 76, "docScroll": 480, "vh": 480}
+overlay {"imgW": 588, "imgH": 392, "barBottom": 476, "barH": 76, "loaded": 1800}
+VERDICT: PASS
+rack dark {"theme": "dark", "doc": [800, 480], "target": [76, 72], "visible": true, "stripVisible": true}
+VERDICT: PASS - rack dark
+logbook dark {"theme": "dark", "back": true, "doc": [800, 480], "scrolls": true, "lastVisible": true, "contrast": [11.407399611779324, 12.127298149966856], "differentMarks": true, "meteorBadge": true}
+VERDICT: PASS - logbook dark
+rack sunlight {"theme": "sunlight", "doc": [800, 480], "target": [76, 72], "visible": true, "stripVisible": true}
+VERDICT: PASS - rack sunlight
+logbook sunlight {"theme": "sunlight", "back": true, "doc": [800, 480], "scrolls": true, "lastVisible": true, "contrast": [10.930450252828862, 10.930450252828862], "differentMarks": true, "meteorBadge": true}
+VERDICT: PASS - logbook sunlight
+rack red-night {"theme": "red-night", "doc": [800, 480], "target": [76, 72], "visible": true, "stripVisible": true}
+VERDICT: PASS - rack red-night
+logbook red-night {"theme": "red-night", "back": true, "doc": [800, 480], "scrolls": true, "lastVisible": true, "contrast": [6.191342725235527, 6.3600307870299915], "differentMarks": true, "meteorBadge": true}
+VERDICT: PASS - logbook red-night
+LoRa rack dark {"theme": "dark", "doc": [800, 480], "send": [76, 72], "controls": [[111.8125, 72, 72], [76, 72, 417.265625]], "parts": {"panel": [598, 114.78125, 199.78125], "notice": [598, 39.5, 247.28125], "legal": [598, 107.96875, 359.25], "input": [150, 72, 435.25]}, "states": {"idle": true, "pending": true, "handed": true, "repeated": true, "no-repeat": true, "relayed": true, "acknowledged": true, "no-ack": true, "error": true, "lost": true, "absent": true}, "visible": true, "legalVisible": true, "legalLink": true, "refusalVisible": true, "shapes": true, "narration": [], "narrationFits": true, "destinationSend": true}
+VERDICT: PASS - LoRa rack dark
+M28 Predict dark {"theme": "dark", "doc": [800, 480], "sealed": true, "commit": [240, 76, 477], "fits": true}
+VERDICT: PASS - M28 Predict dark
+M28 Try dark {"theme": "dark", "doc": [800, 480], "send": [76, 72], "controls": [[134.203125, 72, 72], [76, 72, 471], [94, 76, 473], [76, 76, 473]], "parts": {"panel": [280, 100.21875, 258.21875], "notice": [314, 55.75, 462.875], "legal": [478, 118.78125, 387], "input": [150, 72, 471]}, "states": {"idle": true, "pending": true, "handed": true, "repeated": true, "no-repeat": true, "relayed": true, "acknowledged": true, "no-ack": true, "error": true, "lost": true, "absent": true}, "visible": true, "legalVisible": true, "legalLink": true, "refusalVisible": true, "shapes": true, "narration": [[127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127]], "narrationFits": true, "explicitSendOnly": true, "destinationSend": true}
+VERDICT: PASS - M28 Try dark
+LoRa rack sunlight {"theme": "sunlight", "doc": [800, 480], "send": [76, 72], "controls": [[111.8125, 72, 72], [76, 72, 417.265625]], "parts": {"panel": [598, 114.78125, 199.78125], "notice": [598, 39.5, 247.28125], "legal": [598, 107.96875, 359.25], "input": [150, 72, 435.25]}, "states": {"idle": true, "pending": true, "handed": true, "repeated": true, "no-repeat": true, "relayed": true, "acknowledged": true, "no-ack": true, "error": true, "lost": true, "absent": true}, "visible": true, "legalVisible": true, "legalLink": true, "refusalVisible": true, "shapes": true, "narration": [], "narrationFits": true, "destinationSend": true}
+VERDICT: PASS - LoRa rack sunlight
+M28 Predict sunlight {"theme": "sunlight", "doc": [800, 480], "sealed": true, "commit": [240, 76, 477], "fits": true}
+VERDICT: PASS - M28 Predict sunlight
+M28 Try sunlight {"theme": "sunlight", "doc": [800, 480], "send": [76, 72], "controls": [[134.203125, 72, 72], [76, 72, 471], [94, 76, 473], [76, 76, 473]], "parts": {"panel": [280, 100.21875, 258.21875], "notice": [314, 55.75, 462.875], "legal": [478, 118.78125, 387], "input": [150, 72, 471]}, "states": {"idle": true, "pending": true, "handed": true, "repeated": true, "no-repeat": true, "relayed": true, "acknowledged": true, "no-ack": true, "error": true, "lost": true, "absent": true}, "visible": true, "legalVisible": true, "legalLink": true, "refusalVisible": true, "shapes": true, "narration": [[127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127]], "narrationFits": true, "explicitSendOnly": true, "destinationSend": true}
+VERDICT: PASS - M28 Try sunlight
+LoRa rack red-night {"theme": "red-night", "doc": [800, 480], "send": [76, 72], "controls": [[111.8125, 72, 72], [76, 72, 417.265625]], "parts": {"panel": [598, 114.78125, 199.78125], "notice": [598, 39.5, 247.28125], "legal": [598, 107.96875, 359.25], "input": [150, 72, 435.25]}, "states": {"idle": true, "pending": true, "handed": true, "repeated": true, "no-repeat": true, "relayed": true, "acknowledged": true, "no-ack": true, "error": true, "lost": true, "absent": true}, "visible": true, "legalVisible": true, "legalLink": true, "refusalVisible": true, "shapes": true, "narration": [], "narrationFits": true, "destinationSend": true}
+VERDICT: PASS - LoRa rack red-night
+M28 Predict red-night {"theme": "red-night", "doc": [800, 480], "sealed": true, "commit": [240, 76, 477], "fits": true}
+VERDICT: PASS - M28 Predict red-night
+M28 Try red-night {"theme": "red-night", "doc": [800, 480], "send": [76, 72], "controls": [[134.203125, 72, 72], [76, 72, 471], [94, 76, 473], [76, 76, 473]], "parts": {"panel": [280, 100.21875, 258.21875], "notice": [314, 55.75, 462.875], "legal": [478, 118.78125, 387], "input": [150, 72, 471]}, "states": {"idle": true, "pending": true, "handed": true, "repeated": true, "no-repeat": true, "relayed": true, "acknowledged": true, "no-ack": true, "error": true, "lost": true, "absent": true}, "visible": true, "legalVisible": true, "legalLink": true, "refusalVisible": true, "shapes": true, "narration": [[127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127], [127, 127]], "narrationFits": true, "explicitSendOnly": true, "destinationSend": true}
+VERDICT: PASS - M28 Try red-night
+card-sort dark {"theme": "dark", "doc": [800, 480], "back": true, "introFontPx": 18, "choicesFit": true, "choiceHeights": [80, 80, 80], "footerFit": true, "feedbackFits": true, "cardScrolls": false, "deckSize": 12, "cardsChecked": 12, "missesChecked": 12, "worstDelta": 0}
+VERDICT: PASS - card-sort dark
+law dark {"theme": "dark", "doc": [800, 480], "back": true, "scrolls": true, "lastVisible": true, "sections": 13}
+VERDICT: PASS - law dark
+card-sort sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "introFontPx": 18, "choicesFit": true, "choiceHeights": [80, 80, 80], "footerFit": true, "feedbackFits": true, "cardScrolls": false, "deckSize": 12, "cardsChecked": 12, "missesChecked": 12, "worstDelta": 0}
+VERDICT: PASS - card-sort sunlight
+law sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "scrolls": true, "lastVisible": true, "sections": 13}
+VERDICT: PASS - law sunlight
+card-sort red-night {"theme": "red-night", "doc": [800, 480], "back": true, "introFontPx": 18, "choicesFit": true, "choiceHeights": [80, 80, 80], "footerFit": true, "feedbackFits": true, "cardScrolls": false, "deckSize": 12, "cardsChecked": 12, "missesChecked": 12, "worstDelta": 0}
+VERDICT: PASS - card-sort red-night
+law red-night {"theme": "red-night", "doc": [800, 480], "back": true, "scrolls": true, "lastVisible": true, "sections": 13}
+VERDICT: PASS - law red-night
+~/sigint-101/.venv/lib/python3.11/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+survey dark {"theme": "dark", "doc": [800, 480], "back": true, "badge": "CACHED", "rows": 11, "listScrolls": true, "noRowOverflow": true, "controlsFit": true, "explainScrolls": true, "completeVisible": true}
+VERDICT: PASS - survey dark
+survey sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "badge": "CACHED", "rows": 11, "listScrolls": true, "noRowOverflow": true, "controlsFit": true, "explainScrolls": true, "completeVisible": true}
+VERDICT: PASS - survey sunlight
+survey red-night {"theme": "red-night", "doc": [800, 480], "back": true, "badge": "CACHED", "rows": 11, "listScrolls": true, "noRowOverflow": true, "controlsFit": true, "explainScrolls": true, "completeVisible": true}
+VERDICT: PASS - survey red-night
+recall L1 pre dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L1 pre dark
+recall L1 missed dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(255, 207, 77)", "tagShadow": "none"}
+VERDICT: PASS - recall L1 missed dark
+recall L2 pre dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L2 pre dark
+recall L2 missed dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(255, 207, 77)", "tagShadow": "none"}
+VERDICT: PASS - recall L2 missed dark
+recall L3 pre dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L3 pre dark
+recall L3 missed dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(255, 207, 77)", "tagShadow": "none"}
+VERDICT: PASS - recall L3 missed dark
+recall L4 pre dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L4 pre dark
+recall L4 missed dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(255, 207, 77)", "tagShadow": "none"}
+VERDICT: PASS - recall L4 missed dark
+recall L5 pre dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L5 pre dark
+recall L5 missed dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(255, 207, 77)", "tagShadow": "none"}
+VERDICT: PASS - recall L5 missed dark
+recall L6 pre dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L6 pre dark
+recall L6 missed dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(255, 207, 77)", "tagShadow": "none"}
+VERDICT: PASS - recall L6 missed dark
+recall L7 pre dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L7 pre dark
+recall L7 missed dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(255, 207, 77)", "tagShadow": "none"}
+VERDICT: PASS - recall L7 missed dark
+recall L8 pre dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L8 pre dark
+recall L8 missed dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(255, 207, 77)", "tagShadow": "none"}
+VERDICT: PASS - recall L8 missed dark
+recall L9 pre dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L9 pre dark
+recall L9 missed dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(255, 207, 77)", "tagShadow": "none"}
+VERDICT: PASS - recall L9 missed dark
+recall L10 pre dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L10 pre dark
+recall L10 missed dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(255, 207, 77)", "tagShadow": "none"}
+VERDICT: PASS - recall L10 missed dark
+recall L11 pre dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L11 pre dark
+recall L11 missed dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(255, 207, 77)", "tagShadow": "none"}
+VERDICT: PASS - recall L11 missed dark
+recall L12 pre dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L12 pre dark
+recall L12 missed dark {"theme": "dark", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(255, 207, 77)", "tagShadow": "none"}
+VERDICT: PASS - recall L12 missed dark
+recall L1 right-vs-missed dark {"right": ["Right", "rgb(46, 230, 106)", "none"], "missed": ["Missed", "rgb(255, 207, 77)", "none"], "fits": true}
+VERDICT: PASS - recall L1 right-vs-missed dark
+recall L1 pre sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L1 pre sunlight
+recall L1 missed sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(74, 52, 0)", "tagShadow": "none"}
+VERDICT: PASS - recall L1 missed sunlight
+recall L2 pre sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L2 pre sunlight
+recall L2 missed sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(74, 52, 0)", "tagShadow": "none"}
+VERDICT: PASS - recall L2 missed sunlight
+recall L3 pre sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L3 pre sunlight
+recall L3 missed sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(74, 52, 0)", "tagShadow": "none"}
+VERDICT: PASS - recall L3 missed sunlight
+recall L4 pre sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L4 pre sunlight
+recall L4 missed sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(74, 52, 0)", "tagShadow": "none"}
+VERDICT: PASS - recall L4 missed sunlight
+recall L5 pre sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L5 pre sunlight
+recall L5 missed sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(74, 52, 0)", "tagShadow": "none"}
+VERDICT: PASS - recall L5 missed sunlight
+recall L6 pre sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L6 pre sunlight
+recall L6 missed sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(74, 52, 0)", "tagShadow": "none"}
+VERDICT: PASS - recall L6 missed sunlight
+recall L7 pre sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L7 pre sunlight
+recall L7 missed sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(74, 52, 0)", "tagShadow": "none"}
+VERDICT: PASS - recall L7 missed sunlight
+recall L8 pre sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L8 pre sunlight
+recall L8 missed sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(74, 52, 0)", "tagShadow": "none"}
+VERDICT: PASS - recall L8 missed sunlight
+recall L9 pre sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L9 pre sunlight
+recall L9 missed sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(74, 52, 0)", "tagShadow": "none"}
+VERDICT: PASS - recall L9 missed sunlight
+recall L10 pre sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L10 pre sunlight
+recall L10 missed sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(74, 52, 0)", "tagShadow": "none"}
+VERDICT: PASS - recall L10 missed sunlight
+recall L11 pre sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L11 pre sunlight
+recall L11 missed sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(74, 52, 0)", "tagShadow": "none"}
+VERDICT: PASS - recall L11 missed sunlight
+recall L12 pre sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L12 pre sunlight
+recall L12 missed sunlight {"theme": "sunlight", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(74, 52, 0)", "tagShadow": "none"}
+VERDICT: PASS - recall L12 missed sunlight
+recall L1 right-vs-missed sunlight {"right": ["Right", "rgb(8, 87, 42)", "none"], "missed": ["Missed", "rgb(74, 52, 0)", "none"], "fits": true}
+VERDICT: PASS - recall L1 right-vs-missed sunlight
+recall L1 pre red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L1 pre red-night
+recall L1 missed red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(22, 3, 3)", "tagShadow": "rgb(244, 78, 78) 0px 0px 0px 1px inset"}
+VERDICT: PASS - recall L1 missed red-night
+recall L2 pre red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L2 pre red-night
+recall L2 missed red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(22, 3, 3)", "tagShadow": "rgb(244, 78, 78) 0px 0px 0px 1px inset"}
+VERDICT: PASS - recall L2 missed red-night
+recall L3 pre red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L3 pre red-night
+recall L3 missed red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(22, 3, 3)", "tagShadow": "rgb(244, 78, 78) 0px 0px 0px 1px inset"}
+VERDICT: PASS - recall L3 missed red-night
+recall L4 pre red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L4 pre red-night
+recall L4 missed red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(22, 3, 3)", "tagShadow": "rgb(244, 78, 78) 0px 0px 0px 1px inset"}
+VERDICT: PASS - recall L4 missed red-night
+recall L5 pre red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L5 pre red-night
+recall L5 missed red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(22, 3, 3)", "tagShadow": "rgb(244, 78, 78) 0px 0px 0px 1px inset"}
+VERDICT: PASS - recall L5 missed red-night
+recall L6 pre red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L6 pre red-night
+recall L6 missed red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(22, 3, 3)", "tagShadow": "rgb(244, 78, 78) 0px 0px 0px 1px inset"}
+VERDICT: PASS - recall L6 missed red-night
+recall L7 pre red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L7 pre red-night
+recall L7 missed red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(22, 3, 3)", "tagShadow": "rgb(244, 78, 78) 0px 0px 0px 1px inset"}
+VERDICT: PASS - recall L7 missed red-night
+recall L8 pre red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L8 pre red-night
+recall L8 missed red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(22, 3, 3)", "tagShadow": "rgb(244, 78, 78) 0px 0px 0px 1px inset"}
+VERDICT: PASS - recall L8 missed red-night
+recall L9 pre red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L9 pre red-night
+recall L9 missed red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(22, 3, 3)", "tagShadow": "rgb(244, 78, 78) 0px 0px 0px 1px inset"}
+VERDICT: PASS - recall L9 missed red-night
+recall L10 pre red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L10 pre red-night
+recall L10 missed red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(22, 3, 3)", "tagShadow": "rgb(244, 78, 78) 0px 0px 0px 1px inset"}
+VERDICT: PASS - recall L10 missed red-night
+recall L11 pre red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L11 pre red-night
+recall L11 missed red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(22, 3, 3)", "tagShadow": "rgb(244, 78, 78) 0px 0px 0px 1px inset"}
+VERDICT: PASS - recall L11 missed red-night
+recall L12 pre red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": null, "tagBg": null, "tagShadow": null}
+VERDICT: PASS - recall L12 pre red-night
+recall L12 missed red-night {"theme": "red-night", "doc": [800, 480], "panelScrolls": false, "back": true, "skipFits": true, "primaryFits": true, "chipsFit": true, "whysFit": true, "promptPx": 20, "statusPx": 18, "minWhyPx": 18, "tagWord": "Missed", "tagBg": "rgb(22, 3, 3)", "tagShadow": "rgb(244, 78, 78) 0px 0px 0px 1px inset"}
+VERDICT: PASS - recall L12 missed red-night
+recall L1 right-vs-missed red-night {"right": ["Right", "rgb(255, 133, 133)", "none"], "missed": ["Missed", "rgb(22, 3, 3)", "rgb(244, 78, 78) 0px 0px 0px 1px inset"], "fits": true}
+VERDICT: PASS - recall L1 right-vs-missed red-night
+live-find tile u4 dark {"theme": "dark", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - live-find tile u4 dark
+live-find screen u4 dark {"theme": "dark", "doc": [800, 480], "back": true, "controlsFit": true, "keyHeights": [76, 74, 74, 74], "promptFontPx": 20, "evidenceFontPx": 18, "distinctMarks": true}
+VERDICT: PASS - live-find screen u4 dark
+live-find tile u5 dark {"theme": "dark", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - live-find tile u5 dark
+live-find screen u5 dark {"theme": "dark", "doc": [800, 480], "back": true, "controlsFit": true, "keyHeights": [76, 74, 74, 74, 74, 74, 74], "promptFontPx": 20, "evidenceFontPx": 18, "distinctMarks": true}
+VERDICT: PASS - live-find screen u5 dark
+live-find rack dark {"theme": "dark", "doc": [800, 480], "back": true, "backHref": "/unit/4/challenge", "backLabel": "Live find", "titleUnclipped": true}
+VERDICT: PASS - live-find rack dark
+live-find tile u4 sunlight {"theme": "sunlight", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - live-find tile u4 sunlight
+live-find screen u4 sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "controlsFit": true, "keyHeights": [76, 74, 74, 74], "promptFontPx": 20, "evidenceFontPx": 18, "distinctMarks": true}
+VERDICT: PASS - live-find screen u4 sunlight
+live-find tile u5 sunlight {"theme": "sunlight", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - live-find tile u5 sunlight
+live-find screen u5 sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "controlsFit": true, "keyHeights": [76, 74, 74, 74, 74, 74, 74], "promptFontPx": 20, "evidenceFontPx": 18, "distinctMarks": true}
+VERDICT: PASS - live-find screen u5 sunlight
+live-find rack sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "backHref": "/unit/4/challenge", "backLabel": "Live find", "titleUnclipped": true}
+VERDICT: PASS - live-find rack sunlight
+live-find tile u4 red-night {"theme": "red-night", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - live-find tile u4 red-night
+live-find screen u4 red-night {"theme": "red-night", "doc": [800, 480], "back": true, "controlsFit": true, "keyHeights": [76, 74, 74, 74], "promptFontPx": 20, "evidenceFontPx": 18, "distinctMarks": true}
+VERDICT: PASS - live-find screen u4 red-night
+live-find tile u5 red-night {"theme": "red-night", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - live-find tile u5 red-night
+live-find screen u5 red-night {"theme": "red-night", "doc": [800, 480], "back": true, "controlsFit": true, "keyHeights": [76, 74, 74, 74, 74, 74, 74], "promptFontPx": 20, "evidenceFontPx": 18, "distinctMarks": true}
+VERDICT: PASS - live-find screen u5 red-night
+live-find rack red-night {"theme": "red-night", "doc": [800, 480], "back": true, "backHref": "/unit/4/challenge", "backLabel": "Live find", "titleUnclipped": true}
+VERDICT: PASS - live-find rack red-night
+rack-field-ism dark {"theme": "dark", "doc": [800, 480], "target": [76, 72], "visible": true, "titleUnclipped": true}
+VERDICT: PASS - rack-field-ism dark
+rack-field-waterfall dark {"theme": "dark", "doc": [800, 480], "target": [76, 72], "visible": true, "titleUnclipped": true}
+VERDICT: PASS - rack-field-waterfall dark
+field dark {"theme": "dark", "back": true, "doc": [800, 480], "scrolls": true, "lastVisible": true, "noOverflow": true, "noSplitHyphens": true, "bodyPx": 18, "codePx": 18}
+VERDICT: PASS - field dark
+rack-field-ism sunlight {"theme": "sunlight", "doc": [800, 480], "target": [76, 72], "visible": true, "titleUnclipped": true}
+VERDICT: PASS - rack-field-ism sunlight
+rack-field-waterfall sunlight {"theme": "sunlight", "doc": [800, 480], "target": [76, 72], "visible": true, "titleUnclipped": true}
+VERDICT: PASS - rack-field-waterfall sunlight
+field sunlight {"theme": "sunlight", "back": true, "doc": [800, 480], "scrolls": true, "lastVisible": true, "noOverflow": true, "noSplitHyphens": true, "bodyPx": 18, "codePx": 18}
+VERDICT: PASS - field sunlight
+rack-field-ism red-night {"theme": "red-night", "doc": [800, 480], "target": [76, 72], "visible": true, "titleUnclipped": true}
+VERDICT: PASS - rack-field-ism red-night
+rack-field-waterfall red-night {"theme": "red-night", "doc": [800, 480], "target": [76, 72], "visible": true, "titleUnclipped": true}
+VERDICT: PASS - rack-field-waterfall red-night
+field red-night {"theme": "red-night", "back": true, "doc": [800, 480], "scrolls": true, "lastVisible": true, "noOverflow": true, "noSplitHyphens": true, "bodyPx": 18, "codePx": 18}
+VERDICT: PASS - field red-night
+bandmap home dark {"theme": "dark", "doc": [800, 480], "bandsKey": [76, 72], "bandsInViewport": true, "titleUnclipped": true, "exitWhole": true}
+VERDICT: PASS - bandmap home dark
+bandmap dark {"page": {"theme": "dark", "doc": [800, 480], "back": true, "captionSingleLine": true, "captionUnclipped": true, "keyVisible": true, "headingsForcedUpper": false, "overviewBounds": [18, 782], "entriesClientH": 311, "rowCount": 24, "minRowH": 76, "rowsOverlap": false, "clippedLines": 0, "replayRadius": "0px", "replayText": "REPLAY ONLY", "lessonBordersDouble": true, "offDialBordersDashed": true, "minFontPx": 18}, "end": {"scrollTop": 2283, "lastOffDialVisible": true, "noRadioVisible": true}}
+VERDICT: PASS - bandmap dark
+bandmap home sunlight {"theme": "sunlight", "doc": [800, 480], "bandsKey": [76, 72], "bandsInViewport": true, "titleUnclipped": true, "exitWhole": true}
+VERDICT: PASS - bandmap home sunlight
+bandmap sunlight {"page": {"theme": "sunlight", "doc": [800, 480], "back": true, "captionSingleLine": true, "captionUnclipped": true, "keyVisible": true, "headingsForcedUpper": false, "overviewBounds": [18, 782], "entriesClientH": 311, "rowCount": 24, "minRowH": 76, "rowsOverlap": false, "clippedLines": 0, "replayRadius": "0px", "replayText": "REPLAY ONLY", "lessonBordersDouble": true, "offDialBordersDashed": true, "minFontPx": 18}, "end": {"scrollTop": 2283, "lastOffDialVisible": true, "noRadioVisible": true}}
+VERDICT: PASS - bandmap sunlight
+bandmap home red-night {"theme": "red-night", "doc": [800, 480], "bandsKey": [76, 72], "bandsInViewport": true, "titleUnclipped": true, "exitWhole": true}
+VERDICT: PASS - bandmap home red-night
+bandmap red-night {"page": {"theme": "red-night", "doc": [800, 480], "back": true, "captionSingleLine": true, "captionUnclipped": true, "keyVisible": true, "headingsForcedUpper": false, "overviewBounds": [18, 782], "entriesClientH": 311, "rowCount": 24, "minRowH": 76, "rowsOverlap": false, "clippedLines": 0, "replayRadius": "0px", "replayText": "REPLAY ONLY", "lessonBordersDouble": true, "offDialBordersDashed": true, "minFontPx": 18}, "end": {"scrollTop": 2283, "lastOffDialVisible": true, "noRadioVisible": true}}
+VERDICT: PASS - bandmap red-night
+~/sigint-101/.venv/lib/python3.11/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+closing-predict dark {"theme": "dark", "doc": [800, 480], "back": true, "chipsFit": true, "commitFit": true, "commitBottom": 477}
+VERDICT: PASS - closing-predict dark
+closing-stages dark {"theme": "dark", "doc": [800, 480], "back": true, "codePx": 18, "noOverflow": true, "cmdVisibleAtTop": true, "noSplitHyphens": true, "operateFoot": true, "observeFoot": true, "explainFoot": true, "completeVisible": true}
+VERDICT: PASS - closing-stages dark
+closing-predict sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "chipsFit": true, "commitFit": true, "commitBottom": 477}
+VERDICT: PASS - closing-predict sunlight
+closing-stages sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "codePx": 18, "noOverflow": true, "cmdVisibleAtTop": true, "noSplitHyphens": true, "operateFoot": true, "observeFoot": true, "explainFoot": true, "completeVisible": true}
+VERDICT: PASS - closing-stages sunlight
+closing-predict red-night {"theme": "red-night", "doc": [800, 480], "back": true, "chipsFit": true, "commitFit": true, "commitBottom": 477}
+VERDICT: PASS - closing-predict red-night
+closing-stages red-night {"theme": "red-night", "doc": [800, 480], "back": true, "codePx": 18, "noOverflow": true, "cmdVisibleAtTop": true, "noSplitHyphens": true, "operateFoot": true, "observeFoot": true, "explainFoot": true, "completeVisible": true}
+VERDICT: PASS - closing-stages red-night
+meteor dark {"theme": "dark", "doc": [800, 480], "back": true, "minBackH": 72, "listen": true, "minListenH": 72, "listenOutsideGallery": true, "noHorizOverflow": true, "unclippedText": true, "maxPhaseLen": 39, "maxNoteLen": 73, "minFontPx": 18, "imageLoaded": true, "detailsVisible": true, "redNightFiltered": true, "statesChecked": 8}
+VERDICT: PASS - meteor dark
+meteor sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "minBackH": 72, "listen": true, "minListenH": 72, "listenOutsideGallery": true, "noHorizOverflow": true, "unclippedText": true, "maxPhaseLen": 39, "maxNoteLen": 73, "minFontPx": 18, "imageLoaded": true, "detailsVisible": true, "redNightFiltered": true, "statesChecked": 8}
+VERDICT: PASS - meteor sunlight
+meteor red-night {"theme": "red-night", "doc": [800, 480], "back": true, "minBackH": 72, "listen": true, "minListenH": 72, "listenOutsideGallery": true, "noHorizOverflow": true, "unclippedText": true, "maxPhaseLen": 39, "maxNoteLen": 73, "minFontPx": 18, "imageLoaded": true, "detailsVisible": true, "redNightFiltered": true, "statesChecked": 8}
+VERDICT: PASS - meteor red-night
+power-notice home dark {"theme": "dark", "doc": [800, 480], "roleAlert": true, "initialHidden": true, "countdownOk": true, "failedOk": true, "hiddenAfterClear": true, "aboveFigure": true, "countdownH": 64, "failedH": 88, "noticeTop": 75, "backBottom": 72, "headlinePx": 20, "detailPx": 18}
+VERDICT: PASS - power-notice home dark
+power-notice lesson1 dark {"theme": "dark", "doc": [800, 480], "roleAlert": true, "initialHidden": true, "countdownOk": true, "failedOk": true, "hiddenAfterClear": true, "aboveFigure": true, "countdownH": 64, "failedH": 88, "noticeTop": 75, "backBottom": 72, "headlinePx": 20, "detailPx": 18}
+VERDICT: PASS - power-notice lesson1 dark
+power-notice predict29 dark {"theme": "dark", "doc": [800, 480], "roleAlert": true, "initialHidden": true, "countdownOk": true, "failedOk": true, "hiddenAfterClear": true, "aboveFigure": true, "countdownH": 64, "failedH": 88, "noticeTop": 75, "backBottom": 72, "headlinePx": 20, "detailPx": 18}
+VERDICT: PASS - power-notice predict29 dark
+power-notice figure dark {"theme": "dark", "doc": [800, 480], "roleAlert": true, "initialHidden": true, "countdownOk": true, "failedOk": true, "hiddenAfterClear": true, "aboveFigure": true, "countdownH": 64, "failedH": 88, "noticeTop": 75, "backBottom": 72, "headlinePx": 20, "detailPx": 18}
+VERDICT: PASS - power-notice figure dark
+power-notice home sunlight {"theme": "sunlight", "doc": [800, 480], "roleAlert": true, "initialHidden": true, "countdownOk": true, "failedOk": true, "hiddenAfterClear": true, "aboveFigure": true, "countdownH": 64, "failedH": 88, "noticeTop": 75, "backBottom": 72, "headlinePx": 20, "detailPx": 18}
+VERDICT: PASS - power-notice home sunlight
+power-notice lesson1 sunlight {"theme": "sunlight", "doc": [800, 480], "roleAlert": true, "initialHidden": true, "countdownOk": true, "failedOk": true, "hiddenAfterClear": true, "aboveFigure": true, "countdownH": 64, "failedH": 88, "noticeTop": 75, "backBottom": 72, "headlinePx": 20, "detailPx": 18}
+VERDICT: PASS - power-notice lesson1 sunlight
+power-notice predict29 sunlight {"theme": "sunlight", "doc": [800, 480], "roleAlert": true, "initialHidden": true, "countdownOk": true, "failedOk": true, "hiddenAfterClear": true, "aboveFigure": true, "countdownH": 64, "failedH": 88, "noticeTop": 75, "backBottom": 72, "headlinePx": 20, "detailPx": 18}
+VERDICT: PASS - power-notice predict29 sunlight
+power-notice figure sunlight {"theme": "sunlight", "doc": [800, 480], "roleAlert": true, "initialHidden": true, "countdownOk": true, "failedOk": true, "hiddenAfterClear": true, "aboveFigure": true, "countdownH": 64, "failedH": 88, "noticeTop": 75, "backBottom": 72, "headlinePx": 20, "detailPx": 18}
+VERDICT: PASS - power-notice figure sunlight
+power-notice home red-night {"theme": "red-night", "doc": [800, 480], "roleAlert": true, "initialHidden": true, "countdownOk": true, "failedOk": true, "hiddenAfterClear": true, "aboveFigure": true, "countdownH": 64, "failedH": 88, "noticeTop": 75, "backBottom": 72, "headlinePx": 20, "detailPx": 18}
+VERDICT: PASS - power-notice home red-night
+power-notice lesson1 red-night {"theme": "red-night", "doc": [800, 480], "roleAlert": true, "initialHidden": true, "countdownOk": true, "failedOk": true, "hiddenAfterClear": true, "aboveFigure": true, "countdownH": 64, "failedH": 88, "noticeTop": 75, "backBottom": 72, "headlinePx": 20, "detailPx": 18}
+VERDICT: PASS - power-notice lesson1 red-night
+power-notice predict29 red-night {"theme": "red-night", "doc": [800, 480], "roleAlert": true, "initialHidden": true, "countdownOk": true, "failedOk": true, "hiddenAfterClear": true, "aboveFigure": true, "countdownH": 64, "failedH": 88, "noticeTop": 75, "backBottom": 72, "headlinePx": 20, "detailPx": 18}
+VERDICT: PASS - power-notice predict29 red-night
+power-notice figure red-night {"theme": "red-night", "doc": [800, 480], "roleAlert": true, "initialHidden": true, "countdownOk": true, "failedOk": true, "hiddenAfterClear": true, "aboveFigure": true, "countdownH": 64, "failedH": 88, "noticeTop": 75, "backBottom": 72, "headlinePx": 20, "detailPx": 18}
+VERDICT: PASS - power-notice figure red-night
+~/sigint-101/.venv/lib/python3.11/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+empty replay key dark {"text": "No recording on this kit yet", "disabled": true, "fits": true}
+VERDICT: PASS - empty replay key dark
+replay M10 dark [{"theme": "dark", "doc": [800, 480], "border": "dashed", "pill": "NO RADIO", "key": [76, 18], "controls": true, "rows": 0, "marked": true, "rowsFit": true, "hidden": true, "caption": "REPLAY", "captionFits": true, "note": "No radio", "noteFits": true, "contrast": 6.713072100735442}, {"theme": "dark", "doc": [800, 480], "border": "double", "pill": "REPLAY", "key": [76, 18], "controls": true, "rows": 2, "marked": true, "rowsFit": true, "hidden": true, "caption": "REPLAY \u00b7 fixture", "captionFits": true, "note": "", "noteFits": false, "contrast": 11.556200164945249}, {"theme": "dark", "doc": [800, 480], "border": "solid", "pill": "LIVE", "key": [76, 18], "controls": true, "rows": 2, "marked": false, "rowsFit": true, "hidden": true, "caption": "REPLAY", "captionFits": true, "note": "", "noteFits": false, "contrast": 11.556200164945249}, {"theme": "dark", "doc": [800, 480], "border": "solid", "pill": "STARTING", "key": [76, 18], "controls": true, "rows": 0, "marked": true, "rowsFit": true, "hidden": true, "caption": "REPLAY", "captionFits": true, "note": "Replay could not start \u00b7 the recording changed since it was listed", "noteFits": true, "contrast": 11.556200164945249}, {"theme": "dark", "doc": [800, 480], "border": "solid", "pill": "LIVE", "key": [76, 18], "controls": true, "rows": 2, "marked": false, "rowsFit": true, "hidden": true, "caption": "REPLAY", "captionFits": true, "note": "", "noteFits": false, "contrast": 11.556200164945249}]
+VERDICT: PASS - replay M10 dark
+replay rack dark [{"theme": "dark", "doc": [800, 480], "border": "dashed", "pill": "NO RADIO", "key": [76, 18], "controls": true, "rows": 0, "marked": true, "rowsFit": true, "hidden": false, "caption": "REPLAY", "captionFits": true, "note": "No radio", "noteFits": true, "contrast": 6.713072100735442}, {"theme": "dark", "doc": [800, 480], "border": "double", "pill": "REPLAY", "key": [76, 18], "controls": true, "rows": 2, "marked": true, "rowsFit": true, "hidden": true, "caption": "REPLAY \u00b7 fixture", "captionFits": true, "note": "", "noteFits": false, "contrast": 11.556200164945249}, {"theme": "dark", "doc": [800, 480], "border": "solid", "pill": "LIVE", "key": [76, 18], "controls": true, "rows": 2, "marked": false, "rowsFit": true, "hidden": false, "caption": "REPLAY", "captionFits": true, "note": "", "noteFits": false, "contrast": 11.556200164945249}, {"theme": "dark", "doc": [800, 480], "border": "solid", "pill": "STARTING", "key": [76, 18], "controls": true, "rows": 0, "marked": true, "rowsFit": true, "hidden": false, "caption": "REPLAY", "captionFits": true, "note": "Replay could not start \u00b7 the recording changed since it was listed", "noteFits": true, "contrast": 11.556200164945249}, {"theme": "dark", "doc": [800, 480], "border": "solid", "pill": "LIVE", "key": [76, 18], "controls": true, "rows": 2, "marked": false, "rowsFit": true, "hidden": false, "caption": "REPLAY", "captionFits": true, "note": "", "noteFits": false, "contrast": 11.556200164945249}]
+VERDICT: PASS - replay rack dark
+replay logbook dark [{"theme": "dark", "doc": [800, 480], "back": true, "scrolls": true, "legend": true, "marks": ["REPLAY"], "contrast": [11.556200164945249], "fits": true}, {"theme": "dark", "doc": [800, 480], "back": true, "scrolls": true, "legend": true, "marks": ["STAMP", "REPLAY"], "contrast": [11.407399611779324, 11.556200164945249], "fits": true}]
+VERDICT: PASS - replay logbook dark
+empty replay key sunlight {"text": "No recording on this kit yet", "disabled": true, "fits": true}
+VERDICT: PASS - empty replay key sunlight
+replay M10 sunlight [{"theme": "sunlight", "doc": [800, 480], "border": "dashed", "pill": "NO RADIO", "key": [76, 18], "controls": true, "rows": 0, "marked": true, "rowsFit": true, "hidden": true, "caption": "REPLAY", "captionFits": true, "note": "No radio", "noteFits": true, "contrast": 7.026603509253023}, {"theme": "sunlight", "doc": [800, 480], "border": "double", "pill": "REPLAY", "key": [76, 18], "controls": true, "rows": 2, "marked": true, "rowsFit": true, "hidden": true, "caption": "REPLAY \u00b7 fixture", "captionFits": true, "note": "", "noteFits": false, "contrast": 10.106415665584784}, {"theme": "sunlight", "doc": [800, 480], "border": "solid", "pill": "LIVE", "key": [76, 18], "controls": true, "rows": 2, "marked": false, "rowsFit": true, "hidden": true, "caption": "REPLAY", "captionFits": true, "note": "", "noteFits": false, "contrast": 7.144136040190959}, {"theme": "sunlight", "doc": [800, 480], "border": "solid", "pill": "STARTING", "key": [76, 18], "controls": true, "rows": 0, "marked": true, "rowsFit": true, "hidden": true, "caption": "REPLAY", "captionFits": true, "note": "Replay could not start \u00b7 the recording changed since it was listed", "noteFits": true, "contrast": 10.106415665584784}, {"theme": "sunlight", "doc": [800, 480], "border": "solid", "pill": "LIVE", "key": [76, 18], "controls": true, "rows": 2, "marked": false, "rowsFit": true, "hidden": true, "caption": "REPLAY", "captionFits": true, "note": "", "noteFits": false, "contrast": 7.144136040190959}]
+VERDICT: PASS - replay M10 sunlight
+replay rack sunlight [{"theme": "sunlight", "doc": [800, 480], "border": "dashed", "pill": "NO RADIO", "key": [76, 18], "controls": true, "rows": 0, "marked": true, "rowsFit": true, "hidden": false, "caption": "REPLAY", "captionFits": true, "note": "No radio", "noteFits": true, "contrast": 7.026603509253023}, {"theme": "sunlight", "doc": [800, 480], "border": "double", "pill": "REPLAY", "key": [76, 18], "controls": true, "rows": 2, "marked": true, "rowsFit": true, "hidden": true, "caption": "REPLAY \u00b7 fixture", "captionFits": true, "note": "", "noteFits": false, "contrast": 10.106415665584784}, {"theme": "sunlight", "doc": [800, 480], "border": "solid", "pill": "LIVE", "key": [76, 18], "controls": true, "rows": 2, "marked": false, "rowsFit": true, "hidden": false, "caption": "REPLAY", "captionFits": true, "note": "", "noteFits": false, "contrast": 7.144136040190959}, {"theme": "sunlight", "doc": [800, 480], "border": "solid", "pill": "STARTING", "key": [76, 18], "controls": true, "rows": 0, "marked": true, "rowsFit": true, "hidden": false, "caption": "REPLAY", "captionFits": true, "note": "Replay could not start \u00b7 the recording changed since it was listed", "noteFits": true, "contrast": 10.106415665584784}, {"theme": "sunlight", "doc": [800, 480], "border": "solid", "pill": "LIVE", "key": [76, 18], "controls": true, "rows": 2, "marked": false, "rowsFit": true, "hidden": false, "caption": "REPLAY", "captionFits": true, "note": "", "noteFits": false, "contrast": 7.144136040190959}]
+VERDICT: PASS - replay rack sunlight
+replay logbook sunlight [{"theme": "sunlight", "doc": [800, 480], "back": true, "scrolls": true, "legend": true, "marks": ["REPLAY"], "contrast": [10.106415665584784], "fits": true}, {"theme": "sunlight", "doc": [800, 480], "back": true, "scrolls": true, "legend": true, "marks": ["STAMP", "REPLAY"], "contrast": [10.930450252828862, 10.106415665584784], "fits": true}]
+VERDICT: PASS - replay logbook sunlight
+empty replay key red-night {"text": "No recording on this kit yet", "disabled": true, "fits": true}
+VERDICT: PASS - empty replay key red-night
+replay M10 red-night [{"theme": "red-night", "doc": [800, 480], "border": "dashed", "pill": "NO RADIO", "key": [76, 18], "controls": true, "rows": 0, "marked": true, "rowsFit": true, "hidden": true, "caption": "REPLAY", "captionFits": true, "note": "No radio", "noteFits": true, "contrast": 6.191342725235527}, {"theme": "red-night", "doc": [800, 480], "border": "double", "pill": "REPLAY", "key": [76, 18], "controls": true, "rows": 2, "marked": true, "rowsFit": true, "hidden": true, "caption": "REPLAY \u00b7 fixture", "captionFits": true, "note": "", "noteFits": false, "contrast": 6.191342725235527}, {"theme": "red-night", "doc": [800, 480], "border": "solid", "pill": "LIVE", "key": [76, 18], "controls": true, "rows": 2, "marked": false, "rowsFit": true, "hidden": true, "caption": "REPLAY", "captionFits": true, "note": "", "noteFits": false, "contrast": 8.70843434101931}, {"theme": "red-night", "doc": [800, 480], "border": "solid", "pill": "STARTING", "key": [76, 18], "controls": true, "rows": 0, "marked": true, "rowsFit": true, "hidden": true, "caption": "REPLAY", "captionFits": true, "note": "Replay could not start \u00b7 the recording changed since it was listed", "noteFits": true, "contrast": 6.191342725235527}, {"theme": "red-night", "doc": [800, 480], "border": "solid", "pill": "LIVE", "key": [76, 18], "controls": true, "rows": 2, "marked": false, "rowsFit": true, "hidden": true, "caption": "REPLAY", "captionFits": true, "note": "", "noteFits": false, "contrast": 8.70843434101931}]
+VERDICT: PASS - replay M10 red-night
+replay rack red-night [{"theme": "red-night", "doc": [800, 480], "border": "dashed", "pill": "NO RADIO", "key": [76, 18], "controls": true, "rows": 0, "marked": true, "rowsFit": true, "hidden": false, "caption": "REPLAY", "captionFits": true, "note": "No radio", "noteFits": true, "contrast": 6.191342725235527}, {"theme": "red-night", "doc": [800, 480], "border": "double", "pill": "REPLAY", "key": [76, 18], "controls": true, "rows": 2, "marked": true, "rowsFit": true, "hidden": true, "caption": "REPLAY \u00b7 fixture", "captionFits": true, "note": "", "noteFits": false, "contrast": 6.191342725235527}, {"theme": "red-night", "doc": [800, 480], "border": "solid", "pill": "LIVE", "key": [76, 18], "controls": true, "rows": 2, "marked": false, "rowsFit": true, "hidden": false, "caption": "REPLAY", "captionFits": true, "note": "", "noteFits": false, "contrast": 8.70843434101931}, {"theme": "red-night", "doc": [800, 480], "border": "solid", "pill": "STARTING", "key": [76, 18], "controls": true, "rows": 0, "marked": true, "rowsFit": true, "hidden": false, "caption": "REPLAY", "captionFits": true, "note": "Replay could not start \u00b7 the recording changed since it was listed", "noteFits": true, "contrast": 6.191342725235527}, {"theme": "red-night", "doc": [800, 480], "border": "solid", "pill": "LIVE", "key": [76, 18], "controls": true, "rows": 2, "marked": false, "rowsFit": true, "hidden": false, "caption": "REPLAY", "captionFits": true, "note": "", "noteFits": false, "contrast": 8.70843434101931}]
+VERDICT: PASS - replay rack red-night
+replay logbook red-night [{"theme": "red-night", "doc": [800, 480], "back": true, "scrolls": true, "legend": true, "marks": ["REPLAY"], "contrast": [6.191342725235527], "fits": true}, {"theme": "red-night", "doc": [800, 480], "back": true, "scrolls": true, "legend": true, "marks": ["STAMP", "REPLAY"], "contrast": [6.191342725235527, 6.191342725235527], "fits": true}]
+VERDICT: PASS - replay logbook red-night
+solo tile u4 dark {"theme": "dark", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - solo tile u4 dark
+solo screen u4 dark {"theme": "dark", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo screen u4 dark
+solo tile u5 dark {"theme": "dark", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - solo tile u5 dark
+solo screen u5 dark {"theme": "dark", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo screen u5 dark
+solo tile u9 dark {"theme": "dark", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - solo tile u9 dark
+solo screen u9 dark {"theme": "dark", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo screen u9 dark
+solo home capstone dark {"theme": "dark", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true, "capstoneHref": "/capstone", "tracksInView": true}
+VERDICT: PASS - solo home capstone dark
+solo capstone leg0 dark {"theme": "dark", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo capstone leg0 dark
+solo capstone leg1 dark {"theme": "dark", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo capstone leg1 dark
+solo capstone leg2 dark {"theme": "dark", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo capstone leg2 dark
+solo rack dark {"theme": "dark", "doc": [800, 480], "back": true, "backHref": "/unit/4/solo", "backLabel": "Solo", "rdsPickHref": "/operate/rds?back=/unit/4/solo", "titleUnclipped": true}
+VERDICT: PASS - solo rack dark
+solo capstone rack dark {"theme": "dark", "doc": [800, 480], "back": true, "backHref": "/capstone", "backLabel": "Capstone", "rdsPickHref": "/operate/rds?back=/capstone", "titleUnclipped": true}
+VERDICT: PASS - solo capstone rack dark
+solo tile u4 sunlight {"theme": "sunlight", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - solo tile u4 sunlight
+solo screen u4 sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo screen u4 sunlight
+solo tile u5 sunlight {"theme": "sunlight", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - solo tile u5 sunlight
+solo screen u5 sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo screen u5 sunlight
+solo tile u9 sunlight {"theme": "sunlight", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - solo tile u9 sunlight
+solo screen u9 sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo screen u9 sunlight
+solo home capstone sunlight {"theme": "sunlight", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true, "capstoneHref": "/capstone", "tracksInView": true}
+VERDICT: PASS - solo home capstone sunlight
+solo capstone leg0 sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo capstone leg0 sunlight
+solo capstone leg1 sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo capstone leg1 sunlight
+solo capstone leg2 sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo capstone leg2 sunlight
+solo rack sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "backHref": "/unit/4/solo", "backLabel": "Solo", "rdsPickHref": "/operate/rds?back=/unit/4/solo", "titleUnclipped": true}
+VERDICT: PASS - solo rack sunlight
+solo capstone rack sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "backHref": "/capstone", "backLabel": "Capstone", "rdsPickHref": "/operate/rds?back=/capstone", "titleUnclipped": true}
+VERDICT: PASS - solo capstone rack sunlight
+solo tile u4 red-night {"theme": "red-night", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - solo tile u4 red-night
+solo screen u4 red-night {"theme": "red-night", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo screen u4 red-night
+solo tile u5 red-night {"theme": "red-night", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - solo tile u5 red-night
+solo screen u5 red-night {"theme": "red-night", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo screen u5 red-night
+solo tile u9 red-night {"theme": "red-night", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true}
+VERDICT: PASS - solo tile u9 red-night
+solo screen u9 red-night {"theme": "red-night", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo screen u9 red-night
+solo home capstone red-night {"theme": "red-night", "doc": [800, 480], "overflowY": "auto", "tilesWithClippedMeta": 0, "distinctMarks": true, "capstoneHref": "/capstone", "tracksInView": true}
+VERDICT: PASS - solo home capstone red-night
+solo capstone leg0 red-night {"theme": "red-night", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo capstone leg0 red-night
+solo capstone leg1 red-night {"theme": "red-night", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo capstone leg1 red-night
+solo capstone leg2 red-night {"theme": "red-night", "doc": [800, 480], "back": true, "huntFits": true, "huntKeyHeights": [76, 74], "stepAFits": true, "stepAHeights": [76, 76, 76], "stepBFits": true, "footSameRow": true, "stepBChipHeights": [80, 80, 80], "stepBFootHeights": [74, 74], "stepBBottom": 474, "resultFits": true, "resultHeights": [74, 74], "distinctResultParts": true, "promptGlow": false, "minFontPx": 18}
+VERDICT: PASS - solo capstone leg2 red-night
+solo rack red-night {"theme": "red-night", "doc": [800, 480], "back": true, "backHref": "/unit/4/solo", "backLabel": "Solo", "rdsPickHref": "/operate/rds?back=/unit/4/solo", "titleUnclipped": true}
+VERDICT: PASS - solo rack red-night
+solo capstone rack red-night {"theme": "red-night", "doc": [800, 480], "back": true, "backHref": "/capstone", "backLabel": "Capstone", "rdsPickHref": "/operate/rds?back=/capstone", "titleUnclipped": true}
+VERDICT: PASS - solo capstone rack red-night
+capture dark {"rack": {"theme": "dark", "width": 800, "height": 480, "back": true, "capture": null, "entry": true, "header": true}, "capture": {"Ready to record": {"theme": "dark", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Ready to record", "status": true, "discard": false}, "entry": false, "header": false}, "Recording\u2026": {"theme": "dark", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Recording\u2026", "status": true, "discard": false}, "entry": false, "header": false}, "Saving\u2026": {"theme": "dark", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Saving\u2026", "status": true, "discard": true}, "entry": false, "header": false}, "Capture saved": {"theme": "dark", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Capture saved", "status": true, "discard": false}, "entry": false, "header": false}, "no RTL-SDR on the USB bus": {"theme": "dark", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "no RTL-SDR on the USB bus", "status": true, "discard": false}, "entry": false, "header": false}, "Capture storage is full: 25 MB capture quota": {"theme": "dark", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Capture storage is full: 25 MB capture quota", "status": true, "discard": false}, "entry": false, "header": false}, "Capture storage is full: keep 64 MiB free": {"theme": "dark", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Capture storage is full: keep 64 MiB free", "status": true, "discard": false}, "entry": false, "header": false}}}
+VERDICT: PASS - capture dark
+capture sunlight {"rack": {"theme": "sunlight", "width": 800, "height": 480, "back": true, "capture": null, "entry": true, "header": true}, "capture": {"Ready to record": {"theme": "sunlight", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Ready to record", "status": true, "discard": false}, "entry": false, "header": false}, "Recording\u2026": {"theme": "sunlight", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Recording\u2026", "status": true, "discard": false}, "entry": false, "header": false}, "Saving\u2026": {"theme": "sunlight", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Saving\u2026", "status": true, "discard": true}, "entry": false, "header": false}, "Capture saved": {"theme": "sunlight", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Capture saved", "status": true, "discard": false}, "entry": false, "header": false}, "no RTL-SDR on the USB bus": {"theme": "sunlight", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "no RTL-SDR on the USB bus", "status": true, "discard": false}, "entry": false, "header": false}, "Capture storage is full: 25 MB capture quota": {"theme": "sunlight", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Capture storage is full: 25 MB capture quota", "status": true, "discard": false}, "entry": false, "header": false}, "Capture storage is full: keep 64 MiB free": {"theme": "sunlight", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Capture storage is full: keep 64 MiB free", "status": true, "discard": false}, "entry": false, "header": false}}}
+VERDICT: PASS - capture sunlight
+capture red-night {"rack": {"theme": "red-night", "width": 800, "height": 480, "back": true, "capture": null, "entry": true, "header": true}, "capture": {"Ready to record": {"theme": "red-night", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Ready to record", "status": true, "discard": false}, "entry": false, "header": false}, "Recording\u2026": {"theme": "red-night", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Recording\u2026", "status": true, "discard": false}, "entry": false, "header": false}, "Saving\u2026": {"theme": "red-night", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Saving\u2026", "status": true, "discard": true}, "entry": false, "header": false}, "Capture saved": {"theme": "red-night", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Capture saved", "status": true, "discard": false}, "entry": false, "header": false}, "no RTL-SDR on the USB bus": {"theme": "red-night", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "no RTL-SDR on the USB bus", "status": true, "discard": false}, "entry": false, "header": false}, "Capture storage is full: 25 MB capture quota": {"theme": "red-night", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Capture storage is full: 25 MB capture quota", "status": true, "discard": false}, "entry": false, "header": false}, "Capture storage is full: keep 64 MiB free": {"theme": "red-night", "width": 800, "height": 480, "back": true, "capture": {"record": true, "stop": true, "law": true, "state": "Capture storage is full: keep 64 MiB free", "status": true, "discard": false}, "entry": false, "header": false}}}
+VERDICT: PASS - capture red-night
+~/sigint-101/.venv/lib/python3.11/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+bench tile dark {"theme": "dark", "doc": [800, 480], "back": true, "hasBenchTile": true, "tileName": "Bench (replay)", "markText": "NO CLIP", "passedMissingFits": true, "scrolls": true, "tilesWithClippedMeta": 0}
+VERDICT: PASS - bench tile dark
+bench screen dark {"theme": "dark", "doc": [800, 480], "back": true, "reachedMissing": true, "missingRunDisabled": true, "missingChipsDisabled": true, "reachedDecoded": true, "firstEnableCaptured": true, "listScrolls": true, "scrolledIntoView": true, "replayBadgePx": 18, "replayMarkInView": true, "decodedValueVisible": true, "chipsEnabledAfterDecode": true, "learnerScrollPreserved": true, "runHeight": 76, "minChipHeight": 74, "controlsFit": true, "reachedPassed": true, "reachedWarning": true, "practiceHollow": true, "practiceBorderStyle": "dashed", "practiceContrast": 12.127298149966856, "evidenceFits": true, "warningFits": true}
+VERDICT: PASS - bench screen dark
+bench logbook dark {"theme": "dark", "doc": [800, 480], "back": true, "scrolls": true, "hasPracticeRow": true, "distinctMarks": true, "practiceFontPx": 18, "practiceContrast": 11.556200164945249}
+VERDICT: PASS - bench logbook dark
+bench tile sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "hasBenchTile": true, "tileName": "Bench (replay)", "markText": "NO CLIP", "passedMissingFits": true, "scrolls": true, "tilesWithClippedMeta": 0}
+VERDICT: PASS - bench tile sunlight
+bench screen sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "reachedMissing": true, "missingRunDisabled": true, "missingChipsDisabled": true, "reachedDecoded": true, "firstEnableCaptured": true, "listScrolls": true, "scrolledIntoView": true, "replayBadgePx": 18, "replayMarkInView": true, "decodedValueVisible": true, "chipsEnabledAfterDecode": true, "learnerScrollPreserved": true, "runHeight": 76, "minChipHeight": 74, "controlsFit": true, "reachedPassed": true, "reachedWarning": true, "practiceHollow": true, "practiceBorderStyle": "dashed", "practiceContrast": 10.930450252828862, "evidenceFits": true, "warningFits": true}
+VERDICT: PASS - bench screen sunlight
+bench logbook sunlight {"theme": "sunlight", "doc": [800, 480], "back": true, "scrolls": true, "hasPracticeRow": true, "distinctMarks": true, "practiceFontPx": 18, "practiceContrast": 10.106415665584784}
+VERDICT: PASS - bench logbook sunlight
+bench tile red-night {"theme": "red-night", "doc": [800, 480], "back": true, "hasBenchTile": true, "tileName": "Bench (replay)", "markText": "NO CLIP", "passedMissingFits": true, "scrolls": true, "tilesWithClippedMeta": 0}
+VERDICT: PASS - bench tile red-night
+bench screen red-night {"theme": "red-night", "doc": [800, 480], "back": true, "reachedMissing": true, "missingRunDisabled": true, "missingChipsDisabled": true, "reachedDecoded": true, "firstEnableCaptured": true, "listScrolls": true, "scrolledIntoView": true, "replayBadgePx": 18, "replayMarkInView": true, "decodedValueVisible": true, "chipsEnabledAfterDecode": true, "learnerScrollPreserved": true, "runHeight": 76, "minChipHeight": 74, "controlsFit": true, "reachedPassed": true, "reachedWarning": true, "practiceHollow": true, "practiceBorderStyle": "dashed", "practiceContrast": 6.3600307870299915, "evidenceFits": true, "warningFits": true}
+VERDICT: PASS - bench screen red-night
+bench logbook red-night {"theme": "red-night", "doc": [800, 480], "back": true, "scrolls": true, "hasPracticeRow": true, "distinctMarks": true, "practiceFontPx": 18, "practiceContrast": 6.191342725235527}
+VERDICT: PASS - bench logbook red-night
+[599107:599107:1130/010723.828371:ERROR:content/common/zygote/zygote_communication_linux.cc:313] Failed to send GetTerminationStatus message to zygote
+[599107:599107:1130/010723.835601:ERROR:content/common/zygote/zygote_communication_linux.cc:313] Failed to send GetTerminationStatus message to zygote

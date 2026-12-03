@@ -1,0 +1,80 @@
+
+==> Preflight
+  ok     Debian bookworm on aarch64, user <user>
+  ok     check mode: nothing will be changed
+
+==> Node.js (only the JS panel tests need Node.js 20.11+ (21.2+ on the 21 line))
+  would  need Node.js 20.11+ (21.2+ on the 21 line) (node is not on PATH; only the JS panel tests need it)
+
+==> Boot to the desktop with autologin (the course opens full-screen on top of it)
+  ok     boots to graphical.target; the desktop logs in as <user>
+
+==> Device access for <user> (dialout: Flipper and serial; plugdev: the RTL-SDR)
+  ok     <user> is in dialout and plugdev
+
+==> Apt packages
+  ok     runtime: all 15 present
+  ok     build: all 9 present
+
+==> Course checkout at ~/sigint-101 (public HTTPS, no keys)
+  ok     origin is https://github.com/wittyreference/sigint-101.git
+  ok     main @ f11329e, up to date
+
+==> Python venv (bootstrap.sh installs requirements.txt, meshtastic included)
+  ok     ~/sigint-101/.venv satisfies requirements.txt
+
+==> Decoders built from pinned source
+  ok     dump1090-fa: /usr/local/bin/dump1090-fa (built before provisioning, no pin stamp; left as is)
+  ok     acarsdec: /usr/local/bin/acarsdec (built before provisioning, no pin stamp; left as is)
+  ok     redsea: /usr/local/bin/redsea (built before provisioning, no pin stamp; left as is)
+  ok     rtl_ais: /usr/local/bin/rtl_ais (built before provisioning, no pin stamp; left as is)
+  ok     rtl_ais-sigint101: /usr/local/bin/rtl_ais-sigint101 @ d84764bd20, patch 88964d333eb2
+
+==> Optional decoders (dsd-fme M27, satdump M24, sstv M25)
+  ok     dsd-fme: /usr/local/bin/dsd-fme
+  ok     satdump: /usr/local/bin/satdump
+  ok     sstv: /usr/local/bin/sstv
+
+==> tcpdump capture rights (the Flock detector runs it as <user>, not root)
+  ok     /usr/bin/tcpdump has cap_net_raw,cap_net_admin+eip
+  ok     /etc/apt/apt.conf.d/80-sigint101-tcpdump-caps
+
+==> Monitor mode for the RTL8821CU adapter at boot (Flock, M18)
+  skip   not enabled: the adapter needs a powered USB hub (--with-flock-adapter turns it on)
+
+==> A system font for the hammer and sickle (U+262D; the bundled fonts don't carry it)
+  ok     U+262D renders from DejaVu Sans Mono (also: DejaVu Sans;DejaVu Sans Mono;FreeSans;FreeSerif)
+
+==> Boot service, the course on the desktop and persistent journal (deploy/install.sh)
+  ok     server unit, course launcher, desktop entries, linger and journal match the checkout
+
+==> Low-battery power watcher (sigint101-power.service; ships disarmed)
+  would  install power watcher sysusers (/usr/local/lib/sysusers.d/sigint101-power.conf)
+  would  install power watcher package init (/usr/local/lib/sigint101-power/sigint101/__init__.py)
+  would  install power watcher battery helper (/usr/local/lib/sigint101-power/sigint101/battery.py)
+  would  install power watcher module (/usr/local/lib/sigint101-power/sigint101/power.py)
+  would  install power desktop notice module (/usr/local/lib/sigint101-power/sigint101/power_desktop.py)
+  would  install power watcher launcher (/usr/local/bin/sigint101-power)
+  would  install power desktop notice launcher (/usr/local/bin/sigint101-power-notice)
+  would  install power watcher polkit rule (/etc/polkit-1/rules.d/50-sigint101-power.rules)
+  would  install power watcher unit (/usr/local/lib/systemd/system/sigint101-power.service)
+  would  create system user sigint101-power
+  ok     /dev/i2c-1 group is i2c
+  would  enable and start sigint101-power.service
+  would  install power desktop notice unit (~/.config/systemd/user/sigint101-power-notice.service)
+  would  enable and start sigint101-power-notice.service
+
+==> Meshtastic LoRa defaults (M11 LoRa, M28 Meshtastic)
+  ok     meshtasticd LoRa region US, modem preset LONG_TURBO (use preset: True), configured tx_power 8 dBm
+
+==> Stock Recon pieces the course relies on (reported, never changed)
+  ok     vcgencmd (power/throttle provenance)
+  ok     RTL2832U radio on the USB bus
+
+==> Hand-over hygiene (reported, never changed)
+  ok     no global git identity
+[unit configuration counts removed]
+[unit configuration counts removed]
+[unit configuration counts removed]
+
+check: 14 change(s) pending, 3 warning(s); nothing was changed

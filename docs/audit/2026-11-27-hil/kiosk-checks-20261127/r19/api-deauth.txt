@@ -1,0 +1,6 @@
+8064 /api/hardware: {"present":true,"method":"lsusb","detail":"RTL2832U 0bda:2838 on USB bus","state":"present","ppm":null}
+8064 /api/spectrum: {"available":true,"freq_low":88000000,"freq_high":108000000,"center":98000000,"bin_size":125000,"gain":null,"command":"rtl_power -f 88000000:108000000:125000 -i 1 -d 0","stale":"waiting","rows":[]}
+8064 /api/decode: {"available":true,"command":"rtl_433 -f 433920000 -F json -M level -d 0","state":"starting","freq_hz":433920000,"decodes":[]}
+8064 /api/aprs: {"available":true,"command":"rtl_fm -M fm -f 144390000 -s 22050 -g 49.6 -l 0 -d 0 | multimon-ng -t raw -a AFSK1200 -A -","state":"starting","freq_hz":144390000,"stations":[]}
+8064 /api/adsb: {"available":false,"reason":"cannot finish starting dump1090-fa: dump1090 exited before opening its SBS feed: usb_claim_interface error -5; rtlsdr: error opening the RTLSDR device: No such file or directory","command":null,"aircraft":[],"cause":"unavailable"}
+8008 /api/hardware: {"present":true,"method":"lsusb","detail":"RTL2832U 0bda:2838 on USB bus","state":"present","ppm":null}

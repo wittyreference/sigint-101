@@ -1,0 +1,50 @@
+
+DevTools listening on ws://127.0.0.1:42711/devtools/browser/b2b9a021-19df-40c8-be06-668ec8ff1624
+800x480  demo Next bottom = 368px  predict Commit bottom = 477px  (max 480)
+screenshot: /tmp/sigint101-render-4_1x005v/predict.png
+VERDICT: PASS
+home => {"overflowY": "auto", "gridAutoRows": "max-content", "tiles": 10, "tilesWithClippedMeta": 0, "clipped": [], "scrollH": 594, "clientH": 311, "viewportH": 480}
+VERDICT: PASS
+card {"theme": "dark", "commitBottom": 470, "openW": 120, "openH": 76, "docScroll": 480, "vh": 480}
+overlay {"imgW": 588, "imgH": 392, "barBottom": 476, "barH": 76, "loaded": 1800}
+VERDICT: PASS
+rack dark {"theme": "dark", "doc": [800, 480], "target": [76, 72], "visible": true, "stripVisible": true}
+VERDICT: PASS - rack dark
+logbook dark {"theme": "dark", "back": true, "doc": [800, 480], "scrolls": true, "lastVisible": true, "contrast": [11.407399611779324, 12.127298149966856], "differentMarks": true}
+VERDICT: PASS - logbook dark
+rack sunlight {"theme": "sunlight", "doc": [800, 480], "target": [76, 72], "visible": true, "stripVisible": true}
+VERDICT: PASS - rack sunlight
+logbook sunlight {"theme": "sunlight", "back": true, "doc": [800, 480], "scrolls": true, "lastVisible": true, "contrast": [10.930450252828862, 10.930450252828862], "differentMarks": true}
+VERDICT: PASS - logbook sunlight
+rack red-night {"theme": "red-night", "doc": [800, 480], "target": [76, 72], "visible": true, "stripVisible": true}
+VERDICT: PASS - rack red-night
+logbook red-night {"theme": "red-night", "back": true, "doc": [800, 480], "scrolls": true, "lastVisible": true, "contrast": [6.191342725235527, 6.3600307870299915], "differentMarks": true}
+VERDICT: PASS - logbook red-night
+LoRa send dark {"theme": "dark", "doc": [800, 480], "send": [76, 72], "visible": true, "refusalVisible": true, "shapes": true}
+VERDICT: PASS - LoRa send dark
+LoRa send sunlight {"theme": "sunlight", "doc": [800, 480], "send": [76, 72], "visible": true, "refusalVisible": true, "shapes": true}
+VERDICT: PASS - LoRa send sunlight
+LoRa send red-night {"theme": "red-night", "doc": [800, 480], "send": [76, 72], "visible": true, "refusalVisible": true, "shapes": true}
+VERDICT: PASS - LoRa send red-night
+Traceback (most recent call last):
+  File "~/sigint-101/tools/render/render_check.py", line 91, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "~/sigint-101/tools/render/render_check.py", line 66, in main
+    with tempfile.TemporaryDirectory(prefix="sigint101-render-") as directory:
+  File "/usr/lib/python3.11/tempfile.py", line 1052, in __exit__
+    self.cleanup()
+  File "/usr/lib/python3.11/tempfile.py", line 1056, in cleanup
+    self._rmtree(self.name, ignore_errors=self._ignore_cleanup_errors)
+  File "/usr/lib/python3.11/tempfile.py", line 1038, in _rmtree
+    _rmtree(name, onerror=onerror)
+  File "/usr/lib/python3.11/shutil.py", line 732, in rmtree
+    _rmtree_safe_fd(fd, path, onerror)
+  File "/usr/lib/python3.11/shutil.py", line 660, in _rmtree_safe_fd
+    _rmtree_safe_fd(dirfd, fullname, onerror)
+  File "/usr/lib/python3.11/shutil.py", line 666, in _rmtree_safe_fd
+    onerror(os.rmdir, fullname, sys.exc_info())
+  File "/usr/lib/python3.11/shutil.py", line 664, in _rmtree_safe_fd
+    os.rmdir(entry.name, dir_fd=topfd)
+OSError: [Errno 39] Directory not empty: 'Default'
+make: *** [Makefile:15: render-check] Error 1
