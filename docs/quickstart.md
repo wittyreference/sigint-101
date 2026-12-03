@@ -221,8 +221,10 @@ When armed and discharging below the threshold for 60 continuous seconds, the wa
 `LOW BATTERY` banner below the status bar (leaving **Back** and **Exit** tappable), and
 `sigint101-power-notice.service` shows a critical desktop notification in the learner's session so
 anyone on the desktop or in Terminal is warned too. Plugging in the charger cancels the countdown
-and clears both notices immediately. If automatic `systemctl poweroff` ever fails, both notices
-stay visible with the retry countdown and tell you to save and shut down manually.
+and clears both notices immediately. If the warning stops updating, the banner and the desktop
+warning stay up until the countdown ends, with the line "This warning is no longer updating." If
+automatic `systemctl poweroff` ever fails, both notices stay visible with the retry countdown and
+tell you to save and shut down manually.
 
 ### Off switch
 - **Disarm cleanly (keeps the service installed, zero I2C reads):** empty or delete
