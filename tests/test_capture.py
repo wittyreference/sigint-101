@@ -1178,6 +1178,7 @@ def test_delete_refuses_clip_files_it_cannot_verify(tmp_path, monkeypatch, learn
         extra.chmod(0o600)
         paths.append(extra)
     preserved = _file_bytes(*paths)
+    clip_entries = sorted(os.listdir(data.parent))
     real_fstat = os.fstat
     data_stat = data.stat()
 
@@ -1197,6 +1198,7 @@ def test_delete_refuses_clip_files_it_cannot_verify(tmp_path, monkeypatch, learn
             store.delete(target.get("id"))
         assert not isinstance(refused.value, CaptureNotFound)
         assert store.catalog() == [other]
+    assert sorted(os.listdir(data.parent)) == clip_entries
     assert _file_bytes(*preserved) == preserved
     if case == "file-symlink":
         assert data.is_symlink() and data.readlink() == twin
@@ -1229,6 +1231,36 @@ def test_delete_refuses_while_the_store_is_busy(tmp_path, learner_records):
             cap.delete(target.get("id"))
         assert unavailable.value.status == 503
         assert store.catalog() == listed
+    assert _file_bytes(*preserved) == preserved
+
+
+def test_delete_refuses_while_the_clip_is_busy(tmp_path, learner_records):
+    from sigint101.capture import CaptureUnavailable
+    from sigint101.capture_store import CaptureNotFound, CaptureStorageError
+
+    cap = capture(tmp_path)
+    store = cap.store
+    target = store.save(b"selected IQ", b"{}")
+    other = store.save(b"other IQ", b"{}")
+    listed = store.catalog()
+    assert target in listed and other in listed
+    data, meta = _clip_pair(tmp_path, target)
+    preserved = _file_bytes(data, meta, *_clip_pair(tmp_path, other), *learner_records)
+
+    clip_fd = os.open(data.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        fcntl.flock(clip_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        with pytest.raises(CaptureStorageError, match="busy") as refused:
+            store.delete(target.get("id"))
+        assert not isinstance(refused.value, CaptureNotFound)
+        assert refused.value.busy is True
+        with pytest.raises(CaptureUnavailable) as unavailable:
+            cap.delete(target.get("id"))
+        assert unavailable.value.status == 503
+        assert store.catalog() == listed
+    finally:
+        os.close(clip_fd)
+    assert store.catalog() == listed
     assert _file_bytes(*preserved) == preserved
 
 

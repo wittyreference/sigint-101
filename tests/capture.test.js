@@ -316,3 +316,32 @@ test("confirming a clip keeps that clip's time and size visible beside the quest
   assertTime(untouched, clipA);
   assert.deepEqual(p.waiting, []);
 });
+
+test("while a confirmed delete is pending, its controls disable and a second tap sends no second POST", async () => {
+  const p = view(withClips);
+  const [, second] = rows(p, 2);
+  tap(second, "Delete");
+  const [, confirming] = rows(p, 2);
+  tap(confirming, "Delete");
+
+  const deleteRequests = () => p.waiting.filter(req => req.url === "/api/capture/delete").length;
+  assert.equal(deleteRequests(), 1);
+  const [, pendingRow] = rows(p, 2);
+  const confirmDelete = button(pendingRow, "Delete");
+  const keep = button(pendingRow, "Keep");
+  assert.ok(confirmDelete && keep);
+  assert.equal(confirmDelete.disabled, true);
+  assert.equal(keep.disabled, true);
+  confirmDelete.onclick({
+    target: confirmDelete,
+    currentTarget: confirmDelete,
+    preventDefault() {},
+  });
+  assert.equal(deleteRequests(), 1);
+
+  p.next().reply({ deleted: clipB.id, clips: [clipA] });
+  await settled();
+  const [remaining] = rows(p, 1);
+  assertTime(remaining, clipA);
+  assert.deepEqual(p.waiting, []);
+});
