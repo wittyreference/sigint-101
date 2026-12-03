@@ -73,7 +73,7 @@
       </div>
     </header>
 
-    {% set pn = power_notice|default({'visible': false, 'failed': false, 'headline': '', 'detail': ''}) %}
+    {% set pn = power_notice|default({'visible': false, 'failed': false, 'headline': '', 'detail': '', 'stale': ''}) %}
     {% set pn_state = power_notice_state|default({'active': false}) %}
     <div class="power-notice{% if pn.failed %} power-notice--failed{% endif %}"
          role="alert"
@@ -88,6 +88,7 @@
       <div class="power-notice__text">
         <div class="power-notice__headline" data-power-headline>{{ pn.headline }}</div>
         <div class="power-notice__detail" data-power-detail>{{ pn.detail }}</div>
+        <div class="power-notice__stale" data-power-stale{% if not pn.stale %} hidden{% endif %}>{{ pn.stale|default('') }}</div>
       </div>
     </div>
 

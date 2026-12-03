@@ -354,10 +354,13 @@ def read_power_notice(
 
     now = float(clock())
     age = now - updated_mono
-    if age > NOTICE_STALE_S or age < -NOTICE_FUTURE_TOLERANCE_S:
+    if age < -NOTICE_FUTURE_TOLERANCE_S:
         return inactive
+    stale = age > NOTICE_STALE_S
 
     if failed:
+        if stale:
+            return inactive
         if updated_mono < deadline_mono:
             return inactive
         retry_deadline = _to_finite_float(data.get("retry_deadline_mono"))
@@ -375,18 +378,24 @@ def read_power_notice(
             "threshold_v": threshold_v,
         }
 
-    return {
+    if stale and now > deadline_mono + NOTICE_STALE_S:
+        return inactive
+
+    result = {
         "active": True,
         "failed": False,
         "remaining_s": max(0, math.ceil(deadline_mono - now)),
         "voltage": voltage,
         "threshold_v": threshold_v,
     }
+    if stale:
+        result["live"] = False
+    return result
 
 
 def format_power_notice(notice: dict | None) -> dict:
     """Format a validated read_power_notice() dict into banner fields (matches power-notice.js)."""
-    hidden = {"visible": False, "failed": False, "headline": "", "detail": ""}
+    hidden = {"visible": False, "failed": False, "headline": "", "detail": "", "stale": ""}
     if not isinstance(notice, dict) or notice.get("active") is not True:
         return hidden
     failed = notice.get("failed")
@@ -414,17 +423,20 @@ def format_power_notice(notice: dict | None) -> dict:
                 f"LOW BATTERY · AUTOMATIC POWER-OFF FAILED · {when} · SAVE AND SHUT DOWN NOW"
             ),
             "detail": detail,
+            "stale": "",
         }
     remaining = notice.get("remaining_s")
     if not _is_finite_number(remaining):
         return hidden
     sec = max(0, math.ceil(float(remaining)))
     when = "POWERING OFF NOW" if sec == 0 else f"POWERING OFF IN {sec} s"
+    stale = "This warning is no longer updating." if notice.get("live") is False else ""
     return {
         "visible": True,
         "failed": False,
         "headline": f"LOW BATTERY · {when}",
         "detail": detail,
+        "stale": stale,
     }
 
 
