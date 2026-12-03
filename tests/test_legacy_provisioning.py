@@ -88,21 +88,21 @@ LEGACY_INSTALLED_FILES: tuple[tuple[str, str, str, str], ...] = (
         "usr/local/lib/sigint101-power/sigint101/battery.py",
         "33e91635e86833a459f812bcadb51a90337734779c7d5e7d221fec0b08562451",
     ),
-    # Safe shutdown slice 2c (C92): pin D-265's exact power.py patch lifting the hard-disarm
-    # lock. The canonical power.conf path, strict grammar, and notice validation still apply.
+    # Pin the warning hold (D-276) on top of safe shutdown slice 2c (C92), which lifted the
+    # hard-disarm lock. The canonical power.conf path, strict grammar, and notice validation apply.
     (
         "sigint101/power.py",
         "sysroot",
         "usr/local/lib/sigint101-power/sigint101/power.py",
-        "a6fcd232cf57df37a45266f45bc58fb3ed01068af82813357738a71dea6b94d4",
+        "c3aab992a1149ce7dc8f66e657d7cb2270e060e942b2249bf0756b4d409b841b",
     ),
-    # Safe shutdown slice 2b (round 5 F4): close-capable gdbus/busctl D-Bus with close retry and
-    # strict AccessDenied/refusal retention.
+    # Pin the warning hold (D-276) on top of safe shutdown slice 2c. Slice 2b (round 5 F4) added
+    # D-Bus close with retries via gdbus/busctl and retention on AccessDenied or refusal.
     (
         "sigint101/power_desktop.py",
         "sysroot",
         "usr/local/lib/sigint101-power/sigint101/power_desktop.py",
-        "2f5cba89a6a3fb22f67330cb3144b7f67cf1b139dcbc89e20ea81c6d735feb88",
+        "9a69a2770a5fdf84c44aa90b08c7f21104aeb1e8489a0915cd6e8b15e609453b",
     ),
     # Safe shutdown slice 2b (round 3 F1): hardened non-root unit under /usr/local/lib/systemd/
     # system without EnvironmentFile (watcher reads power.conf itself).
