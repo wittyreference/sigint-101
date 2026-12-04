@@ -23,8 +23,8 @@ plus this SUMMARY): this SUMMARY, 71 text logs and data files, one script and si
   spectrum (`bench-20261130/sweep.csv`) was left out because it covers the FM band, and its reading is kept in words in
   §3. FM broadcast-band frequencies tied to a reception or measurement, and retune values that the repo does not
   already hold, read `[a local FM station]` or `[FM station]`; course defaults and test values already in the repo stay.
-- All times in this folder are UTC; local-clock stamps were converted. Only the HH:MM:SS stamps in
-  `kiosk-checks-20261128/r19.log` could not be confirmed as local or UTC, and they stay as recorded.
+- All times in this folder are UTC; local-clock stamps were converted. The stamps in `kiosk-checks-20261128/r19.log`
+  could not be confirmed as local or UTC, so they read as offsets from its first line (T+0s to T+30s).
 - Also not carried: 16 of the 17 harness scripts (only `bench-20261130/cap433.sh`, the evidence for 0.4, is here), the
   10 empty logs and the 14 binaries (course SQLite files, lock files, the satdump product stub and its empty CADU).
 - In §3 a path to a file that is not here is marked "(not carried)". The appendix lists every PNG and binary of the
@@ -54,7 +54,9 @@ Text replaced in file contents only; no file or folder name held an identifier.
 
 Kept on purpose: commit SHAs; rtl_ais source/patch hashes; random capture/run/DevTools UUIDs; USB vendor/product IDs;
 frequencies, FM spectrum and local-time stamps (measurement data; together they narrow the lab to a broadcast region).
-This public copy leaves the FM spectrum and station frequencies out and gives all stamps in UTC (see "What this folder carries").
+This public copy leaves the FM spectrum and reception-tied station frequencies out (course defaults and test values the repo
+already holds stay) and gives every stamp in UTC, or for `kiosk-checks-20261128/r19.log` as an offset from its first line
+(see "What this folder carries").
 **Open for the EM:** all 11 provision checks print the course's GitHub URL, which names the owner's handle. The repo
 is already public under that handle, so it was kept; one substitution removes it if wanted.
 

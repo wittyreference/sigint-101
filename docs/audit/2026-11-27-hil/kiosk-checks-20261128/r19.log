@@ -1,13 +1,13 @@
-02:21:37 before: {"present":true,"method":"lsusb","detail":"RTL2832U 0bda:2838 on USB bus","state":"present","ppm":null}
-02:21:37 deauthorized; lsusb: 1 match(es)
-02:21:45 hardware: {"present":false,"method":"sysfs","detail":"RTL2832U 0bda:2838 on USB bus but deauthorized (sysfs authorized=0)","state":"absent","ppm":null}
-02:21:45 aprs: {"available":false,"reason":"no RTL-SDR on the USB bus — SIGINT 101 will not fake a station","command":null,"stations":[],"cause":"no_radio","message":"No RTL-SDR on the USB bus.","next_step":"Plug in the RTL-SDR."}
-02:21:53 hardware: {"present":false,"method":"sysfs","detail":"RTL2832U 0bda:2838 on USB bus but deauthorized (sysfs authorized=0)","state":"absent","ppm":null}
-02:21:53 aprs: {"available":false,"reason":"no RTL-SDR on the USB bus — SIGINT 101 will not fake a station","command":null,"stations":[],"cause":"no_radio","message":"No RTL-SDR on the USB bus.","next_step":"Plug in the RTL-SDR."}
-02:22:01 hardware: {"present":false,"method":"sysfs","detail":"RTL2832U 0bda:2838 on USB bus but deauthorized (sysfs authorized=0)","state":"absent","ppm":null}
-02:22:01 aprs: {"available":false,"reason":"no RTL-SDR on the USB bus — SIGINT 101 will not fake a station","command":null,"stations":[],"cause":"no_radio","message":"No RTL-SDR on the USB bus.","next_step":"Plug in the RTL-SDR."}
-02:22:01 re-authorized: 1
-02:22:07 after: {"present":true,"method":"lsusb","detail":"RTL2832U 0bda:2838 on USB bus","state":"present","ppm":null}
+T+0s before: {"present":true,"method":"lsusb","detail":"RTL2832U 0bda:2838 on USB bus","state":"present","ppm":null}
+T+0s deauthorized; lsusb: 1 match(es)
+T+8s hardware: {"present":false,"method":"sysfs","detail":"RTL2832U 0bda:2838 on USB bus but deauthorized (sysfs authorized=0)","state":"absent","ppm":null}
+T+8s aprs: {"available":false,"reason":"no RTL-SDR on the USB bus — SIGINT 101 will not fake a station","command":null,"stations":[],"cause":"no_radio","message":"No RTL-SDR on the USB bus.","next_step":"Plug in the RTL-SDR."}
+T+16s hardware: {"present":false,"method":"sysfs","detail":"RTL2832U 0bda:2838 on USB bus but deauthorized (sysfs authorized=0)","state":"absent","ppm":null}
+T+16s aprs: {"available":false,"reason":"no RTL-SDR on the USB bus — SIGINT 101 will not fake a station","command":null,"stations":[],"cause":"no_radio","message":"No RTL-SDR on the USB bus.","next_step":"Plug in the RTL-SDR."}
+T+24s hardware: {"present":false,"method":"sysfs","detail":"RTL2832U 0bda:2838 on USB bus but deauthorized (sysfs authorized=0)","state":"absent","ppm":null}
+T+24s aprs: {"available":false,"reason":"no RTL-SDR on the USB bus — SIGINT 101 will not fake a station","command":null,"stations":[],"cause":"no_radio","message":"No RTL-SDR on the USB bus.","next_step":"Plug in the RTL-SDR."}
+T+24s re-authorized: 1
+T+30s after: {"present":true,"method":"lsusb","detail":"RTL2832U 0bda:2838 on USB bus","state":"present","ppm":null}
 [1192660.449130] input: Realtek RTL2832U reference design as /devices/platform/scb/fd500000.pcie/pci0000:00/0000:00:00.0
 [1192660.449335] usb 1-1.4: dvb_usb_v2: schedule remote query interval to 200 msecs
 [1192660.459323] usb 1-1.4: dvb_usb_v2: 'Realtek RTL2832U reference design' successfully initialized and connected

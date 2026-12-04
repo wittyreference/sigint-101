@@ -17,7 +17,7 @@ and spare-SD provision are still open (`docs/audit/2026-11-27-hil/SUMMARY.md:146
 | #93 | `make selftest` failed on the Recon on 11-27 and 11-28 with Node.js and jq off PATH. In the 11-28 log, 127 of 128 failures/errors were missing Node.js (107) or jq (20, including 7 `jq is required on PATH` hook checks that `SUMMARY.md:146` counted as non-tool failures) and 1 was unrelated (`test_check_reports_an_installed_course_launcher_that_differs_from_the_checkout`). The per-file JS runner check on a supported Node is open (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/r04-selftest.log:71`, `docs/audit/2026-11-27-hil/kiosk-checks-20261128/r04-selftest.log:379,3898-3915`, `docs/audit/2026-11-27-hil/SUMMARY.md:146`). |
 | #94 | Disconnect the separate headless Chromium while a fit or scroll check is waiting on DevTools. Both checks should exit 1 with the connection-closed message. |
 | #95 | At spare-SD provisioning, check the Python 3.10+ prerequisite and that bootstrap warns and continues if jq is missing. |
-| #96 | Partly settled. `deploy/provision.sh --check` reported missing Node on the reference Recon on 11-27 and 11-30. The course opened on 11-27 (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/r03-provision-check.log:7`, `docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:11`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r01-home.png`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/course-open.log`). A fresh image and the JS runner on supported Node remain open. |
+| #96 | Partly settled. `deploy/provision.sh --check` reported missing Node on the reference Recon on 11-27 and 11-30. The course opened on 11-27 (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/r03-provision-check.log:7`, `docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:11`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r01-home.png`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/course-open.log`). The JS runner on supported Node remains open. A fresh image no longer gates the hand-over: the reference Recon ships on its own card, cleared (M-124); a fresh-SD proof is item 19, after the hand-over. |
 | #97 | Settled (inferred) on 11-27. Gain, retune, crash recovery and ppm capture went WAITING → LIVE. Restart sweep went restarting → LIVE (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/live-sweep.log:8-15`). |
 | #98 | Settled for the 11-30 Meteor LRPT SatDump dry run. SatDump logged a serial-selected RTL-SDR and gain 49.6 (`docs/audit/2026-11-27-hil/bench-20261130/satdump-dry/satdump.log:598-633`). The live APT rack check is superseded. The rack's APT panel is passive even though the APT backend still passes `--source_id` and fixed `--gain` (`APT_GAIN = 49`); Meteor passes its own serial selector and fixed gain 49.6 (`sigint101/templates/_panels.html:381`, `sigint101/apt.py:44,68-74`, `sigint101/meteor.py:1415-1418`). |
 | #99 | API refusal settled on 11-28 (inferred). After deauthorization, sysfs reported the radio absent and APRS refused with `no_radio`. On 11-27 the survey still reported it present (`docs/audit/2026-11-27-hil/kiosk-checks-20261128/r19.log:3-8`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r19/api-deauth.txt`). The waterfall reason and the visible No radio badge with #113 remain open. |
@@ -59,9 +59,11 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
 
 **Phase 3: fix sprint against MC's cut line (2026-11-02).** Plan of record:
 `docs/plans/2026-11-02-resume-audit-handover.md`.
+Its section 7 hand-over premise (the recipient's own Recon ships; the reference Recon stays) is superseded by M-114: the reference Recon ships on 2026-12-09.
 - Phases 1–2 are done. The audits are in `docs/audit/`; the triage page is in the private notes.
 - **MC's decisions, verbatim (2026-11-02):**
   - Gift box: "Their own Recon (Recommended)".
+    Superseded 2026-12-03 (M-114, MC): the reference Recon itself ships to the recipient on 12-09; it leaves the lab.
   - M15 pagers: "Framing live, text hidden (Recommended)". Show cap code, rate and length live
     on 929–932, mask the text, teach the statute.
   - Cut line: **"1–19 plus operator mode"**. That is triage items 1–19 (all S0 plus the cheap
@@ -95,7 +97,7 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
     - sunlight axis at 11.7:1;
     - gain-meter labels never overlap;
     - rtl_433 repeats collapse to one reception (HIL: 27 decodes became 9 receptions).
-  - **Remaining in the cut line:** item 19 (prove provision on a spare SD, then cold boot).
+  - **Item 19** (prove provision on a spare SD, then cold boot) left the cut line on 2026-12-04: the reference Recon ships on its current card, cleared (M-124). It stays open after the hand-over as the proof that a fresh Recon installs from scratch.
 - **MC's decision, verbatim (2026-11-03): "Desktop + course on top (Recommended)".** The box boots
   to the Pi desktop (raspi-config B4) with the course auto-opened full-screen. Home's **Exit
   SIGINT 101** closes it, leaving the desktop: Wi-Fi menu, terminal, files, on-screen keyboard.
@@ -293,8 +295,7 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
    (UTC) with no look recorded. The bench found that `grim` cannot capture HDMI-A-1 [owner]
    (`docs/audit/2026-11-27-hil/SUMMARY.md:149`). NEXT ACTION records the headless checks.
 5. **Answered 2026-11-27.** Read the INA219 directly over I²C (`sigint101/battery.py:192`).
-6. The recipient Recon's arrival date, and a spare SD card for the reference Recon. The provision
-   proof is triage item 19.
+6. **Answered 2026-12-04.** No recipient Recon arrives: the reference Recon itself ships to the recipient on 2026-12-09 on its current card, with the lab's access cleared at the bench (M-114, M-124). A spare SD is needed only for item 19, after the hand-over.
 7. Paste the 11-01 written feedback list. Only 2 items from it made it into the record.
 
 ## Unfinished-work register (found 2026-11-02; disposition set at triage)
@@ -305,7 +306,7 @@ Sources are the owner's private plan, CLAUDE.md and the triage record.
 |---|---|---|---|
 | Lesson completion | plan core | on main since #15 (2026-11-16 UTC) | land (S0) |
 | Kiosk autostart | P0 DoD | **done** (#7, #9); cold boot passed 2026-11-02 | — |
-| Provisioning + scrub of MC's data + recipient quick-start | P5/P6 | provisioning and quick-start on main (#10, #11), repo scrub and guards (#50, #92). The 11-30 reference Recon check reported 14 pending (Node and 13 power-watcher entries) and three hand-over warnings (`docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:76-80`). | fresh SD and recipient image still open |
+| Provisioning + scrub of MC's data + recipient quick-start | P5/P6 | provisioning and quick-start on main (#10, #11), repo scrub and guards (#50, #92). The 11-30 reference Recon check reported 14 pending (Node and 13 power-watcher entries) and three hand-over warnings (`docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:76-80`). | ships on the reference Recon's own card with the lab's access cleared at the bench on the last QA day (M-124); the fresh-SD proof (item 19) is after the hand-over |
 | Updater (atomic apply, rollback, migrations) | P5 | Standalone provisioning fast-forwards (`deploy/provision.sh:530`). Copy migrations, trial validation and the managed launcher are on main (`46f4530`, `c54aadb`, `47148ec`). Enrollment is fixture-only (`sigint101/enrollment.py:79`). The dispatcher exposes `serve` (`deploy/managed/dispatcher.py:82`), with atomic apply and rollback still open. | parked until after the 2026-12-09 hand-over |
 | Safe-shutdown + real battery readout | plan arch | #12 shows "—" without a reading. The INA219 readout (#37, via the battery daemon) is on main since #15 and the gauge read 12.296 V and 92% on 11-27. The 11-30 provision check confirms the power watcher ships disarmed (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/gauge-raw.txt:8-9`, `docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:51-65`). | battery on the gift box: decision pending. The charger-out run and shutdown are open. |
 | `safety.py` antenna-before-TX guard + any TX path | D16, CLAUDE.md | Non-blocking antenna notice and a LoRa text send route with a send permit (`sigint101/safety.py:15`, `sigint101/app.py:2722`). On 11-27 the bench set LoRa power from 30 to 8 dBm and read it back. Sends reached the radio and a node repeated the paired send. On 11-28 padded sends drew ACKs in both directions [owner] (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/txpower-20261127T215737Z.log:30,37,69`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r39/r39-run2.log`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r39p/send/r39-send2.png`, `docs/audit/2026-11-27-hil/SUMMARY.md:113`). | delivered case still open (`docs/audit/2026-11-27-hil/SUMMARY.md:140`) |
@@ -317,7 +318,7 @@ Sources are the owner's private plan, CLAUDE.md and the triage record.
 | GPS + Wi-Fi/BLE survey lessons | plan U5 | M39 adds a Wi-Fi metadata survey (`02d7fc2`, #161). It worked with real `nmcli` on 11-28 and showed one cached AP (`docs/audit/2026-11-27-hil/kiosk-checks-20261128/nmcli-real.txt:1`, `docs/audit/2026-11-27-hil/kiosk-checks-20261128/drive.log:11-12`). GPS and BLE survey lessons remain open (`sigint101/units.py:35`). | triage |
 | Flock passive BLE scan | plan CS | Wi-Fi only | triage |
 | Flock provisioning (tcpdump caps, wlan1 monitor) | CS2 HIL | caps in `provision.sh`; the dongle browns out USB, so monitor mode is opt-in (#29); Marauder devboard is the replacement radio (#30) | capture source built (#40); RESET and live bridge proof still to check |
-| ☭ glyph comes from a system-font fallback | restyle | Partly settled on 11-30. The reference Recon's provision check found DejaVu Sans Mono and R18 found one emblem on the exam screen (`docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:46`, `docs/audit/2026-11-27-hil/bench-20261130/f.jsonl:1`). | fresh image unconfirmed |
+| ☭ glyph comes from a system-font fallback | restyle | Partly settled on 11-30. The reference Recon's provision check found DejaVu Sans Mono and R18 found one emblem on the exam screen (`docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:46`, `docs/audit/2026-11-27-hil/bench-20261130/f.jsonl:1`). | confirmed on the shipped unit (the reference Recon ships on its own card, M-124); a fresh install without DejaVu would need a bundled SVG |
 | M8 predict 1px over at 800x480 | M8 HIL | measured before #43 rewrote the chips | re-render the current layout |
 | Flipper Companion FAP (Track E) | 10-29 roadmap | superseded 10-31 by the USB-CLI live mirror (`flipper-module` spec §11) | confirm dropped at triage |
 | Kit add-ons (DS3231 RTC, nRF52840, hub) | plan hardware | not bought | MC |
@@ -408,7 +409,7 @@ Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live
   empty panel.
 
 ## HIL targets
-- **The reference Recon** is PRIMARY. It is a stock Nomad 2 Recon
+- **The reference Recon** is PRIMARY until it ships to the recipient on 2026-12-09 (M-114). It is a stock Nomad 2 Recon
   twin: RTL2832U (deaf at 1090 and 2m, attenuator stack on the SDR jack on 11-30 per
   `docs/audit/2026-11-27-hil/SUMMARY.md:128,141`), MeshAdv HAT (`/dev/ttyAMA0`) with a
   915 MHz whip on the LoRa jack, and the Flipper (fw 1.5.1, Marauder devboard on its GPIO) on
@@ -429,6 +430,6 @@ Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live
   `[u]vicorn` bracket trick.
 - `rtl_power` printing "[R82XX] PLL not locked!" and "User cancel, exiting" is benign.
 - ☭ (U+262D) renders via a system-font fallback (DejaVu on the reference Recon), not our bundled
-  fonts. Confirm it on the recipient image or bundle an SVG.
+  fonts. Confirmed on the reference Recon, which ships (M-124); a fresh install without DejaVu would need a bundled SVG.
 - Predict is the tightest screen at 800x480: keep prompts to ~35–40 words. Reading stages
   scroll (on main since #15); instrument stages must fit (CLAUDE.md Corrections).

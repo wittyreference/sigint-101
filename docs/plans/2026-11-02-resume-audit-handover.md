@@ -182,6 +182,7 @@ Likely clusters, final set from triage:
    built or reworded as "when built".
 7. **Hand-over readiness — the recipient's own Recon ships (MC's call 2026-11-02); the reference
    Recon stays our rig.** Start this cluster in parallel with Phase 1, because it's the long pole.
+   Superseded 2026-12-03 (M-114, MC): the reference Recon itself ships to the recipient on 12-09; it leaves the lab.
    Work:
    - An idempotent `deploy/provision.sh` covering the course, the venv and every system tool. Apt:
      rtl-433, multimon-ng, tcpdump. Built from source and pinned: dump1090-fa, acarsdec, redsea,
@@ -201,6 +202,7 @@ M30–M34 when you present real objects; merge PR #5 after ux-polish.
 ## What I need from you (one at a time, when reached)
 1. ~~Which box ships~~ → the recipient's own Recon. Still need: its arrival date, and a spare
    SD card for the reference Recon to prove the provision on.
+   Superseded 2026-12-03 (M-114, MC): the reference Recon itself ships to the recipient on 12-09; it leaves the lab.
 2. Re-plug the Flipper on the reference Recon + update to 1.5.1 in the app.
 3. One look at the panel once autostart brings it up (ux-polish confirm).
 4. Paste your 11-01 written feedback list.

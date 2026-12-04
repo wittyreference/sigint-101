@@ -10,12 +10,11 @@ import subprocess
 from .events import EventFollower, log_event, read_events
 from .rds import configured_fm_hz
 
-# The reference station. 106.5 MHz is the one broadcast signal that reproduces across sessions
-# in this rural spot (104.9 swung 32 dB between nights; 106.5 held) — so it is the fixed thing
-# a receiver's health can be measured against. A front end that goes deaf shows up as this
-# level dropping while the transmitter has not moved. That is true of the box this course was
-# built on; a recipient's site has its own steady station, which the provisioner sets in
-# SIGINT101_REF_HZ (Hz). 106.5 MHz stays the default when none is set.
+# The reference station. 106.5 MHz is the course's default steady broadcast signal, the fixed
+# thing a receiver's health is measured against. A front end that goes deaf shows up as this
+# level dropping while the transmitter has not moved. A recipient's site has its own steady
+# station, which the provisioner sets in SIGINT101_REF_HZ (Hz); 106.5 MHz stays the default when
+# none is set.
 REFERENCE_HZ_ENV = "SIGINT101_REF_HZ"
 REFERENCE_HZ = 106_500_000
 

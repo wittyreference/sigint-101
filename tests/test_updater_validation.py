@@ -950,7 +950,7 @@ def test_trial_uses_effective_drop_in_settings_and_public_initialization(tmp_pat
     site_edited_after_serve = parse_systemd_unit_config(
         unit_text,
         dropin_texts=(
-            '[Service]\nEnvironment="SIGINT101_RDS_HZ=101100000" "SIGINT101_RX_LAT=38.9"\n',
+            '[Service]\nEnvironment="SIGINT101_RDS_HZ=94700000" "SIGINT101_RX_LAT=40.7128"\n',
         ),
     )
     assert (
