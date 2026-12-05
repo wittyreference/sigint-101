@@ -190,7 +190,7 @@ for (const [label, failStage] of [
         };
       });
       const notice = { textContent: "", hidden: true };
-      const status = { textContent: "Choose one, comrade", getAttribute: () => null };
+      const status = { textContent: "Choose one answer", getAttribute: () => null };
       const submit = {
         disabled: true,
         classList: { contains: name => name === "btn-commit" },
@@ -397,7 +397,7 @@ test("Commit follows radio selection and a submit without a choice is blocked ex
   radio.checked = false;
   handlers.change();
   assert.equal(submit.disabled, true);
-  assert.equal(status.textContent, "Choose one, comrade");
+  assert.equal(status.textContent, "Choose one answer");
   let prevented = 0;
   const attempt = submitter => handlers.submit({ submitter, preventDefault() { prevented++; } });
   attempt(submit);
@@ -518,7 +518,7 @@ test("pending-save edges: second Next ignored, Prev cancels pending reveal, time
       getItem: k => (backing.has(k) ? backing.get(k) : null),
       setItem: (k, v) => { backing.set(k, String(v)); },
     };
-    const status = { textContent: "Choose one, comrade", getAttribute: () => null };
+    const status = { textContent: "Choose one answer", getAttribute: () => null };
     const notice = { textContent: "", hidden: true };
     const revealInput = { value: "" };
     const nav = {};
@@ -610,7 +610,7 @@ test("unlocked predict choice stays selected and noted; committed Update call di
   // 1. Uncommitted predict form updates unlocked-call banners and warns Next skips the call.
   const submit = { disabled: true, classList: { contains: n => n === "btn-commit" } };
   const status = {
-    textContent: "Choose one, comrade",
+    textContent: "Choose one answer",
     getAttribute: k => ({
       "data-ready-text": "Not locked in — Next skips your call",
     }[k] ?? null),
@@ -707,7 +707,7 @@ test("check form never overwrites unlocked predict notes on load, reveal, chip t
 
   const predSubmit = { disabled: true, classList: { contains: n => n === "btn-commit" } };
   const predStatus = {
-    textContent: "Choose one, comrade",
+    textContent: "Choose one answer",
     getAttribute: k => ({
       "data-ready-text": "Not locked in — Next skips your call",
       "data-exposed-ready-text": "Not locked in — call stays unscored",
@@ -734,7 +734,7 @@ test("check form never overwrites unlocked predict notes on load, reveal, chip t
 
   const chkSubmit = { disabled: true, classList: { contains: n => n === "btn-commit" } };
   const chkStatus = {
-    textContent: "Choose one, comrade",
+    textContent: "Choose one answer",
     getAttribute: k => ({
       "data-ready-text": "Choice set. Ready to commit.",
     }[k] ?? null),
