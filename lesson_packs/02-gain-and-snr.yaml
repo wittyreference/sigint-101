@@ -13,14 +13,14 @@ panels: [gain]
 
 stages:
   frame: >-
-    Tonight, comrade, you learn the one number that decides whether you can hear a signal at all — the
+    Tonight, you learn the one number that decides whether you can hear a signal at all — the
     gap between it and the noise — and why the knob everyone reaches for first, gain, is not
     that number.
   demo: >-
     Watch — hands off. Every 10 dB is ten times the power. Grass is the noise floor; the station
     pokes above it. The meter reads both — peak minus floor is SNR.
   try: >-
-    Step gain with − and + from the bottom, comrade: stop at low, then middle. At each, read and
+    Step gain with − and + from the bottom: stop at low, then middle. At each, read and
     note floor, peak and gap off the meter — don't chase the tallest peak.
   predict: >-
     You've read the meter at low and middle gain. Next you'll push to maximum and the station's
@@ -34,7 +34,7 @@ stages:
     lifts your friend and the room alike — and it can't tell signal from noise. Read your own
     meter: the floor climbed nearly as far as the peak, so the gap moved far less than either. At
     the very top it can even shrink, as strong stations overload the receiver. That gap is SNR: it
-    decides what you can hear, not the peak's height. Carry this out the door: set gain wherever
+    decides what you can hear, not the peak's height. Takeaway: set gain wherever
     your meter shows the widest gap; a bigger gap comes from a better or better-placed antenna,
     or getting closer, not more gain past that point.
 

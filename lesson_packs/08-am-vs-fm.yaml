@@ -30,10 +30,10 @@ stages:
     Watch — hands off. Airband AM is one still line under ten kHz, flickering in brightness
     (height). Broadcast FM is a 200 kHz block that writhes (pitch).
   try: >-
-    Eyes only, comrade — no speaker yet. On airband, a channel is a thin column lit while someone
+    Eyes only — no speaker yet. On airband, a channel is a thin column lit while someone
     talks. Watch for one, then hold it against FM: thin is AM, wide is FM.
   predict: >-
-    Watch an airband channel through a conversation, comrade: its thin column lights, goes dark
+    Watch an airband channel through a conversation: its thin column lights, goes dark
     for a few seconds, then lights again. When it goes dark, what happened? Lock it in.
   observe: >-
     Watch one transmission from key-up to release. Between words, does the line stay lit? And at
@@ -45,7 +45,7 @@ stages:
     on it; that's why it's called a carrier. Release the key and the carrier goes too, until the
     next voice keys up. This screen draws a row a second, too slow to show a word gap anyway:
     every dark stretch is a transmission ending. A carrier that vanishes mid-message is on-off
-    keying — next lesson. Carry this out the door: a still, flickering line is AM; a wide,
+    keying — next lesson. Takeaway: a still, flickering line is AM; a wide,
     wiggling band is FM.
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
@@ -76,5 +76,5 @@ check:
       why: Broadcast FM moves the pitch. On this screen it draws a wide, wiggling block.
     - key: listen
       label: Need the speaker
-      why: Eyes only, comrade. Here the difference is in the two shapes.
+      why: Eyes only. Here the difference is in the two shapes.
   answer: wide

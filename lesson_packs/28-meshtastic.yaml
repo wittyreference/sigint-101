@@ -31,7 +31,7 @@ stages:
     Watch — hands off. The Nomad's LoRa radio runs meshtasticd: node id, SNR, and text — or
     "(encrypted — not on our channel)". Empty? A mesh of one hears nothing.
   try: >-
-    Tap Send, comrade. Read the report. A repeat's a bonus. On a second node match region and
+    Tap Send. Read the report. A repeat's a bonus. On a second node match region and
     Long Turbo, antenna always on.
   predict: >-
     A node too far to hear you directly, one node between. What happens to your text? Lock it in.
@@ -43,7 +43,7 @@ stages:
     Every relay knocks the hop limit (three by default) down by one; at zero, repeating stops, so
     the flood stays bounded, never an endless storm. A channel is a name and key; Long Turbo's is
     the public default, readable by anyone. Back to Lesson 11: routing needs no key, so a node
-    sharing your radio settings relays a packet it cannot read. Carry this out the door: hearing,
+    sharing your radio settings relays a packet it cannot read. Takeaway: hearing,
     relaying and reading are three separate things. One node can't show a hop; with a third, a
     packet from beyond direct range is one the mesh relayed.
 

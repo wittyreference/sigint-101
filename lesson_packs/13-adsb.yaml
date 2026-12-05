@@ -31,7 +31,7 @@ stages:
     Separate identity, altitude and position messages join into one track. Empty? Quiet sky — it
     never invents a plane.
   try: >-
-    Give it a minute, comrade: planes appear only when they broadcast. Read a contact — callsign,
+    Give it a minute: planes appear only when they broadcast. Read a contact — callsign,
     ring for distance, angle for bearing. Empty? Quiet sky or an antenna weak at 1090 MHz, shown
     plainly.
   predict: >-
@@ -48,7 +48,7 @@ stages:
     barometric altitude, latitude and longitude. dump1090 unpacks the bits; the console turns each
     position into range and bearing from you, placing it on its ring. Listening is passive, as
     ordinary as a phone flight tracker (18 USC 2511(2)(g)(ii)(IV) covers aeronautical systems).
-    Carry this out the door: in Unit 4 a signal's value was its shape; from here it is its content,
+    Takeaway: in Unit 4 a signal's value was its shape; from here it is its content,
     read by a decoder, not a waterfall.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans

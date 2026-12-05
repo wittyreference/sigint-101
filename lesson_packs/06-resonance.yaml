@@ -29,7 +29,7 @@ stages:
     Watch — hands off. The FM whip hears worse at 1090 MHz. Wavelength in metres is 300 over MHz:
     three at 100, about 0.28 at 1090. A quarter-length leg, just under 7 cm.
   try: >-
-    Swap in the kit's dipole, comrade: legs long, then just under 7 cm, watching 1090's floor:
+    Swap in the kit's dipole: legs long, then just under 7 cm, watching 1090's floor:
     aircraft lift a faint hump. Still flat? A quiet sky looks like poor hearing.
   predict: >-
     You set the legs for 1090 MHz with 300 over the frequency. Now picture 915 MHz, where small
@@ -39,11 +39,11 @@ stages:
     Before touching the legs: 300 over 915 against 300 over 1090 — is 915's wavelength bigger or
     smaller, and should the legs grow or shrink from 1090's thumb-length?
   explain: >-
-    Pull the legs out, comrade. Frequency and wavelength sit on a seesaw with 300 fixed on top: a
+    Pull the legs out. Frequency and wavelength sit on a seesaw with 300 fixed on top: a
     lower frequency means a longer wave, and 300 over 915 is about 0.33 metres against 0.28 at
     1090. Bigger isn't better, though: an antenna isn't a bucket; it's a tuning fork, ringing at
     one length and hearing poorly off it, too long or too short. The FM whip hears worse at 1090
-    because it's far too long; the dipole is cut to the number. Carry this out the door: a
+    because it's far too long; the dipole is cut to the number. Takeaway: a
     quarter-wave in metres is 300 over the frequency in MHz, then quartered — and when a band
     sounds dead, check your antenna's length before you blame the sky or yourself.
 

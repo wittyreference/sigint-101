@@ -23,7 +23,7 @@ tune:
 
 stages:
   frame: >-
-    Tonight, comrade, you meet the simplest code on the air. Last lesson both carriers stayed lit
+    Tonight, you meet the simplest code on the air. Last lesson both carriers stayed lit
     through the quiet; this one does the opposite — it blinks all the way out and back, a
     flashlight signalling in the dark. Doorbells, cheap sensors, some remotes: much of 433 MHz
     speaks it (Flipper: Sub-GHz → Frequency Analyzer finds a remote's frequency).
@@ -47,7 +47,7 @@ stages:
     fine modulation needed. The waterfall drew the blink in frequency, Read RAW as a pulse train in
     time: one event, two windows. Seeing blinks isn't reading them: turning a pattern into "unlock"
     or "ring the bell" is decoding, the next climb — under Unit 2's rule on whose remote you may
-    lawfully decode. Carry this out the door: a column blinking clean off is OOK, anywhere on the
+    lawfully decode. Takeaway: a column blinking clean off is OOK, anywhere on the
     dial.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
