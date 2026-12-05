@@ -574,6 +574,10 @@ def initialize_console_state(
         resolved_data / "progress.db", managed=managed, read_only=read_only
     )
     try:
+        try:
+            state.store_id = state.progress.store_id()
+        except sqlite3.Error:
+            state.store_id = None
         state.events_path = resolved_data / "events.jsonl"
         state.baseline = BaselineLog(state.events_path)
         for attr, factory in receiver_factories.items():
@@ -845,6 +849,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         # Preserve already-earned evidence even if startup backfill quarantines the store.
         for challenge in CHALLENGES:
             state.progress.challenge_history(challenge.unit_id)
+        try:
+            state.store_id = state.progress.ensure_store_id()
+        except sqlite3.Error as exc:
+            logging.getLogger(__name__).error("progress store id: %s", exc)
         try:
             _backfill_stamps(state.progress, _stamp_window())
         except (OSError, sqlite3.Error) as exc:
@@ -1294,16 +1302,26 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     def _reveal_cookie_name(lesson_id: int) -> str:
         return f"s101_rv_{lesson_id}"
 
+    def _store_id() -> str | None:
+        return getattr(app.state, "store_id", None)
+
+    def _matches_store_id(value: str | None) -> bool:
+        store_id = _store_id()
+        return bool(store_id) and value == store_id
+
     def _has_server_reveal_exposure(request: Request, lesson_id: int) -> bool:
         return (
-            request.cookies.get(_reveal_cookie_name(lesson_id)) == "1"
+            _matches_store_id(request.cookies.get(_reveal_cookie_name(lesson_id)))
             or lesson_id in app.state.reveal_exposed_lessons
         )
 
     def _set_reveal_cookie(response, lesson_id: int) -> None:
+        store_id = _store_id()
+        if not store_id:
+            return
         response.set_cookie(
             _reveal_cookie_name(lesson_id),
-            "1",
+            store_id,
             max_age=_REVEAL_COOKIE_MAX_AGE,
             path="/",
             samesite="strict",
@@ -1402,6 +1420,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             "prediction_revised": bool(latest_prediction and latest_prediction["revised"]),
             "reveal_exposed": reveal_exposed,
             "exposure_unverified": exposure_unverified,
+            "record_id": _store_id() or "",
             "progress_notice": progress_notice,
             "predict_choices": lesson.choices,
             "commit_url": f"/api/predict?lesson_id={lesson.id}",
@@ -1461,10 +1480,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         body = await _field(request, "prediction")
         clean_choice = _valid_predict_choice(lesson, body)
         exposure_flag = (await _field(request, "exposure_unverified")).strip().lower()
-        revealed_flag = (await _field(request, "revealed")).strip().lower()
+        revealed_mark = (await _field(request, "revealed")).strip()
         exposure_unverified = (
             exposure_flag in ("1", "true", "yes")
-            or revealed_flag in ("1", "true", "yes")
+            or _matches_store_id(revealed_mark)
             or _has_server_reveal_exposure(request, lesson_id)
         )
         correct = lesson.is_correct((body or "").strip())

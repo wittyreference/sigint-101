@@ -77,7 +77,7 @@
   <div class="stage" data-lesson-id="{{ lesson.id }}" data-reached="{{ reached_at }}"
        data-predict-index="{{ lesson.stage_order.index('predict') }}"
        data-prediction-committed="{{ '1' if prediction_committed else '0' }}"
-       data-reveal-exposed="{{ '1' if reveal_exposed|default(false) else '0' }}"{% if exposure_unverified|default(false) %} data-exposure-unverified="1"{% endif %}>
+       data-reveal-exposed="{{ '1' if reveal_exposed|default(false) else '0' }}"{% if exposure_unverified|default(false) %} data-exposure-unverified="1"{% endif %}{% if record_id|default('') %} data-record-id="{{ record_id }}"{% endif %}>
     {% for stage in lesson.stage_order %}
       <section class="stage-panel{% if stage in INSTRUMENT and lesson.needs_hardware %} stage-panel--instrument{% endif %}{% if stage == 'try' and lesson.sort %} stage-panel--sort{% endif %}" data-stage="{{ stage }}"{% if stage == 'try' and lesson.sort %} data-sort-panel data-lesson-id="{{ lesson.id }}"{% endif %}{% if stage != cur %} hidden{% endif %}>
           {# The eyebrow is the step and stage only. Reprinting the concept here squeezed the

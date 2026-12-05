@@ -28,19 +28,21 @@
     return "sigint101.revealed." + lessonId;
   }
 
-  function readRevealMark(storage, lessonId) {
+  function readRevealMark(storage, lessonId, recordId) {
     if (!storage || !lessonId) return false;
+    var expected = recordId ? String(recordId) : "1";
     try {
-      return storage.getItem(revealStorageKey(lessonId)) === "1";
+      return storage.getItem(revealStorageKey(lessonId)) === expected;
     } catch (_) {
       return false;
     }
   }
 
-  function writeRevealMark(storage, lessonId) {
+  function writeRevealMark(storage, lessonId, recordId) {
     if (!storage || !lessonId) return false;
+    var value = recordId ? String(recordId) : "1";
     try {
-      storage.setItem(revealStorageKey(lessonId), "1");
+      storage.setItem(revealStorageKey(lessonId), value);
       return true;
     } catch (_) {
       return false;
@@ -76,6 +78,7 @@
 
   var stageEl = document.querySelector(".stage");
   var lessonId = stageEl ? stageEl.getAttribute("data-lesson-id") : null;
+  var recordId = stageEl ? stageEl.getAttribute("data-record-id") : null;
   var revealExposed = !!(stageEl && stageEl.getAttribute("data-reveal-exposed") === "1");
   var exposureUnverified = !!(stageEl && stageEl.getAttribute("data-exposure-unverified") === "1");
   var predictionCommitted = !!(stageEl && stageEl.getAttribute("data-prediction-committed") === "1");
@@ -84,9 +87,9 @@
 
   function syncRevealMark() {
     if (!lessonId) return false;
-    var stored = readRevealMark(storage, lessonId);
+    var stored = readRevealMark(storage, lessonId, recordId);
     var marked = revealExposed || exposureUnverified || stored;
-    if (revealExposed && !stored) writeRevealMark(storage, lessonId);
+    if (revealExposed && !stored) writeRevealMark(storage, lessonId, recordId);
     document.querySelectorAll("input[data-reveal-mark]").forEach(function (input) {
       input.value = marked ? "1" : "";
     });
@@ -257,7 +260,7 @@
     if (isPostPredict(current, predictIndex)) {
       // Persistent reveal mark written synchronously before the panel unhides and paints,
       // whether or not the server stage save succeeded.
-      writeRevealMark(storage, lessonId);
+      writeRevealMark(storage, lessonId, recordId);
     }
     syncRevealMark();
     panels.forEach(function (p, i) { p.hidden = (i !== idx); });

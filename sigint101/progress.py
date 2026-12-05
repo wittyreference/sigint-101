@@ -17,6 +17,7 @@ from .migrations import CHALLENGE_ATTEMPTS_DDL, CHALLENGE_PASSES_DDL, challenge_
 
 _ATTEMPT_SEQ_PLACE = "__attempt_seq__"
 _ATTEMPT_ID_PLACE_PREFIX = "__attempt_id__"
+_STORE_ID_PLACE = "__store_id__"
 _UNSET = object()
 
 
@@ -701,6 +702,42 @@ class Progress:
         with self._lock:
             row = self._conn.execute("SELECT value FROM places WHERE name=?", (name,)).fetchone()
         return row["value"] if row else None
+
+    def store_id(self) -> str | None:
+        """Return this learner store's durable identity, or None if not yet stamped."""
+        with self._lock:
+            self._require_usable_unlocked()
+            row = self._conn.execute(
+                "SELECT value FROM places WHERE name=?", (_STORE_ID_PLACE,)
+            ).fetchone()
+        return row["value"] if row and row["value"] else None
+
+    def ensure_store_id(self) -> str:
+        """Return this learner store's durable identity, minting and saving one if absent."""
+        with self._lock:
+            self._require_usable_unlocked()
+            row = self._conn.execute(
+                "SELECT value FROM places WHERE name=?", (_STORE_ID_PLACE,)
+            ).fetchone()
+            if row is not None and row["value"]:
+                return row["value"]
+            candidate = uuid4().hex
+            self._begin_immediate_clean_unlocked()
+            try:
+                self._conn.execute(
+                    "INSERT INTO places(name, value, updated) VALUES(?, ?, NULL) "
+                    "ON CONFLICT(name) DO UPDATE SET value=excluded.value "
+                    "WHERE places.value=''",
+                    (_STORE_ID_PLACE, candidate),
+                )
+                row = self._conn.execute(
+                    "SELECT value FROM places WHERE name=?", (_STORE_ID_PLACE,)
+                ).fetchone()
+                self._conn.commit()
+            except BaseException as exc:
+                self._rollback_or_quarantine_unlocked(exc)
+                raise
+        return row["value"]
 
     def get(self, lesson_id: int):
         """Everything known about one lesson's progress, prediction included."""
