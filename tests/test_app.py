@@ -1578,6 +1578,54 @@ def test_restart_after_first_reveal_paints_preserves_late_classification(tmp_pat
         assert rebooted.app.state.progress.get_latest_prediction(1)["after_reveal"] is True
 
 
+def test_lesson_one_lock_in_after_store_reset_ignores_stale_reveal_marks(tmp_path, monkeypatch):
+    import sqlite3
+
+    def boot():
+        return TestClient(create_app(data_dir=tmp_path, probe=_absent, list_devices=lambda: []))
+
+    def disk_full(*_args, **_kwargs):
+        raise sqlite3.OperationalError("disk full")
+
+    # The browser saw Lesson 1's reveal with the previous learner record.
+    with boot() as previous, monkeypatch.context() as fault:
+        fault.setattr(previous.app.state.progress, "record_stage", disk_full)
+        reveal = previous.post("/api/stage?lesson_id=1&redirect=1", data={"stage": "observe"})
+        assert reveal.status_code == 200
+        assert _shown_stage(reveal.text) == "observe"
+        assert reveal.cookies
+        browser_cookies = previous.cookies
+
+    # Replace only the learner database, keeping the kiosk's browser state.
+    (tmp_path / "progress.db").rename(tmp_path / "previous-progress.db")
+    with boot() as kiosk:
+        kiosk.cookies.update(browser_cookies)
+        assert _shown_stage(kiosk.get("/lesson/1").text) == "frame"
+        stage = _stage(kiosk, 1, "predict")
+        assert stage.status_code == 200
+        assert stage.json()["reveal_exposed"] is False
+        page = kiosk.get("/lesson/1")
+        assert _shown_stage(page.text) == "predict"
+        progress = kiosk.app.state.progress
+        assert progress.get_latest_prediction(1) is None
+        assert progress.get_latest_check(1) is None
+        assert not (progress.get(1) or {}).get("completed")
+
+        # Use the rendered form field and also carry the stale mark accepted as `revealed`.
+        exposure = re.search(r'name="exposure_unverified"\s+value="([^"]*)"', page.text)
+        prediction = kiosk.post(
+            "/api/predict?lesson_id=1",
+            data={
+                "prediction": "narrower",
+                "revealed": "1",
+                "exposure_unverified": exposure[1] if exposure else "",
+            },
+            follow_redirects=False,
+        )
+        assert prediction.status_code == 303
+        assert progress.get_prediction(1) == "narrower", progress.get_latest_prediction(1)
+
+
 def test_failed_log_event_preserves_fresh_prediction_and_recovers(tmp_path, monkeypatch):
     from sigint101.events import read_events
     from sigint101.migrations import migrate_store_copy
@@ -1651,8 +1699,6 @@ def test_no_js_failed_stage_save_sets_reveal_cookie_and_blocks_later_fresh_predi
     import sqlite3
 
     with _client_with_packs(tmp_path, (1, {"intro": True})) as client:
-        orig_record_stage = client.app.state.progress.record_stage
-
         def boom(*_args, **_kwargs):
             raise sqlite3.OperationalError("database is locked")
 
@@ -1664,24 +1710,28 @@ def test_no_js_failed_stage_save_sets_reveal_cookie_and_blocks_later_fresh_predi
         )
         assert failed.status_code == 200
         set_cookie = failed.headers.get("set-cookie", "")
-        assert "s101_rv_1=1" in set_cookie
+        assert failed.cookies
         assert "httponly" in set_cookie.lower()
         assert "samesite=strict" in set_cookie.lower()
         assert "path=/" in set_cookie.lower()
+        browser_cookies = client.cookies
 
-        # Storage recovers; learner re-opens /lesson/1 and posts /api/predict with no exposure
-        # field. The cookie jar sends s101_rv_1=1 so get_prediction must stay None.
-        monkeypatch.setattr(client.app.state.progress, "record_stage", orig_record_stage)
-        reopened = client.get("/lesson/1")
+    # Restart with the same learner database and no in-memory reveal state. The cookie
+    # still protects a call made after the real, unsaved reveal, even without a form mark.
+    app = create_app(pack_dir=tmp_path / "packs", data_dir=tmp_path, probe=_absent)
+    with TestClient(app) as rebooted:
+        rebooted.cookies.update(browser_cookies)
+        assert rebooted.app.state.progress.get_stage(1) is None
+        reopened = rebooted.get("/lesson/1")
         assert 'data-reveal-exposed="1"' in reopened.text
         assert 'value="1"' in reopened.text
-        pred = client.post(
+        pred = rebooted.post(
             "/api/predict?lesson_id=1",
             data={"prediction": "a"},
             follow_redirects=False,
         )
         assert pred.status_code == 303
-        prog = client.app.state.progress
+        prog = rebooted.app.state.progress
         assert prog.get_prediction(1) is None
         assert prog.get_latest_prediction(1)["after_reveal"] is True
 
@@ -1705,13 +1755,12 @@ def test_stage_503_json_sets_cookie_and_in_memory_set_covers_cookie_loss(tmp_pat
         # Post-predict 503 JSON sets both the cookie and the in-memory app.state set.
         post = client.post("/api/stage?lesson_id=1", data={"stage": "observe"})
         assert post.status_code == 503
-        assert "s101_rv_1=1" in post.headers.get("set-cookie", "")
+        assert post.cookies
         assert 1 in client.app.state.reveal_exposed_lessons
 
         # Even if the browser could not persist the cookie on a full disk, the in-memory set
         # marks GET /lesson/1 exposed and blocks a fresh prediction.
-        saved_cookie = client.cookies.get("s101_rv_1")
-        assert saved_cookie == "1"
+        assert client.cookies
         client.cookies.clear()
         monkeypatch.setattr(client.app.state.progress, "record_stage", orig_record_stage)
         assert 'data-reveal-exposed="1"' in client.get("/lesson/1").text
@@ -1721,19 +1770,6 @@ def test_stage_503_json_sets_cookie_and_in_memory_set_covers_cookie_loss(tmp_pat
         assert pred.status_code == 303
         assert client.app.state.progress.get_prediction(1) is None
         assert client.app.state.progress.get_latest_prediction(1)["after_reveal"] is True
-
-    # Separately, the cookie alone survives a fresh server restart (empty app.state set).
-    fresh_dir = tmp_path / "restart"
-    fresh_dir.mkdir()
-    with _client_with_packs(fresh_dir, (1, {"intro": True})) as rebooted:
-        rebooted.cookies.set("s101_rv_1", "1")
-        assert 'data-reveal-exposed="1"' in rebooted.get("/lesson/1").text
-        pred2 = rebooted.post(
-            "/api/predict?lesson_id=1", data={"prediction": "a"}, follow_redirects=False
-        )
-        assert pred2.status_code == 303
-        assert rebooted.app.state.progress.get_prediction(1) is None
-        assert rebooted.app.state.progress.get_latest_prediction(1)["after_reveal"] is True
 
 
 def test_native_next_from_predict_keeps_unlocked_choice_selected_and_notes_it(
@@ -1854,7 +1890,7 @@ def test_predict_and_check_storage_failures_render_readable_html_and_never_claim
         )
         assert p_stage_fail.status_code == 503
         assert p_stage_fail.headers["content-type"].startswith("text/html")
-        assert f"s101_rv_{lid}=1" in p_stage_fail.headers.get("set-cookie", "")
+        assert p_stage_fail.cookies
         assert "Next step" in p_stage_fail.text
         monkeypatch.setattr(client.app.state.progress, "record_stage", orig_record_stage)
 

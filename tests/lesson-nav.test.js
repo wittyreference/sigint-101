@@ -51,6 +51,19 @@ test("revealStorageKey and read/writeRevealMark persist the lesson reveal mark",
   assert.equal(nav.readRevealMark(storage, "4"), true);
 });
 
+test("the page ignores a reveal mark written for a previous learner record", () => {
+  const backing = new Map();
+  const storage = {
+    getItem: k => (backing.has(k) ? backing.get(k) : null),
+    setItem: (k, v) => { backing.set(k, String(v)); },
+  };
+  const previous = "previous-record";
+  const current = "current-record";
+  assert.equal(nav.writeRevealMark(storage, "1", previous), true);
+  assert.equal(nav.readRevealMark(storage, "1", previous), true);
+  assert.equal(nav.readRevealMark(storage, "1", current), false);
+});
+
 test("Next and Prev walk all stages and await stage save before unhiding post-predict", async () => {
   const stages = ["frame", "demo", "predict", "observe"];
   const states = ["active", "ahead", "ahead", "ahead"];
