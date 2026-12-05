@@ -17,7 +17,7 @@ panels: [lora]
 
 stages:
   frame: >-
-    Tonight, comrade, the strangest carrier yet. You have seen one blink off, one shift its pitch, one
+    Tonight, the strangest carrier yet. You have seen one blink off, one shift its pitch, one
     swell in height. LoRa does none of these — it sweeps, a chirp sliding across the band, and that
     chirp can be dug out of noise so deep your SDR could not even see it. No waterfall tonight: the
     Nomad's own mesh radio listens, and you will watch it read a packet from below the noise floor.
@@ -41,8 +41,8 @@ stages:
     decode at minus ten, even about minus seventeen dB SNR on Long Turbo (SF11, 500 kHz), where a
     waterfall shows nothing. The bench's 8 dBm power cap sits below the module's FCC grant.
     Lesson 05 covers the bandwidth. You read these because the sender shares your channel's key;
-    another channel lands as "encrypted", its SNR just as real: received, not readable. Carry this
-    out the door: hearing a signal and reading it are two different things.
+    another channel lands as "encrypted", its SNR just as real: received, not readable.
+    Takeaway: hearing a signal and reading it are two different things.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
 # (yes/no/on/off/true/false), so they load as plain strings without needing quotes.

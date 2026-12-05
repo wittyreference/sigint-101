@@ -23,7 +23,7 @@ tune:
 
 stages:
   frame: >-
-    Last lesson, comrade, a satellite painted a picture in loudness. Tonight the air paints one in
+    Last lesson a satellite painted a picture in loudness. Tonight the air paints one in
     pitch. Slow-scan television — SSTV — is how an operator sends a still image over a voice
     channel, with nothing but sound. For a minute or two the radio warbles, a rising-and-falling
     tone that means nothing to your ear, and when a decoder reads it a photograph paints itself down
@@ -33,7 +33,7 @@ stages:
     Watch — hands off. A VIS header names the mode; sync starts each line; pitch is pixel
     brightness. rtl_fm pulls audio and the decoder paints pixels line by line.
   try: >-
-    Give it a minute or two, comrade, and watch it build. ARISS events have used 437.550 since
+    Give it a minute or two and watch it build. ARISS events have used 437.550 since
     2026 (ariss.org lists each event's frequency and mode). What comes out?
   predict: >-
     A minute of warbling tones — no words, no station name. Feed it to the decoder: what comes out?
@@ -42,12 +42,12 @@ stages:
     The decoder isn't cracking a code — it reads pitch as brightness and time as position, just as
     sent. Was anything in that chain ever hidden from you?
   explain: >-
-    A real photo, comrade. SSTV hides nothing — no encryption, no key, just a format sender and
+    A real photo. SSTV hides nothing — no encryption, no key, just a format sender and
     receiver agree on. Each line is a sweep of tones, frequency as brightness, opened by a
     1200-hertz sync tone; the VIS header names the mode — Robot 36, Martin, Scottie are common ham
     ones — so a decoder that knows it lines up timing and colour and repaints the frame. ARISS has
     sent ISS images on 437.550 MHz FM in Robot36 since 2026, allowing about ±10 kHz of Doppler as
-    the station passes; through 2025, 145.800 FM, often PD120. Carry this out the door: a receiver
+    the station passes; through 2025, 145.800 FM, often PD120. Takeaway: a receiver
     hears only energy; a decoder that knows the format turns it into meaning. Receive-only, as ever.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text, and so

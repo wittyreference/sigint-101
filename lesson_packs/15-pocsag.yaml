@@ -19,7 +19,7 @@ tune:
 
 stages:
   frame: >-
-    A different kind of message tonight, comrade — one addressed to somebody else. Pagers still run
+    A different kind of message tonight — one addressed to somebody else. Pagers still run
     the world's quiet corners: a hospital calling a doctor, a plant telling an engineer a pump has
     tripped. Each page carries a cap code — the address of one particular pager — then a short line
     of text or digits. On the waterfall it is a half-second buzz. Tonight you read its envelope, and
@@ -28,7 +28,7 @@ stages:
     Watch — hands off. rtl_fm and multimon-ng decode 929 MHz POCSAG: cap code, kind (text, digits
     or tone), length, speed (512, 1200 or 2400 baud) — and words withheld.
   try: >-
-    Give it time, comrade: pages come in bursts. Read a row — cap code, kind, length, speed.
+    Give it time: pages come in bursts. Read a row — cap code, kind, length, speed.
     Empty? Quiet channel, or a US carrier on FLEX (not decoded here).
   predict: >-
     Each row shows a length where the words would be. What really stands between you and those
@@ -46,7 +46,7 @@ stages:
     decoding the words — is itself the federal offence, up to five years in prison (2511(1)(a),
     2511(4)(a)). Passing on or using what you heard is a separate offence under the Communications
     Act (47 USC 605). That is why this console decodes the framing live and drops the text before
-    it is stored, logged or shown. Carry this out the door: can versus may. Easy to decode says
+    it is stored, logged or shown. Takeaway: can versus may. Easy to decode says
     nothing about whether you may read; study the cap code and timing, the words are not yours.
     Next, back to the sky: ACARS, aircraft that send words.
 # The closing line sets up M16 (ACARS aircraft text).

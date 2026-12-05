@@ -24,7 +24,7 @@ tune:
 
 stages:
   frame: >-
-    All unit long, comrade, you turned energy into meaning — a plane's position, a ham's packet, a
+    All unit long you turned energy into meaning — a plane's position, a ham's packet, a
     pager's line, an aircraft's typed note. One kind of meaning is still missing: a human voice. Back
     in the modulation lessons an FM voice was easy — demodulate, and you simply hear it. Tonight the
     voice is harder, because the radios that carry it went digital. DMR runs business and amateur UHF;
@@ -34,7 +34,7 @@ stages:
     Watch — hands off. rtl_fm feeds DSD-FME: clear signaling (talkgroup and source IDs) plus
     vocoded voice. DMR fits two time slots per channel; P25 Phase 1, one.
   try: >-
-    Give it time, comrade: calls arrive as radios key up. Watch the IDs — which talkgroup, which
+    Give it time: calls arrive as radios key up. Watch the IDs — which talkgroup, which
     radio. With no speaker yet, the voice half is this lesson's question.
   predict: >-
     You decode a busy DMR channel; talkgroup IDs keep scrolling past. How many of those calls will
@@ -50,7 +50,7 @@ stages:
     vocoder gives silence or garble, and a busy channel tells you nothing. The law draws the same
     line: unencrypted public-safety voice is lawful to hear under federal law (18 USC
     2511(2)(g)(ii)(II)), decrypting what was encrypted is not, and some states restrict scanners in
-    cars. Carry this out the door: digital voice adds stages: demodulate, frame, de-interleave,
+    cars. Takeaway: digital voice adds stages: demodulate, frame, de-interleave,
     vocoder.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text; none of

@@ -14,16 +14,16 @@ panels: [provenance]
 
 stages:
   frame: >-
-    Tonight, comrade, you learn the most unsettling way a radio can fail — quietly — and the one
+    Tonight, you learn the most unsettling way a radio can fail — quietly — and the one
     plain habit that catches it.
   demo: >-
     Watch — hands off. The provenance panel shows the radio: gain, chip temperature, whether power
     is clean, and a local FM reference. Capture it: tonight's baseline.
   try: >-
-    Tap Capture baseline, comrade — that stamps tonight's radio, settings, temperature and
+    Tap Capture baseline — that stamps tonight's radio, settings, temperature and
     reference level. The lesson is in the repeat: do it again tomorrow.
   predict: >-
-    Two pictures of the same empty stretch of band, comrade: one from a healthy radio, one from a
+    Two pictures of the same empty stretch of band: one from a healthy radio, one from a
     radio whose antenna cable has corroded through. From the pictures alone, could you tell which
     radio is deaf? Lock it in.
   observe: >-
@@ -35,7 +35,7 @@ stages:
     empty. If your known station holds its baseline, the radio hears strong signals at that frequency,
     so a quiet band is likelier real; if it has dropped or vanished while nothing else changed, the
     radio hears worse there. That's why you logged radio, gain, temperature and power: that context is
-    provenance, making one reading comparable to the next. Carry this out the door: a number on
+    provenance, making one reading comparable to the next. Takeaway: a number on
     the screen is not ground truth; a number beside its known-good baseline is — keep the
     baseline, trust the reference.
 

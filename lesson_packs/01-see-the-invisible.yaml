@@ -21,7 +21,7 @@ stages:
     Watch — hands off. That bright stripe, about 200 kHz wide, is an FM station. Across is
     frequency; down is time, newest at top; brightness is power.
   try: >-
-    Tap a different bright stripe, comrade, and the dial jumps to it, or step there with − and +.
+    Tap a different bright stripe and the dial jumps to it, or step there with − and +.
     Read its frequency off the dial. That's it — you just tuned a radio.
   predict: >-
     Next you'll tune to the next bright stripe to the right and hold the two side by side. On this
@@ -35,8 +35,8 @@ stages:
     whole slice, skirts and all, well above the grass; a weak one clears it only at its core, so
     its stripe draws thinner. The slice is fixed; the stripe you see is not. A few stripes look
     twice as wide: HD Radio digital sidebands sit either side of the analog block. Why 200 kHz?
-    Room for stereo music; a skinny voice channel sounds like a phone call. Carry this out the
-    door: three axes off a real station — frequency across, time down, brightness is power.
+    Room for stereo music; a skinny voice channel sounds like a phone call.
+    Takeaway: three axes off a real station — frequency across, time down, brightness is power.
 
 # The predict stage offers three keyboard-free, tap-to-choose answers (no on-screen keyboard
 # at the predict gate). The loader parses and validates `choices` (key and label, fail-closed); it is carried here for the

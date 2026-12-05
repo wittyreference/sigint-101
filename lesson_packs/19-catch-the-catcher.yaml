@@ -15,7 +15,7 @@ panels: [rayhunter]
 
 stages:
   frame: >-
-    Third night on the counter-surveillance track, comrade. In the first you met the one law — a
+    Third night on the counter-surveillance track. In the first you met the one law — a
     quiet detector never proves you are safe. In the second you turned your own radio into a
     camera-catcher. Tonight the quarry is the fake tower: the cell-site simulator, the Stingray,
     the IMSI-catcher. And here is the twist — your SDR cannot catch this one. To hear a Stingray
@@ -37,14 +37,14 @@ stages:
     Rayhunter matches signaling rules; it never sees a Stingray. Could only a simulator produce
     that pattern, or could a new or misconfigured tower trip the same rule?
   explain: >-
-    No, comrade, red doesn't prove a catcher. Rayhunter's flags are heuristics: EFF's own docs warn
+    No. Red doesn't prove a catcher. Rayhunter's flags are heuristics: EFF's own docs warn
     its IMSI-request rule false-positives on landing aircraft, older downgrade rules were
     noisy, and an incomplete broadcast "on its own might just be a misconfigured base
     station." A catcher and a brand-new legitimate tower can wear the same signature; the detector
     reads behavior, not intent. So red means look closer — change location, note the time, save the
     capture — never proof. Green all day means only that no known rule fired, on one modem, while
-    it recorded; a trick no rule covers, or a strike while paused, stays green. Carry this out the
-    door: no alert never means no catcher — awareness, bounded and read-only.
+    it recorded; a trick no rule covers, or a strike while paused, stays green.
+    Takeaway: no alert never means no catcher — awareness, bounded and read-only.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text.
 choices:

@@ -13,26 +13,26 @@ panels: []
 
 stages:
   frame: >-
-    Last of this unit, comrade: tonight you turn the radio on itself. All course you trusted the
+    Last of this unit: tonight you turn the radio on itself. All course you trusted the
     waterfall but never asked what it is. Tonight you find out — what one pixel really is, built from
     three ideas: sampling, Nyquist, and the FFT.
   demo: >-
-    Three moves, comrade. Sampling: the radio reads the wave on a clock, two numbers a tick — I and
+    Three moves. Sampling: the radio reads the wave on a clock, two numbers a tick — I and
     Q. Nyquist: the rate sets the window, 2.4 MSPS giving a 2.4 MHz slice. The FFT turns each block
     into one line; stack the lines and you have the waterfall.
   try: >-
-    You have the three moves, comrade. But a window has edges — your 2.4 MHz slice stops somewhere,
+    You have the three moves. But a window has edges — your 2.4 MHz slice stops somewhere,
     and the spectrum out there does not. A real, strong signal sits just past that edge. Does that
     mean it is not in your picture?
   predict: >-
     A strong signal sits just past the top edge of your sampled window, unfiltered. On the waterfall —
     gone, true spot, or ghost? Lock it in.
   observe: >-
-    Hold your guess against one fact, comrade: energy does not know where you drew your edges. The
+    Hold your guess against one fact: energy does not know where you drew your edges. The
     sampler ticks at its fixed rate no matter what arrives. So a wave wiggling faster than your ticks
     — what does it look like?
   explain: >-
-    A ghost, comrade — aliasing. A signal past half your rate folds back and paints a false line at
+    A ghost — aliasing. A signal past half your rate folds back and paints a false line at
     the wrong frequency, so every receiver filters it out first. Now the payoff: every pixel is an FFT
     number — place is frequency, colour is energy, row is time.
 

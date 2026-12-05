@@ -21,7 +21,7 @@ tune:
 
 stages:
   frame: >-
-    Another signal, comrade, and it adds words to the story. Back in Lesson 13 the aircraft told you
+    Another signal, and it adds words to the story. Back in Lesson 13 the aircraft told you
     where they were. Tonight they tell you what they are saying. ACARS is the airlines' own
     text-message system, sent over VHF around 131 megahertz: short typed bursts between an aircraft
     and its company — a position report, a weather readback, an engine reading, a note to the crew
@@ -31,7 +31,7 @@ stages:
     Watch — hands off. acarsdec listens on 131.550: tail registration, flight number, message
     label, and any text — wordless handshakes, ops data or plain English.
   try: >-
-    Give it time, comrade: bursts arrive as aircraft pass. Read a row — which tail number, and
+    Give it time: bursts arrive as aircraft pass. Read a row — which tail number, and
     what it said, from terse codes to readable airline text.
   predict: >-
     An ACARS burst is a quarter-second buzz on the waterfall. Decoded, what is inside? Lock it in.
@@ -44,8 +44,8 @@ stages:
     holds a registration, a label naming its type, a block and sequence number, and often a body: a
     position or weather report, an engine or fuel reading, an ops notice, sometimes plain English to
     the crew. acarsdec recovers and checks each burst; listening to an aeronautical system is lawful
-    (18 USC 2511(2)(g)(ii)(IV)). Terse isn't secret: not every row reads as a sentence. Carry this
-    out the door: a receiver hears energy; a decoder that knows the format turns it into meaning,
+    (18 USC 2511(2)(g)(ii)(IV)). Terse isn't secret: not every row reads as a sentence.
+    Takeaway: a receiver hears energy; a decoder that knows the format turns it into meaning,
     with can-versus-may riding along. Next: ships, then digital voice.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans

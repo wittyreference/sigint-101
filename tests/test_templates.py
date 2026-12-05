@@ -1836,7 +1836,7 @@ def test_choice_commit_has_a_themed_gate_without_native_popup(form):
     assert re.search(r"<form[^>]*\bdata-choice-commit\b[^>]*>", html)
     assert re.search(r'<input type="radio"[^>]*\brequired\b[^>]*>', html)
     assert re.search(r'<button[^>]*\bbtn-commit\b[^>]*\bdisabled\b[^>]*>', html)
-    assert re.search(r'<span[^>]*role="status"[^>]*>Choose one, comrade</span>', html)
+    assert re.search(r'<span[^>]*role="status"[^>]*>Choose one answer</span>', html)
 
 
 def test_receiver_macros_start_checking_and_adsb_count_is_hidden():
