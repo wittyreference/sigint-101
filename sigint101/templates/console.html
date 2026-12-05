@@ -290,6 +290,9 @@
               <input type="hidden" name="exposure_unverified"
                      value="{{ '1' if (exposure_unverified|default(false) or reveal_exposed|default(false)) else '' }}"
                      data-reveal-mark>
+              {% if record_id|default('') %}
+              <input type="hidden" name="record_id" value="{{ record_id }}">
+              {% endif %}
               <fieldset class="predict-chips">
                 <legend class="sr-only">Tap to choose, then lock it in &mdash; no typing</legend>
                 {% for c in predict_choices %}

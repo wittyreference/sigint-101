@@ -1470,20 +1470,28 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         """Record the learner's prediction with atomic fresh vs. after-reveal classification.
 
         Fails closed on a blank guess (400) or unreadable exposure state (503). When a post-predict
-        stage was already exposed — durably in stages.furthest, via a check answer, via the server
-        reveal cookie/in-memory set, or via the page's reveal mark — records
-        `prediction_after_reveal` without writing a fresh row. Native form posts on storage faults
-        land on a readable lesson screen with the reason and a way on, never raw JSON.
+        stage was already exposed — durably in stages.furthest, via a check answer, via lesson
+        completion, via the record-scoped server reveal cookie or in-memory set, or via a
+        same-record form exposure field or page reveal mark — records `prediction_after_reveal`
+        without writing a fresh row. Native form posts on storage faults land on a readable lesson
+        screen with the reason and a way on, never raw JSON.
         """
         _require_lesson(lesson_id)
         lesson = app.state.lessons[lesson_id]
         body = await _field(request, "prediction")
         clean_choice = _valid_predict_choice(lesson, body)
+        form_record_id = (await _field(request, "record_id")).strip()
+        same_record_form = (not form_record_id) or _matches_store_id(form_record_id)
         exposure_flag = (await _field(request, "exposure_unverified")).strip().lower()
         revealed_mark = (await _field(request, "revealed")).strip()
         exposure_unverified = (
-            exposure_flag in ("1", "true", "yes")
-            or _matches_store_id(revealed_mark)
+            (
+                same_record_form
+                and (
+                    exposure_flag in ("1", "true", "yes")
+                    or _matches_store_id(revealed_mark)
+                )
+            )
             or _has_server_reveal_exposure(request, lesson_id)
         )
         correct = lesson.is_correct((body or "").strip())

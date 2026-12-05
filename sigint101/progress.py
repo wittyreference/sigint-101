@@ -351,10 +351,15 @@ class Progress:
         """Store a learner's prediction with atomic four-case freshness classification.
 
         Fails closed on a blank answer or negative predict position. Inside one BEGIN IMMEDIATE
-        transaction, reads monotonic `stages.furthest` and existing `prediction`,
-        `prediction_after_reveal`, and `check` rows, then classifies independently by:
-          - `exposed`: reveal already exposed (`furthest > predict_position`, a `check` row
-            exists, or `exposure_unverified=True` from a client reveal mark / unavailable state)
+        transaction, reads monotonic `stages.furthest`, `progress.completed`, and existing
+        `prediction`, `prediction_after_reveal`, `check`, and `check_retry` rows, then classifies
+        independently by:
+          - `exposed`: reveal already exposed by a stage saved past predict
+            (`furthest > predict_position`), a check answer (`check` or `check_retry`), a
+            completed lesson (`progress.completed`, when `predict_position` is given), or
+            `exposure_unverified=True` (into which the server folds the record-scoped reveal
+            cookie, the in-memory reveal-exposed set, the form's exposure field, the page reveal
+            mark, and unavailable progress state)
           - `had_prior`: a prior `prediction` or `prediction_after_reveal` row already exists
 
         1. not exposed, not had_prior -> insert fresh `prediction`.
