@@ -143,7 +143,7 @@
       }
       if (!exposureUnverified) {
         var activeReady = (revealExposed && !committedChoice) ? exposedReadyText : readyText;
-        status.textContent = ready ? activeReady : "Choose one, comrade";
+        status.textContent = ready ? activeReady : "Choose one answer";
       }
       return !commit.disabled;
     }
