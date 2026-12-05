@@ -21,9 +21,11 @@ PACK_DIR = Path(__file__).resolve().parent.parent / "lesson_packs"
 # The 10 unit-opening lessons that carry a frame (Lesson 40 opens a unit without one).
 UNIT_OPENING_FRAMES = frozenset({1, 5, 6, 8, 13, 17, 20, 24, 28, 29})
 
-# Every (lesson_id, stage) pair that carried "Carry this out the door:" at main 3bc94ce.
+# Every (lesson_id, stage) pair that carried "Carry this out the door:" at main 3bc94ce,
+# except lesson 1: its explain was rewritten by C2 as an answer-first text with no takeaway line
+# and is pinned exactly by
+# tests/test_lesson_m1.py::test_m1_explain_and_verdict_answer_first_on_the_three_axes.
 TAKEAWAY_STAGES = (
-    (1, "explain"),
     (2, "explain"),
     (3, "explain"),
     (4, "explain"),
