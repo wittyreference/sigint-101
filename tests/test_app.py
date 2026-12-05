@@ -11,7 +11,9 @@ import urllib.error
 import urllib.request
 from contextlib import contextmanager
 from html import unescape
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlencode
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1626,6 +1628,59 @@ def test_lesson_one_lock_in_after_store_reset_ignores_stale_reveal_marks(tmp_pat
         assert progress.get_prediction(1) == "narrower", progress.get_latest_prediction(1)
 
 
+def test_lesson_one_open_predict_form_after_store_reset_saves_fresh_prediction(tmp_path):
+    predict_url = "/api/predict?lesson_id=1"
+
+    class PredictForm(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.in_form = False
+            self.hidden = []
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "form":
+                self.in_form = attrs.get("action") == predict_url
+            elif self.in_form and tag == "input" and attrs.get("type") == "hidden":
+                if attrs.get("name") and "disabled" not in attrs:
+                    self.hidden.append((attrs["name"], attrs.get("value", "")))
+
+        def handle_endtag(self, tag):
+            if tag == "form":
+                self.in_form = False
+
+    def boot():
+        return TestClient(create_app(data_dir=tmp_path, probe=_absent, list_devices=lambda: []))
+
+    # The previous learner saw the reveal, then returned to Predict and left it open.
+    with boot() as previous:
+        assert _stage(previous, 1, "observe").status_code == 200
+        assert _shown_stage(previous.get("/lesson/1").text) == "observe"
+        assert _stage(previous, 1, "predict").status_code == 200
+        page = previous.get("/lesson/1")
+        assert _shown_stage(page.text) == "predict"
+        assert 'data-reveal-exposed="1"' in page.text
+        form = PredictForm()
+        form.feed(page.text)
+        assert form.hidden
+        browser_cookies = previous.cookies
+
+    # Submit the form as rendered, with no reload against the replacement record.
+    (tmp_path / "progress.db").rename(tmp_path / "previous-progress.db")
+    with boot() as kiosk:
+        kiosk.cookies.update(browser_cookies)
+        progress = kiosk.app.state.progress
+        assert progress.get_latest_prediction(1) is None
+        prediction = kiosk.post(
+            predict_url,
+            content=urlencode([*form.hidden, ("prediction", "narrower")]),
+            headers={"content-type": "application/x-www-form-urlencoded"},
+            follow_redirects=False,
+        )
+        assert prediction.status_code == 303
+        assert progress.get_prediction(1) == "narrower", progress.get_latest_prediction(1)
+
+
 def test_failed_log_event_preserves_fresh_prediction_and_recovers(tmp_path, monkeypatch):
     from sigint101.events import read_events
     from sigint101.migrations import migrate_store_copy
@@ -1710,7 +1765,7 @@ def test_no_js_failed_stage_save_sets_reveal_cookie_and_blocks_later_fresh_predi
         )
         assert failed.status_code == 200
         set_cookie = failed.headers.get("set-cookie", "")
-        assert failed.cookies
+        assert failed.cookies.get("s101_rv_1") == client.app.state.progress.store_id()
         assert "httponly" in set_cookie.lower()
         assert "samesite=strict" in set_cookie.lower()
         assert "path=/" in set_cookie.lower()
@@ -1755,12 +1810,12 @@ def test_stage_503_json_sets_cookie_and_in_memory_set_covers_cookie_loss(tmp_pat
         # Post-predict 503 JSON sets both the cookie and the in-memory app.state set.
         post = client.post("/api/stage?lesson_id=1", data={"stage": "observe"})
         assert post.status_code == 503
-        assert post.cookies
+        assert post.cookies.get("s101_rv_1") == client.app.state.progress.store_id()
         assert 1 in client.app.state.reveal_exposed_lessons
 
         # Even if the browser could not persist the cookie on a full disk, the in-memory set
         # marks GET /lesson/1 exposed and blocks a fresh prediction.
-        assert client.cookies
+        assert client.cookies.get("s101_rv_1") == client.app.state.progress.store_id()
         client.cookies.clear()
         monkeypatch.setattr(client.app.state.progress, "record_stage", orig_record_stage)
         assert 'data-reveal-exposed="1"' in client.get("/lesson/1").text
@@ -1890,7 +1945,7 @@ def test_predict_and_check_storage_failures_render_readable_html_and_never_claim
         )
         assert p_stage_fail.status_code == 503
         assert p_stage_fail.headers["content-type"].startswith("text/html")
-        assert p_stage_fail.cookies
+        assert p_stage_fail.cookies.get(f"s101_rv_{lid}") == client.app.state.progress.store_id()
         assert "Next step" in p_stage_fail.text
         monkeypatch.setattr(client.app.state.progress, "record_stage", orig_record_stage)
 
