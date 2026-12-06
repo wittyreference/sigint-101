@@ -1361,6 +1361,14 @@ def _setup_power_box(
         '      esac\n'
         '    done\n'
         f'{interrupt_install}'
+        # The link can succeed even though the command reports failure. Mark it only once.
+        '    if [[ "$cmd" == ln && -n "${TEST_POWER_CONF_LINK_FAULT:-}" &&\n'
+        f'          "${{args[-1]}}" == "{sysroot}/etc/sigint101/power.conf" &&\n'
+        '          ! -e "$TEST_POWER_CONF_LINK_FAULT" ]]; then\n'
+        f'      "{file_commands["ln"]}" "${{args[@]}}" || exit $?\n'
+        '      : > "$TEST_POWER_CONF_LINK_FAULT"\n'
+        '      exit 1\n'
+        '    fi\n'
         '    case "$cmd" in\n'
         f'{file_dispatch}'
         '    esac\n'
@@ -1375,22 +1383,25 @@ def _setup_power_box(
         '  *) exit 0 ;;\n'
         'esac\n',
     )
-    fail_cases = "\n".join(
-        f'  "{act}") exit 1 ;;' for act in fail_systemctl_actions
-    )
+    # An apply can see the previous run's fault clear or a change to the owner's unit state.
+    box.env["TEST_POWER_UNIT_STATE"] = unit_state
+    box.env["TEST_POWER_SYSTEMCTL_FAILURES"] = "\n".join(fail_systemctl_actions)
     _stub(
         box.bin / "systemctl",
         f'echo "systemctl $*" >> "{box.log}"\n'
         'case "$*" in\n'
         '  "get-default") echo graphical.target; exit 0 ;;\n'
         '  "is-enabled sigint101-power.service")\n'
-        f'    echo "{unit_state}"\n'
-        f'    [ "{unit_state}" = "enabled" ] ;;\n'
+        '    echo "$TEST_POWER_UNIT_STATE"\n'
+        '    [ "$TEST_POWER_UNIT_STATE" = "enabled" ] ;;\n'
         '  "--user is-enabled sigint101-power-notice.service")\n'
         f'    echo "{notice_unit_state}"\n'
         f'    [ "{notice_unit_state}" = "enabled" ] ;;\n'
-        f'{fail_cases}\n'
-        '  *) exit 0 ;;\n'
+        '  *)\n'
+        '    if [[ -n "$*" ]] && grep -Fxq -- "$*" <<< "$TEST_POWER_SYSTEMCTL_FAILURES"; then\n'
+        '      exit 1\n'
+        '    fi\n'
+        '    exit 0 ;;\n'
         'esac\n',
     )
     if i2c_group is None:
@@ -1547,6 +1558,124 @@ def test_step_power_creates_missing_power_conf_and_restarts_installed_watcher_on
     assert conf.read_bytes() == contents
     assert "  did    " not in sec3 and "  would  " not in sec3
     assert box.calls().splitlines().count(restart) == restarts_before + 1
+
+
+POWER_ENABLE = "enable --now sigint101-power.service"
+POWER_RESTART = "restart sigint101-power.service"
+
+
+def _power_start_calls(box):
+    actions = (POWER_ENABLE, "start sigint101-power.service", POWER_RESTART)
+    start_calls = {f"systemctl {action}" for action in actions}
+    return [line for line in box.calls().splitlines() if line in start_calls]
+
+
+def _install_watcher_and_remove_power_conf(box, sysroot):
+    first = box.run()
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert _power_start_calls(box) == [f"systemctl {POWER_ENABLE}"]
+    # Leave the installed unit and its other files unchanged.
+    conf = sysroot / "etc/sigint101/power.conf"
+    conf.unlink()
+    box.log.write_text("", encoding="utf-8")
+    return conf
+
+
+def _fail_power_config_restart(box, tmp_path):
+    sysroot = _setup_power_box(box, tmp_path)
+    conf = _install_watcher_and_remove_power_conf(box, sysroot)
+    box.env["TEST_POWER_SYSTEMCTL_FAILURES"] = POWER_RESTART
+    failed = box.run()
+    assert failed.returncode == 0, failed.stdout + failed.stderr
+    sec = _power_section(failed.stdout)
+    assert "  WARN   " in sec and "did not start" in sec, sec
+    assert _power_start_calls(box) == [f"systemctl {POWER_RESTART}"]
+    assert load_power_config(conf) == (9.9, "", 0.0, [])
+    box.env["TEST_POWER_SYSTEMCTL_FAILURES"] = ""
+    box.log.write_text("", encoding="utf-8")
+
+
+def test_step_power_retries_failed_config_only_restart_once(box, tmp_path):
+    _fail_power_config_restart(box, tmp_path)
+
+    retry = box.run()
+    assert retry.returncode == 0, retry.stdout + retry.stderr
+    sec = _power_section(retry.stdout)
+    assert _power_start_calls(box) == [f"systemctl {POWER_RESTART}"], (
+        f"next apply must retry the failed restart exactly once:\n{sec}"
+    )
+    assert any(
+        line.startswith("  did    ") and "restart" in line and "sigint101-power.service" in line
+        for line in sec.splitlines()
+    ), sec
+
+    box.log.write_text("", encoding="utf-8")
+    repeat = box.run()
+    assert repeat.returncode == 0, repeat.stdout + repeat.stderr
+    assert not _power_start_calls(box)
+    sec = _power_section(repeat.stdout)
+    assert "  did    " not in sec and "  would  " not in sec, sec
+
+
+def test_step_power_retries_failed_first_start_once(box, tmp_path):
+    sysroot = _setup_power_box(
+        box, tmp_path, unit_state="disabled", fail_systemctl_actions=(POWER_ENABLE,)
+    )
+    first = box.run()
+    assert first.returncode == 0, first.stdout + first.stderr
+    sec = _power_section(first.stdout)
+    assert "  WARN   " in sec and "did not start" in sec, sec
+    assert _power_start_calls(box) == [f"systemctl {POWER_ENABLE}"]
+    assert (sysroot / "usr/local/lib/systemd/system/sigint101-power.service").is_file()
+
+    # enable --now created the enablement links before the start request failed.
+    box.env["TEST_POWER_UNIT_STATE"] = "enabled"
+    box.env["TEST_POWER_SYSTEMCTL_FAILURES"] = ""
+    box.log.write_text("", encoding="utf-8")
+    retry = box.run()
+    assert retry.returncode == 0, retry.stdout + retry.stderr
+    assert len(_power_start_calls(box)) == 1, (
+        f"next apply must retry the first start exactly once:\n{_power_section(retry.stdout)}"
+    )
+
+    box.log.write_text("", encoding="utf-8")
+    repeat = box.run()
+    assert repeat.returncode == 0, repeat.stdout + repeat.stderr
+    assert not _power_start_calls(box)
+
+
+def test_step_power_restarts_once_after_interrupted_power_conf_publish(box, tmp_path):
+    sysroot = _setup_power_box(box, tmp_path)
+    conf = _install_watcher_and_remove_power_conf(box, sysroot)
+    interrupted = tmp_path / "power-conf-link-interrupted"
+    box.env["TEST_POWER_CONF_LINK_FAULT"] = str(interrupted)
+    fault = box.run()
+    assert interrupted.is_file(), fault.stdout + fault.stderr
+
+    del box.env["TEST_POWER_CONF_LINK_FAULT"]
+    retry = box.run()
+    assert retry.returncode == 0, retry.stdout + retry.stderr
+    assert load_power_config(conf) == (9.9, "", 0.0, [])
+    assert stat.S_IMODE(conf.stat().st_mode) == 0o644
+    assert _power_start_calls(box) == [f"systemctl {POWER_RESTART}"], (
+        "the publish apply or its retry must restart the watcher, exactly once across both"
+    )
+
+    box.log.write_text("", encoding="utf-8")
+    repeat = box.run()
+    assert repeat.returncode == 0, repeat.stdout + repeat.stderr
+    assert not _power_start_calls(box)
+
+
+def test_step_power_pending_retry_respects_owner_disable(box, tmp_path):
+    _fail_power_config_restart(box, tmp_path)
+    box.env["TEST_POWER_UNIT_STATE"] = "disabled"
+
+    retry = box.run()
+    assert retry.returncode == 0, retry.stdout + retry.stderr
+    assert not _power_start_calls(box)
+    sec = _power_section(retry.stdout)
+    assert "  skip   sigint101-power.service turned off by the owner (disabled)" in sec, sec
 
 
 @pytest.mark.parametrize(
