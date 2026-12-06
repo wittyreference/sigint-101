@@ -6,7 +6,7 @@ slug: iq-sampling
 title: "Two Streams"
 type: intro
 concept: >-
-  The dongle hands up two streams, I and Q, whose phase tells signals above the tuning from below.
+  The dongle gives each sample as a pair, I and Q, so you can tell signals above your tuning from those below.
 requires_tx: false
 hardware: []
 panels: []
@@ -17,9 +17,10 @@ stages:
     dongle handing up to draw it? Not one stream of numbers. Two. See why there must be two, and the
     waterfall becomes arithmetic.
   demo: >-
-    The radio measures each sample two ways, against two references a quarter-cycle apart: I and Q.
-    One gives only amplitude; the pair gives phase. Picture a clock hand — I its shadow on the floor,
-    Q on the wall. One shadow cannot tell which way it spins; two can, telling above from below.
+    The sampler reads the mixer's output millions of times a second, each sample measured as I and Q
+    against two references a quarter-cycle apart. The pair gives phase. Picture a clock hand — I its
+    shadow on the floor, Q on the wall. One shadow cannot tell which way it spins; two can, telling
+    above from below.
   try: >-
     Your turn. Each complex pair lets the radio separate frequencies above and below where
     you tuned. The dongle takes 2.4 million pairs a second. So how wide a slice can it watch at once —
