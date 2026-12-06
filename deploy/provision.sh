@@ -980,6 +980,27 @@ power_conf_exists() {
   return 1
 }
 
+power_pending_exists() {
+  local marker="$1" rc=0
+  sudo test -e "$marker" 7>&- || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    return 0
+  elif [ "$rc" -ne 1 ]; then
+    die "cannot check $marker (sudo test -e exited $rc)"
+  fi
+  return 1
+}
+
+mark_power_restart_pending() {
+  local marker="$1"
+  sudo install -D -m 0644 /dev/null "$marker" 7>&-
+}
+
+clear_power_restart_pending() {
+  local marker="$1"
+  sudo rm -f "$marker" 7>&-
+}
+
 # Stages power.conf next to its target and publishes it without replacing an existing file.
 # Sets power_conf_published=1 when published, 0 when the target already existed.
 install_power_conf() {
@@ -1024,9 +1045,24 @@ install_power_conf() {
     return 0
   else
     rc=$?
-    sudo rm -f "$staged" || true
-    if sudo test -e "$dst" || sudo test -L "$dst"; then
+    local same_rc=0
+    sudo test "$dst" -ef "$staged" || same_rc=$?
+    if [ "$same_rc" -eq 0 ]; then
+      sudo rm -f "$staged" || warn "could not remove temporary file $staged"
+      power_conf_published=1
       return 0
+    fi
+    sudo rm -f "$staged" || true
+    if [ "$same_rc" -eq 1 ]; then
+      local exists_rc=0 link_rc=0
+      sudo test -e "$dst" || exists_rc=$?
+      if [ "$exists_rc" -eq 0 ]; then
+        return 0
+      fi
+      sudo test -L "$dst" || link_rc=$?
+      if [ "$link_rc" -eq 0 ]; then
+        return 0
+      fi
     fi
     return "$rc"
   fi
@@ -1091,6 +1127,18 @@ step_power() {
     unit_existed=1
   fi
 
+  local power_pending="/var/lib/sigint101/power.restart-pending"
+  local power_restart_pending=0
+  if [ "$CHECK" = 1 ]; then
+    if cmp -s "$power_pending" "$power_pending" 2>/dev/null; then
+      power_restart_pending=1
+      changed=1
+    fi
+  elif power_pending_exists "$power_pending"; then
+    power_restart_pending=1
+    changed=1
+  fi
+
   # Stage and publish power.conf before installing the unit file so an interrupted first apply
   # never leaves the unit on disk while power.conf is still absent.
   local power_conf_dst="/etc/sigint101/power.conf"
@@ -1104,6 +1152,11 @@ step_power() {
   elif power_conf_exists "$power_conf_dst"; then
     ok "$power_conf_dst"
   else
+    local had_power_pending="$power_restart_pending"
+    if [ "$power_restart_pending" = 0 ]; then
+      mark_power_restart_pending "$power_pending"
+      power_restart_pending=1
+    fi
     local power_conf_content power_conf_published=0 power_conf_rc=0
     power_conf_content="$(printf '%s\n%s\n%s' \
       '# Low-battery safe shutdown threshold, written by deploy/provision.sh because no power.conf existed.' \
@@ -1116,6 +1169,11 @@ step_power() {
       changed=1
       did "install power watcher threshold ($power_conf_dst, 9.9 V)"
     else
+      if [ "$had_power_pending" = 0 ]; then
+        clear_power_restart_pending "$power_pending" ||
+          warn "could not remove pending restart marker $power_pending"
+        power_restart_pending=0
+      fi
       ok "$power_conf_dst"
     fi
   fi
@@ -1206,8 +1264,14 @@ step_power() {
     if [ "$CHECK" = 1 ]; then
       would "enable and start sigint101-power.service"
     else
+      if [ "$power_restart_pending" = 0 ]; then
+        mark_power_restart_pending "$power_pending"
+        power_restart_pending=1
+      fi
       sudo systemctl daemon-reload || true
       if sudo systemctl enable --now sigint101-power.service; then
+        clear_power_restart_pending "$power_pending" ||
+          warn "could not remove pending restart marker $power_pending"
         did "enable and start sigint101-power.service"
       else
         warn "sigint101-power.service did not start; see systemctl status sigint101-power"
@@ -1231,8 +1295,14 @@ step_power() {
       if [ "$CHECK" = 1 ]; then
         would "reload and restart sigint101-power.service"
       else
+        if [ "$power_restart_pending" = 0 ]; then
+          mark_power_restart_pending "$power_pending"
+          power_restart_pending=1
+        fi
         sudo systemctl daemon-reload || true
         if sudo systemctl restart sigint101-power.service; then
+          clear_power_restart_pending "$power_pending" ||
+            warn "could not remove pending restart marker $power_pending"
           did "reload and restart sigint101-power.service"
         else
           warn "sigint101-power.service did not start; see systemctl status sigint101-power"
