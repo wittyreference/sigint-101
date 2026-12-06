@@ -87,6 +87,21 @@ def _learner_text(lesson):
     return [s for text in texts for s in _sentences(text)]
 
 
+def _learner_fields(lesson):
+    """Name each displayed pack field so a copy failure identifies its location."""
+    yield "title", lesson.title
+    yield "concept", lesson.concept
+    yield from lesson.stages.items()
+    yield "verdict", lesson.verdict
+    for choice in lesson.choices:
+        yield f"predict chip {choice['key']}", choice["label"]
+    if lesson.check:
+        yield "check prompt", lesson.check["prompt"]
+        for choice in lesson.check["choices"]:
+            yield f"check chip {choice['key']}", choice["label"]
+            yield f"check why {choice['key']}", choice["why"]
+
+
 def _clauses(sentence):
     """A sentence's clauses: split at a comma, semicolon, colon, dash, bracket, "but", "though"."""
     return [c.strip() for c in re.split(r"[,;:—–()]|\s(?:but|though)\s", sentence) if c.strip()]
@@ -148,9 +163,41 @@ def test_m19_carries_the_counter_surveillance_honesty_in_the_reveal():
     """Red is not proof and a green line never proves absence — the law past the predict gate."""
     lesson = load_lesson_file(PACK)
     assert "explain" in lesson.sealed_stages
-    reveal = lesson.stages["explain"].lower()
-    assert "look closer" in reveal
-    assert "never means no" in reveal
+    reveal = " ".join(lesson.stages["explain"].split())
+    assert "look closer" in reveal.lower()
+    assert "no alert does not prove there is no catcher" in reveal
+
+
+def test_m19_explain_says_misfires_not_false_positives():
+    lesson = load_lesson_file(PACK)
+    explain = " ".join(lesson.stages["explain"].split())
+    assert "its IMSI-request rule misfires on landing aircraft" in explain
+    assert '"on its own might just be a misconfigured base station."' in explain
+    found = [field for field, text in _learner_fields(lesson)
+             if re.search(r"\bfalse[-‐‑–—\s]*positiv\w*\b", " ".join(text.split()), re.I)]
+    assert not found, f"M19 still uses false-positive wording in: {found}"
+
+
+def test_m19_try_is_in_full_sentences():
+    lesson = load_lesson_file(PACK)
+    attempt = " ".join(lesson.stages["try"].split())
+    address = ADDRESS.search(attempt)
+    assert address and ":" in address.group(), "M19's try must name the Orbic's address and port"
+    assert attempt == (
+        f"Over the Orbic's own WiFi, the console only reads {address.group()}. "
+        "Towers hear the Orbic, never those reads. Watch its line. What would red tell you?"
+    )
+
+
+def test_unit7_lessons_never_say_never_means_no():
+    paths = (PACK.parent / "17-counter-surveillance-framing.yaml",
+             PACK.parent / "18-flock-detector.yaml", PACK)
+    found = []
+    for path in paths:
+        lesson = load_lesson_file(path)
+        found.extend(f"M{lesson.id} {field}" for field, text in _learner_fields(lesson)
+                     if "never means no" in " ".join(text.lower().split()))
+    assert not found, f"Ambiguous honesty law in: {found}"
 
 
 def test_m19_never_calls_the_console_link_or_the_set_up_receive_only():

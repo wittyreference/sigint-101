@@ -267,6 +267,11 @@
     furthest = Math.max(furthest, current);
     paintRail(current);
     choiceSyncers.forEach(function (fn) { fn(); });
+    var panel = panels[idx];
+    var heading = panel && panel.querySelector
+      ? (panel.querySelector(".stage-panel__title") || panel.querySelector(".sort-head"))
+      : null;
+    if (heading && heading.focus) heading.focus({ preventScroll: true });
   }
 
   var stepping = false;

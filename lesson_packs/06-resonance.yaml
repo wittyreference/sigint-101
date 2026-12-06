@@ -6,10 +6,9 @@ slug: resonance
 title: "Antennas Are Tuning Forks"
 type: intro
 concept: >-
-  An antenna rings only near the frequency whose wavelength matches its length; the wrong length
-  hears worse, and a quarter-wave in metres is 300 / f(MHz), then quartered.
+  300 ÷ MHz is the wavelength in metres; a rod is a quarter of it.
 requires_tx: false
-hardware: [rtl-sdr]
+hardware: [rtl-sdr, dipole]
 panels: []
 # The instrument sits on the aircraft band the demo and try stages work on. ADS-B replies are about
 # 2 MHz wide, so 31.25 kHz bins (64 across the span) show that hump at its real width.
@@ -21,31 +20,30 @@ tune:
 
 stages:
   frame: >-
-    Tonight, comrade, you learn why the right antenna is not the biggest one: an antenna rings
-    like a tuning fork — loud at one length, quieter everywhere else — and you are going to feel
-    it happen under your own thumbs at 1090 MHz, where aircraft report positions in microsecond
-    bursts.
+    Tonight, comrade, you learn why the right antenna is not the biggest one. An antenna works
+    like a tuning fork: it hears best at one length and worse at other lengths. You use the
+    dipole from the kit: an antenna with two metal rods that slide in and out. You set the rods
+    for 1090 MHz, where aircraft report positions in short bursts.
   demo: >-
-    Watch — hands off. The FM whip hears worse at 1090 MHz. Wavelength in metres is 300 over MHz:
-    three at 100, about 0.28 at 1090. A quarter-length leg, just under 7 cm.
+    Watch, hands off. Wavelength in metres = 300 ÷ MHz: 3 m at 100 MHz, 0.28 m at 1090 MHz.
+    Each rod should be a quarter: just under 7 cm.
   try: >-
-    Swap in the kit's dipole: legs long, then just under 7 cm, watching 1090's floor:
-    aircraft lift a faint hump. Still flat? A quiet sky looks like poor hearing.
+    Fit the dipole to the radio's antenna socket. Pull both rods fully out, then set each to
+    just under 7 cm. Watch 1090 MHz.
   predict: >-
-    You set the legs for 1090 MHz with 300 over the frequency. Now picture 915 MHz, where small
-    wireless gadgets chatter — lower than 1090. To ring there, do the legs get LONGER, SHORTER, or
-    stay the SAME? Lock it in.
+    Each rod is now just under 7 cm, a quarter wave at 1090 MHz. Now you want 915 MHz, a lower
+    frequency that small wireless gadgets use. Must the rods get LONGER, SHORTER, or stay the
+    SAME? Lock it in.
   observe: >-
-    Before touching the legs: 300 over 915 against 300 over 1090 — is 915's wavelength bigger or
-    smaller, and should the legs grow or shrink from 1090's thumb-length?
+    Before you touch the rods, work it out: 300 ÷ 915 and 300 ÷ 1090. Which wavelength is
+    bigger? Do the rods grow or shrink?
   explain: >-
-    Pull the legs out. Frequency and wavelength sit on a seesaw with 300 fixed on top: a
-    lower frequency means a longer wave, and 300 over 915 is about 0.33 metres against 0.28 at
-    1090. Bigger isn't better, though: an antenna isn't a bucket; it's a tuning fork, ringing at
-    one length and hearing poorly off it, too long or too short. The FM whip hears worse at 1090
-    because it's far too long; the dipole is cut to the number. Takeaway: a
-    quarter-wave in metres is 300 over the frequency in MHz, then quartered — and when a band
-    sounds dead, check your antenna's length before you blame the sky or yourself.
+    Longer. A lower frequency has a longer wavelength. 300 ÷ 915 is about 0.33 m, and 300 ÷ 1090
+    is about 0.28 m. So each rod grows from about 6.9 cm to about 8.2 cm. A bigger antenna is not
+    always better. Like a tuning fork, an antenna hears best at one length and worse when it is
+    too long or too short. That is why the long FM antenna hears 1090 MHz poorly. If both
+    settings look flat, no aircraft may be near. Takeaway: wavelength in metres = 300 ÷ MHz, and
+    each rod is a quarter of it.
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}: the key is what the commit records, the label is what the
@@ -62,21 +60,21 @@ predict_kind: knowledge
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: [longer]
 verdict: >-
-  Longer: a lower frequency has a longer wavelength, so the quarter-wave legs grow from about 6.9
+  Longer: a lower frequency has a longer wavelength, so the quarter-wave rods grow from about 6.9
   to 8.2 cm.
 
-# Check how dipole leg length follows wavelength when the tuned frequency doubles.
+# Check how dipole rod length follows wavelength when the tuned frequency doubles.
 check:
   prompt: >-
-    Your dipole is cut for one band. You tune to twice that frequency. How long should the legs be?
+    Your dipole is cut for one band. You tune to twice that frequency. How long should the rods be?
   choices:
     - key: double
       label: Twice as long
-      why: Frequency and wavelength sit on a seesaw. A higher band needs shorter legs.
+      why: A higher frequency has a shorter wavelength, so a higher band needs shorter rods.
     - key: same
       label: Same length
-      why: The old length rings at the old frequency. Match the legs to the new wave.
+      why: The old length rings at the old frequency. Match the rods to the new wave.
     - key: half
       label: Half as long
-      why: Twice the frequency gives half the wavelength. A quarter of that is half the old leg.
+      why: Twice the frequency gives half the wavelength. A quarter of that is half the old rod.
   answer: half

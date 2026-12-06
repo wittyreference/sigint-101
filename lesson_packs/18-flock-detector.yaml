@@ -11,8 +11,8 @@ concept: >-
   radio that leaks a fingerprint — its MAC OUI plus the order of Information Elements in the 802.11
   probe requests it sends in the clear. A WiFi radio in monitor mode overhears those management frames and
   matches the shape, strictly receive-only. Recognition is tiered: a bare OUI is a weak hint, OUI
-  plus the exact IE fingerprint a strong hit. And the first law still holds — no alert never means
-  no camera.
+  plus the exact IE fingerprint a strong hit. And the first law still holds — no alert does not
+  prove there is no camera.
 requires_tx: false
 hardware: [wifi-monitor]
 panels: [flock]
@@ -45,7 +45,7 @@ stages:
     network name as a bonus. A half-match is a lead to watch, not a verdict. Your radio sees only
     the signatures it was taught, on 2.4 gigahertz, when a device probes; a camera powered down,
     on another channel, or on firmware that reorders its elements is invisible.
-    Takeaway: no alert never means no camera — awareness, real but narrow; a reading, never a
+    Takeaway: no alert does not prove there is no camera — awareness, real but narrow; a reading, never a
     guarantee.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text.

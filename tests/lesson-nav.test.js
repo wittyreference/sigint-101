@@ -90,8 +90,10 @@ test("Next and Prev walk all stages and await stage save before unhiding post-pr
       backing.set(k, String(v));
     },
   };
+  const focusCalls = [];
   const panels = stages.map((name, i) => {
     let _hidden = i !== 0;
+    const title = { focus: options => focusCalls.push([name, _hidden, options?.preventScroll]) };
     return {
       get hidden() { return _hidden; },
       set hidden(v) {
@@ -99,6 +101,7 @@ test("Next and Prev walk all stages and await stage save before unhiding post-pr
         _hidden = v;
       },
       getAttribute: key => key === "data-stage" ? name : null,
+      querySelector: selector => selector === ".stage-panel__title" ? title : null,
     };
   });
   const revealInput = { value: "" };
@@ -160,6 +163,57 @@ test("Next and Prev walk all stages and await stage save before unhiding post-pr
   assert.deepEqual(timeline, ["storage:sigint101.revealed.1=1", "unhide:observe"],
                    "localStorage reveal mark must be written synchronously before observe unhides");
   assert.deepEqual(saved, ["stage=demo", "stage=frame", "stage=demo", "stage=predict", "stage=observe"]);
+  assert.deepEqual(focusCalls, [
+    ["demo", false, true], ["frame", false, true], ["demo", false, true],
+    ["predict", false, true], ["observe", false, true],
+  ], "each stage change focuses its visible heading with preventScroll");
+});
+
+test("Next and Prev focus the sort head only when the panel has no title", () => {
+  const stages = ["demo", "try", "predict"];
+  const focusCalls = [];
+  const panels = stages.map((name, i) => {
+    const target = kind => ({ focus: options => focusCalls.push([name, kind, options?.preventScroll]) });
+    const title = name === "try" ? null : target("title");
+    // Also offer the fallback on titled panels so they prove the title takes precedence.
+    const head = target("sort head");
+    return {
+      hidden: i !== 0,
+      getAttribute: key => key === "data-stage" ? name : null,
+      querySelector: selector => ({ ".stage-panel__title": title, ".sort-head": head }[selector] ?? null),
+    };
+  });
+  const pips = stages.map(name => ({
+    getAttribute: key => key === "data-stage" ? name : null,
+    setAttribute: () => {},
+    removeAttribute: () => {},
+    classList: { toggle: () => {} },
+  }));
+  const move = {};
+  const navButton = direction => ({ addEventListener: (_, handler) => { move[direction] = handler; } });
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
+    document: {
+      querySelector: selector => selector === ".stage"
+        ? { getAttribute: key => key === "data-lesson-id" ? "5" : null }
+        : null,
+      querySelectorAll: selector => ({
+        ".stage-panel": panels,
+        ".rail-pip": pips,
+        "[data-nav='next']": [navButton("next")],
+        "[data-nav='prev']": [navButton("prev")],
+      }[selector] || []),
+    },
+    fetch: () => Promise.resolve({ ok: true }),
+  });
+
+  move.next(); // Demo -> Sort
+  move.next(); // Sort -> Predict
+  move.prev(); // Predict -> Sort
+  move.prev(); // Sort -> Demo
+  assert.deepEqual(focusCalls, [
+    ["try", "sort head", true], ["predict", "title", true],
+    ["try", "sort head", true], ["demo", "title", true],
+  ]);
 });
 
 for (const [label, failStage] of [
