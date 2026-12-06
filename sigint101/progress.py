@@ -20,6 +20,7 @@ _ATTEMPT_SEQ_PLACE = "__attempt_seq__"
 _ATTEMPT_ID_PLACE_PREFIX = "__attempt_id__"
 _STORE_ID_PLACE = "__store_id__"
 _RETIRED_ANSWER_PLACE_PREFIX = "__retired_answer__"
+STAGE_LAYOUT_PLACE_PREFIX = "__stage_layout__"
 _UNSET = object()
 
 
@@ -260,6 +261,67 @@ def is_retired_answer(lesson, kind: str, key: str) -> bool:
             and key not in {c["key"] for c in lesson.check["choices"]}
         )
     return False
+
+
+# Named lesson stage-layout migrations: lesson_id -> transition spec. Only stores without the
+# target layout marker in `places` are translated, and only when the loaded lesson uses `to_order`.
+STAGE_LAYOUT_MIGRATIONS: dict[int, dict] = {
+    39: {
+        "target_layout": "intro",
+        "from_order": ("predict", "operate", "observe", "explain"),
+        "to_order": ("frame", "demo", "try", "predict", "observe", "explain"),
+        "stage_map": {
+            "predict": "predict",
+            "operate": "observe",
+            "observe": "observe",
+            "explain": "explain",
+        },
+        "furthest_map": {0: 3, 1: 4, 2: 4, 3: 5},
+    },
+}
+
+
+def stage_layout_place_key(lesson_id: int) -> str:
+    """Return the internal `places` key recording a lesson's active stage layout."""
+    return f"{STAGE_LAYOUT_PLACE_PREFIX}:{lesson_id}"
+
+
+def stage_layout_migration(lesson) -> dict | None:
+    """Return the named stage-layout migration spec when `lesson` uses its target layout."""
+    if lesson is None:
+        return None
+    spec = STAGE_LAYOUT_MIGRATIONS.get(lesson.id)
+    if spec is None or tuple(lesson.stage_order) != spec["to_order"]:
+        return None
+    return spec
+
+
+def is_retired_stage(lesson, stage: str) -> bool:
+    """True when `stage` is a named retired stage for `lesson`'s active layout migration."""
+    spec = stage_layout_migration(lesson)
+    if spec is None:
+        return False
+    return stage in spec["stage_map"] and stage not in lesson.stage_order
+
+
+def _translate_stage_row(stage: str, furthest, spec: dict) -> tuple[str, int] | None:
+    """Translate an old-layout `(stage, furthest)` pair to the target layout, or None."""
+    if type(furthest) is not int:
+        return None
+    if stage not in spec["stage_map"] or furthest not in spec["furthest_map"]:
+        return None
+    new_stage = spec["stage_map"][stage]
+    new_furthest = max(spec["furthest_map"][furthest], spec["to_order"].index(new_stage))
+    return new_stage, new_furthest
+
+
+def _is_target_stage_row(stage: str, furthest, spec: dict) -> bool:
+    """True when `(stage, furthest)` is already valid in the target layout."""
+    return (
+        type(furthest) is int
+        and stage in spec["to_order"]
+        and 0 <= furthest < len(spec["to_order"])
+    )
 
 
 class RecallNotDue(RuntimeError):
@@ -760,6 +822,84 @@ class Progress:
         )
         return items
 
+    def migrate_stage_layout(self, lesson, *, now: float | None = None) -> bool:
+        """Migrate one lesson's saved stage row to its target layout and mark the store.
+
+        Updates `stages` and writes the internal layout marker in `places` in one BEGIN IMMEDIATE
+        transaction so a fault rolls both back. Already-marked stores and unrelated or unlisted
+        stage rows are left untouched. Returns True when a migration transaction commits.
+        """
+        spec = stage_layout_migration(lesson)
+        if spec is None:
+            return False
+        migrated_at = float(time.time() if now is None else now)
+        place_name = stage_layout_place_key(lesson.id)
+        target = spec["target_layout"]
+        with self._lock:
+            self._require_usable_unlocked()
+            if self._closed:
+                return False
+            marker = self._conn.execute(
+                "SELECT value FROM places WHERE name=?",
+                (place_name,),
+            ).fetchone()
+            if marker is not None and marker["value"] == target:
+                return False
+            row = self._conn.execute(
+                "SELECT stage, furthest FROM stages WHERE lesson_id=?",
+                (lesson.id,),
+            ).fetchone()
+            if (
+                row is not None
+                and _translate_stage_row(row["stage"], row["furthest"], spec) is None
+                and not _is_target_stage_row(row["stage"], row["furthest"], spec)
+            ):
+                return False
+            self._begin_immediate_clean_unlocked()
+            try:
+                marker = self._conn.execute(
+                    "SELECT value FROM places WHERE name=?",
+                    (place_name,),
+                ).fetchone()
+                if marker is not None and marker["value"] == target:
+                    self._conn.rollback()
+                    return False
+                row = self._conn.execute(
+                    "SELECT stage, furthest FROM stages WHERE lesson_id=?",
+                    (lesson.id,),
+                ).fetchone()
+                if row is not None:
+                    translated = _translate_stage_row(row["stage"], row["furthest"], spec)
+                    if translated is not None:
+                        new_stage, new_furthest = translated
+                        self._conn.execute(
+                            "UPDATE stages SET stage=?, furthest=? WHERE lesson_id=?",
+                            (new_stage, new_furthest, lesson.id),
+                        )
+                    elif not _is_target_stage_row(row["stage"], row["furthest"], spec):
+                        self._conn.rollback()
+                        return False
+                self._conn.execute(
+                    "INSERT INTO places(name, value, updated) VALUES(?, ?, ?) "
+                    "ON CONFLICT(name) DO UPDATE SET value=excluded.value, "
+                    "updated=excluded.updated",
+                    (place_name, target, migrated_at),
+                )
+                self._conn.commit()
+            except BaseException as exc:
+                self._rollback_or_quarantine_unlocked(exc)
+                raise
+        return True
+
+    def migrate_stage_layouts(self, lessons, *, now: float | None = None) -> list[int]:
+        """Apply every active named stage-layout migration for the loaded `lessons`."""
+        migrated: list[int] = []
+        for lid in sorted(STAGE_LAYOUT_MIGRATIONS):
+            lesson = lessons.get(lid)
+            if lesson is not None and self.migrate_stage_layout(lesson, now=now):
+                migrated.append(lid)
+        return migrated
+
     def has_any_response(self, lesson_id: int) -> bool:
         """True if any response row (fresh/late prediction or check/retry) exists for the lesson."""
         with self._lock:
@@ -800,6 +940,28 @@ class Progress:
                 "SELECT stage, furthest FROM stages WHERE lesson_id=?", (lesson_id,)
             ).fetchone()
         return dict(row) if row else None
+
+    def get_effective_stage(self, lesson):
+        """Read-only saved stage for `lesson`, translating an unmigrated old-layout row."""
+        spec = stage_layout_migration(lesson)
+        with self._lock:
+            self._require_usable_unlocked()
+            row = self._conn.execute(
+                "SELECT stage, furthest FROM stages WHERE lesson_id=?", (lesson.id,)
+            ).fetchone()
+            if row is None:
+                return None
+            stage, furthest = row["stage"], row["furthest"]
+            if spec is not None:
+                marker = self._conn.execute(
+                    "SELECT value FROM places WHERE name=?",
+                    (stage_layout_place_key(lesson.id),),
+                ).fetchone()
+                if marker is None or marker["value"] != spec["target_layout"]:
+                    translated = _translate_stage_row(stage, furthest, spec)
+                    if translated is not None:
+                        stage, furthest = translated
+        return {"stage": stage, "furthest": furthest}
 
     def record_place(self, name: str, value: str, *, clock=None) -> None:
         """Remember where the learner was left in a place outside the lessons (the rack).

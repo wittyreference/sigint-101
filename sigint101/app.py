@@ -858,6 +858,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         except sqlite3.Error as exc:
             logging.getLogger(__name__).error("retired answer archive: %s", exc)
         try:
+            state.progress.migrate_stage_layouts(state.lessons, now=clock())
+        except sqlite3.Error as exc:
+            logging.getLogger(__name__).error("stage layout migration: %s", exc)
+        try:
             _backfill_stamps(state.progress, _stamp_window())
         except (OSError, sqlite3.Error) as exc:
             _stamp_failed(exc)
@@ -1363,7 +1367,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         answered_check = None
         sort_answers = {}
         try:
-            saved_stage = app.state.progress.get_stage(lesson_id)
+            saved_stage = app.state.progress.get_effective_stage(lesson)
             latest_prediction = app.state.progress.get_latest_prediction(lesson_id)
             has_any = app.state.progress.has_any_response(lesson_id)
             if lesson.check:
@@ -1504,6 +1508,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         correct = lesson.is_correct((body or "").strip())
         predict_idx = lesson.stage_order.index(COMMIT_STAGE)
         try:
+            if (body or "").strip():
+                app.state.progress.migrate_stage_layout(lesson, now=clock())
             outcome = app.state.progress.record_prediction(
                 lesson_id,
                 body,
@@ -1870,6 +1876,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         pos = lesson.stage_order.index(name)
         predict_idx = lesson.stage_order.index(COMMIT_STAGE)
         try:
+            app.state.progress.migrate_stage_layout(lesson, now=clock())
             app.state.progress.record_stage(lesson_id, name, pos)
             furthest = app.state.progress.get_stage(lesson_id)["furthest"]
         except sqlite3.Error as exc:
