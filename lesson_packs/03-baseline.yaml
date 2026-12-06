@@ -31,7 +31,7 @@ stages:
     floor — could you tell? Which number on the provenance panel would tell you?
   explain: >-
     They look alike: this screen rescales its colours to whatever noise reaches it, so a deaf
-    radio and an empty sky both show only the noise floor. A blank waterfall alone never proves the air is
+    radio and an empty sky both paint a plain noise floor. A blank waterfall alone never proves the air is
     empty. If your known station holds its baseline, the radio hears strong signals at that frequency,
     so a quiet band is likelier real; if it has dropped or vanished while nothing else changed, the
     radio hears worse there. That's why you logged radio, gain, temperature and power: that context is
@@ -52,7 +52,7 @@ choices:
 answer: [alike]
 verdict: >-
   They look alike: the screen rescales its colours to whatever noise it gets, so a deaf radio
-  shows the same noise floor. Only your reference tells.
+  paints the same noise floor. Only your reference tells.
 
 # The post-lesson check: one new situation on this lesson's idea (only the reference against your
 # baseline tells a deaf radio from a quiet band), scored after the explain. Each chip's `why` is the
