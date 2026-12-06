@@ -122,3 +122,14 @@ def test_m4_check_is_posed_in_dial_numbers():
         for match in _PPM.finditer(_collapse(text))
     ]
     assert not ppm_hits, f"M4 check must not mention ppm: {ppm_hits}"
+
+
+def test_m4_frame_names_both_errors_and_the_pilot():
+    frame = _collapse(load_lesson_file(PACK).stages["frame"])
+    assert frame == (
+        "Tonight you meet your radio's two small errors. The clock error: the radio's cheap "
+        "timing clock runs a little fast or slow. That clock sets when the radio measures the "
+        "incoming wave; each measurement is a sample. The tuning error: the dial has its own, "
+        "separate error. Both are a fixed share, counted in parts per million (ppm). You measure "
+        "the clock error against the pilot, a steady 19 kHz tone stereo FM stations send."
+    )

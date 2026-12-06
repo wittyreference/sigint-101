@@ -264,3 +264,63 @@ def test_m3_demo_names_ref_as_a_local_station_level():
         "Watch, hands off. The provenance panel shows the radio: gain, temp, whether power is "
         "clean, and REF, a local FM station's level."
     )
+
+
+GRASS_LEFTOVERS = re.compile(r"\bplain\s+noise\s+floor\b|\bpaint(?:s|ed|ing)?\b", re.I)
+
+
+def _collapse(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _learner_lines(lesson):
+    """Every text M3 shows the learner: title, concept, stages, verdict, chips and check."""
+    lines = [
+        ("title", lesson.title),
+        ("concept", lesson.concept),
+        *lesson.stages.items(),
+        ("verdict", lesson.verdict),
+        *(("chip", choice["label"]) for choice in lesson.choices),
+    ]
+    if lesson.check:
+        lines.append(("check.prompt", lesson.check["prompt"]))
+        for choice in lesson.check["choices"]:
+            lines.append((f"check.{choice['key']}.label", choice["label"]))
+            lines.append((f"check.{choice['key']}.why", choice["why"]))
+    return lines
+
+
+def test_m3_observe_shows_a_flat_noise_floor():
+    observe = _collapse(load_lesson_file(PACK).stages["observe"])
+    assert observe == (
+        "Imagine this radio goes deaf tonight. From the waterfall alone — showing only a flat "
+        "noise floor — could you tell? Which number on the provenance panel would tell you?"
+    )
+
+
+def test_m3_explain_opening_shows_only_the_noise_floor():
+    explain = _collapse(load_lesson_file(PACK).stages["explain"])
+    assert _sentences(explain)[0] == (
+        "They look alike: this screen rescales its colours to whatever noise reaches it, so a "
+        "deaf radio and an empty sky both show only the noise floor."
+    )
+
+
+def test_m3_verdict_shows_the_same_noise_floor():
+    verdict = _collapse(load_lesson_file(PACK).verdict)
+    assert verdict == (
+        "They look alike: the screen rescales its colours to whatever noise it gets, so a deaf "
+        "radio shows the same noise floor. Only your reference tells."
+    )
+
+
+def test_m3_never_says_plain_noise_floor_or_paint():
+    lesson = load_lesson_file(PACK)
+    hits = [
+        (where, match.group(0))
+        for where, text in _learner_lines(lesson)
+        for match in GRASS_LEFTOVERS.finditer(_collapse(text))
+    ]
+    assert not hits, (
+        f"M3 must not keep 'plain noise floor' or 'paint'/'paints' from the grass wording: {hits}"
+    )
