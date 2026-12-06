@@ -2382,15 +2382,29 @@ body {
   padding-bottom: 11px;
 }
 
-/* Home can use tighter tiles: there are no per-lesson hardware tags in this grid. */
+/* Home has no per-lesson hardware tags, so tighter tiles keep three full rows (U1-U9, including
+   two-line titles) inside the 800x480 viewport at load while unit pages keep their 124px tiles. */
 .home-grid .tiles {
-  gap: 10px;
-  padding-block: 8px;
+  gap: 8px;
+  padding-block: 6px;
 }
 .home-grid .tile {
-  min-height: 112px;
-  padding-block: 6px;
-  gap: 4px;
+  min-height: 108px;
+  padding: 6px 12px;
+  gap: 3px;
+}
+.home-grid .tile__head {
+  line-height: 1.2;
+}
+.home-grid .tile__glyph {
+  width: 32px;
+  height: 32px;
+}
+.home-grid .tile__name {
+  line-height: 1.12;
+}
+.home-grid .tile__meta {
+  line-height: 1.2;
 }
 
 /* Honest empty state for a unit whose lessons are not built yet (no lock, D16). */
@@ -2788,6 +2802,7 @@ body {
   justify-content: space-between;
   align-items: baseline;
   gap: 12px;
+  line-height: 1.2;
 }
 /* The running score — state by number, dim so the question leads. */
 .exam-sim__score {
@@ -2795,6 +2810,52 @@ body {
   color: var(--fg-dim);
   letter-spacing: 0.02em;
   text-align: right;
+}
+/* Practice-exam cards fit all four choices inside .exam__body at load without scrolling, even on
+   long pool items: compact vertical chrome, 72px touch floors, and a floated 22px option badge so
+   wrapped answer text uses the full chip width at 18px. Study cards stay untouched. */
+.exam-sim {
+  --touch: 72px;
+  gap: 4px;
+  padding: 4px 12px;
+}
+.exam-sim .exam__body {
+  gap: 5px;
+  scrollbar-gutter: auto;
+}
+.exam-sim .exam__foot {
+  margin-right: 0;
+}
+.exam-sim .exam__question {
+  line-height: 1.15;
+  letter-spacing: 0;
+}
+.exam-sim .exam-chips,
+.exam-sim .exam-chips--reviewed {
+  gap: 6px;
+}
+.exam-sim .exam-chip {
+  display: block;
+  padding: 4px 6px;
+  font-size: 18px;
+  line-height: 1.12;
+}
+.exam-sim .exam-chip--correct,
+.exam-sim .exam-chip--chosen {
+  padding-right: 34px;
+}
+.exam-sim .exam-chip .predict-chip__key {
+  float: left;
+  width: 22px;
+  height: 20px;
+  margin: 0 6px 0 0;
+  border-width: 1px;
+  font-size: 14px;
+  line-height: 1;
+}
+.exam-sim .exam-chip .predict-chip__label {
+  line-height: 1.12;
+  letter-spacing: 0;
 }
 
 /* Results screen: verdict led large, then score, pass line, and a per-subelement grid. */
