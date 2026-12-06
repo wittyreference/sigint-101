@@ -962,6 +962,76 @@ install_power_dropin() {
   rm -f "$tmp"
 }
 
+power_conf_exists() {
+  local dst="$1" rc=0
+  sudo test -e "$dst" 7>&- || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    return 0
+  elif [ "$rc" -ne 1 ]; then
+    die "cannot check $dst (sudo test -e exited $rc)"
+  fi
+  rc=0
+  sudo test -L "$dst" 7>&- || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    return 0
+  elif [ "$rc" -ne 1 ]; then
+    die "cannot check $dst (sudo test -L exited $rc)"
+  fi
+  return 1
+}
+
+# Stages power.conf next to its target and publishes it without replacing an existing file.
+# Sets power_conf_published=1 when published, 0 when the target already existed.
+install_power_conf() {
+  local dst="$1" content="$2" tmp dir staged rc=0
+  power_conf_published=0
+  dir="$(dirname "$dst")"
+  staged="${dir}/.$(basename "$dst").tmp"
+  if command -v mktemp >/dev/null 2>&1; then
+    tmp="$(mktemp)" || return $?
+  elif [ -x /usr/bin/python3 ]; then
+    tmp="$(/usr/bin/python3 -I -S -B -c 'import os, tempfile; fd, p = tempfile.mkstemp(prefix="sigint101-power-"); os.close(fd); print(p)')" || return $?
+  else
+    die "mktemp is missing; cannot stage $dst"
+  fi
+  [ -n "$tmp" ] || return 1
+  if printf '%s\n' "$content" > "$tmp"; then
+    :
+  else
+    rc=$?
+    rm -f "$tmp"
+    return "$rc"
+  fi
+  # Replace any stale temporary file from an interrupted run before staging a fresh copy.
+  if sudo rm -f "$staged"; then
+    :
+  else
+    rc=$?
+    rm -f "$tmp"
+    return "$rc"
+  fi
+  if sudo install -D -m 0644 "$tmp" "$staged"; then
+    rm -f "$tmp"
+  else
+    rc=$?
+    rm -f "$tmp"
+    sudo rm -f "$staged" || true
+    return "$rc"
+  fi
+  if sudo ln "$staged" "$dst"; then
+    sudo rm -f "$staged" || warn "could not remove temporary file $staged"
+    power_conf_published=1
+    return 0
+  else
+    rc=$?
+    sudo rm -f "$staged" || true
+    if sudo test -e "$dst" || sudo test -L "$dst"; then
+      return 0
+    fi
+    return "$rc"
+  fi
+}
+
 # Installs the non-root low-battery power watcher on legacy (non-managed) boxes. Writes a default
 # /etc/sigint101/power.conf (9.9 V) only when none exists and never overwrites it, installs the
 # unit under /usr/local/lib/systemd/system so owner masks in /etc/systemd/system win, and respects
@@ -1021,6 +1091,35 @@ step_power() {
     unit_existed=1
   fi
 
+  # Stage and publish power.conf before installing the unit file so an interrupted first apply
+  # never leaves the unit on disk while power.conf is still absent.
+  local power_conf_dst="/etc/sigint101/power.conf"
+  if [ "$CHECK" = 1 ]; then
+    if cmp -s "$power_conf_dst" "$power_conf_dst" 2>/dev/null; then
+      ok "$power_conf_dst"
+    else
+      changed=1
+      would "install power watcher threshold ($power_conf_dst, 9.9 V)"
+    fi
+  elif power_conf_exists "$power_conf_dst"; then
+    ok "$power_conf_dst"
+  else
+    local power_conf_content power_conf_published=0 power_conf_rc=0
+    power_conf_content="$(printf '%s\n%s\n%s' \
+      '# Low-battery safe shutdown threshold, written by deploy/provision.sh because no power.conf existed.' \
+      '# 3.3 V per cell on the 3S pack. Comment the line out to disarm; provision never overwrites this file.' \
+      'SIGINT101_POWER_THRESHOLD_V=9.9')"
+    install_power_conf "$power_conf_dst" "$power_conf_content" 7>&- || power_conf_rc=$?
+    if [ "$power_conf_rc" -ne 0 ]; then
+      exit "$power_conf_rc"
+    elif [ "$power_conf_published" = 1 ]; then
+      changed=1
+      did "install power watcher threshold ($power_conf_dst, 9.9 V)"
+    else
+      ok "$power_conf_dst"
+    fi
+  fi
+
   local pairs=(
     "0644|$d/sigint101-power.sysusers.conf|/usr/local/lib/sysusers.d/sigint101-power.conf|power watcher sysusers|watcher"
     "0644|$p/__init__.py|/usr/local/lib/sigint101-power/sigint101/__init__.py|power watcher package init|both"
@@ -1048,20 +1147,6 @@ step_power() {
       apply "install $label ($dst)" sudo install -D -m "$mode" "$src" "$dst"
     fi
   done
-
-  local power_conf_dst="/etc/sigint101/power.conf"
-  if cmp -s "$power_conf_dst" "$power_conf_dst" 2>/dev/null; then
-    ok "$power_conf_dst"
-  else
-    local power_conf_content
-    power_conf_content="$(printf '%s\n%s\n%s' \
-      '# Low-battery safe shutdown threshold, written by deploy/provision.sh because no power.conf existed.' \
-      '# 3.3 V per cell on the 3S pack. Comment the line out to disarm; provision never overwrites this file.' \
-      'SIGINT101_POWER_THRESHOLD_V=9.9')"
-    changed=1
-    apply "install power watcher threshold ($power_conf_dst, 9.9 V)" \
-      install_power_dropin "$power_conf_dst" "$power_conf_content"
-  fi
 
   local have_user=0
   if command -v getent >/dev/null && getent passwd sigint101-power >/dev/null 2>&1; then
