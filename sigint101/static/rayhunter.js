@@ -4,10 +4,10 @@
 (function () {
   "use strict";
 
-  // The one-glance recording line the device shows: green clean, red warning, grey not-recording.
-  // Recording with no analysis report yet stays grey: nothing has been read to call it clean.
+  // The one-glance recording line the device shows: green no warning yet, red warning, grey not-recording.
+  // Recording with no analysis report yet stays grey: no report has been read yet to show the green line.
   function lineText(status) {
-    if (status === "clean") return "recording · clean";
+    if (status === "clean") return "recording · no warning yet";
     if (status === "warning") return "warning · look closer";
     if (status === "no-report") return "recording · no report yet";
     if (status === "off") return "not recording";

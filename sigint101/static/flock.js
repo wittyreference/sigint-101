@@ -1,5 +1,5 @@
 // ABOUTME: Lists live Flock-camera detections on the console by polling /api/flock (M18's lesson).
-// ABOUTME: On 503 it shows the reason and never invents a detection — no alert never means no camera.
+// ABOUTME: On 503 it shows the reason and never invents a detection — no alert does not prove there is no camera.
 
 (function () {
   "use strict";
@@ -70,7 +70,7 @@
     DecoderPanel.showCommand(panel, body.command);
     if (empty) {
       empty.hidden = detections.length > 0;
-      if (!detections.length) empty.textContent = DecoderPanel.quietText(body, "no matching signatures heard yet. No alert never means no camera.");
+      if (!detections.length) empty.textContent = DecoderPanel.quietText(body, "no matching signatures heard yet. No alert does not prove there is no camera.");
     }
   }
 
