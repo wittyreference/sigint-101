@@ -391,8 +391,7 @@ def measure_pilot_ppm(*, hz, seconds=DEFAULT_SECONDS, gain=DEFAULT_GAIN, device=
     # working receiver hears noise even where there is no station, so zeros are no reading.
     if not any(probe):
         return {**base, "ppm": None, "seconds": len(phasors) * BLOCK / DEMOD_RATE,
-                "reason": "rtl_fm sent a second of exact zeros — not even the noise a working "
-                          "receiver hears — so there is nothing to measure"}
+                "reason": "rtl_fm sent exact zeros — no receiver noise; nothing to measure"}
     phasors = phasors[:wanted]
 
     # Find where the pilot sits BEFORE asking whether it is there: the presence check has to be
@@ -412,8 +411,8 @@ def measure_pilot_ppm(*, hz, seconds=DEFAULT_SECONDS, gain=DEFAULT_GAIN, device=
             "resolution_ppm": round(resolution_ppm(captured), 3)}
     if ratio < min_pilot_db:
         return {**base, "ppm": None,
-                "reason": f"no 19 kHz pilot here ({ratio:.1f} dB above its shoulders) — "
-                          "a mono station carries none, and a weak one reads the same"}
+                "reason": f"no clear 19 kHz pilot: {ratio:.1f} dB above its shoulders. "
+                          "Mono or too weak."}
     return {**base, "ppm": round(ppm_from_apparent(apparent), 2), "reason": ""}
 
 

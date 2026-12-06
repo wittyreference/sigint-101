@@ -90,6 +90,20 @@
     if (!text && strip.classList.contains("cmdstrip--open")) toggle(strip);
   }
 
+  // Collapse an open lesson sweep strip without clearing its text or hiding it. The rack's
+  // non-button strip is left alone.
+  function collapseCommand(panel) {
+    if (!panel) return;
+    var scope = panel.closest("[data-command-scope]") || panel;
+    var strip = scope.querySelector("button.cmdstrip--sweep[data-command]");
+    if (!strip) return;
+    if (strip.classList.contains("cmdstrip--open") ||
+        strip.getAttribute("aria-expanded") === "true") {
+      strip.classList.remove("cmdstrip--open");
+      strip.setAttribute("aria-expanded", "false");
+    }
+  }
+
   // Open the strip to its whole line over the panel, or close it back to one line.
   function toggle(strip) {
     var open = strip.classList.toggle("cmdstrip--open");
@@ -120,7 +134,8 @@
   // whole line as plain text under the panel.
   Array.prototype.forEach.call(document.querySelectorAll("button[data-command]"), wire);
 
-  root.DecoderPanel = { showCommand: showCommand, showDown: showDown, showLive: showLive,
+  root.DecoderPanel = { showCommand: showCommand, collapseCommand: collapseCommand,
+                        showDown: showDown, showLive: showLive,
                         downState: downState, refusalText: refusalText, renderRefusal: renderRefusal,
                         quietText: quietText };
 })(this);

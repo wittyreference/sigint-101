@@ -38,6 +38,7 @@
       result.textContent = "measuring… (~8s)";
       result.className = "ppm__result";
       detail.textContent = "capturing the pilot at " + (hz / 1e6).toFixed(1) + " MHz";
+      detail.scrollTop = 0;
       fetch("/api/ppm/measure?hz=" + hz, { method: "POST" })
         .then(function (r) { return r.json(); })
         .then(function (body) {
@@ -45,11 +46,13 @@
           result.textContent = v.text;
           result.className = "ppm__result ppm__result--" + v.kind;
           detail.textContent = v.detail;
+          detail.scrollTop = 0;
         })
         .catch(function () {
           result.textContent = "measure failed";
           result.className = "ppm__result ppm__result--na";
           detail.textContent = "lost contact with the console";
+          detail.scrollTop = 0;
         })
         .then(function () { btn.disabled = false; });
     });

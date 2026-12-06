@@ -1256,10 +1256,11 @@ body {
 }
 
 /* Restart sweep: a house key over the top right of a STALLED waterfall, the only state it shows
-   in. At its full 76 px it fits every live waterfall at 800x480: 5 px clear of the axis on a
-   lesson's 120 px row, and 16 px clear of the badge on the rack's narrowest (Health), with 12 px
-   side padding where the house 20 px left it 0.07 px. Pressed, it is disabled (.btn:disabled)
-   until the console answers. */
+   in. At its full 76 px it fits every live waterfall at 800x480: top: 8px keeps it clear of the
+   axis on a lesson's 120 px row and clear of STALLED on the wide rack waterfall, while the
+   side-panel rack rows (Health and Clock, ~262 px inner width) drop it to top: 48px below
+   STALLED and above the axis. Pressed, it is disabled (.btn:disabled) until the console
+   answers. */
 .waterfall__restart {
   position: absolute;
   top: 8px;
@@ -2047,6 +2048,7 @@ body {
   flex: 0 0 320px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 96px;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
   align-content: center;
   column-gap: 6px;
   row-gap: 1px;
@@ -2076,6 +2078,8 @@ body {
 .ppm__result--ok { color: var(--accent); }
 .ppm__result--na { color: var(--fg-mute); }
 .ppm__detail {
+  min-height: 0;
+  overflow-y: auto;
   font-size: 13px;
   line-height: 1.1;
   white-space: pre-line;
@@ -3055,6 +3059,15 @@ body {
   flex: 1 1 auto;
   height: auto;
   min-height: 0;
+}
+/* Health and Clock put a 320 px panel beside the waterfall (~262 px inner width), where STALLED
+   and Restart sweep would collide at top: 8px; drop the key below the badge and above the axis. */
+.rack__row:has(.prov-panel, .ppm-panel) .waterfall__restart {
+  top: 48px;
+}
+.rack__row .ppm-panel {
+  grid-template-rows: none;
+  align-content: center;
 }
 .rack__panel {
   flex: 1 1 auto;
