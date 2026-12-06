@@ -4,10 +4,13 @@
 import os
 import re
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from sigint101.power import load_power_config
 
 pytestmark = pytest.mark.slow
 
@@ -1293,6 +1296,7 @@ def _setup_power_box(
     notice_unit_state: str = "enabled",
     user_exists: bool = False,
     fail_systemctl_actions: tuple[str, ...] = (),
+    interrupt_power_conf_install: Path | None = None,
 ):
     """Populate a sysroot-backed ProvisionBox with the real power watcher source files."""
     sysroot = tmp_path / "sysroot"
@@ -1307,8 +1311,10 @@ def _setup_power_box(
             dst.chmod(0o755)
 
     real_cmp = shutil.which("cmp")
-    real_install = shutil.which("install")
-    assert real_cmp and real_install
+    file_commands = {
+        cmd: shutil.which(cmd) for cmd in ("install", "test", "mv", "ln", "rm", "cp")
+    }
+    assert real_cmp and all(file_commands.values())
     (box.bin / "cmp").unlink()
     _stub(
         box.bin / "cmp",
@@ -1324,12 +1330,29 @@ def _setup_power_box(
     user_flag = tmp_path / "power-user-created"
     if user_exists:
         user_flag.touch()
+    file_dispatch = "".join(
+        f'      {cmd}) exec "{path}" "${{args[@]}}" ;;\n' for cmd, path in file_commands.items()
+    )
+    interrupt_install = ""
+    if interrupt_power_conf_install is not None:
+        # Die once, after opening install's redirected destination but before copying any bytes.
+        interrupt_install = (
+            '    if [[ "$cmd" == install ]]; then\n'
+            '      dst="${args[-1]}"\n'
+            f'      if [[ "$dst" == "{sysroot}/etc/sigint101/"* && '
+            f'! -e "{interrupt_power_conf_install}" ]]; then\n'
+            '        mkdir -p -- "${dst%/*}" && : > "$dst" || exit 1\n'
+            f'        touch "{interrupt_power_conf_install}" || exit 1\n'
+            '        kill -KILL "$$"\n'
+            '      fi\n'
+            '    fi\n'
+        )
     _stub(
         box.bin / "sudo",
         f'echo "sudo $*" >> "{box.log}"\n'
         'cmd="$1"; shift\n'
         'case "$cmd" in\n'
-        '  install)\n'
+        f'  {"|".join(file_commands)})\n'
         '    args=()\n'
         '    for a in "$@"; do\n'
         '      case "$a" in\n'
@@ -1337,7 +1360,25 @@ def _setup_power_box(
         '        *) args+=("$a") ;;\n'
         '      esac\n'
         '    done\n'
-        f'    exec "{real_install}" "${{args[@]}}"\n'
+        f'{interrupt_install}'
+        # Fail the marker install once, before it creates a file in the sysroot.
+        '    if [[ "$cmd" == install && -n "${TEST_POWER_MARKER_INSTALL_FAULT:-}" &&\n'
+        f'          "${{args[-1]}}" == "{sysroot}/var/lib/sigint101/power.restart-pending" &&\n'
+        '          ! -e "$TEST_POWER_MARKER_INSTALL_FAULT" ]]; then\n'
+        '      : > "$TEST_POWER_MARKER_INSTALL_FAULT"\n'
+        '      exit 1\n'
+        '    fi\n'
+        # The link can succeed even though the command reports failure. Mark it only once.
+        '    if [[ "$cmd" == ln && -n "${TEST_POWER_CONF_LINK_FAULT:-}" &&\n'
+        f'          "${{args[-1]}}" == "{sysroot}/etc/sigint101/power.conf" &&\n'
+        '          ! -e "$TEST_POWER_CONF_LINK_FAULT" ]]; then\n'
+        f'      "{file_commands["ln"]}" "${{args[@]}}" || exit $?\n'
+        '      : > "$TEST_POWER_CONF_LINK_FAULT"\n'
+        '      exit 1\n'
+        '    fi\n'
+        '    case "$cmd" in\n'
+        f'{file_dispatch}'
+        '    esac\n'
         '    ;;\n'
         '  systemd-sysusers|useradd)\n'
         f'    touch "{user_flag}"\n'
@@ -1349,22 +1390,25 @@ def _setup_power_box(
         '  *) exit 0 ;;\n'
         'esac\n',
     )
-    fail_cases = "\n".join(
-        f'  "{act}") exit 1 ;;' for act in fail_systemctl_actions
-    )
+    # An apply can see the previous run's fault clear or a change to the owner's unit state.
+    box.env["TEST_POWER_UNIT_STATE"] = unit_state
+    box.env["TEST_POWER_SYSTEMCTL_FAILURES"] = "\n".join(fail_systemctl_actions)
     _stub(
         box.bin / "systemctl",
         f'echo "systemctl $*" >> "{box.log}"\n'
         'case "$*" in\n'
         '  "get-default") echo graphical.target; exit 0 ;;\n'
         '  "is-enabled sigint101-power.service")\n'
-        f'    echo "{unit_state}"\n'
-        f'    [ "{unit_state}" = "enabled" ] ;;\n'
+        '    echo "$TEST_POWER_UNIT_STATE"\n'
+        '    [ "$TEST_POWER_UNIT_STATE" = "enabled" ] ;;\n'
         '  "--user is-enabled sigint101-power-notice.service")\n'
         f'    echo "{notice_unit_state}"\n'
         f'    [ "{notice_unit_state}" = "enabled" ] ;;\n'
-        f'{fail_cases}\n'
-        '  *) exit 0 ;;\n'
+        '  *)\n'
+        '    if [[ -n "$*" ]] && grep -Fxq -- "$*" <<< "$TEST_POWER_SYSTEMCTL_FAILURES"; then\n'
+        '      exit 1\n'
+        '    fi\n'
+        '    exit 0 ;;\n'
         'esac\n',
     )
     if i2c_group is None:
@@ -1426,8 +1470,8 @@ def test_step_power_installs_files_is_idempotent_and_preserves_power_conf(box, t
     assert not (sysroot / "etc/systemd/system/sigint101-power.service").exists()
     assert not (sysroot / "etc/sigint101/power.conf").exists()
 
-    # First apply installs all 7 files (unit under /usr/local/lib/systemd/system so /etc stays
-    # free for systemctl mask), creates user, enables unit, and never creates power.conf.
+    # First apply installs the watcher files (unit under /usr/local/lib/systemd/system so /etc
+    # stays free for systemctl mask), creates the user, enables the unit, and ships power.conf.
     first = box.run()
     assert first.returncode == 0, first.stdout + first.stderr
     expected_installed = [
@@ -1445,7 +1489,13 @@ def test_step_power_installs_files_is_idempotent_and_preserves_power_conf(box, t
         assert (sysroot / rel).is_file(), f"missing installed {rel}"
     assert (box.home / ".config/systemd/user/sigint101-power-notice.service").is_file()
     assert not (sysroot / "etc/systemd/system/sigint101-power.service").exists()
-    assert not (sysroot / "etc/sigint101/power.conf").exists()
+    # Move the first-apply pin from a missing config to a shipped, armed config.
+    conf = sysroot / "etc/sigint101/power.conf"
+    assert conf.is_file(), "first apply did not create /etc/sigint101/power.conf"
+    assert stat.S_IMODE(conf.stat().st_mode) == 0o644
+    assert load_power_config(conf) == (pytest.approx(9.9), "", 0.0, [])
+    sec1 = _power_section(first.stdout)
+    assert re.search(r"^  did    .*/etc/sigint101/power\.conf\b", sec1, re.MULTILINE), sec1
     assert "enable --now sigint101-power.service" in box.calls()
     assert "--user enable --now sigint101-power-notice.service" in box.calls()
 
@@ -1458,6 +1508,280 @@ def test_step_power_installs_files_is_idempotent_and_preserves_power_conf(box, t
     sec2 = _power_section(second.stdout)
     assert "  did    " not in sec2 and "  would  " not in sec2
     assert conf.read_text(encoding="utf-8") == "SIGINT101_POWER_THRESHOLD_V=9.50\n"
+
+
+def test_step_power_check_previews_missing_power_conf_without_writing(box, tmp_path):
+    sysroot = _setup_power_box(box, tmp_path)
+
+    check = box.run("--check")
+    assert check.returncode == 0, check.stdout + check.stderr
+    assert not list(sysroot.iterdir())
+    sec = _power_section(check.stdout)
+    assert re.search(r"^  would  .*/etc/sigint101/power\.conf\b", sec, re.MULTILINE), sec
+
+
+def test_step_power_interrupted_first_install_does_not_publish_partial_power_conf(box, tmp_path):
+    interrupted = tmp_path / "power-conf-install-interrupted"
+    sysroot = _setup_power_box(box, tmp_path, interrupt_power_conf_install=interrupted)
+    box.env["TMPDIR"] = str(tmp_path)
+    conf = sysroot / "etc/sigint101/power.conf"
+    armed = (9.9, "", 0.0, [])
+
+    first = box.run()
+    assert interrupted.is_file(), first.stdout + first.stderr
+    assert first.returncode != 0, first.stdout + first.stderr
+    assert not conf.exists() or load_power_config(conf) == armed, (
+        "interrupted install left an incomplete /etc/sigint101/power.conf"
+    )
+
+    second = box.run()
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert load_power_config(conf) == armed
+    assert stat.S_IMODE(conf.stat().st_mode) == 0o644
+
+
+def test_step_power_creates_missing_power_conf_and_restarts_installed_watcher_once(box, tmp_path):
+    sysroot = _setup_power_box(box, tmp_path)
+    conf = sysroot / "etc/sigint101/power.conf"
+    # Install the current watcher before removing only its config, so no stale unit can restart it.
+    first = box.run()
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert "systemctl enable --now sigint101-power.service" in box.calls().splitlines()
+    conf.unlink(missing_ok=True)
+    restart = "systemctl restart sigint101-power.service"
+    restarts_before = box.calls().splitlines().count(restart)
+
+    second = box.run()
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert conf.is_file(), "apply did not create power.conf for the installed watcher"
+    sec2 = _power_section(second.stdout)
+    assert re.search(r"^  did    .*/etc/sigint101/power\.conf\b", sec2, re.MULTILINE), sec2
+    assert box.calls().splitlines().count(restart) == restarts_before + 1
+    contents = conf.read_bytes()
+
+    third = box.run()
+    assert third.returncode == 0, third.stdout + third.stderr
+    sec3 = _power_section(third.stdout)
+    assert conf.read_bytes() == contents
+    assert "  did    " not in sec3 and "  would  " not in sec3
+    assert box.calls().splitlines().count(restart) == restarts_before + 1
+
+
+POWER_ENABLE = "enable --now sigint101-power.service"
+POWER_RESTART = "restart sigint101-power.service"
+
+
+def _power_start_calls(box):
+    actions = (POWER_ENABLE, "start sigint101-power.service", POWER_RESTART)
+    start_calls = {f"systemctl {action}" for action in actions}
+    return [line for line in box.calls().splitlines() if line in start_calls]
+
+
+def _install_watcher_and_remove_power_conf(box, sysroot):
+    first = box.run()
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert _power_start_calls(box) == [f"systemctl {POWER_ENABLE}"]
+    # Leave the installed unit and its other files unchanged.
+    conf = sysroot / "etc/sigint101/power.conf"
+    conf.unlink()
+    box.log.write_text("", encoding="utf-8")
+    return conf
+
+
+def _fail_power_config_restart(box, tmp_path):
+    sysroot = _setup_power_box(box, tmp_path)
+    conf = _install_watcher_and_remove_power_conf(box, sysroot)
+    box.env["TEST_POWER_SYSTEMCTL_FAILURES"] = POWER_RESTART
+    failed = box.run()
+    assert failed.returncode == 0, failed.stdout + failed.stderr
+    sec = _power_section(failed.stdout)
+    assert "  WARN   " in sec and "did not start" in sec, sec
+    assert _power_start_calls(box) == [f"systemctl {POWER_RESTART}"]
+    assert load_power_config(conf) == (9.9, "", 0.0, [])
+    box.env["TEST_POWER_SYSTEMCTL_FAILURES"] = ""
+    box.log.write_text("", encoding="utf-8")
+
+
+def test_step_power_retries_failed_config_only_restart_once(box, tmp_path):
+    _fail_power_config_restart(box, tmp_path)
+
+    retry = box.run()
+    assert retry.returncode == 0, retry.stdout + retry.stderr
+    sec = _power_section(retry.stdout)
+    assert _power_start_calls(box) == [f"systemctl {POWER_RESTART}"], (
+        f"next apply must retry the failed restart exactly once:\n{sec}"
+    )
+    assert any(
+        line.startswith("  did    ") and "restart" in line and "sigint101-power.service" in line
+        for line in sec.splitlines()
+    ), sec
+
+    box.log.write_text("", encoding="utf-8")
+    repeat = box.run()
+    assert repeat.returncode == 0, repeat.stdout + repeat.stderr
+    assert not _power_start_calls(box)
+    sec = _power_section(repeat.stdout)
+    assert "  did    " not in sec and "  would  " not in sec, sec
+
+
+def test_step_power_retries_failed_first_start_once(box, tmp_path):
+    sysroot = _setup_power_box(
+        box, tmp_path, unit_state="disabled", fail_systemctl_actions=(POWER_ENABLE,)
+    )
+    first = box.run()
+    assert first.returncode == 0, first.stdout + first.stderr
+    sec = _power_section(first.stdout)
+    assert "  WARN   " in sec and "did not start" in sec, sec
+    assert _power_start_calls(box) == [f"systemctl {POWER_ENABLE}"]
+    assert (sysroot / "usr/local/lib/systemd/system/sigint101-power.service").is_file()
+
+    # enable --now created the enablement links before the start request failed.
+    box.env["TEST_POWER_UNIT_STATE"] = "enabled"
+    box.env["TEST_POWER_SYSTEMCTL_FAILURES"] = ""
+    box.log.write_text("", encoding="utf-8")
+    retry = box.run()
+    assert retry.returncode == 0, retry.stdout + retry.stderr
+    assert len(_power_start_calls(box)) == 1, (
+        f"next apply must retry the first start exactly once:\n{_power_section(retry.stdout)}"
+    )
+
+    box.log.write_text("", encoding="utf-8")
+    repeat = box.run()
+    assert repeat.returncode == 0, repeat.stdout + repeat.stderr
+    assert not _power_start_calls(box)
+
+
+def test_step_power_retries_first_apply_after_pending_marker_install_fails(box, tmp_path):
+    sysroot = _setup_power_box(box, tmp_path, unit_state="disabled")
+    conf = sysroot / "etc/sigint101/power.conf"
+    contents = b"SIGINT101_POWER_THRESHOLD_V=9.50\n"
+    conf.parent.mkdir(parents=True)
+    conf.write_bytes(contents)
+    interrupted = tmp_path / "power-marker-install-failed"
+    box.env["TEST_POWER_MARKER_INSTALL_FAULT"] = str(interrupted)
+
+    first = box.run()
+    assert interrupted.is_file(), first.stdout + first.stderr
+
+    # Carry actual enablement forward. Installing a unit file alone does not enable it.
+    enable = re.compile(r"^systemctl enable (?:\S+ )*sigint101-power\.service(?: |$)", re.MULTILINE)
+    if enable.search(box.calls()):
+        box.env["TEST_POWER_UNIT_STATE"] = "enabled"
+    starts_before_retry = len(_power_start_calls(box))
+
+    retry = box.run()
+    assert retry.returncode == 0, retry.stdout + retry.stderr
+    sec = _power_section(retry.stdout)
+    assert len(_power_start_calls(box)) == starts_before_retry + 1, (
+        f"next apply must start the watcher exactly once after the marker write failed:\n{sec}"
+    )
+    assert "sigint101-power.service turned off by the owner" not in sec, sec
+    assert conf.read_bytes() == contents
+    assert enable.search(box.calls()), "the watcher must be enabled after the retry"
+
+    box.env["TEST_POWER_UNIT_STATE"] = "enabled"
+    box.log.write_text("", encoding="utf-8")
+    repeat = box.run()
+    assert repeat.returncode == 0, repeat.stdout + repeat.stderr
+    assert not _power_start_calls(box)
+
+
+def test_step_power_restarts_once_after_interrupted_power_conf_publish(box, tmp_path):
+    sysroot = _setup_power_box(box, tmp_path)
+    conf = _install_watcher_and_remove_power_conf(box, sysroot)
+    interrupted = tmp_path / "power-conf-link-interrupted"
+    box.env["TEST_POWER_CONF_LINK_FAULT"] = str(interrupted)
+    fault = box.run()
+    assert interrupted.is_file(), fault.stdout + fault.stderr
+
+    del box.env["TEST_POWER_CONF_LINK_FAULT"]
+    retry = box.run()
+    assert retry.returncode == 0, retry.stdout + retry.stderr
+    assert load_power_config(conf) == (9.9, "", 0.0, [])
+    assert stat.S_IMODE(conf.stat().st_mode) == 0o644
+    assert _power_start_calls(box) == [f"systemctl {POWER_RESTART}"], (
+        "the publish apply or its retry must restart the watcher, exactly once across both"
+    )
+
+    box.log.write_text("", encoding="utf-8")
+    repeat = box.run()
+    assert repeat.returncode == 0, repeat.stdout + repeat.stderr
+    assert not _power_start_calls(box)
+
+
+def test_step_power_pending_retry_respects_owner_disable(box, tmp_path):
+    _fail_power_config_restart(box, tmp_path)
+    box.env["TEST_POWER_UNIT_STATE"] = "disabled"
+
+    retry = box.run()
+    assert retry.returncode == 0, retry.stdout + retry.stderr
+    assert not _power_start_calls(box)
+    sec = _power_section(retry.stdout)
+    assert "  skip   sigint101-power.service turned off by the owner (disabled)" in sec, sec
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [b"SIGINT101_POWER_THRESHOLD_V=9.50\n", b"# SIGINT101_POWER_THRESHOLD_V=9.50\n", b""],
+    ids=["owner-threshold", "commented-out", "empty"],
+)
+def test_step_power_preserves_existing_power_conf(box, tmp_path, contents):
+    sysroot = _setup_power_box(box, tmp_path)
+    conf = sysroot / "etc/sigint101/power.conf"
+    conf.parent.mkdir(parents=True)
+    conf.write_bytes(contents)
+
+    for args in (("--check",), ()):
+        res = box.run(*args)
+        assert res.returncode == 0, res.stdout + res.stderr
+        assert conf.read_bytes() == contents
+        sec = _power_section(res.stdout)
+        assert not re.search(r"^  (?:did|would) +.*/etc/sigint101/power\.conf\b", sec, re.MULTILINE)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a mode-000 power.conf")
+@pytest.mark.parametrize("unit_state", ["enabled", "disabled"])
+@pytest.mark.parametrize(
+    "contents",
+    [b"# SIGINT101_POWER_THRESHOLD_V=9.50\n", b"SIGINT101_POWER_THRESHOLD_V=9.50\n"],
+    ids=["commented-out", "owner-threshold"],
+)
+def test_step_power_preserves_unreadable_power_conf(box, tmp_path, unit_state, contents):
+    sysroot = _setup_power_box(box, tmp_path, unit_state=unit_state, user_exists=True)
+    # The unit must already exist for disabled to mean an owner's choice, not first install.
+    unit = sysroot / "usr/local/lib/systemd/system/sigint101-power.service"
+    unit.parent.mkdir(parents=True)
+    shutil.copyfile(REPO / "deploy/system/sigint101-power.service", unit)
+    conf = sysroot / "etc/sigint101/power.conf"
+    conf.parent.mkdir(parents=True)
+    conf.write_bytes(contents)
+    conf.chmod(0o000)
+    assert not os.access(conf, os.R_OK)
+
+    result = box.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert conf.is_file(), "apply removed unreadable /etc/sigint101/power.conf"
+    conf.chmod(0o600)
+    assert conf.read_bytes() == contents, "apply replaced unreadable /etc/sigint101/power.conf"
+    assert not re.search(r"^  did +.*/etc/sigint101/power\.conf\b", result.stdout, re.MULTILINE)
+
+
+@pytest.mark.parametrize("marker", ["current.json", "control.json"])
+def test_step_power_does_not_write_power_conf_on_managed_box(box, tmp_path, marker):
+    sysroot = _setup_power_box(box, tmp_path)
+    updater = box.home / ".local/state/sigint101-updater"
+    updater.mkdir(parents=True)
+    (updater / marker).write_text("{}\n", encoding="utf-8")
+
+    for args in (("--check",), ()):
+        res = box.run(*args)
+        if marker == "current.json" and not args:
+            assert res.returncode == 1, res.stdout + res.stderr
+            assert "enrolled" in res.stderr
+        else:
+            assert res.returncode == 0, res.stdout + res.stderr
+            assert "managed box" in _power_section(res.stdout)
+        assert not (sysroot / "etc/sigint101/power.conf").exists()
 
 
 def test_step_power_group_dropin_resets_list_refuses_root_and_warns_when_missing(box, tmp_path):

@@ -85,6 +85,8 @@ def format_desktop_notice(notice: dict | None) -> tuple[str, str] | None:
     when = "POWERING OFF NOW" if sec == 0 else f"POWERING OFF IN {sec} s"
     summary = f"LOW BATTERY · {when}"
     body = f"{volts}Plug in charger now to cancel."
+    if notice.get("live") is False:
+        body = f"{body} This warning is no longer updating."
     return summary, body
 
 

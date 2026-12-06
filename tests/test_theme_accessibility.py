@@ -362,11 +362,11 @@ def test_instructions_and_status_values_are_at_least_18px():
     assert not failures, f"instruction/status-value selectors under 18px: {failures}"
 
 
-def test_predict_and_check_prompts_use_body_font_at_body_size():
+def test_predict_check_and_recall_prompts_use_mono_at_least_as_large_as_body():
     # Predict and check prompts are multi-sentence questions, not short display titles: set them
-    # in the mono body face at the body size (matching .stage-panel__body and .exam__question).
+    # in the mono body face and keep them at least as large as the reading text.
     body_size = _font_size_of(".stage-panel__body")
-    assert body_size == 20
+    assert body_size == 18
     for selector in (
         '.stage-panel[data-stage="predict"] .stage-panel__title',
         '.stage-panel[data-stage="check"] .stage-panel__title',
@@ -374,7 +374,8 @@ def test_predict_and_check_prompts_use_body_font_at_body_size():
     ):
         decls = _decls_for(selector)
         assert decls.get("font-family") == "var(--font-mono)", (selector, decls.get("font-family"))
-        assert _font_size_of(selector) == body_size, (selector, decls.get("font-size"))
+        prompt_size = _font_size_of(selector)
+        assert prompt_size is not None and prompt_size >= body_size, (selector, prompt_size)
 
 
 def test_explain_verdict_values_are_not_underlined():

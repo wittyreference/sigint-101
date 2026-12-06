@@ -42,7 +42,7 @@ stages:
     or bare noise floor? If the carrier comes and goes, what carries the message?
   explain: >-
     All the way down, as the last lesson promised. With no carrier half the time, the message
-    can't ride height or pitch: it *is* the pattern of burst and gap lengths, Morse with a
+    can't ride height or pitch: it is the pattern of burst and gap lengths, Morse with a
     flashlight. So the cheapest hardware uses it: a remote just flicks a transmitter on and off, no
     fine modulation needed. The waterfall drew the blink in frequency, Read RAW as a pulse train in
     time: one event, two windows. Seeing blinks isn't reading them: turning a pattern into "unlock"

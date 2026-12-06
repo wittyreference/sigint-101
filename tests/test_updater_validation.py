@@ -24,6 +24,7 @@ from sigint101.app import PACK_DIR, create_app
 from sigint101.events import log_event
 from sigint101.exam import POOL_PATH, ExamStore
 from sigint101.hardware import RadioProbe
+from sigint101.lessons import load_lessons
 from sigint101.migrations import EXAM_SCHEMA_VERSION, PROGRESS_SCHEMA_VERSION, migrate_store_copy
 from sigint101.progress import Progress
 from sigint101.snapshot import (
@@ -229,13 +230,25 @@ def test_readiness_requires_the_actual_open_pair(tmp_path):
 # --- 2. Incomplete content & saved references (§8) ---------------------------------------------
 
 
+def _lesson1_keys() -> tuple[str, str, str, str]:
+    """Valid predict and check keys read from the shipped lesson 1 pack."""
+    lesson = load_lessons(PACK_DIR)[1]
+    return (
+        lesson.choices[0]["key"],
+        lesson.choices[-1]["key"],
+        lesson.check["choices"][0]["key"],
+        lesson.check["choices"][1]["key"],
+    )
+
+
 def _seed_valid_saved_state(gen_dir: Path) -> None:
     """Populate realistic valid learner progress & exam rows for positive readiness."""
+    predict_key, _, check_key, _ = _lesson1_keys()
     prog = Progress(gen_dir / "progress.db", managed=True)
     try:
-        prog.record_prediction(1, "wider")
+        prog.record_prediction(1, predict_key)
         prog.record_stage(1, "observe", 4)
-        prog.record_check(1, "power", correct=True)
+        prog.record_check(1, check_key, correct=True)
         prog.record_sort_answer(5, "aircraft-am", "legal", correct=True)
         prog.record_place("rack", "waterfall")
     finally:
@@ -504,6 +517,7 @@ def test_readiness_rejects_every_unsupported_saved_reference(tmp_path, case):
 
 def test_readiness_accepts_v1_saved_state_with_old_and_new_response_kinds(tmp_path):
     """SQLite stays v1 while recognizing both legacy and new response kinds in readiness checks."""
+    _, predict_late, _, check_retry = _lesson1_keys()
     gen = _make_managed_generation(tmp_path, "gen_v1_mixed_kinds")
     _seed_valid_saved_state(gen)
     p_conn = sqlite3.connect(gen / "progress.db")
@@ -511,7 +525,8 @@ def test_readiness_accepts_v1_saved_state_with_old_and_new_response_kinds(tmp_pa
         assert p_conn.execute("PRAGMA user_version").fetchone()[0] == 1
         p_conn.execute(
             "INSERT INTO responses(lesson_id, kind, body, updated, correct) "
-            "VALUES(1, 'prediction_after_reveal', 'same', 1.0, 1)"
+            "VALUES(1, 'prediction_after_reveal', ?, 1.0, 1)",
+            (predict_late,),
         )
         p_conn.execute(
             "INSERT INTO responses(lesson_id, kind, body, updated, correct) "
@@ -519,7 +534,8 @@ def test_readiness_accepts_v1_saved_state_with_old_and_new_response_kinds(tmp_pa
         )
         p_conn.execute(
             "INSERT INTO responses(lesson_id, kind, body, updated, correct) "
-            "VALUES(1, 'check_retry', 'hd', 1.0, 1)"
+            "VALUES(1, 'check_retry', ?, 1.0, 1)",
+            (check_retry,),
         )
         p_conn.commit()
     finally:
@@ -541,14 +557,21 @@ def test_readiness_accepts_v1_saved_state_with_old_and_new_response_kinds(tmp_pa
 
 def test_readiness_passes_on_saved_data_with_recorded_check_retry(tmp_path):
     """A real check retry recorded via Progress.record_check passes managed readiness on v1."""
+    _, _, check_first, check_retry = _lesson1_keys()
     gen = _make_managed_generation(tmp_path, "gen_recorded_check_retry")
     _seed_valid_saved_state(gen)
     prog = Progress(gen / "progress.db", managed=True)
     try:
-        outcome = prog.record_check(1, "hd", correct=True, stage="check", stage_position=6)
+        outcome = prog.record_check(
+            1, check_retry, correct=True, stage="check", stage_position=6
+        )
         assert outcome == {"retry": True}
-        assert prog.get_check(1) == {"choice": "power", "correct": True}
-        assert prog.get_latest_check(1) == {"choice": "hd", "correct": True, "retry": True}
+        assert prog.get_check(1) == {"choice": check_first, "correct": True}
+        assert prog.get_latest_check(1) == {
+            "choice": check_retry,
+            "correct": True,
+            "retry": True,
+        }
     finally:
         prog.close()
 

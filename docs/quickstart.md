@@ -53,7 +53,7 @@ transmitting on most bands takes a licence, and this is the on-ramp to one.
 | Piece | Lessons |
 |---|---|
 | Telescopic dipole | M6–M7 antennas. It also helps FM reception for M4 and M12 |
-| RTL-SDR Blog V3 (1 ppm clock) | Optional. M4 explains why its clock would read near zero against an exact pilot; the console itself uses the built-in radio |
+| RTL-SDR Blog V3 (1 ppm clock) | Optional. M4 measures the clock error of the built-in radio against a stereo FM pilot |
 | Flipper Zero (use a **data** USB cable) | M9 on-off keying |
 | USB Wi-Fi adapter (RTL8821CU) + a **self-powered USB hub** | M18 Flock detector. Plug the adapter into the powered hub, never straight into the Recon: the Recon's own ports can't feed it in monitor mode and brown out, which resets the touch panel too. Then run `provision.sh --with-flock-adapter` once, and it switches to listen-only monitor mode by itself |
 | Orbic hotspot running Rayhunter | M19 IMSI-catcher detection. Power it on and join the box's Wi-Fi to the Orbic's network; the lesson reads its report from there |
@@ -189,15 +189,17 @@ recorded NOAA-19 APT image instead. To build them, run
 
 ## Low-battery safe shutdown
 `deploy/provision.sh` installs the non-root low-battery power watcher (`sigint101-power.service`)
-and the learner-session desktop notice (`sigint101-power-notice.service`). **It ships hard-disarmed
-in slice 2b**: no cut-off voltage is set or guessed in code or config, and arming stays locked off
-until slice 2c lifts the lock at the bench after measuring the pack's cut-off voltage.
+and the learner-session desktop notice (`sigint101-power-notice.service`). When
+`/etc/sigint101/power.conf` does not exist, `deploy/provision.sh` writes it with
+`SIGINT101_POWER_THRESHOLD_V=9.9` (3.3 V per cell on the 3S pack), so provisioned units arm at
+9.9 V; it never overwrites an existing file. The watcher code keeps no threshold of its own and
+reads only `/etc/sigint101/power.conf`.
 
-### Arming the watcher (once slice 2c unlocks arming after bench measurement)
-1. Measure your Recon's real pack cut-off voltage under load and choose a threshold strictly between
-   `8.0` and `12.6` V with enough margin for the 60 s hold, 60 s notice, and clean OS shutdown.
-2. Create `/etc/sigint101/power.conf` as root (`deploy/provision.sh` never creates or overwrites
-   this file). Each line must be blank, a `#` comment, `SIGINT101_POWER_THRESHOLD_V=<decimal>`, or
+### Changing the threshold
+1. Choose a threshold strictly between `8.0` and `12.6` V with enough margin for the 60 s hold,
+   60 s notice, and clean OS shutdown.
+2. Edit `/etc/sigint101/power.conf` as root (`deploy/provision.sh` never overwrites an existing
+   file). Each line must be blank, a `#` comment, `SIGINT101_POWER_THRESHOLD_V=<decimal>`, or
    `SIGINT101_POWER_RECOVER_V=<decimal>` (no UTF-8 BOM, quotes, `export`, key whitespace, unknown
    keys, or duplicate assignments):
 
@@ -211,9 +213,9 @@ until slice 2c lifts the lock at the bench after measuring the pack's cut-off vo
    sudo chmod 0644 /etc/sigint101/power.conf
    ```
 
-   Replace `<MEASURED_V>` with the threshold you measured for your pack (for example `9.50`, strictly
-   between `8.0` and `12.6` V). Any unset, blank, non-numeric, or out-of-range value keeps the
-   watcher disarmed with zero I2C reads.
+   Replace `<MEASURED_V>` with your chosen threshold (for example `9.50`, strictly between `8.0`
+   and `12.6` V). Any unset, blank, non-numeric, or out-of-range value keeps the watcher disarmed
+   with zero I2C reads.
 3. Restart the watcher and confirm it is armed in the journal:
 
    ```
@@ -228,15 +230,21 @@ When armed and discharging below the threshold for 60 continuous seconds, the wa
 `LOW BATTERY` banner below the status bar (leaving **Back** and **Exit** tappable), and
 `sigint101-power-notice.service` shows a critical desktop notification in the learner's session so
 anyone on the desktop or in Terminal is warned too. Plugging in the charger cancels the countdown
-and clears both notices immediately. If automatic `systemctl poweroff` ever fails, both notices
-stay visible with the retry countdown and tell you to save and shut down manually.
+and clears both notices immediately. If the warning stops updating, the banner and the desktop
+warning stay up until the countdown ends, with the line "This warning is no longer updating." If
+automatic `systemctl poweroff` ever fails, both notices stay visible with the retry countdown and
+tell you to save and shut down manually.
 
 ### Off switch
-- **Disarm cleanly (keeps the service installed, zero I2C reads):** empty or delete
-  `/etc/sigint101/power.conf` and restart the watcher:
+- **Disarm cleanly (keeps the service installed, zero I2C reads):** comment the
+  `SIGINT101_POWER_THRESHOLD_V` line out in `/etc/sigint101/power.conf` (or empty the file) and
+  restart the watcher. Do not delete the file: a deleted `/etc/sigint101/power.conf` comes back at
+  9.9 V on the next `deploy/provision.sh` run, while an existing commented or empty file is kept.
 
   ```
-  sudo rm -f /etc/sigint101/power.conf
+  sudo sed -i 's/^SIGINT101_POWER_THRESHOLD_V=/# SIGINT101_POWER_THRESHOLD_V=/' /etc/sigint101/power.conf
+  # Or empty the file:
+  # sudo truncate -s 0 /etc/sigint101/power.conf
   sudo systemctl restart sigint101-power.service
   ```
 

@@ -1,15 +1,15 @@
 # ABOUTME: Lesson pack M7 "Build, Aim & Clean Up" — the build/aim intro; length, orientation, and
-# ABOUTME: notching a too-strong neighbour out of the front end turn "nothing" into a clean signal.
+# ABOUTME: keeping strong broadcast FM out of the front end help recover a weak signal.
 
 id: 7
 slug: build-and-aim
 title: "Build, Aim & Clean Up"
 type: intro
 concept: >-
-  Matching length and orientation, and keeping a too-strong neighbour out of the front end, turns
-  "nothing" into a clean signal — a missing signal is sometimes too much, not too little antenna.
+  Matching length and orientation, and keeping strong FM from a nearby tower out of the front end,
+  turns "nothing" into a clean signal — a missing signal is sometimes too much, not too little antenna.
 requires_tx: false
-hardware: [rtl-sdr]
+hardware: [rtl-sdr, dipole]
 panels: []
 # The instrument sits on the aircraft band the demo and try stages work on. ADS-B replies are about
 # 2 MHz wide, so 31.25 kHz bins (64 across the span) show that hump at its real width.
@@ -21,18 +21,19 @@ tune:
 
 stages:
   frame: >-
-    Tonight, you learn three ways to turn a dead-looking band into clean aircraft traffic —
-    the right length, the right aim, and shoving a too-loud neighbour out of the radio's ear — and you learn
-    that a missing signal sometimes means too much of the wrong thing, not too little antenna.
+    Tonight, you learn three ways to turn a dead-looking band into clean aircraft traffic:
+    the right rod length, the right aim, and keeping strong FM from a nearby tower out of the
+    front end, the radio's first stage, which every signal from the antenna enters. A missing
+    signal sometimes means too much of the wrong thing, not too little antenna.
   demo: >-
-    Watch — hands off. At 1090 MHz, legs near 6.9 cm, three things decide what gets in: length,
-    vertical aim (aircraft antennas), and an FM-notch throwing 88–108 MHz away.
+    Watch — hands off. At 1090 MHz, rods near 6.9 cm, three things decide what gets in: length,
+    vertical aim (rods upright) and an FM notch filter blocking 88–108 MHz.
   try: >-
-    Run all three one at a time, watching 1090's floor: legs 6.9 cm, dipole vertical,
-    FM-notch in the cable. Say what each changed. Weak at 1090? A real result.
+    One change at a time: set the rods to 6.9 cm, then stand the dipole upright. Say what each
+    changed. A weak 1090 is a real result. Would a notch filter help?
   predict: >-
-    Your 915 MHz gadget reads weak. No FM tower is near, and your dipole legs are still
-    cut for 1090. Will sliding in the FM-notch filter make 915 stronger? Lock it in.
+    Your 915 MHz gadget reads weak. No FM tower is near, and your dipole rods are still
+    cut for 1090. Would an FM notch filter make 915 stronger? Lock it in.
   observe: >-
     The notch cuts only 88–108 MHz. Is 915 MHz inside that band? When 915 is weak, is the likelier
     culprit far-off FM, or antenna length and aim?
@@ -40,10 +41,10 @@ stages:
     No — FM isn't the culprit. The notch is a targeted tool, not a cleanup: it removes the FM broadcast
     band, 88 to 108 MHz, and nothing else. It helps another band only when strong FM is swamping
     the front end and blinding the whole radio, as under a tower. With no tower near, there is
-    nothing to take away, and the hiss at 915 isn't FM, so it isn't quieter either. Weak 915 wants
-    last lesson's fix: legs grown to about 8.2 cm, aimed for how the gadget is polarized.
-    Takeaway: name the disease first — length and aim are fixed at the antenna, an
-    overloading neighbour with a notch, and excess gain fixes neither.
+    nothing to take away, and the noise at 915 isn't FM, so it isn't quieter either. Weak 915 wants
+    last lesson's fix: rods grown to about 8.2 cm, turned to match the gadget's antenna, upright or
+    flat. Takeaway: find the cause first. Length and aim are fixed at the antenna, overload from
+    strong FM with a notch, and excess gain fixes neither.
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}: the key is what the commit records, the label is what the
@@ -63,7 +64,7 @@ predict_kind: knowledge
 answer: ["no"]
 verdict: >-
   No: the notch removes only 88 to 108 MHz. With no strong FM overloading the front end, it does
-  nothing for 915. Lengthen the legs to about 8.2 cm.
+  nothing for 915. Lengthen the rods to about 8.2 cm.
 
 # Check when an FM notch helps reception outside the FM band.
 check:
@@ -74,9 +75,9 @@ check:
       label: Fit the FM notch
       why: Cut the loud FM before it swamps the radio's front end.
     - key: legs
-      label: Lengthen the legs
-      why: The legs already match 1090. Changing them leaves the loud neighbour in the radio.
+      label: Lengthen the rods
+      why: The rods already match 1090. Changing them leaves the loud FM in the radio.
     - key: gain
       label: Turn up the gain
-      why: More gain leaves the loud FM in the radio's ear.
+      why: More gain leaves the loud FM in the radio's front end.
   answer: notch

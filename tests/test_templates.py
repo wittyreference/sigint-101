@@ -12,6 +12,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sigint101 import exam
 from sigint101.lessons import load_lessons, parse_lesson
 from sigint101.operate import INSTRUMENTS, instrument
+from sigint101.safety import notice_for
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "sigint101" / "templates"
 
@@ -1978,6 +1979,146 @@ def test_scroll_cue_frames_wrap_home_lesson_text_and_operator_picker():
     assert re.search(r'class="scroll-frame rack__chooser">\s*<nav class="rack__picker"', rack)
     assert _px(_css_decl(".home-grid .tile", "min-height")) < _px(
         _decls(_css_rule(".tile"))["min-height"])
+
+
+def test_stage_reading_body_uses_the_available_width_at_18px():
+    selector = ".stage-panel__body"
+    for prop, expected in (("font-size", "18px"), ("max-width", "none"), ("padding-right", "8px")):
+        assert _css_decl(selector, prop) == expected, prop
+    assert (_css_decl(selector, "line-height") or _css_decl("body", "line-height")) == "1.45"
+
+
+def test_scroll_frames_no_longer_draw_a_down_arrow_box():
+    for head, _ in _rule_heads_naming("data-more-below"):
+        assert not re.search(r"\.scroll-frame\s*\[data-more-below\]\s*::?after\b", head), head
+
+
+def test_stage_footer_buttons_neither_shrink_nor_wrap():
+    assert _css_decl(".stage-foot > .btn", "flex") == "none"
+    assert _css_decl(".stage-foot > .btn", "white-space") == "nowrap"
+
+
+def _lesson_css_decls():
+    """CSS declaration pins, including split selector lists such as predict and check."""
+    css = re.sub(r"/\*.*?\*/", "", APP_CSS.read_text(), flags=re.S).replace("'", '"')
+    rules = {}
+    for head, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        head = re.sub(r"\s*>\s*", " > ", " ".join(head.split()))
+        for selector in _selectors(head):
+            rules.setdefault(selector, {}).update(_decls(body))
+    return rules
+
+
+def _stage_layout_decls(rules, stage, part=None, *, scrolling=False):
+    """Read the stage's layout pins from common or stage-scoped selectors."""
+    attr = f'[data-stage="{stage}"]'
+    applicable = {".stage-panel", ".stage-panel" + attr, attr}
+    decls = dict(rules.get(part, {}))
+    for selector, rule in rules.items():
+        parent = selector
+        if part:
+            suffix = " " + part
+            if not parent.endswith(suffix):
+                continue
+            parent = parent[:-len(suffix)].removesuffix(" >")
+        if scrolling:
+            parent = re.sub(r":has\((?: > )?\.scroll-frame\)", "", parent)
+        for condition in re.finditer(r":(not|is|where)\(([^()]*)\)", parent):
+            matches = bool(applicable.intersection(_selectors(condition[2])))
+            if matches == (condition[1] == "not"):
+                break
+        else:
+            parent = re.sub(r":(?:not|is|where)\([^()]*\)", "", parent)
+            if parent in applicable:
+                decls.update(rule)
+    return decls
+
+
+def test_text_stage_eyebrow_shares_the_title_row_in_css():
+    rules = _lesson_css_decls()
+    for stage in ("frame", "explain", "demo", "try", "operate", "observe"):
+        # The no-radio text stages have neither the instrument nor the card-sort class.
+        assert _stage_layout_decls(rules, stage, scrolling=True).get("display") == "grid", stage
+        for part, col in (("title", "1"), ("eyebrow", "2")):
+            decls = _stage_layout_decls(rules, stage, ".stage-panel__" + part, scrolling=True)
+            assert (decls.get("grid-row"), decls.get("grid-column")) == ("1", col), (stage, part)
+            assert decls.get("display") != "none", (stage, part)
+
+
+def test_predict_and_check_hide_the_step_eyebrow_in_css():
+    rules = _lesson_css_decls()
+    html = _console(lesson=load_lessons(REAL_PACKS)[1], current_stage="predict")
+    for stage in ("predict", "check"):
+        assert _eyebrow_for(html, stage), f"{stage} eyebrow markup must remain"
+        decls = _stage_layout_decls(rules, stage, ".stage-panel__eyebrow")
+        assert decls.get("display") == "none", stage
+
+
+def test_page_keys_fit_between_stage_actions_and_stay_out_of_occupied_footers():
+    lessons = load_lessons(REAL_PACKS)
+
+    def footer(lesson_id, stage):
+        lesson = lessons[lesson_id]
+        html = _console(lesson=lesson, current_stage=stage, safety_notice=notice_for(lesson=lesson))
+        panel = _section(html, stage)
+        match = re.search(r'<footer class="stage-foot\b[^>]*>.*?</footer>', panel, re.S)
+        assert match, (lesson_id, stage)
+        return match[0]
+
+    sort = footer(5, "try")
+    assert "sort-foot" in sort and "data-sort-step" in sort
+    assert "data-page-key" not in sort
+    antenna = footer(6, "frame")
+    assert "data-safety-notice" in antenna
+    assert "data-page-key" not in antenna
+
+    rules = _lesson_css_decls()
+    for lesson_id, stage in ((1, "explain"), (5, "demo")):
+        plain = footer(lesson_id, stage)
+        keys = list(re.finditer(r'<button\b([^>]*\bdata-page-key="(up|down)"[^>]*)>(.*?)</button>',
+                                plain, re.S))
+        assert [key[2] for key in keys] == ["up", "down"], (lesson_id, stage)
+        next_key = re.search(r'<button\b([^>]*\bdata-nav="next"[^>]*)>(.*?)</button>', plain, re.S)
+        assert next_key and 'btn--primary' in next_key[1] and next_key[2].strip() == "Next step"
+        assert 0 <= plain.find('data-nav="prev"') < keys[0].start()
+        assert keys[1].end() < next_key.start()
+        for key, glyph in zip(keys, ("▲", "▼"), strict=True):
+            assert unescape(re.sub(r"<[^>]*>", "", key[3])).strip() == glyph
+            class_attr = re.search(r'\bclass="([^"]*)"', key[1])
+            classes = {"." + name for name in class_attr[1].split()} if class_attr else set()
+            hooks = {"[data-page-key]", f'[data-page-key="{key[2]}"]'}
+            selectors = classes | hooks | {cls + hook for cls in classes for hook in hooks}
+            sizing = {}
+            for selector, decls in rules.items():
+                if selector.rsplit(" ", 1)[-1] in selectors:
+                    sizing.update(decls)
+            for props in (("width", "inline-size", "min-width", "min-inline-size"),
+                          ("height", "block-size", "min-height", "min-block-size")):
+                size = next((sizing[prop] for prop in props if prop in sizing), None)
+                if size == "var(--touch)":
+                    size = _css_decl(".app", "--touch")
+                assert size == "76px", (key[2], props[0], size)
+
+
+def test_every_lesson_stage_title_accepts_programmatic_focus():
+    lesson = load_lessons(REAL_PACKS)[1]  # Has text, instrument, predict and check titles.
+    html = _console(lesson=lesson, current_stage="frame")
+    for stage in lesson.stage_order:
+        heading = re.search(r'<h1\b[^>]*\bclass="stage-panel__title"[^>]*>', _section(html, stage))
+        assert heading and 'tabindex="-1"' in heading[0], stage
+
+
+def test_every_real_lesson_stage_has_a_programmatic_focus_target():
+    for lesson in load_lessons(REAL_PACKS).values():
+        html = _console(lesson=lesson, current_stage=lesson.stage_order[0],
+                        predict_choices=lesson.choices)
+        for stage in lesson.stage_order:
+            tag, cls = ("div", "sort-head") if stage == "try" and lesson.sort else (
+                "h1", "stage-panel__title")
+            target = re.search(rf'<{tag}\b[^>]*\sclass="{cls}"[^>]*>', _section(html, stage))
+            assert target and re.search(r'\stabindex="-1"', target[0]), (
+                f"lesson {lesson.id} {stage}: {tag}.{cls} needs tabindex=-1"
+            )
 
 
 def test_adsb_labels_live_outside_the_scaled_svg_with_a_css_pixel_floor():
