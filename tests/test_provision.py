@@ -4,10 +4,13 @@
 import os
 import re
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from sigint101.power import load_power_config
 
 pytestmark = pytest.mark.slow
 
@@ -1426,8 +1429,8 @@ def test_step_power_installs_files_is_idempotent_and_preserves_power_conf(box, t
     assert not (sysroot / "etc/systemd/system/sigint101-power.service").exists()
     assert not (sysroot / "etc/sigint101/power.conf").exists()
 
-    # First apply installs all 7 files (unit under /usr/local/lib/systemd/system so /etc stays
-    # free for systemctl mask), creates user, enables unit, and never creates power.conf.
+    # First apply installs the watcher files (unit under /usr/local/lib/systemd/system so /etc
+    # stays free for systemctl mask), creates the user, enables the unit, and ships power.conf.
     first = box.run()
     assert first.returncode == 0, first.stdout + first.stderr
     expected_installed = [
@@ -1445,7 +1448,13 @@ def test_step_power_installs_files_is_idempotent_and_preserves_power_conf(box, t
         assert (sysroot / rel).is_file(), f"missing installed {rel}"
     assert (box.home / ".config/systemd/user/sigint101-power-notice.service").is_file()
     assert not (sysroot / "etc/systemd/system/sigint101-power.service").exists()
-    assert not (sysroot / "etc/sigint101/power.conf").exists()
+    # Move the first-apply pin from a missing config to a shipped, armed config.
+    conf = sysroot / "etc/sigint101/power.conf"
+    assert conf.is_file(), "first apply did not create /etc/sigint101/power.conf"
+    assert stat.S_IMODE(conf.stat().st_mode) == 0o644
+    assert load_power_config(conf) == (pytest.approx(9.9), "", 0.0, [])
+    sec1 = _power_section(first.stdout)
+    assert re.search(r"^  did    .*/etc/sigint101/power\.conf\b", sec1, re.MULTILINE), sec1
     assert "enable --now sigint101-power.service" in box.calls()
     assert "--user enable --now sigint101-power-notice.service" in box.calls()
 
@@ -1458,6 +1467,80 @@ def test_step_power_installs_files_is_idempotent_and_preserves_power_conf(box, t
     sec2 = _power_section(second.stdout)
     assert "  did    " not in sec2 and "  would  " not in sec2
     assert conf.read_text(encoding="utf-8") == "SIGINT101_POWER_THRESHOLD_V=9.50\n"
+
+
+def test_step_power_check_previews_missing_power_conf_without_writing(box, tmp_path):
+    sysroot = _setup_power_box(box, tmp_path)
+
+    check = box.run("--check")
+    assert check.returncode == 0, check.stdout + check.stderr
+    assert not list(sysroot.iterdir())
+    sec = _power_section(check.stdout)
+    assert re.search(r"^  would  .*/etc/sigint101/power\.conf\b", sec, re.MULTILINE), sec
+
+
+def test_step_power_creates_missing_power_conf_and_restarts_installed_watcher_once(box, tmp_path):
+    sysroot = _setup_power_box(box, tmp_path)
+    conf = sysroot / "etc/sigint101/power.conf"
+    # Install the current watcher before removing only its config, so no stale unit can restart it.
+    first = box.run()
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert "systemctl enable --now sigint101-power.service" in box.calls().splitlines()
+    conf.unlink(missing_ok=True)
+    restart = "systemctl restart sigint101-power.service"
+    restarts_before = box.calls().splitlines().count(restart)
+
+    second = box.run()
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert conf.is_file(), "apply did not create power.conf for the installed watcher"
+    sec2 = _power_section(second.stdout)
+    assert re.search(r"^  did    .*/etc/sigint101/power\.conf\b", sec2, re.MULTILINE), sec2
+    assert box.calls().splitlines().count(restart) == restarts_before + 1
+    contents = conf.read_bytes()
+
+    third = box.run()
+    assert third.returncode == 0, third.stdout + third.stderr
+    sec3 = _power_section(third.stdout)
+    assert conf.read_bytes() == contents
+    assert "  did    " not in sec3 and "  would  " not in sec3
+    assert box.calls().splitlines().count(restart) == restarts_before + 1
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [b"SIGINT101_POWER_THRESHOLD_V=9.50\n", b"# SIGINT101_POWER_THRESHOLD_V=9.50\n", b""],
+    ids=["owner-threshold", "commented-out", "empty"],
+)
+def test_step_power_preserves_existing_power_conf(box, tmp_path, contents):
+    sysroot = _setup_power_box(box, tmp_path)
+    conf = sysroot / "etc/sigint101/power.conf"
+    conf.parent.mkdir(parents=True)
+    conf.write_bytes(contents)
+
+    for args in (("--check",), ()):
+        res = box.run(*args)
+        assert res.returncode == 0, res.stdout + res.stderr
+        assert conf.read_bytes() == contents
+        sec = _power_section(res.stdout)
+        assert not re.search(r"^  (?:did|would) +.*/etc/sigint101/power\.conf\b", sec, re.MULTILINE)
+
+
+@pytest.mark.parametrize("marker", ["current.json", "control.json"])
+def test_step_power_does_not_write_power_conf_on_managed_box(box, tmp_path, marker):
+    sysroot = _setup_power_box(box, tmp_path)
+    updater = box.home / ".local/state/sigint101-updater"
+    updater.mkdir(parents=True)
+    (updater / marker).write_text("{}\n", encoding="utf-8")
+
+    for args in (("--check",), ()):
+        res = box.run(*args)
+        if marker == "current.json" and not args:
+            assert res.returncode == 1, res.stdout + res.stderr
+            assert "enrolled" in res.stderr
+        else:
+            assert res.returncode == 0, res.stdout + res.stderr
+            assert "managed box" in _power_section(res.stdout)
+        assert not (sysroot / "etc/sigint101/power.conf").exists()
 
 
 def test_step_power_group_dropin_resets_list_refuses_root_and_warns_when_missing(box, tmp_path):
