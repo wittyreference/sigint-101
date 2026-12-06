@@ -25,13 +25,13 @@ stages:
     the right length, the right aim, and shoving a too-loud neighbour out of the radio's ear — and you learn
     that a missing signal sometimes means too much of the wrong thing, not too little antenna.
   demo: >-
-    Watch — hands off. At 1090 MHz, legs near 6.9 cm, three things decide what gets in: length,
+    Watch — hands off. At 1090 MHz, rods near 6.9 cm, three things decide what gets in: length,
     vertical aim (aircraft antennas), and an FM-notch throwing 88–108 MHz away.
   try: >-
-    Run all three one at a time, watching 1090's floor: legs 6.9 cm, dipole vertical,
+    Run all three one at a time, watching 1090's floor: rods 6.9 cm, dipole vertical,
     FM-notch in the cable. Say what each changed. Weak at 1090? A real result.
   predict: >-
-    Your 915 MHz gadget reads weak. No FM tower is near, and your dipole legs are still
+    Your 915 MHz gadget reads weak. No FM tower is near, and your dipole rods are still
     cut for 1090. Will sliding in the FM-notch filter make 915 stronger? Lock it in.
   observe: >-
     The notch cuts only 88–108 MHz. Is 915 MHz inside that band? When 915 is weak, is the likelier
@@ -41,7 +41,7 @@ stages:
     band, 88 to 108 MHz, and nothing else. It helps another band only when strong FM is swamping
     the front end and blinding the whole radio, as under a tower. With no tower near, there is
     nothing to take away, and the hiss at 915 isn't FM, so it isn't quieter either. Weak 915 wants
-    last lesson's fix: legs grown to about 8.2 cm, aimed for how the gadget is polarized.
+    last lesson's fix: rods grown to about 8.2 cm, aimed for how the gadget is polarized.
     Takeaway: name the disease first — length and aim are fixed at the antenna, an
     overloading neighbour with a notch, and excess gain fixes neither.
 
@@ -63,7 +63,7 @@ predict_kind: knowledge
 answer: ["no"]
 verdict: >-
   No: the notch removes only 88 to 108 MHz. With no strong FM overloading the front end, it does
-  nothing for 915. Lengthen the legs to about 8.2 cm.
+  nothing for 915. Lengthen the rods to about 8.2 cm.
 
 # Check when an FM notch helps reception outside the FM band.
 check:
@@ -74,8 +74,8 @@ check:
       label: Fit the FM notch
       why: Cut the loud FM before it swamps the radio's front end.
     - key: legs
-      label: Lengthen the legs
-      why: The legs already match 1090. Changing them leaves the loud neighbour in the radio.
+      label: Lengthen the rods
+      why: The rods already match 1090. Changing them leaves the loud neighbour in the radio.
     - key: gain
       label: Turn up the gain
       why: More gain leaves the loud FM in the radio's ear.
