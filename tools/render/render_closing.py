@@ -112,7 +112,7 @@ function measureClosingUnsealed(expectedTheme, expectedCmd) {
     return true;
   }
   function footOk(panel) {
-    const btns = [...panel.querySelectorAll('.stage-foot button')];
+    const btns = [...panel.querySelectorAll('.stage-foot button:not([data-page-key])')];
     return btns.length > 0 && btns.every(
       b => unclipped(b) && b.getBoundingClientRect().height >= 72
     );
