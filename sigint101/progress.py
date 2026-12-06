@@ -17,6 +17,7 @@ from .migrations import CHALLENGE_ATTEMPTS_DDL, CHALLENGE_PASSES_DDL, challenge_
 
 _ATTEMPT_SEQ_PLACE = "__attempt_seq__"
 _ATTEMPT_ID_PLACE_PREFIX = "__attempt_id__"
+_STORE_ID_PLACE = "__store_id__"
 _UNSET = object()
 
 
@@ -350,10 +351,15 @@ class Progress:
         """Store a learner's prediction with atomic four-case freshness classification.
 
         Fails closed on a blank answer or negative predict position. Inside one BEGIN IMMEDIATE
-        transaction, reads monotonic `stages.furthest` and existing `prediction`,
-        `prediction_after_reveal`, and `check` rows, then classifies independently by:
-          - `exposed`: reveal already exposed (`furthest > predict_position`, a `check` row
-            exists, or `exposure_unverified=True` from a client reveal mark / unavailable state)
+        transaction, reads monotonic `stages.furthest`, `progress.completed`, and existing
+        `prediction`, `prediction_after_reveal`, `check`, and `check_retry` rows, then classifies
+        independently by:
+          - `exposed`: reveal already exposed by a stage saved past predict
+            (`furthest > predict_position`), a check answer (`check` or `check_retry`), a
+            completed lesson (`progress.completed`, when `predict_position` is given), or
+            `exposure_unverified=True` (into which the server folds the record-scoped reveal
+            cookie, the in-memory reveal-exposed set, the form's exposure field, the page reveal
+            mark, and unavailable progress state)
           - `had_prior`: a prior `prediction` or `prediction_after_reveal` row already exists
 
         1. not exposed, not had_prior -> insert fresh `prediction`.
@@ -701,6 +707,42 @@ class Progress:
         with self._lock:
             row = self._conn.execute("SELECT value FROM places WHERE name=?", (name,)).fetchone()
         return row["value"] if row else None
+
+    def store_id(self) -> str | None:
+        """Return this learner store's durable identity, or None if not yet stamped."""
+        with self._lock:
+            self._require_usable_unlocked()
+            row = self._conn.execute(
+                "SELECT value FROM places WHERE name=?", (_STORE_ID_PLACE,)
+            ).fetchone()
+        return row["value"] if row and row["value"] else None
+
+    def ensure_store_id(self) -> str:
+        """Return this learner store's durable identity, minting and saving one if absent."""
+        with self._lock:
+            self._require_usable_unlocked()
+            row = self._conn.execute(
+                "SELECT value FROM places WHERE name=?", (_STORE_ID_PLACE,)
+            ).fetchone()
+            if row is not None and row["value"]:
+                return row["value"]
+            candidate = uuid4().hex
+            self._begin_immediate_clean_unlocked()
+            try:
+                self._conn.execute(
+                    "INSERT INTO places(name, value, updated) VALUES(?, ?, NULL) "
+                    "ON CONFLICT(name) DO UPDATE SET value=excluded.value "
+                    "WHERE places.value=''",
+                    (_STORE_ID_PLACE, candidate),
+                )
+                row = self._conn.execute(
+                    "SELECT value FROM places WHERE name=?", (_STORE_ID_PLACE,)
+                ).fetchone()
+                self._conn.commit()
+            except BaseException as exc:
+                self._rollback_or_quarantine_unlocked(exc)
+                raise
+        return row["value"]
 
     def get(self, lesson_id: int):
         """Everything known about one lesson's progress, prediction included."""
