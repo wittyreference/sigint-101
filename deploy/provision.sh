@@ -950,17 +950,130 @@ ensure_power_user() {
 
 install_power_dropin() {
   local dst="$1" content="$2" tmp
-  tmp="$(mktemp)"
+  if command -v mktemp >/dev/null 2>&1; then
+    tmp="$(mktemp)"
+  elif [ -x /usr/bin/python3 ]; then
+    tmp="$(/usr/bin/python3 -I -S -B -c 'import os, tempfile; fd, p = tempfile.mkstemp(prefix="sigint101-power-"); os.close(fd); print(p)')"
+  else
+    die "mktemp is missing; cannot stage $dst"
+  fi
   printf '%s\n' "$content" > "$tmp"
   sudo install -D -m 0644 "$tmp" "$dst"
   rm -f "$tmp"
 }
 
-# Installs the non-root low-battery power watcher on legacy (non-managed) boxes. Never creates
-# or overwrites /etc/sigint101/power.conf, installs the unit under /usr/local/lib/systemd/system
-# so owner masks in /etc/systemd/system win, and respects any non-enabled owner unit state.
+power_conf_exists() {
+  local dst="$1" rc=0
+  sudo test -e "$dst" 7>&- || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    return 0
+  elif [ "$rc" -ne 1 ]; then
+    die "cannot check $dst (sudo test -e exited $rc)"
+  fi
+  rc=0
+  sudo test -L "$dst" 7>&- || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    return 0
+  elif [ "$rc" -ne 1 ]; then
+    die "cannot check $dst (sudo test -L exited $rc)"
+  fi
+  return 1
+}
+
+power_pending_exists() {
+  local marker="$1" rc=0
+  sudo test -e "$marker" 7>&- || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    return 0
+  elif [ "$rc" -ne 1 ]; then
+    die "cannot check $marker (sudo test -e exited $rc)"
+  fi
+  return 1
+}
+
+mark_power_restart_pending() {
+  local marker="$1"
+  sudo install -D -m 0644 /dev/null "$marker" 7>&-
+}
+
+clear_power_restart_pending() {
+  local marker="$1"
+  sudo rm -f "$marker" 7>&-
+}
+
+# Stages power.conf next to its target and publishes it without replacing an existing file.
+# Sets power_conf_published=1 when published, 0 when the target already existed.
+install_power_conf() {
+  local dst="$1" content="$2" tmp dir staged rc=0
+  power_conf_published=0
+  dir="$(dirname "$dst")"
+  staged="${dir}/.$(basename "$dst").tmp"
+  if command -v mktemp >/dev/null 2>&1; then
+    tmp="$(mktemp)" || return $?
+  elif [ -x /usr/bin/python3 ]; then
+    tmp="$(/usr/bin/python3 -I -S -B -c 'import os, tempfile; fd, p = tempfile.mkstemp(prefix="sigint101-power-"); os.close(fd); print(p)')" || return $?
+  else
+    die "mktemp is missing; cannot stage $dst"
+  fi
+  [ -n "$tmp" ] || return 1
+  if printf '%s\n' "$content" > "$tmp"; then
+    :
+  else
+    rc=$?
+    rm -f "$tmp"
+    return "$rc"
+  fi
+  # Replace any stale temporary file from an interrupted run before staging a fresh copy.
+  if sudo rm -f "$staged"; then
+    :
+  else
+    rc=$?
+    rm -f "$tmp"
+    return "$rc"
+  fi
+  if sudo install -D -m 0644 "$tmp" "$staged"; then
+    rm -f "$tmp"
+  else
+    rc=$?
+    rm -f "$tmp"
+    sudo rm -f "$staged" || true
+    return "$rc"
+  fi
+  if sudo ln "$staged" "$dst"; then
+    sudo rm -f "$staged" || warn "could not remove temporary file $staged"
+    power_conf_published=1
+    return 0
+  else
+    rc=$?
+    local same_rc=0
+    sudo test "$dst" -ef "$staged" || same_rc=$?
+    if [ "$same_rc" -eq 0 ]; then
+      sudo rm -f "$staged" || warn "could not remove temporary file $staged"
+      power_conf_published=1
+      return 0
+    fi
+    sudo rm -f "$staged" || true
+    if [ "$same_rc" -eq 1 ]; then
+      local exists_rc=0 link_rc=0
+      sudo test -e "$dst" || exists_rc=$?
+      if [ "$exists_rc" -eq 0 ]; then
+        return 0
+      fi
+      sudo test -L "$dst" || link_rc=$?
+      if [ "$link_rc" -eq 0 ]; then
+        return 0
+      fi
+    fi
+    return "$rc"
+  fi
+}
+
+# Installs the non-root low-battery power watcher on legacy (non-managed) boxes. Writes a default
+# /etc/sigint101/power.conf (9.9 V) only when none exists and never overwrites it, installs the
+# unit under /usr/local/lib/systemd/system so owner masks in /etc/systemd/system win, and respects
+# any non-enabled owner unit state.
 step_power() {
-  step "Low-battery power watcher (sigint101-power.service; ships disarmed)"
+  step "Low-battery power watcher (sigint101-power.service; default 9.9 V)"
   local power_cls=0
   classify_canonical_updater_root power >/dev/null 2>&1 || power_cls=$?
   if [ "$power_cls" -eq 1 ]; then
@@ -1012,6 +1125,64 @@ step_power() {
   # Use cmp -s against itself as an existence check so sysroot cmp stubs redirect it cleanly.
   if cmp -s "$unit_dst" "$unit_dst" 2>/dev/null; then
     unit_existed=1
+  fi
+
+  local power_pending="/var/lib/sigint101/power.restart-pending"
+  local power_restart_pending=0
+  if [ "$CHECK" = 1 ]; then
+    if cmp -s "$power_pending" "$power_pending" 2>/dev/null; then
+      power_restart_pending=1
+      changed=1
+    fi
+  elif power_pending_exists "$power_pending"; then
+    power_restart_pending=1
+    changed=1
+  fi
+
+  # Record first-start intent before installing any watcher file so a failed marker write stops
+  # the apply before the unit is on disk and the next apply is a first install again.
+  if [ "$CHECK" = 0 ] && [ "$unit_existed" = 0 ] && [ "$power_restart_pending" = 0 ]; then
+    mark_power_restart_pending "$power_pending"
+    power_restart_pending=1
+  fi
+
+  # Stage and publish power.conf before installing the unit file so an interrupted first apply
+  # never leaves the unit on disk while power.conf is still absent.
+  local power_conf_dst="/etc/sigint101/power.conf"
+  if [ "$CHECK" = 1 ]; then
+    if cmp -s "$power_conf_dst" "$power_conf_dst" 2>/dev/null; then
+      ok "$power_conf_dst"
+    else
+      changed=1
+      would "install power watcher threshold ($power_conf_dst, 9.9 V)"
+    fi
+  elif power_conf_exists "$power_conf_dst"; then
+    ok "$power_conf_dst"
+  else
+    local had_power_pending="$power_restart_pending"
+    if [ "$power_restart_pending" = 0 ]; then
+      mark_power_restart_pending "$power_pending"
+      power_restart_pending=1
+    fi
+    local power_conf_content power_conf_published=0 power_conf_rc=0
+    power_conf_content="$(printf '%s\n%s\n%s' \
+      '# Low-battery safe shutdown threshold, written by deploy/provision.sh because no power.conf existed.' \
+      '# 3.3 V per cell on the 3S pack. Comment the line out to disarm; provision never overwrites this file.' \
+      'SIGINT101_POWER_THRESHOLD_V=9.9')"
+    install_power_conf "$power_conf_dst" "$power_conf_content" 7>&- || power_conf_rc=$?
+    if [ "$power_conf_rc" -ne 0 ]; then
+      exit "$power_conf_rc"
+    elif [ "$power_conf_published" = 1 ]; then
+      changed=1
+      did "install power watcher threshold ($power_conf_dst, 9.9 V)"
+    else
+      if [ "$had_power_pending" = 0 ]; then
+        clear_power_restart_pending "$power_pending" ||
+          warn "could not remove pending restart marker $power_pending"
+        power_restart_pending=0
+      fi
+      ok "$power_conf_dst"
+    fi
   fi
 
   local pairs=(
@@ -1100,8 +1271,14 @@ step_power() {
     if [ "$CHECK" = 1 ]; then
       would "enable and start sigint101-power.service"
     else
+      if [ "$power_restart_pending" = 0 ]; then
+        mark_power_restart_pending "$power_pending"
+        power_restart_pending=1
+      fi
       sudo systemctl daemon-reload || true
       if sudo systemctl enable --now sigint101-power.service; then
+        clear_power_restart_pending "$power_pending" ||
+          warn "could not remove pending restart marker $power_pending"
         did "enable and start sigint101-power.service"
       else
         warn "sigint101-power.service did not start; see systemctl status sigint101-power"
@@ -1125,8 +1302,14 @@ step_power() {
       if [ "$CHECK" = 1 ]; then
         would "reload and restart sigint101-power.service"
       else
+        if [ "$power_restart_pending" = 0 ]; then
+          mark_power_restart_pending "$power_pending"
+          power_restart_pending=1
+        fi
         sudo systemctl daemon-reload || true
         if sudo systemctl restart sigint101-power.service; then
+          clear_power_restart_pending "$power_pending" ||
+            warn "could not remove pending restart marker $power_pending"
           did "reload and restart sigint101-power.service"
         else
           warn "sigint101-power.service did not start; see systemctl status sigint101-power"

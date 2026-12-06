@@ -101,10 +101,11 @@ FIDELITY_PINS = [
     ("L04-observe-about-eleven", 4, "observe",
      [r"about eleven times", r"throw you off the signal\?"], []),
     ("L06-frame-aircraft", 6, "frame", [r"1090 MHz, where aircraft report positions"], []),
+    # "÷" or "/": the narration font may not draw "÷", so the pin takes either sign.
     ("L06-demo-number-form", 6, "demo",
-     [r"Wavelength in metres is 300 over MHz: three at 100, about 0\.28 at 1090"], []),
+     [r"Wavelength in metres = 300 [÷/] MHz: 3 m at 100 MHz, 0\.28 m at 1090 MHz"], []),
     ("L07-demo-three-things-and-number", 7, "demo",
-     [r"legs near 6\.9 cm", r"three things decide what gets in", r"88–108 MHz"],
+     [r"rods near 6\.9 cm", r"three things decide what gets in", r"88–108 MHz"],
      [r"88–108 MHz overload"]),
     ("L07-try-say-what-changed", 7, "try", [r"say what each\b[^.]*\bchanged"], []),
     ("L08-demo-ten-khz", 8, "demo", [r"under ten kHz"], [r"under 10 kHz"]),

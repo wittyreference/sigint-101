@@ -188,15 +188,17 @@ recorded NOAA-19 APT image instead. To build them, run
 
 ## Low-battery safe shutdown
 `deploy/provision.sh` installs the non-root low-battery power watcher (`sigint101-power.service`)
-and the learner-session desktop notice (`sigint101-power-notice.service`). **It ships disarmed**:
-no threshold is set or guessed in code or config, and it arms only when the owner writes a measured
-threshold to `/etc/sigint101/power.conf` and restarts it.
+and the learner-session desktop notice (`sigint101-power-notice.service`). When
+`/etc/sigint101/power.conf` does not exist, `deploy/provision.sh` writes it with
+`SIGINT101_POWER_THRESHOLD_V=9.9` (3.3 V per cell on the 3S pack), so provisioned units arm at
+9.9 V; it never overwrites an existing file. The watcher code keeps no threshold of its own and
+reads only `/etc/sigint101/power.conf`.
 
-### Arming the watcher (after measuring your pack's cut-off)
-1. Measure your Recon's real pack cut-off voltage under load and choose a threshold strictly between
-   `8.0` and `12.6` V with enough margin for the 60 s hold, 60 s notice, and clean OS shutdown.
-2. Create `/etc/sigint101/power.conf` as root (`deploy/provision.sh` never creates or overwrites
-   this file). Each line must be blank, a `#` comment, `SIGINT101_POWER_THRESHOLD_V=<decimal>`, or
+### Changing the threshold
+1. Choose a threshold strictly between `8.0` and `12.6` V with enough margin for the 60 s hold,
+   60 s notice, and clean OS shutdown.
+2. Edit `/etc/sigint101/power.conf` as root (`deploy/provision.sh` never overwrites an existing
+   file). Each line must be blank, a `#` comment, `SIGINT101_POWER_THRESHOLD_V=<decimal>`, or
    `SIGINT101_POWER_RECOVER_V=<decimal>` (no UTF-8 BOM, quotes, `export`, key whitespace, unknown
    keys, or duplicate assignments):
 
@@ -210,9 +212,9 @@ threshold to `/etc/sigint101/power.conf` and restarts it.
    sudo chmod 0644 /etc/sigint101/power.conf
    ```
 
-   Replace `<MEASURED_V>` with the threshold you measured for your pack (for example `9.50`, strictly
-   between `8.0` and `12.6` V). Any unset, blank, non-numeric, or out-of-range value keeps the
-   watcher disarmed with zero I2C reads.
+   Replace `<MEASURED_V>` with your chosen threshold (for example `9.50`, strictly between `8.0`
+   and `12.6` V). Any unset, blank, non-numeric, or out-of-range value keeps the watcher disarmed
+   with zero I2C reads.
 3. Restart the watcher and confirm it is armed in the journal:
 
    ```
@@ -233,11 +235,15 @@ automatic `systemctl poweroff` ever fails, both notices stay visible with the re
 tell you to save and shut down manually.
 
 ### Off switch
-- **Disarm cleanly (keeps the service installed, zero I2C reads):** empty or delete
-  `/etc/sigint101/power.conf` and restart the watcher:
+- **Disarm cleanly (keeps the service installed, zero I2C reads):** comment the
+  `SIGINT101_POWER_THRESHOLD_V` line out in `/etc/sigint101/power.conf` (or empty the file) and
+  restart the watcher. Do not delete the file: a deleted `/etc/sigint101/power.conf` comes back at
+  9.9 V on the next `deploy/provision.sh` run, while an existing commented or empty file is kept.
 
   ```
-  sudo rm -f /etc/sigint101/power.conf
+  sudo sed -i 's/^SIGINT101_POWER_THRESHOLD_V=/# SIGINT101_POWER_THRESHOLD_V=/' /etc/sigint101/power.conf
+  # Or empty the file:
+  # sudo truncate -s 0 /etc/sigint101/power.conf
   sudo systemctl restart sigint101-power.service
   ```
 
