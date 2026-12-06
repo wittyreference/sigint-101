@@ -13,18 +13,20 @@ panels: [gain]
 
 stages:
   frame: >-
-    Tonight, you learn the one number that decides whether you can hear a signal at all — the
-    gap between it and the noise — and why the knob everyone reaches for first, gain, is not
-    that number.
+    Tonight you learn the one number that decides whether you can hear a signal: the gap between
+    the signal and the noise floor: the faint hiss every radio hears, seen on the waterfall as
+    the dim speckle under the stations. That gap is the SNR, the signal-to-noise ratio, measured
+    in decibels (dB). You also learn why gain, the first setting everyone turns up, is not that
+    number.
   demo: >-
-    Watch — hands off. Every 10 dB is ten times the power. Grass is the noise floor; the station
-    pokes above it. The meter reads both — peak minus floor is SNR.
+    Watch, hands off. FLOOR is the noise floor. PEAK is the station. SNR is the gap: PEAK minus
+    FLOOR, in dB. +10 dB is ten times the power.
   try: >-
-    Step gain with − and + from the bottom: stop at low, then middle. At each, read and
-    note floor, peak and gap off the meter — don't chase the tallest peak.
+    Step gain with − and + from the bottom: stop at low, then middle. At each, read and note
+    floor, peak and gap off the meter. Don't chase the tallest peak.
   predict: >-
     You've read the meter at low and middle gain. Next you'll push to maximum and the station's
-    peak will climb. Watch the grassy noise floor: will it RISE with the peak, STAY PUT, or SINK?
+    peak will climb. Watch the noise floor: will it RISE with the peak, STAY PUT, or SINK?
     Lock it in.
   observe: >-
     Take gain to maximum and compare it to your middle setting. Did the floor and peak move
