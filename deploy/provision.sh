@@ -1139,6 +1139,13 @@ step_power() {
     changed=1
   fi
 
+  # Record first-start intent before installing any watcher file so a failed marker write stops
+  # the apply before the unit is on disk and the next apply is a first install again.
+  if [ "$CHECK" = 0 ] && [ "$unit_existed" = 0 ] && [ "$power_restart_pending" = 0 ]; then
+    mark_power_restart_pending "$power_pending"
+    power_restart_pending=1
+  fi
+
   # Stage and publish power.conf before installing the unit file so an interrupted first apply
   # never leaves the unit on disk while power.conf is still absent.
   local power_conf_dst="/etc/sigint101/power.conf"
