@@ -1361,6 +1361,13 @@ def _setup_power_box(
         '      esac\n'
         '    done\n'
         f'{interrupt_install}'
+        # Fail the marker install once, before it creates a file in the sysroot.
+        '    if [[ "$cmd" == install && -n "${TEST_POWER_MARKER_INSTALL_FAULT:-}" &&\n'
+        f'          "${{args[-1]}}" == "{sysroot}/var/lib/sigint101/power.restart-pending" &&\n'
+        '          ! -e "$TEST_POWER_MARKER_INSTALL_FAULT" ]]; then\n'
+        '      : > "$TEST_POWER_MARKER_INSTALL_FAULT"\n'
+        '      exit 1\n'
+        '    fi\n'
         # The link can succeed even though the command reports failure. Mark it only once.
         '    if [[ "$cmd" == ln && -n "${TEST_POWER_CONF_LINK_FAULT:-}" &&\n'
         f'          "${{args[-1]}}" == "{sysroot}/etc/sigint101/power.conf" &&\n'
@@ -1638,6 +1645,41 @@ def test_step_power_retries_failed_first_start_once(box, tmp_path):
         f"next apply must retry the first start exactly once:\n{_power_section(retry.stdout)}"
     )
 
+    box.log.write_text("", encoding="utf-8")
+    repeat = box.run()
+    assert repeat.returncode == 0, repeat.stdout + repeat.stderr
+    assert not _power_start_calls(box)
+
+
+def test_step_power_retries_first_apply_after_pending_marker_install_fails(box, tmp_path):
+    sysroot = _setup_power_box(box, tmp_path, unit_state="disabled")
+    conf = sysroot / "etc/sigint101/power.conf"
+    contents = b"SIGINT101_POWER_THRESHOLD_V=9.50\n"
+    conf.parent.mkdir(parents=True)
+    conf.write_bytes(contents)
+    interrupted = tmp_path / "power-marker-install-failed"
+    box.env["TEST_POWER_MARKER_INSTALL_FAULT"] = str(interrupted)
+
+    first = box.run()
+    assert interrupted.is_file(), first.stdout + first.stderr
+
+    # Carry actual enablement forward. Installing a unit file alone does not enable it.
+    enable = re.compile(r"^systemctl enable (?:\S+ )*sigint101-power\.service(?: |$)", re.MULTILINE)
+    if enable.search(box.calls()):
+        box.env["TEST_POWER_UNIT_STATE"] = "enabled"
+    starts_before_retry = len(_power_start_calls(box))
+
+    retry = box.run()
+    assert retry.returncode == 0, retry.stdout + retry.stderr
+    sec = _power_section(retry.stdout)
+    assert len(_power_start_calls(box)) == starts_before_retry + 1, (
+        f"next apply must start the watcher exactly once after the marker write failed:\n{sec}"
+    )
+    assert "sigint101-power.service turned off by the owner" not in sec, sec
+    assert conf.read_bytes() == contents
+    assert enable.search(box.calls()), "the watcher must be enabled after the retry"
+
+    box.env["TEST_POWER_UNIT_STATE"] = "enabled"
     box.log.write_text("", encoding="utf-8")
     repeat = box.run()
     assert repeat.returncode == 0, repeat.stdout + repeat.stderr
