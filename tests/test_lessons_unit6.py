@@ -155,3 +155,20 @@ def test_unit6_uses_one_canonical_name_per_path_part(unit6_lessons, name, patter
         if pattern.search(sentence)
     ]
     assert not hits, f"lessons 20-23 must not use {name!r} for a path part: {hits}"
+
+
+# Lesson 20's demo is the first place in the course that brings in "noise figure", so it defines
+# the term inline via apposition to "hiss" while keeping the Friis-accurate sensitivity wording.
+EXPECTED_LESSON_20_DEMO = (
+    "Follow the signal path: antenna, front end, mixer, sampler, FFT. "
+    "An antenna turns a faint wave into a microvolt whisper. "
+    "The front end is the first stage, where the low-noise amplifier (LNA) lifts that whisper. "
+    "Each stage adds hiss — its noise figure — but the FIRST stage's does most to set sensitivity."
+)
+
+
+def test_lesson_20_demo_defines_noise_figure_inline(unit6_lessons):
+    lesson = unit6_lessons.get(20)
+    assert lesson is not None, "lesson 20 is missing from lesson_packs/"
+
+    assert lesson.stages.get("demo", "") == EXPECTED_LESSON_20_DEMO
