@@ -442,6 +442,36 @@ def test_a_lesson_without_a_check_still_completes_from_the_explain(tmp_path):
     assert "data-complete" in _panel(html, "explain")
 
 
+def test_a_saved_check_answer_the_pack_no_longer_offers_still_renders_the_lesson(tmp_path):
+    lesson = load_lessons(PACK_DIR)[1]
+    retired_key = "retired-chip"
+    assert retired_key not in {choice["key"] for choice in lesson.check["choices"]}
+
+    prog = Progress(tmp_path / "progress.db")
+    prog.record_check(1, retired_key, correct=False)
+    prog.close()
+
+    probe = RadioProbe(False, "lsusb", "no RTL2832U on USB bus")
+    app = create_app(pack_dir=PACK_DIR, data_dir=tmp_path, probe=lambda: probe)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        resp = client.get("/lesson/1")
+
+    assert resp.status_code == 200
+    check = _panel(resp.text, "check")
+    assert check.count('name="choice"') == len(lesson.check["choices"])
+    for choice in lesson.check["choices"]:
+        assert f'value="{choice["key"]}"' in check
+        assert choice["label"] in check
+    assert not re.search(r"<input\b[^>]*\bchecked\b", check)
+    assert "predict-chip--answer" not in check
+    assert "predict-chip__mark" not in check
+    assert "data-committed-choice" not in check
+    assert "check__result" not in check
+    assert "verdict__why" not in check
+    assert retired_key not in check
+    assert "Commit answer" in check
+
+
 # --- the shipped lesson checks ------------------------------------------------------------------
 
 UNIT_1 = (1, 2, 3, 4)
