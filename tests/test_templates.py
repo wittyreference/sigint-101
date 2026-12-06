@@ -2030,6 +2030,19 @@ def test_every_lesson_stage_title_accepts_programmatic_focus():
         assert heading and 'tabindex="-1"' in heading[0], stage
 
 
+def test_every_real_lesson_stage_has_a_programmatic_focus_target():
+    for lesson in load_lessons(REAL_PACKS).values():
+        html = _console(lesson=lesson, current_stage=lesson.stage_order[0],
+                        predict_choices=lesson.choices)
+        for stage in lesson.stage_order:
+            tag, cls = ("div", "sort-head") if stage == "try" and lesson.sort else (
+                "h1", "stage-panel__title")
+            target = re.search(rf'<{tag}\b[^>]*\sclass="{cls}"[^>]*>', _section(html, stage))
+            assert target and re.search(r'\stabindex="-1"', target[0]), (
+                f"lesson {lesson.id} {stage}: {tag}.{cls} needs tabindex=-1"
+            )
+
+
 def test_adsb_labels_live_outside_the_scaled_svg_with_a_css_pixel_floor():
     html = _render("operate.html", **_status(), inst=instrument("adsb"), instruments=INSTRUMENTS)
     plot = re.search(r'<div class="radar__plot">\s*(<svg.*?</svg>)(.*?)</div>', html, re.S)
