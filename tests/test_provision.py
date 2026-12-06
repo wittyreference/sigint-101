@@ -1221,13 +1221,19 @@ def test_provision_refuses_invalid_mesh_power_inputs(box, variable, value):
     assert not box.calls()
 
 
-def test_provision_help_identifies_the_default_power_grant(box):
+def test_provision_help_uses_documented_conducted_power_without_grant_language(box):
     result = box.run("--help")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "FCC ID 2ALPH-E22900M22S" in result.stdout
+    assert not box.calls()
     assert "0.0076 W conducted" in result.stdout
     assert "500 kHz Long Turbo" in result.stdout
-    assert "its own FCC grant" in result.stdout
+    help_text = " ".join(result.stdout.split())
+    neutral = "SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM use the module's documented conducted power"
+    retained = [phrase for phrase in ("FCC ID 2ALPH-E22900M22S", "its own FCC grant")
+                if phrase.casefold() in help_text.casefold()]
+    assert (neutral in help_text, retained) == (True, []), (
+        f"expected {neutral!r} without grant language, found grant references: {retained}"
+    )
 
 
 def test_provision_leaves_inactive_meshtasticd_alone(box):

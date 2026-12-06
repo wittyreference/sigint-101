@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from html import unescape
 from pathlib import Path
@@ -37,11 +40,11 @@ MARAUDER_NOTE = (
     "Typed into Marauder's serial console over the Flipper's USB-UART bridge, "
     "not into a Linux terminal."
 )
-PAGER_LAW = (
-    "Run by hand, multimon-ng prints each page's words. The console drops them before anything is "
-    "stored or shown: reading a carrier's page is a federal offence (18 USC 2511(1)(a)). "
-    "Lesson 15 explains why."
+PAGER_NOTE = (
+    "Run by hand, multimon-ng prints each page's words. "
+    "The console keeps the framing and length, not the words."
 )
+PAGER_COMMAND = "rtl_fm -M fm - | multimon-ng -t raw -a POCSAG1200 -"
 
 
 def _row_html(html: str, key: str) -> str:
@@ -179,8 +182,108 @@ def test_rows_match_rack_instruments_in_order_and_never_run_shows_prompt(tmp_pat
             assert PROMPT_LINE not in unescape(row).lower()
             assert _codes(row) == []
 
-    # Pager row carries lesson 15's law line as knowledge (D16).
-    assert PAGER_LAW in unescape(_row_html(html, "pager"))
+
+@pytest.fixture(params=[None, PAGER_COMMAND], ids=["never-run", "last-run"])
+def pager_evidence(tmp_path, request):
+    data = tmp_path / "data"
+    data.mkdir()
+    if request.param is not None:
+        log_event(data / "events.jsonl", "pocsag_start", {
+            "tool": "multimon-ng", "command": request.param, "command_from": "process",
+        })
+    return data, request.param
+
+
+def test_field_shows_only_the_technical_pager_note_without_writes(pager_evidence):
+    data, command = pager_evidence
+    events = data / "events.jsonl"
+    before_events = events.read_bytes() if command else None
+    with _client(data, **_strict_factories()) as client:
+        # Watch for commits through the app's separate connection during the request.
+        with closing(sqlite3.connect(f"{(data / 'progress.db').as_uri()}?mode=ro", uri=True)) as db:
+            before_progress = db.execute("PRAGMA data_version").fetchone()
+            resp = client.get("/field")
+            assert db.execute("PRAGMA data_version").fetchone() == before_progress
+    assert resp.status_code == 200
+    assert (events.read_bytes() if events.exists() else None) == before_events
+    row = _row_html(resp.text, "pager")
+    assert _codes(row) == ([command] if command else [])
+    assert ("Last run" if command else "No command on record") in row
+
+    notes = [unescape(note) for note in re.findall(r'<p class="field__note">([^<]*)</p>', row)]
+    # Commands are generated evidence, not course-authored prose.
+    prose = re.sub(r"<code\b[^>]*>.*?</code>", "", resp.text, flags=re.S)
+    prose = " ".join(unescape(re.sub(r"<[^>]+>", " ", prose)).split())
+    retired = re.findall(r"federal offen[cs]e|18 USC|Lesson 15 explains why", prose, re.I)
+    assert (notes, retired) == ([PAGER_NOTE], []), (
+        f"expected the technical pager note alone, got {notes!r}; retired wording: {retired!r}"
+    )
+
+
+@pytest.mark.slow
+def test_field_pager_note_is_readable_at_800x480(pager_evidence, tmp_path, monkeypatch):
+    chromium = shutil.which("chromium") or shutil.which("chromium-browser")
+    if not chromium:
+        pytest.skip("Chromium is needed for the field-card render")
+    monkeypatch.syspath_prepend(str(REPO / "tools" / "render"))
+    import render_check
+    import render_field
+
+    data, command = pager_evidence
+    with render_check.scratch_console(data) as console, render_check.render_proxy(console) as url:
+        monkeypatch.setenv(render_check.FENCE_ENV, url)
+        with render_check.headless_chromium(chromium, tmp_path / "profile") as port:
+            browser = render_check.connect(port, exit_check=False)
+            try:
+                browser.call("Page.enable")
+                browser.call("Emulation.setDeviceMetricsOverride", {
+                    "width": 800, "height": 480, "deviceScaleFactor": 1, "mobile": False,
+                })
+                render_field.load_page(browser, f"{url}/operate/ism")
+                rack = browser.ev(f'{render_field.RACK_FIELD}\nmeasureRackField("dark")')
+                assert rack and rack["visible"] and all(72 <= px <= 80 for px in rack["target"])
+
+                render_field.load_page(browser, f"{url}/field")
+                pager = browser.ev('''(() => {
+                    const row = document.querySelector('[data-field-instrument="pager"]');
+                    const scroller = row.closest('.field__entries');
+                    const back = document.querySelector('.btn-back[href="/operate"]');
+                    const note = row.querySelector('.field__note');
+                    if (!note) return null;
+                    row.scrollIntoView({block: 'center'});
+                    const clip = scroller.getBoundingClientRect();
+                    const range = document.createRange();
+                    range.selectNodeContents(note);
+                    const text = range.getBoundingClientRect();
+                    const layout = getComputedStyle(note);
+                    return {
+                        viewport: [innerWidth, innerHeight],
+                        scrolled: scroller.scrollTop > 0,
+                        back: back?.textContent.trim(),
+                        backBottom: back?.getBoundingClientRect().bottom,
+                        state: row.querySelector('.field__state').textContent.trim(),
+                        command: row.querySelector('code')?.textContent ?? null,
+                        hasTime: !!row.querySelector('time[datetime]'),
+                        readable: parseFloat(layout.fontSize) >= 18
+                            && layout.visibility === 'visible'
+                            && text.width > 0 && text.height > 0
+                            && text.left >= Math.max(0, clip.left)
+                            && text.top >= Math.max(0, clip.top)
+                            && text.right <= Math.min(innerWidth, clip.right)
+                            && text.bottom <= Math.min(innerHeight, clip.bottom),
+                        note: note.innerText,
+                    };
+                })()''')
+            finally:
+                render_check.leave_page(browser)
+
+    assert pager is not None, "pager note not rendered"
+    assert pager["viewport"] == [800, 480] and pager["scrolled"]
+    assert pager["back"] == "Rack" and 72 <= pager["backBottom"] <= 480
+    assert pager["state"] == ("Last run" if command else "No command on record")
+    assert pager["command"] == command and pager["hasTime"] == bool(command)
+    assert pager["readable"], pager
+    assert pager["note"] == PAGER_NOTE
 
 
 def test_apt_row_explains_retirement_with_an_empty_event_log(tmp_path):
