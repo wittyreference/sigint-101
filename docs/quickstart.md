@@ -188,11 +188,11 @@ recorded NOAA-19 APT image instead. To build them, run
 
 ## Low-battery safe shutdown
 `deploy/provision.sh` installs the non-root low-battery power watcher (`sigint101-power.service`)
-and the learner-session desktop notice (`sigint101-power-notice.service`). **It ships hard-disarmed
-in slice 2b**: no cut-off voltage is set or guessed in code or config, and arming stays locked off
-until slice 2c lifts the lock at the bench after measuring the pack's cut-off voltage.
+and the learner-session desktop notice (`sigint101-power-notice.service`). **It ships disarmed**:
+no threshold is set or guessed in code or config, and it arms only when the owner writes a measured
+threshold to `/etc/sigint101/power.conf` and restarts it.
 
-### Arming the watcher (once slice 2c unlocks arming after bench measurement)
+### Arming the watcher (after measuring your pack's cut-off)
 1. Measure your Recon's real pack cut-off voltage under load and choose a threshold strictly between
    `8.0` and `12.6` V with enough margin for the 60 s hold, 60 s notice, and clean OS shutdown.
 2. Create `/etc/sigint101/power.conf` as root (`deploy/provision.sh` never creates or overwrites
@@ -227,8 +227,10 @@ When armed and discharging below the threshold for 60 continuous seconds, the wa
 `LOW BATTERY` banner below the status bar (leaving **Back** and **Exit** tappable), and
 `sigint101-power-notice.service` shows a critical desktop notification in the learner's session so
 anyone on the desktop or in Terminal is warned too. Plugging in the charger cancels the countdown
-and clears both notices immediately. If automatic `systemctl poweroff` ever fails, both notices
-stay visible with the retry countdown and tell you to save and shut down manually.
+and clears both notices immediately. If the warning stops updating, the banner and the desktop
+warning stay up until the countdown ends, with the line "This warning is no longer updating." If
+automatic `systemctl poweroff` ever fails, both notices stay visible with the retry countdown and
+tell you to save and shut down manually.
 
 ### Off switch
 - **Disarm cleanly (keeps the service installed, zero I2C reads):** empty or delete

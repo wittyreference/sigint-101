@@ -8,6 +8,7 @@
   var TICK_MS = 1000;
   var REQUEST_TIMEOUT_MS = 3500;
   var SNAPSHOT_LIFETIME_MS = 15000;
+  var STALE_TEXT = "This warning is no longer updating.";
   var HIDDEN = { visible: false, failed: false, headline: "", detail: "" };
 
   function isFiniteNumber(v) {
@@ -40,12 +41,16 @@
     if (!isFiniteNumber(data.remaining_s)) return HIDDEN;
     var rem = Math.max(0, Math.ceil(data.remaining_s));
     var when = rem === 0 ? "POWERING OFF NOW" : "POWERING OFF IN " + rem + " s";
-    return {
+    var view = {
       visible: true,
       failed: false,
       headline: "LOW BATTERY · " + when,
       detail: detail,
     };
+    if (data.live === false) {
+      view.stale = STALE_TEXT;
+    }
+    return view;
   }
 
   function expiredView(snapshot) {
@@ -83,8 +88,8 @@
   }
 
   // Sequenced snapshot controller: seeds from structured server state, ignores superseded replies,
-  // treats malformed replies as read failures, advances countdown from a monotonic clock while
-  // fresh, and keeps the warning marked unreadable when live status cannot be confirmed.
+  // marks active warnings unreadable on malformed replies, advances countdown from a monotonic
+  // clock while fresh, and keeps the warning marked unreadable when live status cannot be confirmed.
   function createPowerNoticeController(opts) {
     var lifetimeMs = (opts && isFiniteNumber(opts.lifetimeMs) && opts.lifetimeMs > 0)
       ? opts.lifetimeMs
@@ -99,6 +104,7 @@
         baseSec: Math.max(0, Math.ceil(data.failed ? data.retry_in_s : data.remaining_s)),
         voltage: isFiniteNumber(data.voltage) ? data.voltage : null,
         threshold_v: isFiniteNumber(data.threshold_v) ? data.threshold_v : null,
+        live: data.live !== false,
         receivedAtMs: nowMs,
         seeded: !!seeded,
         unreadable: false,
@@ -112,14 +118,18 @@
         return expiredView(snapshot);
       }
       var sec = Math.max(0, Math.ceil(snapshot.baseSec - elapsedMs / 1000));
-      return powerNoticeView({
+      var payload = {
         active: true,
         failed: snapshot.failed,
         remaining_s: snapshot.failed ? undefined : sec,
         retry_in_s: snapshot.failed ? sec : undefined,
         voltage: snapshot.voltage,
         threshold_v: snapshot.threshold_v,
-      });
+      };
+      if (snapshot.live === false) {
+        payload.live = false;
+      }
+      return powerNoticeView(payload);
     }
 
     function seed(data, nowMs) {
@@ -148,11 +158,14 @@
 
     function applyReply(seq, data, nowMs) {
       if (seq < appliedSeq) return null;
+      appliedSeq = seq;
       var cls = classifyPowerReply(data);
       if (cls.kind === "malformed") {
-        return applyError(seq, nowMs);
+        if (snapshot) {
+          snapshot.unreadable = true;
+        }
+        return renderAt(nowMs);
       }
-      appliedSeq = seq;
       if (cls.kind === "inactive") {
         snapshot = null;
         return HIDDEN;
@@ -215,6 +228,12 @@
     if (headline) headline.textContent = view.headline;
     var detail = banner.querySelector("[data-power-detail]");
     if (detail) detail.textContent = view.detail;
+    var stale = banner.querySelector("[data-power-stale]");
+    if (stale) {
+      var staleText = view.stale || "";
+      stale.textContent = staleText;
+      stale.hidden = !staleText;
+    }
   }
 
   function poll() {
