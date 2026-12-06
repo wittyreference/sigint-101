@@ -44,7 +44,8 @@ Tap the theme button in the status bar to cycle **dark → sunlight → red-nigh
 for outdoors. Red-night keeps your night vision. The box remembers your choice.
 
 ## Licence exam trainer
-Tap **Licence exam** under the unit grid on the home screen. It has study cards drawn from the
+Tap the **Licence exam** tile (EXAM) on the home screen: it follows the units at the end of the
+tile grid, so scroll the grid down to reach it. It has study cards drawn from the
 Technician question pool, and a 35-question practice exam. Receiving is open to anyone, but
 transmitting on most bands takes a licence, and this is the on-ramp to one.
 
