@@ -6,7 +6,7 @@ import re
 import pytest
 
 from sigint101.lessons import parse_lesson
-from tests.test_templates import APP_CSS, _console, _css_rule, _font_px
+from tests.test_templates import APP_CSS, _console, _css_decl, _css_rule, _font_px, _section
 
 # Panel name -> the data attribute its panel carries. Each runs a real process the strip names.
 PANELS = {
@@ -51,27 +51,51 @@ def test_the_strip_helper_loads_before_the_panels_that_use_it():
         assert helper < html.index(f'src="/static/{panel}.js"')
 
 
+def _waterfall_markup(stage):
+    """Only the contents of the waterfall box, not a sibling row after its closing tag."""
+    wrap = re.search(r'<div\b[^>]*class="waterfall-wrap"[^>]*>', stage)
+    assert wrap, "no waterfall box in the instrument stage"
+    markup = stage[wrap.end():]
+    depth = 1
+    for tag in re.finditer(r"</?div\b[^>]*>", markup):
+        depth += -1 if tag[0].startswith("</") else 1
+        if depth == 0:
+            return markup[:tag.start()]
+    raise AssertionError("the waterfall box has no closing tag")
+
+
 def test_the_waterfall_instrument_leaves_a_command_hook():
-    # The waterfall owner wires it from /api/spectrum's `command`; it starts empty and hidden. Its
-    # row has the instrument's full width, so it shows the whole line and is no tap target: the
-    # panel beside it is the waterfall, where a tap tunes.
+    # The button lets decoder-panel.js toggle only the strip, leaving canvas taps for tuning.
+    # Nothing shows until /api/spectrum supplies the command.
     html = _console(lesson=parse_lesson({
         "id": 41, "slug": "wf", "title": "t", "type": "intro", "concept": "c",
         "panels": [], "hardware": ["rtl-sdr"],
         "stages": {"frame": "f", "demo": "DEMO", "try": "t", "predict": "p", "observe": "o",
                    "explain": "e"},
     }), current_stage="demo")
-    strip = re.search(r"<(\w+)[^>]*cmdstrip--sweep[^>]*>", html)
-    assert strip and strip.group(1) == "div"
-    assert " data-command" in strip.group(0) and " hidden" in strip.group(0)
-    assert "white-space: normal" in _css_rule(".cmdstrip--sweep")
+    markup = _waterfall_markup(_section(html, "demo"))
+    strip = re.search(r"<button\b[^>]*\bcmdstrip--sweep\b[^>]*>.*?</button>", markup, re.S)
+    assert strip, "no sweep command button inside the waterfall box"
+    tag = strip[0].split(">", 1)[0]
+    assert re.search(r"\sdata-command(?=[\s=]|$)", tag)
+    assert re.search(r"\shidden(?=[\s=]|$)", tag)
+    assert re.search(r"<code\b[^>]*\sdata-command-text(?=[\s=>])[^>]*></code>", strip[0])
+    assert _css_decl(".cmdstrip--sweep", "position") == "absolute"
+    assert _css_decl(".cmdstrip--sweep", "white-space") == "nowrap"
+    assert _css_decl(".cmdstrip--sweep", "text-overflow") == "ellipsis"
 
 
 def test_the_strip_text_meets_the_font_floor():
-    # CLAUDE.md: body text 18-20 px. The strip is something to read, not chrome.
+    # Decoder and rack strips keep the body-text floor. Only the sweep preview is compact chrome.
     assert _font_px(_css_rule(".cmdstrip")) >= 18
-    for modifier in (".cmdstrip--sweep", ".cmdstrip--rack"):
-        assert "font-size" not in _css_rule(modifier), modifier
+    assert "font-size" not in _css_rule(".cmdstrip--rack")
+    assert _css_decl(".cmdstrip--sweep", "font-size") == "15px"
+
+
+def test_the_sweep_strip_hides_while_restart_sweep_is_shown():
+    # waterfall.js uses the key's hidden attribute as the source of truth, even while pending.
+    selector = ".waterfall-wrap:has([data-wf-restart]:not([hidden])) .cmdstrip--sweep"
+    assert _css_decl(selector, "display") == "none"
 
 
 def test_a_lesson_strip_opens_over_its_whole_panel():

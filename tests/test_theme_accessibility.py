@@ -316,7 +316,6 @@ def test_instructions_and_status_values_are_at_least_18px():
         ".readout__value",
         ".gain-meter__value",
         ".gain-meter__gap b",
-        ".prov__verdict",
         ".ppm__result",
         ".rayhunter__line",
         ".flipper__radio",
@@ -358,6 +357,8 @@ def test_instructions_and_status_values_are_at_least_18px():
         if size is None or size < 18:
             failures.append((selector, size))
     assert not failures, f"instruction/status-value selectors under 18px: {failures}"
+    # The provenance verdict is the compact exception so REFERENCE DROPPED fits on one line.
+    assert _font_size_of(".prov__verdict") == 16
 
 
 def test_predict_check_and_recall_prompts_use_mono_at_least_as_large_as_body():

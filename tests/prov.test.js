@@ -1,5 +1,5 @@
-// ABOUTME: Tests the provenance panel's one pure decision — the reference-vs-baseline verdict that
-// ABOUTME: tells a deaf radio from a quiet band. The DOM/polling is deliberately not exercised here.
+// ABOUTME: Tests the provenance panel's reference-vs-baseline verdict and its display lines.
+// ABOUTME: The DOM and polling are deliberately not exercised here.
 
 const test = require("node:test");
 const assert = require("node:assert");
@@ -110,4 +110,18 @@ test("with no sample recorded at all the panel still asks for a capture", () => 
   );
   assert.match(v.text, /NO BASELINE — capture one/);
   assert.equal(v.kind, "na");
+});
+
+test("verdicts split the reason onto its own line and keep reference judgements whole", () => {
+  assert.equal(typeof panel.verdictLines, "function");
+  const cases = [
+    ["NO REFERENCE — can't tell", ["NO REFERENCE", "can't tell"]],
+    ["NO BASELINE — this set-up", ["NO BASELINE", "this set-up"]],
+    ["NO BASELINE — capture one", ["NO BASELINE", "capture one"]],
+    ["▼ REFERENCE DROPPED", ["▼ REFERENCE DROPPED"]],
+    ["✓ REFERENCE HOLDS", ["✓ REFERENCE HOLDS"]],
+  ];
+  for (const [text, lines] of cases) {
+    assert.deepStrictEqual(panel.verdictLines(text), lines, text);
+  }
 });

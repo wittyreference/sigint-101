@@ -43,6 +43,14 @@ test("every reading says what the rule holds the pilot to: ±2 Hz, which is ±10
   }
 });
 
+test("a found pilot puts the rule clause on its own line after the resolution", () => {
+  const v = panel.ppmResultText({ ppm: 164.53, pilot_ratio_db: 31.25, resolution_ppm: 6.579 });
+  const lines = v.detail.split("\n");
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /resolution 6\.6 ppm$/);
+  assert.equal(lines[1], "pilot held to ±2 Hz (±105 ppm) by rule");
+});
+
 test("no pilot reads as an honest refusal, never a guessed number", () => {
   const v = panel.ppmResultText({ ppm: null, reason: "no 19 kHz pilot here" });
   assert.match(v.text, /no clear pilot/);
