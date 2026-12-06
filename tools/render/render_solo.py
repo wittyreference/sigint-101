@@ -119,12 +119,11 @@ HOME_MEASURE = r"""
 function measureSoloHome(expectedTheme) {
   const app = document.querySelector('.app');
   const tiles = document.querySelector('.tiles');
-  const tracks = document.querySelector('.home-tracks');
   const soloTile = document.querySelector('[data-solo-tile][data-solo-id="capstone-4-9"]');
   const mark = soloTile && soloTile.querySelector('[data-solo-mark]');
   const clk = soloTile && soloTile.querySelector('[data-solo-clock]');
   const ui = window.SoloUI;
-  if (!app || !tiles || !tracks || !soloTile || !mark || !clk || !ui) return null;
+  if (!app || !tiles || !soloTile || !mark || !clk || !ui) return null;
 
   const states = ['idle', 'active', 'reception_passed', 'passed', 'call_missed', 'expired'];
   const seenText = new Set();
@@ -156,9 +155,27 @@ function measureSoloHome(expectedTheme) {
     }
   }
 
-  const tr = tracks.getBoundingClientRect();
-  const tracksInView = tr.width > 0 && tr.height > 0 && tr.top >= 0 &&
-                       tr.right <= innerWidth + 0.5 && tr.bottom <= innerHeight + 0.5;
+  // The EXAM then OPS track tiles close the grid, and scrolling the grid brings both inside its
+  // box (and so inside the screen). The scroll is put back afterwards.
+  const kids = tiles.children;
+  const exam = kids[kids.length - 2];
+  const ops = kids[kids.length - 1];
+  let trackTilesLastReachable = false;
+  if (exam && ops && exam.matches('a.tile.tile--track[href="/exam"]') &&
+      ops.matches('a.tile.tile--track[href="/operate"]')) {
+    const before = tiles.scrollTop;
+    tiles.scrollTop = tiles.scrollHeight;
+    const box = tiles.getBoundingClientRect();
+    const inside = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 &&
+             r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 &&
+             r.left >= box.left - 0.5 && r.right <= box.right + 0.5 &&
+             r.top >= 0 && r.bottom <= innerHeight + 0.5;
+    };
+    trackTilesLastReachable = inside(exam) && inside(ops);
+    tiles.scrollTop = before;
+  }
   return {
     theme: app.dataset.theme,
     doc: [maxDocW, maxDocH],
@@ -166,7 +183,7 @@ function measureSoloHome(expectedTheme) {
     tilesWithClippedMeta: clipped,
     distinctMarks: seenText.size === 6 && seenShape.size === 6,
     capstoneHref: soloTile.getAttribute('href'),
-    tracksInView,
+    trackTilesLastReachable,
   };
 }
 """
@@ -760,7 +777,7 @@ def main(_console=None):
                             and home.get("tilesWithClippedMeta") == 0
                             and home.get("distinctMarks") is True
                             and home.get("capstoneHref") == "/capstone"
-                            and home.get("tracksInView") is True
+                            and home.get("trackTilesLastReachable") is True
                         )
                         failed |= verdict(home_ok, f"solo home capstone {theme}", home)
 

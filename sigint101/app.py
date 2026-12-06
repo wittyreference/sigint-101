@@ -1773,7 +1773,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         law = {section.id: section for section in LAW_SECTIONS}
         return templates.TemplateResponse(request=request, name="capture.html", context={
             "capture_status": capture_status(),
-            "back_href": "/operate/waterfall", "back_label": "Back",
+            "back_href": "/operate/waterfall", "back_label": "Waterfall",
             "wiretap_cite": "18 USC " + law["wiretap-limits"].cite.rsplit(", ", 1)[1],
             "disclosure_cite": law["divulge-605"].cite,
         })
