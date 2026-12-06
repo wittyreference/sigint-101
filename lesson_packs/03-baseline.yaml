@@ -17,8 +17,8 @@ stages:
     Tonight, you learn the most unsettling way a radio can fail — quietly — and the one
     plain habit that catches it.
   demo: >-
-    Watch — hands off. The provenance panel shows the radio: gain, chip temperature, whether power
-    is clean, and a local FM reference. Capture it: tonight's baseline.
+    Watch, hands off. The provenance panel shows the radio: gain, temp, whether power is clean,
+    and REF, a local FM station's level.
   try: >-
     Tap Capture baseline — that stamps tonight's radio, settings, temperature and
     reference level. The lesson is in the repeat: do it again tomorrow.
@@ -27,11 +27,11 @@ stages:
     radio whose antenna cable has corroded through. From the pictures alone, could you tell which
     radio is deaf? Lock it in.
   observe: >-
-    Imagine this radio goes deaf tonight. From the waterfall alone — grass, dark, flat floor —
+    Imagine this radio goes deaf tonight. From the waterfall alone — a dark, flat noise floor —
     could you tell? Which number on the provenance panel would tell you?
   explain: >-
     They look alike: this screen rescales its colours to whatever noise reaches it, so a deaf
-    radio and an empty sky both paint plain grass. A blank waterfall alone never proves the air is
+    radio and an empty sky both paint a plain noise floor. A blank waterfall alone never proves the air is
     empty. If your known station holds its baseline, the radio hears strong signals at that frequency,
     so a quiet band is likelier real; if it has dropped or vanished while nothing else changed, the
     radio hears worse there. That's why you logged radio, gain, temperature and power: that context is
@@ -52,7 +52,7 @@ choices:
 answer: [alike]
 verdict: >-
   They look alike: the screen rescales its colours to whatever noise it gets, so a deaf radio
-  paints the same grass. Only your reference tells.
+  paints the same noise floor. Only your reference tells.
 
 # The post-lesson check: one new situation on this lesson's idea (only the reference against your
 # baseline tells a deaf radio from a quiet band), scored after the explain. Each chip's `why` is the
