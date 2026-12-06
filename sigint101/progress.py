@@ -644,6 +644,10 @@ class Progress:
             }
         return None
 
+    def retired_answers(self) -> list[dict]:
+        """Return archived answers and their original scoring and timestamps."""
+        raise NotImplementedError
+
     def has_any_response(self, lesson_id: int) -> bool:
         """True if any response row (fresh/late prediction or check/retry) exists for the lesson."""
         with self._lock:
