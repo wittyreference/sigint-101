@@ -174,3 +174,18 @@ def test_m29_demo_still_says_the_panel_shows_whether_the_radio_is_alive():
     """The demo names the radio the panel reads; it does not drop the radio from the answer."""
     assert _demo_radio_states(load_lesson_file(PACK)), (
         "M29's demo must still say the panel shows whether the Flipper's radio is alive")
+
+
+# --- what the unit holds -------------------------------------------------------------------------
+
+# The Flipper unit plans ten lessons (sigint101/units.py, U10), but this is the only one the course
+# ships, so nothing the learner reads may promise the rest of the unit. These two sentences did.
+UNIT_PROMISES = ("Over this unit you will drive each of those yourself.",
+                 "The rest of this unit does exactly that, one capability at a time.")
+
+
+def test_m29_promises_no_further_lessons_in_its_unit():
+    """Matched on the loaded text, where a folded line break is already a single space."""
+    text = " ".join(" ".join(line.split()) for _, line in _learner_lines(load_lesson_file(PACK)))
+    promises = [promise for promise in UNIT_PROMISES if promise.lower() in text.lower()]
+    assert not promises, f"M29 promises lessons its unit does not ship: {promises}"
