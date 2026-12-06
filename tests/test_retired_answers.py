@@ -190,6 +190,40 @@ def test_public_start_archives_only_retired_answers_in_v1_store(pack_dir, genera
         assert schema_signature(conn) == reviewed_signatures("progress")["v1"]
 
 
+def test_public_start_renders_retired_checks_unanswered_when_archive_fails(
+    pack_dir, generation, monkeypatch
+):
+    db = generation / "progress.db"
+    with closing(Progress(db, managed=True)) as progress:
+        _seed_answers(progress, ((1, "check", "power", False), (4, "check", "dial", False)))
+    before = _rows(db, "responses")
+
+    archive_attempted = False
+
+    def disk_full(self, lessons, *, now=None):
+        nonlocal archive_attempted
+        archive_attempted = True
+        # A failed move rolls back, leaving both retired checks in responses.
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(Progress, "archive_retired_answers", disk_full)
+    with TestClient(_public_app(pack_dir, generation), raise_server_exceptions=False) as client:
+        pages = {lesson_id: client.get(f"/lesson/{lesson_id}") for lesson_id in (1, 4)}
+
+    assert archive_attempted
+    assert _rows(db, "responses") == before
+    assert {lesson_id: page.status_code for lesson_id, page in pages.items()} == {1: 200, 4: 200}
+    for lesson_id, page in pages.items():
+        check = page.text.partition('<section class="stage-panel" data-stage="check"')[2]
+        check = check.partition("</section>")[0]
+        assert f'action="/api/check?lesson_id={lesson_id}"' in check
+        assert 'name="choice"' in check
+        assert "Commit answer" in check
+        assert "checked" not in check
+        assert "data-committed-choice" not in check
+        assert "check__result" not in check
+
+
 def test_archive_survives_restart_and_later_readiness(pack_dir, generation):
     db = generation / "progress.db"
     with closing(Progress(db, managed=True)) as progress:
