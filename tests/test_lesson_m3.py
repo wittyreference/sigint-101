@@ -256,3 +256,11 @@ def test_m3_check_scores_the_chip_that_says_the_radio_hears_worse():
     assert len(scored) == 1
     assert HEARS_WORSE.search(scored[0]["label"]), (
         f"the scored chip must say the radio hears worse: {scored[0]['label']!r}")
+
+
+def test_m3_demo_names_ref_as_a_local_station_level():
+    demo = " ".join(load_lesson_file(PACK).stages["demo"].split())
+    assert demo == (
+        "Watch, hands off. The provenance panel shows the radio: gain, temp, whether power is "
+        "clean, and REF, a local FM station's level."
+    )
