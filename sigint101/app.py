@@ -854,6 +854,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         except sqlite3.Error as exc:
             logging.getLogger(__name__).error("progress store id: %s", exc)
         try:
+            state.progress.archive_retired_answers(state.lessons, now=clock())
+        except sqlite3.Error as exc:
+            logging.getLogger(__name__).error("retired answer archive: %s", exc)
+        try:
             _backfill_stamps(state.progress, _stamp_window())
         except (OSError, sqlite3.Error) as exc:
             _stamp_failed(exc)
@@ -1431,9 +1435,12 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             context["lora_send_permit"] = lora_send_permits["lesson-28"]
         if lesson.check:
             context["check_url"] = f"/api/check?lesson_id={lesson.id}"
-            context["check_answer"] = answered_check["choice"] if answered_check else None
+            check_answer = answered_check["choice"] if answered_check else None
+            if check_answer not in {c["key"] for c in lesson.check["choices"]}:
+                check_answer = None
+            context["check_answer"] = check_answer
             context["check_feedback"] = (
-                lesson.check_feedback(answered_check["choice"]) if answered_check else None
+                lesson.check_feedback(check_answer) if check_answer is not None else None
             )
         if lesson.sort:
             context["sort_answers"] = sort_answers

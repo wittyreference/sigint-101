@@ -166,99 +166,150 @@ test("F2: monotonic countdown advances during unanswered polls and drops past li
   assert.equal(cleared.visible, false);
 });
 
-test("F2 (r4): seeded banner survives first-poll timeout as unreadable and ignores malformed replies", async () => {
-  // Run the real installed DOM script against a server-rendered active warning.
-  function runDomFixture(initialState, { fetchImpl }) {
-    let now = 0;
-    let seq = 0;
-    const timeouts = [];
-    const intervals = [];
-    const classes = new Set(initialState && initialState.failed ? ["power-notice--failed"] : []);
-    const headline = { textContent: "LOW BATTERY · POWERING OFF IN 42 s" };
-    const detail = { textContent: "Pack 9.21 V (limit 9.50 V) · Plug in charger now to cancel" };
-    const banner = {
-      hidden: !(initialState && initialState.active === true),
-      classList: {
-        contains: (c) => classes.has(c),
-        toggle(c, force) {
-          const next = force === undefined ? !classes.has(c) : Boolean(force);
-          if (next) classes.add(c);
-          else classes.delete(c);
-          return next;
-        },
+function runDomFixture(initialState, { fetchImpl }) {
+  let now = 0;
+  let seq = 0;
+  const timeouts = [];
+  const intervals = [];
+  const classes = new Set(initialState && initialState.failed ? ["power-notice--failed"] : []);
+  const headline = { textContent: "LOW BATTERY · POWERING OFF IN 42 s" };
+  const detail = { textContent: "Pack 9.21 V (limit 9.50 V) · Plug in charger now to cancel" };
+  const stale = { textContent: "", hidden: true };
+  const banner = {
+    hidden: !(initialState && initialState.active === true),
+    classList: {
+      contains: (c) => classes.has(c),
+      toggle(c, force) {
+        const next = force === undefined ? !classes.has(c) : Boolean(force);
+        if (next) classes.add(c);
+        else classes.delete(c);
+        return next;
       },
-      getAttribute(name) {
-        if (name === "data-power-initial") return JSON.stringify(initialState);
-        return null;
-      },
-      querySelector(sel) {
-        if (sel === "[data-power-headline]") return headline;
-        if (sel === "[data-power-detail]") return detail;
-        return null;
-      },
-    };
-    const listeners = {};
-    const context = {
-      document: {
-        querySelector: (sel) => (sel === "[data-power-notice]" ? banner : null),
-        addEventListener: (type, fn) => { listeners[type] = fn; },
-      },
-      performance: { now: () => now },
-      AbortController: class {
-        constructor() { this.signal = { aborted: false }; }
-        abort() { this.signal.aborted = true; }
-      },
-      fetch: fetchImpl,
-      setTimeout(fn, ms) {
-        const id = ++seq;
-        timeouts.push({ id, at: now + ms, fn });
-        return id;
-      },
-      clearTimeout(id) {
-        const i = timeouts.findIndex((t) => t.id === id);
-        if (i >= 0) timeouts.splice(i, 1);
-      },
-      setInterval(fn, ms) {
-        const id = ++seq;
-        intervals.push({ id, next: now + ms, every: ms, fn });
-        return id;
-      },
-      console,
-    };
-    context.window = context;
-    runInNewContext(POWER_NOTICE_SRC, context);
+    },
+    getAttribute(name) {
+      if (name === "data-power-initial") return JSON.stringify(initialState);
+      return null;
+    },
+    querySelector(sel) {
+      if (sel === "[data-power-headline]") return headline;
+      if (sel === "[data-power-detail]") return detail;
+      if (sel === "[data-power-stale]") return stale;
+      return null;
+    },
+  };
+  const listeners = {};
+  const context = {
+    document: {
+      querySelector: (sel) => (sel === "[data-power-notice]" ? banner : null),
+      addEventListener: (type, fn) => { listeners[type] = fn; },
+    },
+    performance: { now: () => now },
+    AbortController: class {
+      constructor() { this.signal = { aborted: false }; }
+      abort() { this.signal.aborted = true; }
+    },
+    fetch: fetchImpl,
+    setTimeout(fn, ms) {
+      const id = ++seq;
+      timeouts.push({ id, at: now + ms, fn });
+      return id;
+    },
+    clearTimeout(id) {
+      const i = timeouts.findIndex((t) => t.id === id);
+      if (i >= 0) timeouts.splice(i, 1);
+    },
+    setInterval(fn, ms) {
+      const id = ++seq;
+      intervals.push({ id, next: now + ms, every: ms, fn });
+      return id;
+    },
+    console,
+  };
+  context.window = context;
+  runInNewContext(POWER_NOTICE_SRC, context);
 
-    async function advance(ms) {
-      const until = now + ms;
-      for (;;) {
-        let nextTime = Infinity;
-        let pick = null;
-        for (const t of timeouts) {
-          if (t.at < nextTime) { nextTime = t.at; pick = { kind: "timeout", item: t }; }
-        }
-        for (const iv of intervals) {
-          if (iv.next < nextTime) { nextTime = iv.next; pick = { kind: "interval", item: iv }; }
-        }
-        if (!pick || nextTime > until) break;
-        now = nextTime;
-        if (pick.kind === "timeout") {
-          const idx = timeouts.indexOf(pick.item);
-          if (idx >= 0) timeouts.splice(idx, 1);
-          pick.item.fn();
-        } else {
-          pick.item.next += pick.item.every;
-          pick.item.fn();
-        }
-        await settle();
-        await settle();
+  async function advance(ms) {
+    const until = now + ms;
+    for (;;) {
+      let nextTime = Infinity;
+      let pick = null;
+      for (const t of timeouts) {
+        if (t.at < nextTime) { nextTime = t.at; pick = { kind: "timeout", item: t }; }
       }
-      now = until;
+      for (const iv of intervals) {
+        if (iv.next < nextTime) { nextTime = iv.next; pick = { kind: "interval", item: iv }; }
+      }
+      if (!pick || nextTime > until) break;
+      now = nextTime;
+      if (pick.kind === "timeout") {
+        const idx = timeouts.indexOf(pick.item);
+        if (idx >= 0) timeouts.splice(idx, 1);
+        pick.item.fn();
+      } else {
+        pick.item.next += pick.item.every;
+        pick.item.fn();
+      }
+      await settle();
       await settle();
     }
-
-    return { banner, headline, detail, advance, triggerPoll: () => listeners["sigint101:power-poll"]() };
+    now = until;
+    await settle();
   }
 
+  return {
+    banner, headline, detail, stale, advance,
+    triggerPoll: () => listeners["sigint101:power-poll"](),
+  };
+}
+
+test("a held reply keeps the countdown and shows the not-updating line", async () => {
+  const message = "This warning is no longer updating.";
+  const fresh = {
+    active: true, failed: false, remaining_s: 30, voltage: 9.21, threshold_v: 9.5,
+  };
+  const held = { ...fresh, live: false };
+  const freshView = p.powerNoticeView(fresh);
+  const heldView = p.powerNoticeView(held);
+  assert.strictEqual(heldView.visible, true);
+  assert.strictEqual(heldView.headline, freshView.headline);
+  assert.strictEqual(heldView.detail, freshView.detail);
+  assert.strictEqual(heldView.stale, message);
+  assert.ok(freshView.stale === undefined || freshView.stale === "");
+
+  let reply = held;
+  const dom = runDomFixture({ active: false }, {
+    fetchImpl: async () => ({ ok: true, json: async () => reply }),
+  });
+  dom.triggerPoll();
+  await settle();
+  assert.strictEqual(dom.banner.hidden, false);
+  assert.strictEqual(dom.headline.textContent, freshView.headline);
+  assert.strictEqual(dom.detail.textContent, freshView.detail);
+  assert.strictEqual(dom.stale.textContent, message);
+  assert.strictEqual(dom.stale.hidden, false);
+
+  await dom.advance(1000);
+  assert.strictEqual(dom.headline.textContent, "LOW BATTERY · POWERING OFF IN 29 s");
+  assert.strictEqual(dom.stale.textContent, message);
+  assert.strictEqual(dom.stale.hidden, false);
+
+  reply = { ...fresh, remaining_s: 29 };
+  dom.triggerPoll();
+  await settle();
+  assert.strictEqual(dom.banner.hidden, false);
+  assert.strictEqual(dom.headline.textContent, "LOW BATTERY · POWERING OFF IN 29 s");
+  assert.strictEqual(dom.detail.textContent, freshView.detail);
+  assert.strictEqual(dom.stale.textContent, "");
+  assert.strictEqual(dom.stale.hidden, true);
+
+  reply = { active: false };
+  dom.triggerPoll();
+  await settle();
+  assert.strictEqual(dom.banner.hidden, true);
+});
+
+test("F2 (r4): seeded banner survives first-poll timeout as unreadable and ignores malformed replies", async () => {
+  // Run the real installed DOM script against a server-rendered active warning.
   // Case 1: first poll hangs and times out at 5.5 s -> warning stays visible as UNREADABLE.
   let nextReply = "hang";
   const dom = runDomFixture(
@@ -307,7 +358,6 @@ test("F2 (r4): seeded banner survives first-poll timeout as unreadable and ignor
     const sBad = ctrl.startPoll();
     const vBad = ctrl.applyReply(sBad, bad, 3000);
     assert.equal(vBad.visible, true, `malformed reply ${JSON.stringify(bad)} must act as read failure`);
-    assert.match(vBad.headline, /POWERING OFF IN 38 s/);
   }
   const sClear = ctrl.startPoll();
   assert.equal(ctrl.applyReply(sClear, { active: false }, 4000).visible, false);
@@ -433,4 +483,33 @@ test("F2 (r5): contradictory inactive reply and stale reply after error cannot h
   const sC = ctrl.startPoll();
   assert.equal(ctrl.applyReply(sC, { active: false }, 4000).visible, false);
   assert.equal(ctrl.hasActive(), false);
+});
+
+test("C92 N2: a malformed reply marks a live-polled warning unreadable until a valid reply", () => {
+  const ctrl = p.createPowerNoticeController({ lifetimeMs: 15000 });
+  const s1 = ctrl.startPoll();
+  const initial = ctrl.applyReply(
+    s1,
+    { active: true, failed: false, remaining_s: 40, voltage: 9.21, threshold_v: 9.5 },
+    1000,
+  );
+  assert.equal(initial.visible, true);
+
+  const s2 = ctrl.startPoll();
+  const unreadable = ctrl.applyReply(s2, { active: true }, 3000);
+  assert.match(unreadable.headline, /UNREADABLE/);
+  assert.doesNotMatch(unreadable.headline, /POWERING OFF IN/);
+  assert.equal(unreadable.visible, true);
+  assert.match(ctrl.renderAt(3500).headline, /UNREADABLE/);
+
+  const s3 = ctrl.startPoll();
+  const restored = ctrl.applyReply(
+    s3,
+    { active: true, failed: false, remaining_s: 30, voltage: 9.21, threshold_v: 9.5 },
+    4000,
+  );
+  assert.match(restored.headline, /POWERING OFF IN 30 s/);
+
+  const s4 = ctrl.startPoll();
+  assert.equal(ctrl.applyReply(s4, { active: false }, 5000).visible, false);
 });

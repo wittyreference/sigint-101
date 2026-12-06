@@ -10,9 +10,9 @@ from sigint101.lessons import load_lessons
 
 PACK_DIR = Path(__file__).resolve().parent.parent / "lesson_packs"
 
-# Lessons 1, 4 and 5 join with their own rewrites. Lessons 2 and 3 are waived for 12-09
+# Lessons 4 and 5 join with their own rewrites. Lessons 2 and 3 are waived for 12-09
 # because their explains open on a paraphrase of the chip.
-ANSWER_FIRST_LESSONS = (6,)
+ANSWER_FIRST_LESSONS = (1, 6)
 
 _SENTENCE_BREAK = re.compile(r"(?<=[.?!])\s+")
 

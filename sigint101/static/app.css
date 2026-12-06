@@ -4290,7 +4290,8 @@ body {
   text-transform: uppercase;
   text-shadow: none;
 }
-.power-notice__detail {
+.power-notice__detail,
+.power-notice__stale {
   font-size: 18px;
   line-height: 1.15;
   letter-spacing: 0.01em;

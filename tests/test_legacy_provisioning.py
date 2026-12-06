@@ -88,22 +88,21 @@ LEGACY_INSTALLED_FILES: tuple[tuple[str, str, str, str], ...] = (
         "usr/local/lib/sigint101-power/sigint101/battery.py",
         "33e91635e86833a459f812bcadb51a90337734779c7d5e7d221fec0b08562451",
     ),
-    # Safe shutdown slice 2b (round 5 LOCK/F1b/F3): hard-disarm lock in parse_threshold (lifted
-    # in 2c), canonical /etc/sigint101/power.conf only, strict newline + control-char refusal,
-    # and full notice span/retry-interval validation.
+    # Pin the warning hold (D-276) on top of safe shutdown slice 2c (C92), which lifted the
+    # hard-disarm lock. The canonical power.conf path, strict grammar, and notice validation apply.
     (
         "sigint101/power.py",
         "sysroot",
         "usr/local/lib/sigint101-power/sigint101/power.py",
-        "7355cedc711ffce4f934cce8aff2f40779437626ef60cad8011b6ef2daacfa53",
+        "c3aab992a1149ce7dc8f66e657d7cb2270e060e942b2249bf0756b4d409b841b",
     ),
-    # Safe shutdown slice 2b (round 5 F4): close-capable gdbus/busctl D-Bus with close retry and
-    # strict AccessDenied/refusal retention.
+    # Pin the warning hold (D-276) on top of safe shutdown slice 2c. Slice 2b (round 5 F4) added
+    # D-Bus close with retries via gdbus/busctl and retention on AccessDenied or refusal.
     (
         "sigint101/power_desktop.py",
         "sysroot",
         "usr/local/lib/sigint101-power/sigint101/power_desktop.py",
-        "2f5cba89a6a3fb22f67330cb3144b7f67cf1b139dcbc89e20ea81c6d735feb88",
+        "9a69a2770a5fdf84c44aa90b08c7f21104aeb1e8489a0915cd6e8b15e609453b",
     ),
     # Safe shutdown slice 2b (round 3 F1): hardened non-root unit under /usr/local/lib/systemd/
     # system without EnvironmentFile (watcher reads power.conf itself).
@@ -149,6 +148,23 @@ LEGACY_INSTALLED_FILES: tuple[tuple[str, str, str, str], ...] = (
         "3b0456bd4ffe286d045dbb9d0a0fc9d5eadf4727d5d53f82cecf5a6c5afec03e",
     ),
 )
+
+
+_POWER_LAUNCHER_TEST_INIT = '''
+import os
+import subprocess
+from pathlib import Path
+
+if conf_path := os.environ.get("TEST_POWER_CONF"):
+    def forbid_subprocess(*_args, **_kwargs):
+        raise RuntimeError("unexpected subprocess in legacy power launcher fixture")
+
+    subprocess.run = forbid_subprocess
+    subprocess.Popen = forbid_subprocess
+
+    from . import power
+    power.DEFAULT_CONFIG_PATH = Path(conf_path)
+'''
 
 
 def _stub(path: Path, body: str) -> None:
@@ -409,72 +425,83 @@ class StatefulLegacyBox:
         assert "deploy/managed" not in launched, launched
         return proc, launched
 
-    def run_installed_power_launcher(self) -> subprocess.CompletedProcess:
+    def run_installed_power_launcher(self, *, conf_path: Path) -> subprocess.CompletedProcess:
         """Run installed power watcher and desktop notice launchers under real python3 -I."""
         launcher = self.sysroot / "usr" / "local" / "bin" / "sigint101-power"
         assert launcher.is_file(), f"missing installed power launcher: {launcher}"
         # Run with minimal system PATH and no PYTHONPATH so real /usr/bin/python3 -I proves the
         # self-locating launcher resolves ../lib/sigint101-power cleanly inside the sysroot.
-        # Unset threshold stays disarmed (never touches I2C or polkit on this host).
+        # Redirect the config path and block subprocesses inside the isolated interpreter.
         env = {
+            "HOME": str(self.home),
             "PATH": "/usr/bin:/bin",
             "LANG": "C.UTF-8",
         }
+        watcher_env = {**env, "TEST_POWER_CONF": str(conf_path)}
         notice_path = self.sysroot / "run" / "sigint101-power" / "notice.json"
-        proc = subprocess.run(
-            [
-                str(launcher),
-                "--startup-only",
-                "--notice-path",
-                str(notice_path),
-            ],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=15,
+        lib_init = (
+            self.sysroot / "usr" / "local" / "lib" / "sigint101-power"
+            / "sigint101" / "__init__.py"
         )
-        assert proc.returncode == 0, (proc.stdout, proc.stderr)
-        combined = proc.stdout + proc.stderr
-        assert "power.py sha256=" in combined, combined
-        assert "battery.py sha256=" in combined, combined
-        assert "disarmed" in combined and "armed at" not in combined, combined
+        original_init = lib_init.read_bytes()
+        try:
+            lib_init.write_text(_POWER_LAUNCHER_TEST_INIT, encoding="utf-8")
+            proc = subprocess.run(
+                [
+                    str(launcher),
+                    "--startup-only",
+                    "--notice-path",
+                    str(notice_path),
+                ],
+                env=watcher_env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            assert proc.returncode == 0, (proc.stdout, proc.stderr)
+            combined = proc.stdout + proc.stderr
+            assert "power.py sha256=" in combined, combined
+            assert "battery.py sha256=" in combined, combined
+            assert "disarmed" in combined and "armed at" not in combined, combined
 
-        # Environment variable NEVER arms (F1 / LOCK).
-        env_only = {**env, "SIGINT101_POWER_THRESHOLD_V": "9.50"}
-        proc_env = subprocess.run(
-            [
-                str(launcher),
-                "--startup-only",
-                "--notice-path",
-                str(notice_path),
-            ],
-            env=env_only,
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-        assert proc_env.returncode == 0, (proc_env.stdout, proc_env.stderr)
-        combined_env = proc_env.stdout + proc_env.stderr
-        assert "disarmed" in combined_env and "armed at" not in combined_env, combined_env
+            # A threshold supplied by the environment never arms the watcher.
+            env_only = {**watcher_env, "SIGINT101_POWER_THRESHOLD_V": "9.50"}
+            proc_env = subprocess.run(
+                [
+                    str(launcher),
+                    "--startup-only",
+                    "--notice-path",
+                    str(notice_path),
+                ],
+                env=env_only,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            assert proc_env.returncode == 0, (proc_env.stdout, proc_env.stderr)
+            combined_env = proc_env.stdout + proc_env.stderr
+            assert "disarmed" in combined_env and "armed at" not in combined_env, combined_env
 
-        # Passing an alternate --config-path to the installed launcher is refused (F1a).
-        alt_conf = self.root / "alt-power.conf"
-        alt_conf.write_text("SIGINT101_POWER_THRESHOLD_V=9.50\n", encoding="utf-8")
-        proc_alt = subprocess.run(
-            [
-                str(launcher),
-                "--startup-only",
-                "--config-path",
-                str(alt_conf),
-                "--notice-path",
-                str(notice_path),
-            ],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-        assert proc_alt.returncode != 0, (proc_alt.stdout, proc_alt.stderr)
+            # Passing an alternate --config-path to the installed launcher is refused (F1a).
+            alt_conf = self.root / "alt-power.conf"
+            alt_conf.write_text("SIGINT101_POWER_THRESHOLD_V=9.50\n", encoding="utf-8")
+            proc_alt = subprocess.run(
+                [
+                    str(launcher),
+                    "--startup-only",
+                    "--config-path",
+                    str(alt_conf),
+                    "--notice-path",
+                    str(notice_path),
+                ],
+                env=watcher_env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            assert proc_alt.returncode != 0, (proc_alt.stdout, proc_alt.stderr)
+        finally:
+            lib_init.write_bytes(original_init)
 
         # Learner-session desktop notice launcher also self-locates cleanly under python3 -I.
         notice_launcher = self.sysroot / "usr" / "local" / "bin" / "sigint101-power-notice"
@@ -519,7 +546,7 @@ def test_interim_pr_legacy_provisioning_still_boots_checkout(tmp_path):
     _, launched = box.run_installed_launcher()
     assert "--app=http://127.0.0.1:8008" in launched
     assert "systemctl --user start sigint101.service" in box.log.read_text(encoding="utf-8")
-    box.run_installed_power_launcher()
+    box.run_installed_power_launcher(conf_path=tmp_path / "no-power.conf")
 
     # 2) Stale-unit reinstall: corrupt the installed unit so step_kiosk triggers deploy/install.sh,
     # then confirm the reinstalled unit and desktop launcher still boot the checkout cleanly.
