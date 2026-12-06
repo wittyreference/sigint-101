@@ -950,17 +950,24 @@ ensure_power_user() {
 
 install_power_dropin() {
   local dst="$1" content="$2" tmp
-  tmp="$(mktemp)"
+  if command -v mktemp >/dev/null 2>&1; then
+    tmp="$(mktemp)"
+  elif [ -x /usr/bin/python3 ]; then
+    tmp="$(/usr/bin/python3 -I -S -B -c 'import os, tempfile; fd, p = tempfile.mkstemp(prefix="sigint101-power-"); os.close(fd); print(p)')"
+  else
+    die "mktemp is missing; cannot stage $dst"
+  fi
   printf '%s\n' "$content" > "$tmp"
   sudo install -D -m 0644 "$tmp" "$dst"
   rm -f "$tmp"
 }
 
-# Installs the non-root low-battery power watcher on legacy (non-managed) boxes. Never creates
-# or overwrites /etc/sigint101/power.conf, installs the unit under /usr/local/lib/systemd/system
-# so owner masks in /etc/systemd/system win, and respects any non-enabled owner unit state.
+# Installs the non-root low-battery power watcher on legacy (non-managed) boxes. Writes a default
+# /etc/sigint101/power.conf (9.9 V) only when none exists and never overwrites it, installs the
+# unit under /usr/local/lib/systemd/system so owner masks in /etc/systemd/system win, and respects
+# any non-enabled owner unit state.
 step_power() {
-  step "Low-battery power watcher (sigint101-power.service; ships disarmed)"
+  step "Low-battery power watcher (sigint101-power.service; default 9.9 V)"
   local power_cls=0
   classify_canonical_updater_root power >/dev/null 2>&1 || power_cls=$?
   if [ "$power_cls" -eq 1 ]; then
@@ -1041,6 +1048,20 @@ step_power() {
       apply "install $label ($dst)" sudo install -D -m "$mode" "$src" "$dst"
     fi
   done
+
+  local power_conf_dst="/etc/sigint101/power.conf"
+  if cmp -s "$power_conf_dst" "$power_conf_dst" 2>/dev/null; then
+    ok "$power_conf_dst"
+  else
+    local power_conf_content
+    power_conf_content="$(printf '%s\n%s\n%s' \
+      '# Low-battery safe shutdown threshold, written by deploy/provision.sh because no power.conf existed.' \
+      '# 3.3 V per cell on the 3S pack. Comment the line out to disarm; provision never overwrites this file.' \
+      'SIGINT101_POWER_THRESHOLD_V=9.9')"
+    changed=1
+    apply "install power watcher threshold ($power_conf_dst, 9.9 V)" \
+      install_power_dropin "$power_conf_dst" "$power_conf_content"
+  fi
 
   local have_user=0
   if command -v getent >/dev/null && getent passwd sigint101-power >/dev/null 2>&1; then
