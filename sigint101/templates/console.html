@@ -90,7 +90,7 @@
 
           {% if stage == 'predict' %}
             {# ---- Keyboard-free predict gate: tap a chip, then commit. No text input. ---- #}
-            <h1 class="stage-panel__title">&#9773; {{ lesson.stages['predict'] }}</h1>
+            <h1 class="stage-panel__title" tabindex="-1">&#9773; {{ lesson.stages['predict'] }}</h1>
             {# Frozen context frame (MC's call): the instrument chrome, dimmed, with NO signal
                drawn — orients the learner to the band without revealing where the station lands.
                No canvas here, so there is nothing to invent; the frequency axis is chrome. Only a
@@ -337,7 +337,7 @@
                  its teaching why while the first answer stays on record, and Complete finishes the
                  lesson. Interactive, so it fits 800x480. ---- #}
             {% set fb = check_feedback|default(none) %}
-            <h1 class="stage-panel__title">&#9773; {{ lesson.check.prompt }}</h1>
+            <h1 class="stage-panel__title" tabindex="-1">&#9773; {{ lesson.check.prompt }}</h1>
             <form class="predict{% if fb %} predict--committed{% endif %}" novalidate data-choice-commit
                   {% if fb %}data-committed-choice="{{ check_answer or '' }}"{% endif %}
                   method="post" action="{{ check_url|default('#') }}">
@@ -382,7 +382,7 @@
           {% elif stage == 'try' and lesson.sort %}
             {# ---- One-card-at-a-time legal card sort (M5): three 80 px buttons, instant why +
                  citation, and Show me the law one tap away. Score never gates Next or Complete. ---- #}
-            <div class="sort-head">
+            <div class="sort-head" tabindex="-1">
               <span class="sort-head__counter" data-sort-counter>Card 1 of {{ lesson.sort|length }}</span>
               <span class="sort-head__score" data-sort-score>Score 0/0 (0/{{ lesson.sort|length }})</span>
               <span class="sort-head__unsaved" data-sort-unsaved hidden>not saved</span>
@@ -408,7 +408,7 @@
             <script type="application/json" data-sort-saved>{{ (sort_answers|default({}))|tojson }}</script>
 
           {% elif stage in INSTRUMENT and lesson.needs_hardware %}
-            <h1 class="stage-panel__title">{{ HEADINGS[stage] }}</h1>
+            <h1 class="stage-panel__title" tabindex="-1">{{ HEADINGS[stage] }}</h1>
             {% if stage == 'observe' %}
               {% if call_choice %}
               <div class="observe-call">{{ instrument_call_prefix }} <b>{{ call_choice.label }}</b></div>
@@ -677,7 +677,7 @@
 
           {% else %}
             {# ---- Text stage (frame, explain). ---- #}
-            <h1 class="stage-panel__title">{{ HEADINGS[stage] }}</h1>
+            <h1 class="stage-panel__title" tabindex="-1">{{ HEADINGS[stage] }}</h1>
             {% if stage == 'explain' %}
             {# The reveal leads; the concept closes it as the lesson's takeaway. It runs 80-140 words
                on the later lessons, so it rides inside the scrolling body after the explanation
@@ -774,6 +774,10 @@
               {% endif %}
               {% if safety_notice and not lesson.uses_lora %}
               {{ panels.safety_notice(safety_notice) }}
+              {% endif %}
+              {% if not (stage == 'try' and lesson.sort) and not (safety_notice and not lesson.uses_lora) %}
+              <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>
+              <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
               {% endif %}
               {% if loop.last %}
               {{ complete_lesson() }}

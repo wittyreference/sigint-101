@@ -7,16 +7,17 @@ const { readFileSync } = require("node:fs");
 const { runInNewContext } = require("node:vm");
 const k = require("../sigint101/static/scroll-keys.js");
 
-test("arrows scroll by a fixed step", () => {
-  assert.deepEqual(k.scrollAction("ArrowDown", false, 400), { dy: 48 });
-  assert.deepEqual(k.scrollAction("ArrowUp", false, 400), { dy: -48 });
+test("arrows move three lines at the band's line height", () => {
+  assert.deepEqual(k.scrollAction("ArrowDown", false, 400, 26.125), { dy: 78.375 });
+  assert.deepEqual(k.scrollAction("ArrowUp", false, 400, 21), { dy: -63 });
 });
 
-test("page keys and Space move by about one band-height", () => {
-  assert.equal(k.scrollAction("PageDown", false, 400).dy, 352);   // 400 - 48
-  assert.equal(k.scrollAction("PageUp", false, 400).dy, -352);
-  assert.equal(k.scrollAction(" ", false, 400).dy, 352);
-  assert.equal(k.scrollAction(" ", true, 400).dy, -352);          // Shift+Space scrolls up
+test("PageUp, PageDown and Space move by the whole visible lines minus one", () => {
+  // 400px at 24.5px per line shows 16 whole lines. Leave one for context.
+  assert.equal(k.scrollAction("PageDown", false, 400, 24.5).dy, 367.5);
+  assert.equal(k.scrollAction("PageUp", false, 400, 24.5).dy, -367.5);
+  assert.equal(k.scrollAction(" ", false, 400, 24.5).dy, 367.5);
+  assert.equal(k.scrollAction(" ", true, 400, 24.5).dy, -367.5);
 });
 
 test("Home and End jump to the ends", () => {
@@ -24,15 +25,31 @@ test("Home and End jump to the ends", () => {
   assert.deepEqual(k.scrollAction("End", false, 400), { to: "bottom" });
 });
 
-test("a page never shrinks below 80px on a short band", () => {
-  assert.equal(k.scrollAction("PageDown", false, 50).dy, 80);
-  assert.equal(k.scrollAction("PageDown", false, 0).dy, 80);
+test("a page never shrinks below one line on a short band", () => {
+  assert.equal(k.scrollAction("PageDown", false, 50, 26).dy, 26);
+  assert.equal(k.scrollAction("PageDown", false, 0, 26).dy, 26);
 });
 
 test("keys we do not own are ignored", () => {
   assert.equal(k.scrollAction("Enter", false, 400), null);
   assert.equal(k.scrollAction("a", false, 400), null);
   assert.equal(k.scrollAction("Tab", false, 400), null);
+});
+
+test("page-key state follows real overflow and disables only the exhausted direction", () => {
+  let fits;
+  assert.doesNotThrow(() => { fits = k.pageKeyState(0, 200, 200); });
+  assert.equal(fits.shown, false);
+  assert.equal(k.pageKeyState(0, 200, 202).shown, false);
+  assert.deepEqual(k.pageKeyState(0, 200, 203), {
+    shown: true, upDisabled: true, downDisabled: false,
+  });
+  assert.deepEqual(k.pageKeyState(50, 200, 300), {
+    shown: true, upDisabled: false, downDisabled: false,
+  });
+  assert.deepEqual(k.pageKeyState(100, 200, 300), {
+    shown: true, upDisabled: false, downDisabled: true,
+  });
 });
 
 test("operator keys scroll the instrument picker when it overflows", () => {
@@ -42,10 +59,12 @@ test("operator keys scroll the instrument picker when it overflows", () => {
   const picker = {
     scrollHeight: 1320,
     clientHeight: 394,
+    style: { lineHeight: "25.5px" },
     scrollBy: (x, y) => moves.push(["by", x, y]),
     scrollTo: (x, y) => moves.push(["to", x, y]),
   };
   runInNewContext(readFileSync(require.resolve("../sigint101/static/scroll-keys.js"), "utf8"), {
+    getComputedStyle: el => el.style,
     document: {
       querySelectorAll: () => [],
       querySelector: s => s === ".rack__picker" ? picker : null,
@@ -59,7 +78,7 @@ test("operator keys scroll the instrument picker when it overflows", () => {
 
   for (const name of ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"]) key(name);
   assert.deepEqual(moves, [
-    ["by", 0, 48], ["by", 0, -48], ["by", 0, 346], ["by", 0, -346],
+    ["by", 0, 76.5], ["by", 0, -76.5], ["by", 0, 357], ["by", 0, -357],
     ["to", 0, 0], ["to", 0, 1320],
   ]);
   assert.equal(prevented, 6);
@@ -166,10 +185,12 @@ test("keys scroll the /law reference list when it overflows", () => {
   const entries = {
     scrollHeight: 980,
     clientHeight: 320,
+    style: { lineHeight: "24px" },
     scrollBy: (x, y) => moves.push(["by", x, y]),
     scrollTo: (x, y) => moves.push(["to", x, y]),
   };
   runInNewContext(readFileSync(require.resolve("../sigint101/static/scroll-keys.js"), "utf8"), {
+    getComputedStyle: el => el.style,
     document: {
       querySelectorAll: () => [],
       querySelector: s => s === ".law__entries" ? entries : null,
@@ -179,7 +200,7 @@ test("keys scroll the /law reference list when it overflows", () => {
 
   onKey({ key: "PageDown", preventDefault: () => { prevented++; } });
   onKey({ key: "End", preventDefault: () => { prevented++; } });
-  assert.deepEqual(moves, [["by", 0, 272], ["to", 0, 980]]);
+  assert.deepEqual(moves, [["by", 0, 288], ["to", 0, 980]]);
   assert.equal(prevented, 2);
 });
 
@@ -193,10 +214,12 @@ for (const [label, selector] of [
   const entries = {
     scrollHeight: 1120,
     clientHeight: 360,
+    style: { lineHeight: "22.5px" },
     scrollBy: (x, y) => moves.push(["by", x, y]),
     scrollTo: (x, y) => moves.push(["to", x, y]),
   };
   runInNewContext(readFileSync(require.resolve("../sigint101/static/scroll-keys.js"), "utf8"), {
+    getComputedStyle: el => el.style,
     document: {
       querySelectorAll: () => [],
       querySelector: s => s === selector ? entries : null,
@@ -207,7 +230,7 @@ for (const [label, selector] of [
   onKey({ key: "ArrowDown", preventDefault: () => { prevented++; } });
   onKey({ key: "PageDown", preventDefault: () => { prevented++; } });
   onKey({ key: "End", preventDefault: () => { prevented++; } });
-  assert.deepEqual(moves, [["by", 0, 48], ["by", 0, 312], ["to", 0, 1120]]);
+  assert.deepEqual(moves, [["by", 0, 67.5], ["by", 0, 337.5], ["to", 0, 1120]]);
   assert.equal(prevented, 3);
 
   entries.scrollHeight = 362;   // <= 2 px overflow is ignored
