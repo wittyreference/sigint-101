@@ -256,3 +256,50 @@ def test_m3_check_scores_the_chip_that_says_the_radio_hears_worse():
     assert len(scored) == 1
     assert HEARS_WORSE.search(scored[0]["label"]), (
         f"the scored chip must say the radio hears worse: {scored[0]['label']!r}")
+
+
+def test_m3_demo_names_ref_as_a_local_station_level():
+    demo = " ".join(load_lesson_file(PACK).stages["demo"].split())
+    assert demo == (
+        "Watch, hands off. The provenance panel shows the radio: gain, temp, whether power is "
+        "clean, and REF, a local FM station's level."
+    )
+
+
+DARK = re.compile(r"\bdark\w*\b", re.I)
+
+
+def _collapse(text: str) -> str:
+    return " ".join(text.split())
+
+
+def test_m3_observe_shows_a_flat_noise_floor():
+    observe = _collapse(load_lesson_file(PACK).stages["observe"])
+    assert observe == (
+        "Imagine this radio goes deaf tonight. From the waterfall alone — showing only a flat "
+        "noise floor — could you tell? Which number on the provenance panel would tell you?"
+    )
+
+
+def test_m3_explain_opening_paints_a_plain_noise_floor():
+    explain = _collapse(load_lesson_file(PACK).stages["explain"])
+    assert _sentences(explain)[0] == (
+        "They look alike: this screen rescales its colours to whatever noise reaches it, so a "
+        "deaf radio and an empty sky both paint a plain noise floor."
+    )
+
+
+def test_m3_verdict_paints_the_same_noise_floor():
+    verdict = _collapse(load_lesson_file(PACK).verdict)
+    assert verdict == (
+        "They look alike: the screen rescales its colours to whatever noise it gets, so a deaf "
+        "radio paints the same noise floor. Only your reference tells."
+    )
+
+
+def test_m3_observe_never_says_dark():
+    observe = _collapse(load_lesson_file(PACK).stages["observe"])
+    assert not DARK.search(observe), (
+        "M3 observe must not call the waterfall dark (the screen rescales to whatever noise "
+        f"reaches it): {observe!r}"
+    )
