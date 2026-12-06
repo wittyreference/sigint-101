@@ -637,10 +637,10 @@
             </div>
             {% else %}
             {# Instrument: the waterfall (panels.waterfall), with the pack's declared side panels
-               (gain, provenance, ppm) beside it and the sweep's command strip under the row. #}
+               (gain, provenance, ppm) beside it and the sweep's command strip over its top edge. #}
             <div class="instrument">
               <div class="instrument__row">
-                {{ panels.waterfall(tune_band, interactive=stage != "demo") }}
+                {{ panels.waterfall(tune_band, interactive=stage != "demo", head_command=true) }}
                 {% if 'gain' in lesson.panels %}
                 {{ panels.gain_meter(interactive=stage != "demo") }}
                 {% endif %}
@@ -651,7 +651,6 @@
                 {{ panels.ppm(primary=false) }}
                 {% endif %}
               </div>
-              {{ panels.sweep_command_strip() }}
               {# Demo shows the sweep without manual tuning. The dial starts on the lesson's target
                  and reads as tuned once the radio confirms the span. #}
               <div class="tune{% if stage == 'demo' %} tune--fixed{% endif %}" data-tune-strip

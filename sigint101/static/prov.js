@@ -4,10 +4,11 @@
 (function () {
   "use strict";
 
-  // Under node's test runner the file is loaded only for its pure decision — the verdict map — and
-  // there is no document. Export it and stop before any DOM access, the same guard waterfall.js uses.
+  // Under node's test runner the file is loaded only for its pure decisions — the verdict map and
+  // its display lines — and there is no document. Export them and stop before any DOM access, the
+  // same guard waterfall.js uses.
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { provenanceVerdict: provenanceVerdict };
+    module.exports = { provenanceVerdict: provenanceVerdict, verdictLines: verdictLines };
     return;
   }
 
@@ -26,7 +27,7 @@
     var sel = function (s) { return panel.querySelector(s); };
     var v = provenanceVerdict(p, b);
     var verdict = sel("[data-prov-verdict]");
-    verdict.textContent = v.text;
+    verdict.textContent = verdictLines(v.text).join("\n");
     verdict.className = "prov__verdict prov__verdict--" + v.kind;
     sel("[data-prov-ref]").textContent = fmtDb(p.ref_db);
     sel("[data-prov-base]").textContent = b.has_baseline ? fmtDb(b.baseline_ref_db) : "—";
@@ -90,5 +91,14 @@
     // that holds may have lost up to 6 dB, and one past that has dropped, not proved a deaf radio.
     if (b.degraded) return { text: "▼ REFERENCE DROPPED", kind: "bad" };
     return { text: "✓ REFERENCE HOLDS", kind: "ok" };
+  }
+
+  // Split a "HEAD — reason" verdict so the headline sits on line one and the reason on its own
+  // line in the narrow provenance panel; verdicts without an em-dash stay on one line.
+  function verdictLines(text) {
+    if (typeof text !== "string") return [""];
+    var sep = text.indexOf("—");
+    if (sep === -1) return [text];
+    return [text.slice(0, sep).trim(), text.slice(sep + 1).trim()];
   }
 })();

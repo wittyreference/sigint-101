@@ -71,6 +71,6 @@
       ? " · resolution " + r.resolution_ppm.toFixed(1) + " ppm" : "";
     return { text: sign + r.ppm + " ppm", kind: "ok",
              detail: "pilot " + (r.pilot_ratio_db === undefined ? "?" : r.pilot_ratio_db) +
-                     " dB" + res + " · pilot held to ±2 Hz (±105 ppm) by rule" };
+                     " dB" + res + "\npilot held to ±2 Hz (±105 ppm) by rule" };
   }
 })();

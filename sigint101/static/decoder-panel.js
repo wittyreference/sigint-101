@@ -104,18 +104,20 @@
     showCommand(panel, null);
   }
 
-  // A lesson's strip is a one-line preview in its panel's head. The touch target that opens it is
-  // the whole panel (124 px by the full width), not the strip row alone, which is far under the
-  // 72 px touch rule; the strip stays a button so a keyboard can open it too, and its click
-  // reaches the panel's handler like any other tap there. Nothing running, nothing to open.
+  // A lesson's decoder strip is a one-line preview in its panel's head; the touch target that opens
+  // it is the whole panel (124 px by the full width), not the strip row alone. On the waterfall the
+  // sweep strip is not inside a .decoder, so only the button itself opens and closes it — leaving
+  // taps on the waterfall canvas free to tune. Nothing running, nothing to open.
   function wire(strip) {
     var panel = strip.closest(".decoder") || strip;
-    panel.addEventListener("click", function () {
+    panel.addEventListener("click", function (ev) {
+      if (panel === strip) ev.stopPropagation();
       if (!strip.hidden) toggle(strip);
     });
   }
 
-  // Only the lesson strips take a tap; the sweep's and the rack's show their whole line.
+  // Only the button strips take a tap (the lesson decoders and the sweep); the rack's shows its
+  // whole line as plain text under the panel.
   Array.prototype.forEach.call(document.querySelectorAll("button[data-command]"), wire);
 
   root.DecoderPanel = { showCommand: showCommand, showDown: showDown, showLive: showLive,
