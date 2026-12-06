@@ -700,15 +700,14 @@ def test_a_fit_failure_on_lesson_39_fails_the_run(render_make):
     assert f"{proxy}/lesson/39" in loaded, loaded
 
 
-def test_the_lesson_39_fit_run_measures_its_predict_stage_only():
-    # L39 has no demo stage, and its stages past predict are measured by render_survey.py:
-    # its fit run measures predict, the opening interactive stage.
+def test_the_lesson_39_fit_run_uses_the_default_demo_and_predict_stages():
+    # Both lessons use render_fit's default order: demo, then predict.
     fit = next(check for check in CHECKS if check.path == render_tool("fit"))
     entries = fit.invocations("http://127.0.0.1:9", Path("/out"))
     assert [entry[0] for entry in entries] == ["http://127.0.0.1:9/lesson/29",
                                                "http://127.0.0.1:9/lesson/39"]
     assert entries[0][2:] == ()
-    assert entries[1][2:] == ("predict",)
+    assert entries[1][2:] == ()
 
 
 def test_render_fit_measures_the_stages_it_is_given(devtools, tmp_path):
@@ -2491,10 +2490,11 @@ def test_survey_render_fails_when_populated_panel_overflows_or_stays_empty(devto
 def test_survey_render_never_posts_predict_to_console_and_stubs_fetch():
     # F1: render_survey.py must never POST /api/predict into the console it runs against.
     # First prove the script blocks /api/predict at the network layer and never calls
-    # fetch('/api/predict') even when L39 lacks the operate panel on the target console.
+    # fetch('/api/predict') even when L39's observe stage lacks the census on the target console.
     import re
 
     seen_evals = []
+    observe_probes = []
     blocked_urls = []
 
     class RecordingDevTools(FakeDevTools):
@@ -2505,7 +2505,9 @@ def test_survey_render_never_posts_predict_to_console_and_stubs_fetch():
             if method == "Runtime.evaluate":
                 expr = msg.get("params", {}).get("expression", "")
                 seen_evals.append(expr)
-                if 'data-stage="operate"' in expr and "measureSurvey" not in expr:
+                if ('data-stage="observe"' in expr and "measureSurvey" not in expr
+                        and "document.write(" not in expr):
+                    observe_probes.append(expr)
                     return {"result": {"type": "boolean", "value": False}}
             return super()._result(msg)
 
@@ -2515,6 +2517,8 @@ def test_survey_render_never_posts_predict_to_console_and_stubs_fetch():
     finally:
         fake.close()
     assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert observe_probes, "render_survey.py did not probe the observe stage for a census"
+    assert any(expr.startswith("document.open(); document.write(") for expr in seen_evals)
     # The shared block (render_scroll.block_console_api) covers /api/predict with the whole API.
     assert "*/api/*" in blocked_urls, blocked_urls
     assert not any(
@@ -2560,6 +2564,12 @@ globalThis.window = {{ fetch: origFetch }};
 """
     node_proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=15)
     assert node_proc.returncode == 0, node_proc.stdout + node_proc.stderr
+
+
+def test_survey_render_selects_observe_and_not_operate():
+    source = render_tool("survey").read_text(encoding="utf-8").replace(r'\"', '"')
+    assert '.stage-panel[data-stage="observe"]' in source
+    assert 'data-stage="operate"' not in source
 
 
 LIVE_FIND_SCREEN_FITS = {

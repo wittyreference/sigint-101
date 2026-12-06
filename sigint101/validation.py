@@ -26,8 +26,12 @@ from .progress import (
     CHECK_RETRY,
     PREDICTION,
     PREDICTION_AFTER_REVEAL,
+    STAGE_LAYOUT_PLACE_PREFIX,
     Progress,
     is_retired_answer,
+    is_retired_stage,
+    stage_layout_migration,
+    stage_layout_place_key,
 )
 from .snapshot import GENERATION_MARKER_FILENAME
 from .units import unit_for_lesson
@@ -844,7 +848,9 @@ def validate_saved_state(
     """Verify every persisted reference in progress.db and exam.db against the loaded course.
 
     Saved answers named in `RETIRED_ANSWER_KEYS` that the loaded lesson pack no longer offers are
-    recorded in `retired_out` (when given) instead of failing readiness.
+    recorded in `retired_out` (when given) instead of failing readiness. Saved stages named in an
+    active `STAGE_LAYOUT_MIGRATIONS` transition on an unmigrated store are accepted within their
+    source layout's index range without modifying the store.
     """
     errors: list[str] = []
     known_instruments = {inst.key for inst in INSTRUMENTS}
@@ -856,6 +862,14 @@ def validate_saved_state(
             if lid not in lessons:
                 errors.append(f"progress references unknown lesson_id {lid}")
 
+        layout_prefix = f"{STAGE_LAYOUT_PLACE_PREFIX}:"
+        layout_places = {
+            row["name"]: row["value"]
+            for row in p_conn.execute(
+                "SELECT name, value FROM places WHERE substr(name, 1, ?) = ?",
+                (len(layout_prefix), layout_prefix),
+            )
+        }
         for row in p_conn.execute(
             "SELECT lesson_id, stage, furthest FROM stages ORDER BY lesson_id"
         ):
@@ -865,9 +879,18 @@ def validate_saved_state(
                 errors.append(f"stages references unknown lesson_id {lid}")
                 continue
             order = lesson.stage_order
+            max_index = len(order)
             if stage not in order:
-                errors.append(f"stages for lesson {lid} references unknown stage {stage!r}")
-            if not isinstance(furthest, int) or furthest < 0 or furthest >= len(order):
+                spec = stage_layout_migration(lesson)
+                if (
+                    is_retired_stage(lesson, stage)
+                    and spec is not None
+                    and layout_places.get(stage_layout_place_key(lid)) != spec["target_layout"]
+                ):
+                    max_index = len(spec["from_order"])
+                else:
+                    errors.append(f"stages for lesson {lid} references unknown stage {stage!r}")
+            if not isinstance(furthest, int) or furthest < 0 or furthest >= max_index:
                 errors.append(
                     f"stages for lesson {lid} has out-of-range furthest index {furthest!r}"
                 )

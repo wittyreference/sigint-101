@@ -23,11 +23,11 @@ RENDER_CHECK = {
     "pages": ("/lesson/29", "/lesson/39"),
     "scratch": False,
     "order": 10,
-    # M29 uses the default demo and predict. M39 opens on predict, which fits by 3 px;
-    # its later stages render hidden on a fresh console and are measured by render_survey.py.
+    # Both lessons use the default demo and predict stages; M39's later stages render
+    # hidden on a fresh console and are measured by render_survey.py.
     "runs": (
         ("/lesson/29", ("{output}/predict.png",)),
-        ("/lesson/39", ("{output}/survey-predict.png", "predict")),
+        ("/lesson/39", ("{output}/survey-predict.png",)),
     ),
 }
 
@@ -35,7 +35,7 @@ HOST, PORT = "127.0.0.1", int(os.environ.get("CDP_PORT", "9222"))
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8008/lesson/29"
 SHOT = sys.argv[2] if len(sys.argv) > 2 else "/tmp/flipper_m29_predict.png"
 # The stages to measure, comma-separated, in order; the screenshot shows the last one. A lesson
-# without a demo (M39 opens on its predict) names only the stages its page shows.
+# without a demo names only the stages its page shows.
 STAGES = tuple(sys.argv[3].split(",")) if len(sys.argv) > 3 else ("demo", "predict")
 PRIMARY = {"demo": "Next", "predict": "Commit"}   # what each stage's primary button does
 
