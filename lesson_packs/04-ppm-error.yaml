@@ -14,10 +14,11 @@ panels: [ppm]
 
 stages:
   frame: >-
-    Tonight you measure your radio's clock error. The radio's frequency is a little off, by a
-    fixed share counted in parts per million (ppm). The radio's cheap timing clock runs a little
-    fast or slow. That clock sets when the radio measures the incoming wave; each measurement is
-    a sample. You measure its error against a steady 19 kHz tone that stereo FM stations send.
+    Tonight you meet your radio's two small errors. The clock error: the radio's cheap timing
+    clock runs a little fast or slow. That clock sets when the radio measures the incoming wave;
+    each measurement is a sample. The tuning error: the dial has its own, separate error. Both
+    are a fixed share, counted in parts per million (ppm). You measure the clock error against
+    the pilot, a steady 19 kHz tone stereo FM stations send.
   demo: >-
     Watch, hands off. Stereo FM stations send a steady 19 kHz tone, the pilot. The panel times it
     with the radio's clock. Ours was about +145 ppm off.
