@@ -849,15 +849,16 @@ def test_home_unit_tile_shows_aggregate_lesson_progress(tmp_path):
 def test_home_links_to_the_exam_trainer(tmp_path):
     """The licence exam trainer is reachable from home, not only by typing the URL.
 
-    It is a cross-cutting track, not one of the six curriculum units, so it sits in its
-    own affordance (not a unit tile) that lands on /exam.
+    It is a tile in the home grid, coded EXAM, after the curriculum units, and lands on /exam.
     """
     with _client(tmp_path) as client:
         resp = client.get("/")
     assert resp.status_code == 200
-    assert 'href="/exam"' in resp.text
-    assert "exam-cta" in resp.text          # its own affordance, not a unit tile
-    assert "Licence" in resp.text
+    tile = re.search(r'<a class="tile tile--track" href="/exam">(.*?)</a>', resp.text, re.S)
+    assert tile, "home shows the EXAM tile"
+    assert re.search(r'class="tile__code">\s*EXAM\s*<', tile.group(1))
+    assert re.search(r'class="tile__name">\s*Licence exam\s*<', tile.group(1))
+    assert "exam-cta" not in resp.text
 
 
 # --- commit-before-reveal (the whole point, enforced server-side) -------------
@@ -1078,6 +1079,19 @@ def test_a_lesson_outside_every_unit_falls_back_to_home(tmp_path):
         html = client.get("/lesson/99").text
     assert re.search(r'class="btn-back" href="/"', html)
     assert _complete_href(html) == "/"
+
+
+def test_captures_back_key_names_the_waterfall_it_returns_to(tmp_path):
+    """Capture's Back key leads to the Waterfall rack, so it reads and is announced "Waterfall"."""
+    with _client(tmp_path) as client:
+        page = client.get("/capture")
+    assert page.status_code == 200
+    key = re.search(r'<a class="btn-back" href="([^"]*)" aria-label="([^"]*)">.*?'
+                    r'<span class="btn-back__label">(.*?)</span>', page.text, re.S)
+    assert key, "Capture shows the Back key"
+    assert key[1] == "/operate/waterfall"
+    assert unescape(key[2]) == "Back to Waterfall"
+    assert " ".join(unescape(key[3]).split()) == "Waterfall"
 
 
 # --- where the learner is inside a lesson (resume, two-way navigation) -------
@@ -3892,22 +3906,21 @@ def test_an_unreadable_pool_without_a_strerror_still_says_so_and_names_no_folder
     assert "/home/" not in reason, reason
 
 
-# --- A44: the home screen's exam bar while the trainer is off --------------------------------
-# The bar stays a link, so the reason stays one tap away. While the pool stands refused its
+# --- A44: the home screen's exam tile while the trainer is off -------------------------------
+# The EXAM tile stays a link, so the reason stays one tap away. While the pool stands refused its
 # subtitle says so, in the refusal page's own words, instead of inviting the learner to practise.
 
 def _exam_bar(home):
-    """The home screen's link to the trainer: its title and subtitle as the learner reads them."""
-    link = re.search(r'<a\b[^>]*\bhref="/exam"[^>]*>(.*?)</a>', home.text, re.S)
-    assert link, "home links to the trainer"
+    """The home screen's EXAM tile: its name and subtitle as the learner reads them."""
+    link = re.search(r'<a class="tile tile--track" href="/exam">(.*?)</a>', home.text, re.S)
+    assert link, "home shows the EXAM tile, linking to the trainer"
 
     def words(part):
-        found = re.search(rf'class="[^"]*\bexam-cta__{part}\b[^"]*"[^>]*>(.*?)</span>',
-                          link.group(1), re.S)
-        assert found, f"the bar's {part} sits inside its link"
-        return " ".join(unescape(found.group(1)).split())
+        found = re.search(rf'<(\w+) class="tile__{part}">(.*?)</\1>', link.group(1), re.S)
+        assert found, f"the tile's tile__{part} sits inside its link"
+        return " ".join(unescape(found.group(2)).split())
 
-    return words("title"), words("sub")
+    return words("name"), words("sub")
 
 
 def test_home_exam_bar_invites_study_while_the_pool_is_good(tmp_path):

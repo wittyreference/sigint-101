@@ -2963,7 +2963,7 @@ SOLO_HOME_FITS = {
     "tilesWithClippedMeta": 0,
     "distinctMarks": True,
     "capstoneHref": "/capstone",
-    "tracksInView": True,
+    "trackTilesLastReachable": True,
 }
 SOLO_RACK_FITS = {
     "doc": [800, 480],
@@ -3079,7 +3079,7 @@ def test_solo_render_checks_tile_views_and_rack_in_all_three_themes(devtools):
     ("screen", {"minFontPx": 17}),
     ("screen", {"distinctResultParts": False}),
     ("home", {"tilesWithClippedMeta": 1}),
-    ("home", {"tracksInView": False}),
+    ("home", {"trackTilesLastReachable": False}),
     ("home", {"capstoneHref": "/wrong"}),
     ("capstone", {"huntFits": False}),
     pytest.param("capstone", {"huntNotesFit": False}, id="capstone-notes-clipped"),
@@ -3110,6 +3110,10 @@ def test_solo_render_fails_on_overflow_stepb_foot_glow_or_lost_back(devtools, ki
         "capstone_rack": "VERDICT: FAIL - solo capstone rack red-night",
     }[kind]
     assert expected in _verdicts(proc)
+    # The defect is set in red-night only, so every other theme passes: the case fails on its key.
+    elsewhere = [v for v in _verdicts(proc)
+                 if v.startswith("VERDICT: FAIL") and not v.endswith(" red-night")]
+    assert not elsewhere, f"a view failed outside the red-night defect: {elsewhere}"
 
 
 def test_solo_render_console_uses_no_radio_probe(tmp_path, monkeypatch):

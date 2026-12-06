@@ -3,6 +3,7 @@
 
 import math
 import re
+from html import unescape
 from pathlib import Path
 
 import pytest
@@ -1219,27 +1220,72 @@ def test_home_tiles_show_lesson_progress():
     assert "1/4" in html
 
 
-def test_home_offers_the_licence_exam_trainer_apart_from_the_units():
-    """A full-width call-to-action under the grid lands on /exam — its own affordance,
+EXAM_TILE_GLYPH = "M12 3l9 9-9 9-9-9z"
+OPS_TILE_GLYPH = "M3 20V11M8 20V5M13 20v-8M18 20V8M2 20h20"
 
-    visually set apart from the six curriculum unit tiles (it is a cross-cutting track).
-    """
+
+def _grid_tiles(html):
+    """The tiles of the page's .tiles grid, in order, each as (opening tag, inner markup)."""
+    start = re.search(r'<div class="tiles(?: [^"]*)?"[^>]*>', html)
+    assert start, "the page has a .tiles grid"
+    depth = 1
+    for tag in re.finditer(r"<(/?)div\b[^>]*>", html[start.end():]):
+        depth += -1 if tag.group(1) else 1
+        if not depth:
+            grid = html[start.end():start.end() + tag.start()]
+            return re.findall(r"(<a\b[^>]*>)(.*?)</a>", grid, re.S)
+    raise AssertionError("the .tiles grid is never closed")
+
+
+def _tile_words(inner, part):
+    """The words a learner reads in a tile's tile__<part> element, or None without one."""
+    found = re.search(rf'<(\w+) class="tile__{part}">(.*?)</\1>', inner, re.S)
+    return " ".join(unescape(re.sub(r"<[^>]+>", "", found.group(2))).split()) if found else None
+
+
+@pytest.mark.parametrize("exam_disabled, exam_sub", [
+    pytest.param(False, "Technician study", id="trainer-on"),
+    pytest.param(True, "Trainer disabled", id="trainer-refused"),
+])
+def test_home_ends_its_tile_grid_with_the_exam_then_the_operator_tile(exam_disabled, exam_sub):
+    # The owner's note [22] replaces the 2026-11-02 call ("Bars side by side"): Licence exam and
+    # Operator mode are the last two tiles of the home grid, coded EXAM and OPS, each with its own
+    # glyph and its subtitle where a unit's progress bar goes. The route's tile list holds only the
+    # units (rendered here as UNITS), so the two tiles come from the templates.
+    html = _render("home.html", **_status(), tiles=UNITS, exam_disabled=exam_disabled)
+    tiles = _grid_tiles(html)
+    hrefs = [re.search(r'\bhref="([^"]*)"', tag).group(1) for tag, _ in tiles]
+    assert hrefs == [unit["href"] for unit in UNITS] + ["/exam", "/operate"]
+    (exam_tag, exam_tile), (ops_tag, ops_tile) = tiles[-2:]
+    assert exam_tag == '<a class="tile tile--track" href="/exam">'
+    assert ops_tag == '<a class="tile tile--track" href="/operate">'
+    for inner, code, name, sub, glyph in (
+        (exam_tile, "EXAM", "Licence exam", exam_sub, EXAM_TILE_GLYPH),
+        (ops_tile, "OPS", "Operator mode", "The radios, no script", OPS_TILE_GLYPH),
+    ):
+        assert _tile_words(inner, "code") == code
+        assert _tile_words(inner, "name") == name
+        assert _tile_words(inner, "sub") == sub
+        assert re.search(r'<svg class="tile__glyph"[^>]*>\s*<path d="' + re.escape(glyph) + '"',
+                         inner), f"the {code} tile keeps its glyph"
+        # A unit tile's order, with the subtitle in the progress bar's place.
+        order = [inner.index(f"tile__{part}") for part in ("code", "glyph", "name", "sub")]
+        assert order == sorted(order)
+        assert "tile__bar" not in inner
+
+
+def test_the_track_tiles_replace_the_home_tracks_row_and_stay_off_unit_pages():
     html = _render("home.html", **_status(), tiles=UNITS)
-    assert 'class="exam-cta"' in html
-    assert 'href="/exam"' in html
-    assert "Licence" in html
-    # It is not dressed as a unit tile.
-    assert 'class="tile exam-cta"' not in html
-
-
-def test_home_puts_the_exam_and_operator_bars_side_by_side_in_one_row():
-    # MC's call 2026-11-02 ("Bars side by side"): the two cross-cutting tracks share one row under
-    # the grid, so the unit tiles keep two full rows on the 800x480 screen instead of one.
-    html = _render("home.html", **_status(), tiles=UNITS)
-    row = re.search(r'<div class="home-tracks">(.*?</a>.*?</a>)\s*</div>', html, re.S)
-    assert row, "the two track bars sit in one .home-tracks row"
-    inside = row.group(1)
-    assert 'href="/exam"' in inside and 'href="/operate"' in inside
+    assert "home-tracks" not in html and "exam-cta" not in html
+    assert _rule_heads_naming(".home-tracks") == []
+    # Unit pages share the tile grid; the two tracks are home's alone.
+    lessons = [{"code": "L1", "name": "Gain and SNR", "glyph": "waterfall", "href": "/lesson/1",
+                "lessons_total": 1, "lessons_done": 0, "status": "active"}]
+    unit = _render("unit.html", **_status(), unit={"title": "Instrument"}, tiles=lessons)
+    hrefs = [re.search(r'\bhref="([^"]*)"', tag).group(1) for tag, _ in _grid_tiles(unit)]
+    assert hrefs == ["/lesson/1"]
+    assert "tile--track" not in unit
+    assert 'href="/exam"' not in unit and 'href="/operate"' not in unit
 
 
 def test_base_console_and_home_templates_render_with_canvas_or_statusbar():
@@ -1267,6 +1313,39 @@ def test_exam_sim_card_shows_progress_and_running_score():
     assert html.count('name="choice"') == 4
     assert "/api/exam/sim/answer" in html
     assert "exam-reveal" not in html          # commit-before-reveal on the sim too
+
+
+@pytest.mark.parametrize("skipped, score_line", [
+    pytest.param(0, "2 right of 2 answered · pass 26", id="no-skips"),
+    pytest.param(1, "2 right of 2 answered · pass 26 · 1 skipped", id="one-skipped"),
+])
+def test_exam_sim_reads_the_count_and_the_score_in_one_eyebrow_row(skipped, score_line):
+    # D11: one eyebrow row opens the card, the question count on the left and the running score
+    # on the right, in place of the separate "Score so far" row, so the choices get its height.
+    q = exam.load_pool().get("T1A01")
+    html = _render("exam_sim.html", **_exam_ctx(
+        title="Practice Exam", back_href="/exam", back_label="Exam", question=q, reviewed=False,
+        position=3, total=35, score=2, answered=2, pass_mark=26, skipped=skipped,
+        can_skip=bool(skipped)))
+    row = re.search(
+        r'<div class="exam__body">\s*<div class="exam-sim__head">\s*'
+        r'<div class="stage-panel__eyebrow">([^<]*)</div>\s*'
+        r'<(div|span) class="exam-sim__score">(.*?)</\2>\s*</div>', html, re.S)
+    assert row, "the card opens on one .exam-sim__head row: the eyebrow, then the score"
+    assert " ".join(unescape(row[1]).split()) == "PRACTICE EXAM · Question 3 of 35"
+    assert " ".join(unescape(row[3]).split()) == score_line
+    assert html.count("exam-sim__score") == 1
+    assert "Score so far" not in html and "pass at 26/35" not in html
+
+
+def test_exam_sim_eyebrow_row_sets_the_score_at_13px_and_the_choices_at_18px():
+    # The score takes the eyebrow's 13 px, count left and score right; the choice labels go from
+    # the predict chips' 19 px to 18 px.
+    assert _css_decl(".exam-sim__head", "display") == "flex"
+    assert _css_decl(".exam-sim__head", "justify-content") == "space-between"
+    assert _css_decl(".stage-panel__eyebrow", "font-size") == "13px"
+    assert _css_decl(".exam-sim__score", "font-size") == "13px"
+    assert _css_decl(".exam-chip .predict-chip__label", "font-size") == "18px"
 
 
 def test_exam_sim_review_reveals_the_answer_and_points_to_results_on_the_last():
