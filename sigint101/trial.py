@@ -166,6 +166,7 @@ def create_trial_app(
     @app.get(TRIAL_READY_PATH)
     def trial_ready():
         errors: list[str] = list(app.state.startup_errors)
+        retired: list[dict] = []
         attestation: dict = {}
         if app.state.initialized:
             errors.extend(
@@ -183,6 +184,7 @@ def create_trial_app(
                     exam_pool=app.state.exam_pool,
                     progress=app.state.progress,
                     exam_store=app.state.exam_store,
+                    retired_out=retired,
                 )
             )
             try:
@@ -203,7 +205,12 @@ def create_trial_app(
         status = 200 if ready else 503
         return JSONResponse(
             status_code=status,
-            content={"ready": ready, "errors": errors, "attestation": attestation},
+            content={
+                "ready": ready,
+                "errors": errors,
+                "retired": retired,
+                "attestation": attestation,
+            },
         )
 
     return app

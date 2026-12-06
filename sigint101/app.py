@@ -854,6 +854,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         except sqlite3.Error as exc:
             logging.getLogger(__name__).error("progress store id: %s", exc)
         try:
+            state.progress.archive_retired_answers(state.lessons, now=clock())
+        except sqlite3.Error as exc:
+            logging.getLogger(__name__).error("retired answer archive: %s", exc)
+        try:
             _backfill_stamps(state.progress, _stamp_window())
         except (OSError, sqlite3.Error) as exc:
             _stamp_failed(exc)

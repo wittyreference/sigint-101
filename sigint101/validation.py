@@ -21,7 +21,14 @@ from .exam import LEITNER_BOXES, ExamStore, Pool
 from .lessons import CHECK_STAGE, SORT_ANSWERS, Lesson
 from .migrations import EXAM_SCHEMA_VERSION, PROGRESS_SCHEMA_VERSION
 from .operate import INSTRUMENTS
-from .progress import CHECK, CHECK_RETRY, PREDICTION, PREDICTION_AFTER_REVEAL, Progress
+from .progress import (
+    CHECK,
+    CHECK_RETRY,
+    PREDICTION,
+    PREDICTION_AFTER_REVEAL,
+    Progress,
+    is_retired_answer,
+)
 from .snapshot import GENERATION_MARKER_FILENAME
 from .units import unit_for_lesson
 
@@ -832,8 +839,13 @@ def validate_saved_state(
     exam_pool: Pool | None,
     progress: Progress,
     exam_store: ExamStore,
+    retired_out: list[dict] | None = None,
 ) -> list[str]:
-    """Verify every persisted reference in progress.db and exam.db against the loaded course."""
+    """Verify every persisted reference in progress.db and exam.db against the loaded course.
+
+    Saved answers named in `RETIRED_ANSWER_KEYS` that the loaded lesson pack no longer offers are
+    recorded in `retired_out` (when given) instead of failing readiness.
+    """
     errors: list[str] = []
     known_instruments = {inst.key for inst in INSTRUMENTS}
 
@@ -874,18 +886,30 @@ def validate_saved_state(
                 elif lesson.choices:
                     valid_keys = {c["key"] for c in lesson.choices}
                     if body not in valid_keys:
-                        errors.append(
-                            f"responses {kind} for lesson {lid} has unknown choice {body!r}"
-                        )
+                        if is_retired_answer(lesson, kind, body):
+                            if retired_out is not None:
+                                retired_out.append(
+                                    {"lesson_id": lid, "kind": kind, "key": body}
+                                )
+                        else:
+                            errors.append(
+                                f"responses {kind} for lesson {lid} has unknown choice {body!r}"
+                            )
             elif kind in (CHECK, CHECK_RETRY):
                 if not lesson.check or CHECK_STAGE not in lesson.stage_order:
                     errors.append(f"responses {kind} for lesson {lid}, but lesson has no check")
                 else:
                     valid_check = {c["key"] for c in lesson.check["choices"]}
                     if body not in valid_check:
-                        errors.append(
-                            f"responses {kind} for lesson {lid} has unknown choice {body!r}"
-                        )
+                        if is_retired_answer(lesson, kind, body):
+                            if retired_out is not None:
+                                retired_out.append(
+                                    {"lesson_id": lid, "kind": kind, "key": body}
+                                )
+                        else:
+                            errors.append(
+                                f"responses {kind} for lesson {lid} has unknown choice {body!r}"
+                            )
             else:
                 errors.append(f"responses for lesson {lid} has unknown kind {kind!r}")
 

@@ -7,6 +7,7 @@ import inspect
 import json
 import sqlite3
 import threading
+import time
 from copy import deepcopy
 from pathlib import Path
 from uuid import uuid4
@@ -18,6 +19,7 @@ from .migrations import CHALLENGE_ATTEMPTS_DDL, CHALLENGE_PASSES_DDL, challenge_
 _ATTEMPT_SEQ_PLACE = "__attempt_seq__"
 _ATTEMPT_ID_PLACE_PREFIX = "__attempt_id__"
 _STORE_ID_PLACE = "__store_id__"
+_RETIRED_ANSWER_PLACE_PREFIX = "__retired_answer__"
 _UNSET = object()
 
 
@@ -220,6 +222,44 @@ CHECK = "check"
 
 # Subsequent check answers, stored separately so the learner's first scored check row stays intact.
 CHECK_RETRY = "check_retry"
+
+# Answer keys retired by lesson-pack updates: (lesson_id, kind, key). A saved answer is retired
+# only when listed here AND the loaded lesson pack no longer offers that key.
+RETIRED_ANSWER_KEYS: frozenset[tuple[int, str, str]] = frozenset(
+    {
+        (1, PREDICTION, "wider"),
+        (1, PREDICTION, "narrower"),
+        (1, PREDICTION_AFTER_REVEAL, "wider"),
+        (1, PREDICTION_AFTER_REVEAL, "narrower"),
+        (1, CHECK, "power"),
+        (1, CHECK, "hd"),
+        (1, CHECK, "two"),
+        (1, CHECK_RETRY, "power"),
+        (1, CHECK_RETRY, "hd"),
+        (1, CHECK_RETRY, "two"),
+        (4, CHECK, "dial"),
+        (4, CHECK, "clock"),
+        (4, CHECK, "station"),
+        (4, CHECK_RETRY, "dial"),
+        (4, CHECK_RETRY, "clock"),
+        (4, CHECK_RETRY, "station"),
+    }
+)
+
+
+def is_retired_answer(lesson, kind: str, key: str) -> bool:
+    """True when `(lesson.id, kind, key)` is a named retirement no longer offered by `lesson`."""
+    if lesson is None or (lesson.id, kind, key) not in RETIRED_ANSWER_KEYS:
+        return False
+    if kind in (PREDICTION, PREDICTION_AFTER_REVEAL):
+        return bool(lesson.choices) and key not in {c["key"] for c in lesson.choices}
+    if kind in (CHECK, CHECK_RETRY):
+        return (
+            bool(lesson.check)
+            and "check" in lesson.stage_order
+            and key not in {c["key"] for c in lesson.check["choices"]}
+        )
+    return False
 
 
 class RecallNotDue(RuntimeError):
@@ -644,9 +684,81 @@ class Progress:
             }
         return None
 
+    @staticmethod
+    def _retired_answer_place_key(lesson_id: int, kind: str, body: str) -> str:
+        return f"{_RETIRED_ANSWER_PLACE_PREFIX}:{lesson_id}:{kind}:{body}"
+
+    def archive_retired_answers(self, lessons, *, now: float | None = None) -> list[dict]:
+        """Move every retired answer out of `responses` into `places` in one transaction.
+
+        Only rows whose `(lesson_id, kind, body)` is named in `RETIRED_ANSWER_KEYS` and no longer
+        offered by `lessons` are moved. Archived entries live as individual JSON rows in `places`
+        so the v1 schema stays unchanged, and existing archived rows are never rewritten or deleted.
+        """
+        archived_at = float(time.time() if now is None else now)
+        with self._lock:
+            self._require_usable_unlocked()
+            if self._closed:
+                return []
+            candidates = self._conn.execute(
+                "SELECT lesson_id, kind, body, updated, correct FROM responses "
+                "ORDER BY lesson_id, kind"
+            ).fetchall()
+            if not any(
+                is_retired_answer(lessons.get(row["lesson_id"]), row["kind"], row["body"])
+                for row in candidates
+            ):
+                return []
+            moved: list[dict] = []
+            self._begin_immediate_clean_unlocked()
+            try:
+                rows = self._conn.execute(
+                    "SELECT lesson_id, kind, body, updated, correct FROM responses "
+                    "ORDER BY lesson_id, kind"
+                ).fetchall()
+                for row in rows:
+                    lid, kind, body = row["lesson_id"], row["kind"], row["body"]
+                    if not is_retired_answer(lessons.get(lid), kind, body):
+                        continue
+                    record = {
+                        "lesson_id": lid,
+                        "kind": kind,
+                        "body": body,
+                        "updated": row["updated"],
+                        "correct": row["correct"],
+                        "archived": archived_at,
+                    }
+                    place_name = self._retired_answer_place_key(lid, kind, body)
+                    self._conn.execute(
+                        "INSERT INTO places(name, value, updated) VALUES(?, ?, ?) "
+                        "ON CONFLICT(name) DO NOTHING",
+                        (place_name, json.dumps(record, sort_keys=True), archived_at),
+                    )
+                    self._conn.execute(
+                        "DELETE FROM responses WHERE lesson_id=? AND kind=? AND body=?",
+                        (lid, kind, body),
+                    )
+                    moved.append(record)
+                self._conn.commit()
+            except BaseException as exc:
+                self._rollback_or_quarantine_unlocked(exc)
+                raise
+        return moved
+
     def retired_answers(self) -> list[dict]:
-        """Return archived answers and their original scoring and timestamps."""
-        raise NotImplementedError
+        """Return archived retired answers with their saved scoring and timestamps."""
+        prefix = f"{_RETIRED_ANSWER_PLACE_PREFIX}:"
+        with self._lock:
+            self._require_usable_unlocked()
+            rows = self._conn.execute(
+                "SELECT value FROM places WHERE substr(name, 1, ?) = ? ORDER BY name",
+                (len(prefix), prefix),
+            ).fetchall()
+        items = [json.loads(row["value"]) for row in rows]
+        items.sort(
+            key=lambda item: (item["lesson_id"], item["kind"], item["archived"], item["body"])
+        )
+        return items
 
     def has_any_response(self, lesson_id: int) -> bool:
         """True if any response row (fresh/late prediction or check/retry) exists for the lesson."""
