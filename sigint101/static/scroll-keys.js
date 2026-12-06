@@ -21,9 +21,13 @@
     }
   }
 
+  function pageKeyState(scrollTop, clientHeight, scrollHeight) {
+    throw new Error("not implemented");
+  }
+
   // Under node's test runner the file is loaded for its pure helper and there is no document.
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { scrollAction: scrollAction };
+    module.exports = { scrollAction: scrollAction, pageKeyState: pageKeyState };
     return;
   }
 

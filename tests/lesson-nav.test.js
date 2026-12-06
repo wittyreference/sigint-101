@@ -90,8 +90,10 @@ test("Next and Prev walk all stages and await stage save before unhiding post-pr
       backing.set(k, String(v));
     },
   };
+  const focusCalls = [];
   const panels = stages.map((name, i) => {
     let _hidden = i !== 0;
+    const title = { focus: options => focusCalls.push([name, _hidden, options?.preventScroll]) };
     return {
       get hidden() { return _hidden; },
       set hidden(v) {
@@ -99,6 +101,7 @@ test("Next and Prev walk all stages and await stage save before unhiding post-pr
         _hidden = v;
       },
       getAttribute: key => key === "data-stage" ? name : null,
+      querySelector: selector => selector === ".stage-panel__title" ? title : null,
     };
   });
   const revealInput = { value: "" };
@@ -160,6 +163,10 @@ test("Next and Prev walk all stages and await stage save before unhiding post-pr
   assert.deepEqual(timeline, ["storage:sigint101.revealed.1=1", "unhide:observe"],
                    "localStorage reveal mark must be written synchronously before observe unhides");
   assert.deepEqual(saved, ["stage=demo", "stage=frame", "stage=demo", "stage=predict", "stage=observe"]);
+  assert.deepEqual(focusCalls, [
+    ["demo", false, true], ["frame", false, true], ["demo", false, true],
+    ["predict", false, true], ["observe", false, true],
+  ], "each stage change focuses its visible heading with preventScroll");
 });
 
 for (const [label, failStage] of [
