@@ -624,6 +624,7 @@ def test_the_answer_rides_the_reveal_with_predicted_flag():
     (["lora"], ["2nd node"]),                       # the LoRa radio is built in; the peer is not
     (["flipper"], ["Flipper"]),
     (["rtl-sdr", "flipper"], ["Flipper"]),
+    (["rtl-sdr", "dipole"], ["Dipole"]),            # the kit's telescopic dipole (lessons 6 and 7)
 ])
 def test_a_lesson_badges_the_hardware_it_needs_beyond_the_built_in_radio(hardware, badges):
     assert parse_lesson(_consolidation(hardware=hardware)).hardware_badges == badges
