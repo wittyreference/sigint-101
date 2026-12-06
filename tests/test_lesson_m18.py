@@ -86,10 +86,25 @@ def test_m18_offers_the_honest_tiered_answer_as_a_predict_choice():
 
 
 def test_m18_carries_the_counter_surveillance_honesty_law_in_the_reveal():
-    """The "no alert never means no camera" law sits past the predict gate, in explain."""
+    """The camera honesty law sits past the predict gate, in explain."""
     lesson = load_lesson_file(PACK)
     assert "explain" in lesson.sealed_stages
-    assert "no alert never means no camera" in lesson.stages["explain"].lower()
+    explain = " ".join(lesson.stages["explain"].split())
+    assert "no alert does not prove there is no camera" in explain
+
+
+def test_m18_concept_states_the_law_in_plain_words():
+    lesson = load_lesson_file(PACK)
+    concept = " ".join(lesson.concept.split())
+    assert "no alert does not prove there is no camera" in concept
+
+
+def test_flock_quiet_line_says_no_alert_does_not_prove_there_is_no_camera():
+    script = PACK.parent.parent / "sigint101" / "static" / "flock.js"
+    source = script.read_text(encoding="utf-8")
+    prefix = "no matching signatures heard yet. "
+    assert f'"{prefix}No alert does not prove there is no camera."' in source
+    assert f'"{prefix}No alert never means no camera."' not in source
 
 
 def test_no_line_of_m18_names_hardware_only_one_flock_source_has():
