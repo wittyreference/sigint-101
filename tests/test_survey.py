@@ -555,7 +555,7 @@ def test_missing_nmcli_remedy_names_networkmanager_and_gives_no_install_command(
     assert not _INSTALL_COMMAND.search(step), step
 
 
-# --- Lesson loader + panel template + Lesson 39 consolidation pack -----------------------------
+# --- Lesson loader + panel template + Lesson 39 intro pack --------------------------------------
 
 
 def test_survey_panel_loads_and_cannot_combine_with_other_panels():
@@ -578,35 +578,36 @@ def test_survey_panel_loads_and_cannot_combine_with_other_panels():
         parse_lesson({**base, "panels": ["survey", "flock"]})
 
 
-def test_m39_pack_is_a_valid_unit_5_consolidation_lesson_with_survey_panel():
+def test_m39_pack_is_a_valid_unit_5_intro_lesson_with_survey_panel():
     lesson = load_lesson_file(PACK_M39)
     assert lesson.id == 39
-    assert lesson.type == "consolidation"
-    assert lesson.stage_order == ("predict", "operate", "observe", "explain")
-    for stage in REQUIRED_STAGES["consolidation"]:
-        assert lesson.stages[stage].strip()
+    assert lesson.type == "intro"
+    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain")
+    for stage in REQUIRED_STAGES["intro"]:
+        assert lesson.stages.get(stage, "").strip(), stage
     assert lesson.panels == ["survey"]
     assert lesson.uses_survey is True
     assert lesson.needs_hardware is True
     assert lesson.requires_tx is False
     assert lesson.tune is None
-    assert lesson.predict_kind == "knowledge"
-    assert lesson.reveal_label == "In fact"
+    assert lesson.predict_kind == "instrument"
+    assert lesson.reveal_label == "What the radio does"
     assert unit_for_lesson(39).id == 5
-    assert teaching_position(39) == 19
+    assert teaching_position(39) < teaching_position(18)
 
 
 def test_m39_renders_predict_then_survey_panel_without_payload_field(tmp_path):
     with _client(tmp_path, pack_dir=PACK_M39.parent) as client:
         unit_html = client.get("/unit/5").text
         assert 'href="/lesson/39"' in unit_html
-        assert re.search(r'tile__code">\s*L19\s*<', unit_html)
+        assert re.search(rf'tile__code">\s*L{teaching_position(39)}\s*<', unit_html)
 
         first = client.get("/lesson/39").text
         assert "CENSUS HIDDEN" in first
         assert "waterfall-wrap--frozen" not in first
+        assert 'data-stage="operate"' not in first
         # Post-predict stages render hidden on first load so the learner can step on without block.
-        assert 'data-stage="operate" hidden' in first
+        assert 'data-stage="observe" hidden' in first
         assert 'data-stage="explain" hidden' in first
         assert "data-survey-panel" in first
         assert "data-survey-payload" not in first
@@ -779,55 +780,47 @@ def test_m39_chips_that_use_the_statutory_term_all_quote_it():
     assert _unquoted_radio_chips([*labels, lesson.stages["predict"]]) == []
 
 
-_NOT_RADIO_COMMUNICATION = re.compile(r"\bnot\b[^;.]*radio\s+communication", re.I)
 # The scored chip scopes the panel to metadata; it must not say reading metadata is lawful,
 # which Joffe never decided.
 _LAWFUL_CLAIM = re.compile(
     r"\b(?:lawful|legal(?:ly)?|allowed|permitted|permissible|authori[sz]ed|fair\s+game|ok(?:ay)?)\b",
     re.I,
 )
+_CASE_COURT_OR_STATUTE = re.compile(
+    r"\b(?:joffe|v\.\s+google|circuit|court|2510|2511|wiretap|statute|usc|held|ruled)\b"
+    r"|\b(?:cir|u\.s\.c)\.",
+    re.I,
+)
 
 
-def _scored_chip_issues(choices, answer) -> list[str]:
-    """What is wrong with how a lesson-39 choice set scores the Joffe question."""
-    labels = {c["key"]: c["label"] for c in choices}
-    issues = []
-    if len(answer) != 1 or answer[0] not in labels:
-        return [f"expected one scored key among the chips, got {list(answer)}"]
-    scored = labels[answer[0]]
-    if not (_NOT_RADIO_COMMUNICATION.search(scored) and re.search(r"\bmetadata\b", scored, re.I)):
-        issues.append(f"scored chip is not the payload-is-not-radio-communication one: {scored}")
-    if _LAWFUL_CLAIM.search(scored):
-        issues.append(f"scored chip claims lawfulness: {scored}")
+def test_m39_scores_metadata_only_without_quizzing_the_law():
+    lesson = load_lesson_file(PACK_M39)
+    labels = {c["key"]: c["label"] for c in lesson.choices}
+    assert [c["key"] for c in lesson.choices] == ["everything", "envelope-only", "nothing"]
+    assert lesson.answer == ("envelope-only",)
+    scored = labels["envelope-only"]
+    assert re.search(r"\bmetadata\b", scored, re.I), scored
+    assert not _LAWFUL_CLAIM.search(scored), scored
     for key, label in labels.items():
-        if key != answer[0] and _NOT_RADIO_COMMUNICATION.search(label):
-            issues.append(f"a distractor carries the holding: {label}")
-    return issues
+        if key != "envelope-only":
+            assert not re.search(r"\bmetadata\s+only\b", label, re.I), label
+    for text in (lesson.stages.get("predict", ""), *labels.values(), lesson.verdict):
+        assert not _CASE_COURT_OR_STATUTE.search(text), text
 
 
-def test_m39_scores_the_chip_that_puts_payload_outside_radio_communication():
+def test_m39_intro_screens_teach_one_cached_census_row():
     lesson = load_lesson_file(PACK_M39)
-    assert _scored_chip_issues(lesson.choices, lesson.answer) == []
+    for stage in ("frame", "demo", "try"):
+        text = lesson.stages.get(stage, "").strip()
+        assert not _CASE_COURT_OR_STATUTE.search(text), (stage, text)
+        assert not re.match(r"tonight\b", text, re.I), (stage, text)
+        assert "☭" not in text, (stage, text)
 
-
-def test_scored_chip_guard_rejects_a_flipped_answer_and_a_lawfulness_claim():
-    lesson = load_lesson_file(PACK_M39)
-    keys = [c["key"] for c in lesson.choices]
-    for other in keys:
-        if other not in lesson.answer:
-            assert _scored_chip_issues(lesson.choices, (other,)), other
-    for claim in ('Not "radio communication"; metadata is lawful',
-                  'Not "radio communication"; metadata is legal',
-                  'Not "radio communication"; metadata is fair game',
-                  'Not "radio communication"; metadata allowed'):
-        choices = [dict(c, label=claim) if c["key"] in lesson.answer else c
-                   for c in lesson.choices]
-        assert _scored_chip_issues(choices, lesson.answer), claim
-    for fair in ('Not "radio communication"; panel reads metadata',
-                 'Payload is not a "radio communication"; metadata only'):
-        choices = [dict(c, label=fair) if c["key"] in lesson.answer else c
-                   for c in lesson.choices]
-        assert _scored_chip_issues(choices, lesson.answer) == [], fair
+    demo = lesson.stages.get("demo", "")
+    for word in ("row", "band", "channel", "ssids?", "open", "signal", "cached"):
+        assert re.search(rf"\b{word}\b", demo, re.I), f"demo must name {word}: {demo!r}"
+    try_text = lesson.stages.get("try", "")
+    assert re.search(r"\brow\b", try_text, re.I), try_text
 
 
 def test_joffe_claim_probe_rejects_round1_overstatements_and_accepts_accurate_rewordings():
