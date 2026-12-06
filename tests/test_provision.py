@@ -1296,6 +1296,7 @@ def _setup_power_box(
     notice_unit_state: str = "enabled",
     user_exists: bool = False,
     fail_systemctl_actions: tuple[str, ...] = (),
+    interrupt_power_conf_install: Path | None = None,
 ):
     """Populate a sysroot-backed ProvisionBox with the real power watcher source files."""
     sysroot = tmp_path / "sysroot"
@@ -1310,8 +1311,10 @@ def _setup_power_box(
             dst.chmod(0o755)
 
     real_cmp = shutil.which("cmp")
-    real_install = shutil.which("install")
-    assert real_cmp and real_install
+    file_commands = {
+        cmd: shutil.which(cmd) for cmd in ("install", "test", "mv", "ln", "rm", "cp")
+    }
+    assert real_cmp and all(file_commands.values())
     (box.bin / "cmp").unlink()
     _stub(
         box.bin / "cmp",
@@ -1327,12 +1330,29 @@ def _setup_power_box(
     user_flag = tmp_path / "power-user-created"
     if user_exists:
         user_flag.touch()
+    file_dispatch = "".join(
+        f'      {cmd}) exec "{path}" "${{args[@]}}" ;;\n' for cmd, path in file_commands.items()
+    )
+    interrupt_install = ""
+    if interrupt_power_conf_install is not None:
+        # Die once, after opening install's redirected destination but before copying any bytes.
+        interrupt_install = (
+            '    if [[ "$cmd" == install ]]; then\n'
+            '      dst="${args[-1]}"\n'
+            f'      if [[ "$dst" == "{sysroot}/etc/sigint101/"* && '
+            f'! -e "{interrupt_power_conf_install}" ]]; then\n'
+            '        mkdir -p -- "${dst%/*}" && : > "$dst" || exit 1\n'
+            f'        touch "{interrupt_power_conf_install}" || exit 1\n'
+            '        kill -KILL "$$"\n'
+            '      fi\n'
+            '    fi\n'
+        )
     _stub(
         box.bin / "sudo",
         f'echo "sudo $*" >> "{box.log}"\n'
         'cmd="$1"; shift\n'
         'case "$cmd" in\n'
-        '  install)\n'
+        f'  {"|".join(file_commands)})\n'
         '    args=()\n'
         '    for a in "$@"; do\n'
         '      case "$a" in\n'
@@ -1340,7 +1360,10 @@ def _setup_power_box(
         '        *) args+=("$a") ;;\n'
         '      esac\n'
         '    done\n'
-        f'    exec "{real_install}" "${{args[@]}}"\n'
+        f'{interrupt_install}'
+        '    case "$cmd" in\n'
+        f'{file_dispatch}'
+        '    esac\n'
         '    ;;\n'
         '  systemd-sysusers|useradd)\n'
         f'    touch "{user_flag}"\n'
@@ -1479,6 +1502,26 @@ def test_step_power_check_previews_missing_power_conf_without_writing(box, tmp_p
     assert re.search(r"^  would  .*/etc/sigint101/power\.conf\b", sec, re.MULTILINE), sec
 
 
+def test_step_power_interrupted_first_install_does_not_publish_partial_power_conf(box, tmp_path):
+    interrupted = tmp_path / "power-conf-install-interrupted"
+    sysroot = _setup_power_box(box, tmp_path, interrupt_power_conf_install=interrupted)
+    box.env["TMPDIR"] = str(tmp_path)
+    conf = sysroot / "etc/sigint101/power.conf"
+    armed = (9.9, "", 0.0, [])
+
+    first = box.run()
+    assert interrupted.is_file(), first.stdout + first.stderr
+    assert first.returncode != 0, first.stdout + first.stderr
+    assert not conf.exists() or load_power_config(conf) == armed, (
+        "interrupted install left an incomplete /etc/sigint101/power.conf"
+    )
+
+    second = box.run()
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert load_power_config(conf) == armed
+    assert stat.S_IMODE(conf.stat().st_mode) == 0o644
+
+
 def test_step_power_creates_missing_power_conf_and_restarts_installed_watcher_once(box, tmp_path):
     sysroot = _setup_power_box(box, tmp_path)
     conf = sysroot / "etc/sigint101/power.conf"
@@ -1523,6 +1566,33 @@ def test_step_power_preserves_existing_power_conf(box, tmp_path, contents):
         assert conf.read_bytes() == contents
         sec = _power_section(res.stdout)
         assert not re.search(r"^  (?:did|would) +.*/etc/sigint101/power\.conf\b", sec, re.MULTILINE)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a mode-000 power.conf")
+@pytest.mark.parametrize("unit_state", ["enabled", "disabled"])
+@pytest.mark.parametrize(
+    "contents",
+    [b"# SIGINT101_POWER_THRESHOLD_V=9.50\n", b"SIGINT101_POWER_THRESHOLD_V=9.50\n"],
+    ids=["commented-out", "owner-threshold"],
+)
+def test_step_power_preserves_unreadable_power_conf(box, tmp_path, unit_state, contents):
+    sysroot = _setup_power_box(box, tmp_path, unit_state=unit_state, user_exists=True)
+    # The unit must already exist for disabled to mean an owner's choice, not first install.
+    unit = sysroot / "usr/local/lib/systemd/system/sigint101-power.service"
+    unit.parent.mkdir(parents=True)
+    shutil.copyfile(REPO / "deploy/system/sigint101-power.service", unit)
+    conf = sysroot / "etc/sigint101/power.conf"
+    conf.parent.mkdir(parents=True)
+    conf.write_bytes(contents)
+    conf.chmod(0o000)
+    assert not os.access(conf, os.R_OK)
+
+    result = box.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert conf.is_file(), "apply removed unreadable /etc/sigint101/power.conf"
+    conf.chmod(0o600)
+    assert conf.read_bytes() == contents, "apply replaced unreadable /etc/sigint101/power.conf"
+    assert not re.search(r"^  did +.*/etc/sigint101/power\.conf\b", result.stdout, re.MULTILINE)
 
 
 @pytest.mark.parametrize("marker", ["current.json", "control.json"])
