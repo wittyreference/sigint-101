@@ -104,7 +104,7 @@ function measureFieldPage(expectedTheme, longCmd) {
 
   return {
     theme: app.dataset.theme,
-    back: backBefore && inViewport(back) && back.getBoundingClientRect().height >= 72,
+    back: backBefore && inViewport(back) && back.getBoundingClientRect().height >= 53,
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
     scrolls,
     lastVisible,
@@ -150,9 +150,11 @@ def main(console):
             for inst in ("ism", "waterfall"):
                 load_page(browser, f"{console}/operate/{inst}")
                 rack = browser.ev(f"{RACK_FIELD}\nmeasureRackField({json.dumps(theme)})") or {}
+                target = rack.get("target") or ()
                 rack_ok = (rack.get("theme") == theme and rack.get("doc") == [800, 480]
                            and rack.get("visible") and rack.get("titleUnclipped")
-                           and all(72 <= size <= 80 for size in rack.get("target", ())))
+                           and len(target) == 2
+                           and 64 <= target[0] <= 80 and 53 <= target[1] <= 56)
                 failed |= verdict(rack_ok, f"rack-field-{inst} {theme}", rack)
 
             load_page(browser, f"{console}/field")

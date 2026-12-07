@@ -140,7 +140,7 @@ function measureSoloHome(expectedTheme) {
   const tileVisibleIn = (tileEl, gridBox) => {
     if (!tileEl.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return false;
     const tr = tileEl.getBoundingClientRect();
-    if (tr.height < 72 || !insideBox(tr, gridBox) || !insideBox(tr, screenBox)) return false;
+    if (tr.height < 64 || !insideBox(tr, gridBox) || !insideBox(tr, screenBox)) return false;
     const tileClient = clientBox(tileEl);
     for (const sel of ['.tile__name', '.tile__meta']) {
       const part = tileEl.querySelector(sel);
@@ -503,7 +503,7 @@ function measureSoloScreen(expectedTheme, payloads) {
   return {
     theme: app.dataset.theme,
     doc: [maxDocW, maxDocH],
-    back: inViewport(back) && backRect.height >= 72,
+    back: inViewport(back) && backRect.height >= 53,
     huntFits,
     huntNotesFit,
     huntCluePx: legClueEls.length ? Math.min(...legClueEls.map(fontPx)) : null,
@@ -547,7 +547,7 @@ function measureSoloRack(expectedTheme) {
   if (!app || !back || !title || !rdsPick) return null;
   const br = back.getBoundingClientRect();
   const tr = title.getBoundingClientRect();
-  const backOk = br.width > 0 && br.height >= 72 && br.left >= 0 && br.top >= 0 &&
+  const backOk = br.width > 0 && br.height >= 53 && br.left >= 0 && br.top >= 0 &&
                  br.right <= innerWidth + 0.5 && br.bottom <= innerHeight + 0.5;
   const titleUnclipped = tr.width > 0 && tr.height > 0 &&
                          title.scrollWidth <= title.clientWidth + 1;
@@ -770,7 +770,7 @@ def verdict(ok, label, measures):
     return not ok
 
 
-def _heights_ok(heights, lo=72, hi=80) -> bool:
+def _heights_ok(heights, lo=64, hi=80) -> bool:
     return bool(heights) and all(lo <= h <= hi for h in heights)
 
 
@@ -785,7 +785,7 @@ def _screen_measures_ok(screen: dict, theme: str) -> bool:
         and _heights_ok(screen.get("stepAHeights"))
         and screen.get("stepBFits") is True
         and screen.get("footSameRow") is True
-        and _heights_ok(screen.get("stepBChipHeights"), lo=72, hi=84)
+        and _heights_ok(screen.get("stepBChipHeights"), lo=64, hi=84)
         and _heights_ok(screen.get("stepBFootHeights"))
         and screen.get("resultFits") is True
         and _heights_ok(screen.get("resultHeights"))

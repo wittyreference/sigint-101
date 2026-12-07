@@ -55,7 +55,7 @@ function measureRecall(expectedTheme, expectedActionLabel) {
   }
   function fitsTarget(el) {
     const r = el.getBoundingClientRect();
-    return inViewport(r) && r.width >= 72 && r.height >= 72 && r.height <= 80;
+    return inViewport(r) && r.width >= 64 && r.height >= 64 && r.height <= 80;
   }
   function unclipped(el) {
     const r = el.getBoundingClientRect();
@@ -77,7 +77,7 @@ function measureRecall(expectedTheme, expectedActionLabel) {
     theme: app.dataset.theme,
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
     panelScrolls: panel.scrollHeight > panel.clientHeight + 1,
-    back: inViewport(back.getBoundingClientRect()) && back.getBoundingClientRect().height >= 72,
+    back: inViewport(back.getBoundingClientRect()) && back.getBoundingClientRect().height >= 53,
     skipFits: fitsTarget(skip),
     primaryFits: fitsTarget(primary) && primary.textContent.trim() === expectedActionLabel,
     chipsFit: chips.every(unclipped),

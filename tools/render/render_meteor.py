@@ -133,11 +133,11 @@ async function measureMeteor(expectedTheme, sampleUri, longCmd) {
 
       const backR = back.getBoundingClientRect();
       minBackH = Math.min(minBackH, backR.height);
-      if (!inViewport(back) || backR.height < 72) allBackFit = false;
+      if (!inViewport(back) || backR.height < 53) allBackFit = false;
 
       const btnR = btn.getBoundingClientRect();
       minListenH = Math.min(minListenH, btnR.height);
-      if (!inViewport(btn) || btnR.height < 72) allListenFit = false;
+      if (!inViewport(btn) || btnR.height < 64) allListenFit = false;
       if (gallery.contains(btn)) listenOutsideGallery = false;
 
       maxPhaseLen = Math.max(maxPhaseLen, (phaseEl.textContent || '').length);

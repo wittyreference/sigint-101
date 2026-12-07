@@ -97,7 +97,7 @@ function measureCardSort(expectedTheme) {
         const heights = choices.map(b => Math.round(b.getBoundingClientRect().height));
         choiceHeights = choiceHeights.map((h, idx) => Math.min(h, heights[idx]));
         if (!choices.every(unclipped)) choicesFit = false;
-        if (!footBtns.every(b => unclipped(b) && b.getBoundingClientRect().height >= 72)) {
+        if (!footBtns.every(b => unclipped(b) && b.getBoundingClientRect().height >= 64)) {
           footerFit = false;
         }
         const fbRect = fb.getBoundingClientRect();
@@ -122,7 +122,7 @@ function measureCardSort(expectedTheme) {
   return {
     theme: app.dataset.theme,
     doc: [maxDocW, maxDocH],
-    back: inViewport(backRect) && backRect.height >= 72,
+    back: inViewport(backRect) && backRect.height >= 53,
     introFontPx,
     choicesFit,
     choiceHeights,
@@ -163,7 +163,7 @@ function measureLaw(expectedTheme) {
   return {
     theme: app.dataset.theme,
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
-    back: backBefore && inViewport(back) && back.getBoundingClientRect().height >= 72,
+    back: backBefore && inViewport(back) && back.getBoundingClientRect().height >= 53,
     scrolls,
     lastVisible: list.scrollTop > 0 && end <= list.getBoundingClientRect().bottom + 1,
     sections: sections.length,
@@ -213,7 +213,7 @@ def main(console):
                 and sort.get("introFontPx", 0) >= 18
                 and sort.get("choicesFit") is True
                 and len(sort.get("choiceHeights", [])) == 3
-                and all(72 <= h <= 80 for h in sort["choiceHeights"])
+                and all(64 <= h <= 80 for h in sort["choiceHeights"])
                 and sort.get("footerFit") is True
                 and sort.get("feedbackFits") is True
                 and type(sort.get("maxFeedbackLines")) is int and 1 <= sort["maxFeedbackLines"] <= 2

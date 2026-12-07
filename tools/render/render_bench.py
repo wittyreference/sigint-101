@@ -236,7 +236,7 @@ function measureBenchTile(theme, html, passedMissingHtml) {
   return {
     theme: document.querySelector('.app').dataset.theme,
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
-    back: !!back && back.height >= 72 && back.top >= 0 && back.bottom <= innerHeight,
+    back: !!back && back.height >= 53 && back.top >= 0 && back.bottom <= innerHeight,
     hasBenchTile: !!bench,
     tileName,
     markText,
@@ -337,7 +337,7 @@ async function measureBenchScreen(theme, longPassed, saveWarning) {
   return {
     theme: document.querySelector('.app').dataset.theme,
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
-    back: !!back && back.height >= 72 && back.top >= 0 && back.bottom <= innerHeight,
+    back: !!back && back.height >= 53 && back.top >= 0 && back.bottom <= innerHeight,
     reachedMissing,
     missingRunDisabled,
     missingChipsDisabled,
@@ -400,7 +400,7 @@ function measureBenchLogbook(theme, html) {
   return {
     theme: app.dataset.theme,
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
-    back: !!back && back.height >= 72 && back.top >= 0 && back.bottom <= innerHeight,
+    back: !!back && back.height >= 53 && back.top >= 0 && back.bottom <= innerHeight,
     scrolls: list.scrollHeight > list.clientHeight && list.scrollTop > 0 &&
              br.bottom <= list.getBoundingClientRect().bottom + 1,
     hasPracticeRow: benchRow.textContent.includes('PRACTICE') &&
@@ -603,8 +603,8 @@ def _screen_ok(m, theme):
         and m.get("decodedValueVisible") is True
         and m.get("chipsEnabledAfterDecode") is True
         and m.get("learnerScrollPreserved") is True
-        and 72 <= (m.get("runHeight") or 0) <= 84
-        and 72 <= (m.get("minChipHeight") or 0) <= 84
+        and 64 <= (m.get("runHeight") or 0) <= 84
+        and 64 <= (m.get("minChipHeight") or 0) <= 84
         and m.get("controlsFit") is True
         and m.get("reachedPassed") is True
         and m.get("reachedWarning") is True

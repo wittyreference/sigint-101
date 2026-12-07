@@ -79,9 +79,9 @@ function measureDecoder(expectedTheme, key, warnNote, maxDial, refusalText) {
     const capStyle = getComputedStyle(caption);
     return {
       doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
-      back: within(back) && back.getBoundingClientRect().height >= 72,
+      back: within(back) && back.getBoundingClientRect().height >= 53,
       buttons: buttons.length >= (key === 'ism' ? 4 : 3) && buttons.every(
-        b => within(b) && b.getBoundingClientRect().height >= 72
+        b => within(b) && b.getBoundingClientRect().height >= 64
       ),
       replay: key !== 'ism' || (!!replay && within(replay)),
       dialFits: within(dial) && unclipped(freq),

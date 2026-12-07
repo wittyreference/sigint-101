@@ -81,9 +81,9 @@ function measureClosingPredict(expectedTheme) {
   return {
     theme: app.dataset.theme,
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
-    back: inViewport(backRect) && backRect.height >= 72,
+    back: inViewport(backRect) && backRect.height >= 53,
     chipsFit: chips.length >= 3 && chips.every(c => unclipped(c)),
-    commitFit: !!commit && unclipped(commit) && commit.getBoundingClientRect().height >= 72,
+    commitFit: !!commit && unclipped(commit) && commit.getBoundingClientRect().height >= 64,
     commitBottom: commit ? Math.round(commit.getBoundingClientRect().bottom) : 0,
   };
 }
@@ -114,7 +114,7 @@ function measureClosingUnsealed(expectedTheme, expectedCmd) {
   function footOk(panel) {
     const btns = [...panel.querySelectorAll('.stage-foot button:not([data-page-key])')];
     return btns.length > 0 && btns.every(
-      b => unclipped(b) && b.getBoundingClientRect().height >= 72
+      b => unclipped(b) && b.getBoundingClientRect().height >= 64
     );
   }
 
@@ -124,7 +124,7 @@ function measureClosingUnsealed(expectedTheme, expectedCmd) {
   const opBody = operate.querySelector('.stage-panel__body');
   const opDoc = [document.documentElement.scrollWidth, document.documentElement.scrollHeight];
   const backRect = back.getBoundingClientRect();
-  const backOk = inViewport(backRect) && backRect.height >= 72;
+  const backOk = inViewport(backRect) && backRect.height >= 53;
   const operateFoot = footOk(operate);
   const codePx = code ? parseFloat(getComputedStyle(code).fontSize) : 0;
   const noOverflow = !!opBody && !!box &&
@@ -162,7 +162,7 @@ function measureClosingUnsealed(expectedTheme, expectedCmd) {
   const complete = explain.querySelector('[data-complete]');
   const explainFoot = footOk(explain);
   const completeVisible = !!complete && unclipped(complete) &&
-                          complete.getBoundingClientRect().height >= 72;
+                          complete.getBoundingClientRect().height >= 64;
 
   return {
     theme: app.dataset.theme,

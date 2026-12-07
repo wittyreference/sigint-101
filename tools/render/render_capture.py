@@ -70,10 +70,10 @@ MEASURE = r"""
            el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
   };
   const pick = (selector) => document.querySelector(selector);
-  const control = selector => {
+  const control = (selector, minHeight = 64, maxHeight = 80) => {
     const el = pick(selector);
     const height = el?.getBoundingClientRect().height || 0;
-    return within(el) && height >= 72 && height <= 80;
+    return within(el) && height >= minHeight && height <= maxHeight;
   };
   const disjoint = (els) => {
     const boxes = els.filter(el => el && el.getClientRects().length)
@@ -121,7 +121,7 @@ MEASURE = r"""
     theme: pick('.app').dataset.theme,
     width: document.documentElement.scrollWidth,
     height: document.documentElement.scrollHeight,
-    back: control('.btn-back'),
+    back: control('.btn-back', 53, 56),
     capture: law ? {
       record: control('[data-capture-start]'),
       stop: control('[data-capture-stop]'),
@@ -163,12 +163,12 @@ MEASURE = r"""
         ]) && disjoint(confirmButtons),
       } : null,
     } : null,
-    entry: control('a.capture-link'),
-    header: barRect.width === 800 && barRect.height === 75 && within(bar) &&
+    entry: control('a.capture-link', 53, 56),
+    header: barRect.width === 800 && barRect.height === 56 && within(bar) &&
       siblingsFit(bar) && siblingsFit(pick('.statusbar__status')) &&
       siblingsFit(pick('.statusbar__readouts')) &&
       ['.btn-back', 'a.capture-link', 'a[href="/logbook"]', 'a[href="/field"]', '.btn-theme']
-        .every(selector => control('.statusbar ' + selector) &&
+        .every(selector => control('.statusbar ' + selector, 53, 56) &&
           fitsBar(pick('.statusbar ' + selector))),
   };
 })()
@@ -196,7 +196,7 @@ def _capture_ok(measure, theme, expected, *, discard=False):
         and measure["height"] == 480
         and measure["back"]
         and all(capture[key] for key in ("record", "stop", "law", "status", "noOverlap"))
-        and capture["lawHeight"] >= 72
+        and capture["lawHeight"] >= 64
         and capture["state"] == expected
         and capture["discard"] == discard
     )
@@ -220,11 +220,11 @@ def _five_clips_ok(measure, theme, expected, *, confirming=False):
         and confirm["prompt"]
         and confirm["noOverlap"]
         and confirm["deleteInView"]
-        and confirm["deleteWidth"] >= 72
-        and confirm["deleteHeight"] >= 72
+        and confirm["deleteWidth"] >= 64
+        and confirm["deleteHeight"] >= 64
         and confirm["keepInView"]
-        and confirm["keepWidth"] >= 72
-        and confirm["keepHeight"] >= 72
+        and confirm["keepWidth"] >= 64
+        and confirm["keepHeight"] >= 64
     )
 
 

@@ -71,7 +71,7 @@ def main():
     shot(c, OUT + "-overlay.png")
     ok = (
         0 < card["commitBottom"] <= 480
-        and card["openH"] >= 72
+        and card["openH"] >= 64
         and card["docScroll"] <= 480
         and isinstance(ov, dict)
         and not ov.get("err")

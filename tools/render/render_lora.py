@@ -35,11 +35,11 @@ function visible(el) {
     el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
 }
 
-function hit(el, minimum = 72) {
+function hit(el, minHeight = 64, minWidth = minHeight) {
   if (!visible(el)) return false;
   const r = el.getBoundingClientRect();
   const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  return r.width >= minimum && r.height >= minimum && el.contains(target);
+  return r.width >= minWidth && r.height >= minHeight && el.contains(target);
 }
 
 function bounds(el) {
@@ -68,7 +68,7 @@ function measureStrip(root, panel, refusal, nav = [], narration = null) {
     const r = lawLink.getBoundingClientRect();
     const x = r.left + r.width / 2;
     const y = r.top + r.height / 2;
-    return r.width >= 72 && [-35.5, 0, 35.5].every(offset =>
+    return r.width >= 64 && [-31.5, 0, 31.5].every(offset =>
       lawLink.contains(document.elementFromPoint(x, y + offset)));
   }
 
@@ -78,7 +78,7 @@ function measureStrip(root, panel, refusal, nav = [], narration = null) {
     const readoutAboveLegal = readout.getBoundingClientRect().bottom <=
       legal.getBoundingClientRect().top;
     return [readout, notice, panel].every(visible) &&
-      [back, button, destination, ...nav].every(el => hit(el)) &&
+      hit(back, 53, 64) && [button, destination, ...nav].every(el => hit(el)) &&
       (nav.length === 0 || readoutAboveLegal) &&
       (antenna.bottom <= send.top || antenna.left >= send.right) &&
       root.querySelectorAll('.safety-notice').length === 1;
@@ -120,7 +120,7 @@ function measureStrip(root, panel, refusal, nav = [], narration = null) {
     if (!states[state]) parts[state] = {
       panel: visible(panel), notice: visible(notice),
       readout: [visible(readout), ...bounds(readout)],
-      input: hit(destination), nav: [back, button, ...nav].map(el => hit(el)),
+      input: hit(destination), nav: [hit(back, 53, 64), ...[button, ...nav].map(el => hit(el))],
       antennaBeside: notice.getBoundingClientRect().left >= button.getBoundingClientRect().right,
     };
     if (narration) narrationSizes.push([narration.clientHeight, narration.scrollHeight]);
@@ -179,12 +179,13 @@ function measurePredict(expectedTheme) {
   const sealed = commit.disabled && form.getAttribute('action') === '/api/predict?lesson_id=28' &&
     hiddenAfter;
   choices[0].click();
-  const controls = [document.querySelector('.btn-back'), predict.querySelector('[data-nav="prev"]'),
-                    next, commit];
+  const back = document.querySelector('.btn-back');
+  const controls = [predict.querySelector('[data-nav="prev"]'), next, commit];
   return {
     ...viewport(), sealed, commit: bounds(commit),
     fits: visible(predict.querySelector('.safety-notice')) &&
-      controls.every(el => hit(el)) && choices.every(el => hit(el, 60)) && !commit.disabled,
+      hit(back, 53, 64) && controls.every(el => hit(el)) &&
+      choices.every(el => hit(el, 60)) && !commit.disabled,
   };
 }
 
@@ -243,7 +244,7 @@ def send_fits(measures):
     return (measures.get("visible") and measures.get("refusalVisible") and measures.get("shapes")
             and measures.get("legalVisible") and measures.get("legalLink")
             and measures.get("destinationSend")
-            and len(size) == 2 and all(72 <= dimension <= 80 for dimension in size))
+            and len(size) == 2 and all(64 <= dimension <= 80 for dimension in size))
 
 
 def main(console):

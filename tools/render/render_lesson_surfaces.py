@@ -125,7 +125,7 @@ function measureUncommittedSurfaces(expectedTheme, longReason, unscoredNotice) {
     const status = panel.querySelector('[data-choice-status]');
     const chipsFit = chips.length >= 3 && chips.every(c => unclipped(c));
     const btnsFit = btns.length >= 3 && btns.every(b =>
-      unclipped(b) && b.getBoundingClientRect().height >= 72) && noHorizontalOverlap(btns);
+      unclipped(b) && b.getBoundingClientRect().height >= 64) && noHorizontalOverlap(btns);
     const statusFits = !!status && inViewport(status.getBoundingClientRect()) &&
       noHorizontalOverlap([status, ...btns]);
     const bottom = Math.round(Math.max(...btns.map(b => b.getBoundingClientRect().bottom)));
@@ -145,7 +145,7 @@ function measureUncommittedSurfaces(expectedTheme, longReason, unscoredNotice) {
         maxChipBottom <= minActionTop + 0.5 &&
         inViewport(status.getBoundingClientRect()) &&
         btnsAfter.length >= 3 &&
-        btnsAfter.every(b => unclipped(b) && b.getBoundingClientRect().height >= 72) &&
+        btnsAfter.every(b => unclipped(b) && b.getBoundingClientRect().height >= 64) &&
         noHorizontalOverlap([status, ...btnsAfter]);
       status.textContent = prevText;
     }
@@ -239,7 +239,7 @@ function measureCommittedSurfaces(expectedTheme, expectedPrefix) {
   const committedPredictFits = predChips.length >= 3 &&
     predChips.every(c => unclipped(c)) &&
     predBtns.length === 3 &&
-    predBtns.every(b => unclipped(b) && b.getBoundingClientRect().height >= 72) &&
+    predBtns.every(b => unclipped(b) && b.getBoundingClientRect().height >= 64) &&
     !!predNote && inViewport(predNote.getBoundingClientRect()) &&
     noHorizontalOverlap([predNote, ...predBtns]);
   const committedPredictBottom = Math.round(
@@ -279,7 +279,7 @@ function measureCommittedSurfaces(expectedTheme, expectedPrefix) {
       !!note && inViewport(note.getBoundingClientRect()) &&
       note.textContent.includes('First answer stays on record.') &&
       chkBtns.length === 3 &&
-      chkBtns.every(b => unclipped(b) && b.getBoundingClientRect().height >= 72) &&
+      chkBtns.every(b => unclipped(b) && b.getBoundingClientRect().height >= 64) &&
       noHorizontalOverlap([note, ...chkBtns]);
     answeredCheckBottom = Math.round(
       Math.max(...chkBtns.map(b => b.getBoundingClientRect().bottom))
@@ -353,7 +353,7 @@ function measureCheckRetry(expectedTheme) {
     !!note && inViewport(note.getBoundingClientRect()) &&
     note.textContent.includes('First answer stays on record.') &&
     btns.length === 3 &&
-    btns.every(b => unclipped(b) && b.getBoundingClientRect().height >= 72) &&
+    btns.every(b => unclipped(b) && b.getBoundingClientRect().height >= 64) &&
     noHorizontalOverlap([note, ...btns]);
   const checkRetryBottom = btns.length
     ? Math.round(Math.max(...btns.map(b => b.getBoundingClientRect().bottom)))

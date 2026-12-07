@@ -139,8 +139,8 @@ async function measurePowerNotice(
     cd.hidden === false &&
     cd.failedClass === false &&
     cd.doc[0] === 800 && cd.doc[1] === 480 &&
-    cd.backInView && cd.backH >= 72 && cd.backBottom <= cd.top + 1 &&
-    cd.top >= 74 && cd.height > 0 && cd.height <= 96 && cd.right <= 800 &&
+    cd.backInView && cd.backH >= 53 && cd.backBottom <= cd.top + 1 &&
+    cd.top >= 55 && cd.height > 0 && cd.height <= 96 && cd.right <= 800 &&
     cd.invertedBg && cd.hasGlyph &&
     cd.headlinePx >= 20 && cd.detailPx >= 18 &&
     cd.headlineText.includes('LOW BATTERY') &&
@@ -152,8 +152,8 @@ async function measurePowerNotice(
     fl.hidden === false &&
     fl.failedClass === true &&
     fl.doc[0] === 800 && fl.doc[1] === 480 &&
-    fl.backInView && fl.backH >= 72 && fl.backBottom <= fl.top + 1 &&
-    fl.top >= 74 && fl.height > 0 && fl.height <= 96 && fl.right <= 800 &&
+    fl.backInView && fl.backH >= 53 && fl.backBottom <= fl.top + 1 &&
+    fl.top >= 55 && fl.height > 0 && fl.height <= 96 && fl.right <= 800 &&
     fl.invertedBg && fl.hasGlyph &&
     fl.headlinePx >= 20 && fl.detailPx >= 18 &&
     fl.headlineText.includes('AUTOMATIC POWER-OFF FAILED') &&

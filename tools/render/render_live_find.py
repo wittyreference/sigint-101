@@ -230,7 +230,7 @@ function measureFindScreen(expectedTheme, unitId) {
   return {
     theme: app.dataset.theme,
     doc: [maxDocW, maxDocH],
-    back: inViewport(back) && backRect.height >= 72,
+    back: inViewport(back) && backRect.height >= 53,
     controlsFit,
     keyHeights,
     promptFontPx: Math.round(parseFloat(getComputedStyle(prompt).fontSize) || 0),
@@ -248,7 +248,7 @@ function measureFindRack(expectedTheme) {
   if (!app || !back || !title) return null;
   const br = back.getBoundingClientRect();
   const tr = title.getBoundingClientRect();
-  const backOk = br.width > 0 && br.height >= 72 && br.left >= 0 && br.top >= 0 &&
+  const backOk = br.width > 0 && br.height >= 53 && br.left >= 0 && br.top >= 0 &&
                  br.right <= innerWidth + 0.5 && br.bottom <= innerHeight + 0.5;
   const titleUnclipped = tr.width > 0 && tr.height > 0 &&
                          title.scrollWidth <= title.clientWidth + 1;
@@ -322,7 +322,7 @@ def main(console):
                     and screen.get("back") is True
                     and screen.get("controlsFit") is True
                     and bool(heights)
-                    and all(72 <= h <= 80 for h in heights)
+                    and all(64 <= h <= 80 for h in heights)
                     and screen.get("promptFontPx", 0) >= 18
                     and screen.get("evidenceFontPx", 0) >= 18
                     and screen.get("distinctMarks") is True

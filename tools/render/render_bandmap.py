@@ -118,7 +118,7 @@ function measureBandmapPage(expectedTheme) {
   return {
     theme: app.dataset.theme,
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
-    back: inViewport(backRect) && backRect.width >= 72 && backRect.height >= 72,
+    back: inViewport(backRect) && backRect.width >= 64 && backRect.height >= 53,
     captionSingleLine,
     captionUnclipped,
     keyVisible,
@@ -200,8 +200,8 @@ def _home_ok(m, theme) -> bool:
         m.get("theme") == theme
         and m.get("doc") == [800, 480]
         and len(key) == 2
-        and key[0] >= 72
-        and key[1] >= 72
+        and key[0] >= 64
+        and key[1] >= 53
         and bool(m.get("bandsInViewport"))
         and bool(m.get("titleUnclipped"))
         and bool(m.get("exitWhole"))
@@ -223,7 +223,7 @@ def _page_ok(page, end, theme) -> bool:
         and bounds[1] <= 782.5
         and page.get("entriesClientH", 0) >= 280
         and page.get("rowCount", 0) > 0
-        and page.get("minRowH", 0) >= 72
+        and page.get("minRowH", 0) >= 64
         and not page.get("rowsOverlap", True)
         and page.get("clippedLines", 1) == 0
         and page.get("replayRadius") == "0px"

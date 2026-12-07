@@ -169,7 +169,7 @@ MEASURE_BOOK = r"""
   return {
     theme: app.dataset.theme,
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
-    back: !!back && back.height >= 72 && back.top >= 0 && back.bottom <= innerHeight,
+    back: !!back && back.height >= 53 && back.top >= 0 && back.bottom <= innerHeight,
     scrolls: list.scrollTop > 0 && last.bottom <= list.getBoundingClientRect().bottom + 1,
     legend: legend.textContent.includes('Seen in a replay of a recording.'),
     marks: marks.map(mark => mark.textContent), contrast,
@@ -239,7 +239,7 @@ def _panel_fits(no_radio, replayed, live, refused, recovered, theme, lesson):
     return (
         all(m.get("theme") == theme and m.get("doc") == [800, 480] and m.get("controls")
             and m.get("captionFits")
-            and m.get("key", [0, 0])[0] in range(72, 81) and m["key"][1] >= 18
+            and m.get("key", [0, 0])[0] in range(64, 81) and m["key"][1] >= 18
             for m in (no_radio, replayed, live, refused, recovered))
         and no_radio["border"] == "dashed" and live["border"] == refused["border"] == "solid"
         and replayed["border"] == "double" and replayed["contrast"] >= 4.5

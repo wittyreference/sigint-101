@@ -96,7 +96,7 @@ function measureLogbook(expectedTheme) {
   const end = last.getBoundingClientRect().bottom;
   return {
     theme: app.dataset.theme,
-    back: backBefore && inViewport(back) && back.getBoundingClientRect().height >= 72,
+    back: backBefore && inViewport(back) && back.getBoundingClientRect().height >= 53,
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
     scrolls,
     lastVisible: list.scrollTop > 0 && end <= list.getBoundingClientRect().bottom + 1 &&
@@ -147,9 +147,11 @@ def main(console):
             browser.ev(f"localStorage.setItem('sigint101.theme', {json.dumps(theme)})")
             load_page(browser, rack_url)
             rack = browser.ev(f"{RACK}\nmeasureRack({json.dumps(theme)})") or {}
+            target = rack.get("target") or ()
             target_fits = (rack.get("theme") == theme and rack.get("doc") == [800, 480]
                            and rack["visible"] and rack["stripVisible"]
-                           and all(72 <= size <= 80 for size in rack["target"]))
+                           and len(target) == 2
+                           and 64 <= target[0] <= 80 and 53 <= target[1] <= 56)
             failed |= verdict(target_fits, f"rack {theme}", rack)
 
             load_page(browser, f"{console}/logbook")

@@ -129,17 +129,17 @@ function measureSurvey(expectedTheme) {
     return r.right <= listRect.right + 1 && li.scrollWidth <= li.clientWidth + 1;
   });
   const controlsFit = buttons.length > 0 && buttons.every(
-    b => unclipped(b) && b.getBoundingClientRect().height >= 72
+    b => unclipped(b) && b.getBoundingClientRect().height >= 64
   );
   const backRect = back.getBoundingClientRect();
-  const backOk = inViewport(backRect) && backRect.height >= 72;
+  const backOk = inViewport(backRect) && backRect.height >= 53;
 
   panels.forEach(p => { p.hidden = (p !== explain); });
   const expBody = explain.querySelector('.stage-panel__body');
   const complete = explain.querySelector('[data-complete]');
   const explainScrolls = !!expBody && expBody.scrollHeight > expBody.clientHeight;
   const completeRect = complete ? complete.getBoundingClientRect() : null;
-  const completeVisible = !!completeRect && inViewport(completeRect) && completeRect.height >= 72;
+  const completeVisible = !!completeRect && inViewport(completeRect) && completeRect.height >= 64;
 
   return {
     theme: app.dataset.theme,

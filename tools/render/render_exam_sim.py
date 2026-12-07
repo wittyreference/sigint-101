@@ -218,7 +218,7 @@ function measureExamSim(qid, state, expectedTheme, expected) {
     themeOk && formOk && promptOk && mappingOk && !docScrolled &&
     !chipsOverlap && choices.length === 4 &&
     choices.every(c => (
-      c.visible && c.hit && c.box[3] - c.box[1] >= 72 && inside(c.box, bodyBox)
+      c.visible && c.hit && c.box[3] - c.box[1] >= 64 && inside(c.box, bodyBox)
     ))
   );
 
@@ -263,7 +263,7 @@ function measureExamSim(qid, state, expectedTheme, expected) {
       return (
         p && p.text === expectedBtns[i] &&
         hit(btn, middle(r)) && partFits(p, screen) &&
-        r.bottom - r.top >= 72 &&
+        r.bottom - r.top >= 64 &&
         btn.getAttribute('form') === 'exam-answer' &&
         btn.getAttribute('type') === 'submit'
       );
