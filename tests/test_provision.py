@@ -2210,15 +2210,13 @@ def test_r5_f5_interrupted_enable_preserves_first_start_intent_and_respects_late
 
 
 BOOT_FLAG = "--with-boot-theme"
-BOOT_HELP = (f"{BOOT_FLAG}      apply the boot splash and desktop wallpaper "
-             "(engineering manager approval required)")
-BOOT_SKIP = "not enabled (--with-boot-theme applies the boot splash and desktop wallpaper)"
+BOOT_HELP = f"{BOOT_FLAG}      apply the boot splash (engineering manager approval required)"
+BOOT_SKIP = "not enabled (--with-boot-theme applies the boot splash)"
 BOOT_WOULD = (
     "verify and back up the panel EDID in the boot image",
     "install Plymouth theme sigint",
     "set the default Plymouth theme, stage and verify the initramfs",
     "add splash and quiet to the kernel command line",
-    "install the desktop wallpaper and set it (crop)",
 )
 PANEL_VIDEO = "video=HDMI-A-1:e"
 PANEL_EDID = "drm.edid_firmware=HDMI-A-1:edid/nomad-mpi5001.bin"
@@ -2226,6 +2224,7 @@ EDID_MEMBER = "usr/lib/firmware/edid/nomad-mpi5001.bin"
 THEME_DIR = "usr/share/plymouth/themes/sigint"
 THEME_FILES = ("sigint.plymouth", "sigint.script", "splash.png")
 SYSTEM_THEME = "usr/local/share/sigint101/theme"
+WALLPAPER_ASSET = REPO / "deploy/desktop/boot-theme-wallpaper.png"
 KERNEL_RELEASE = "6.12.119+rpt-rpi-v8"
 STOCK_CMDLINE = (
     f"console=tty1 root=PARTUUID=0000ffff-02  rootfstype=ext4 {PANEL_VIDEO} {PANEL_EDID} rootwait"
@@ -2613,9 +2612,17 @@ def _boot_kiosk_verdict(result):
     return verdict
 
 
+def _would_lines(lines):
+    return [line.removeprefix("  would  ") for line in lines if line.startswith("  would  ")]
+
+
 def _boot_would_lines(result):
-    return [line.removeprefix("  would  ") for line in _boot_theme_output(result)
-            if line.startswith("  would  ")]
+    return _would_lines(_boot_theme_output(result))
+
+
+def _wallpaper_would_lines(result):
+    return [line for line in _would_lines(result.stdout.splitlines())
+            if re.match(r"install\b.*\bwallpaper\b", line)]
 
 
 def _assert_preview(boot, result, before):
@@ -2625,7 +2632,13 @@ def _assert_preview(boot, result, before):
         "sudo", "mkinitramfs", "plymouth-set-default-theme", "sync",
     }]
     assert result.returncode == 0, f"boot preview should accept {BOOT_FLAG}: {result.stderr}"
-    assert _boot_would_lines(result) == list(BOOT_WOULD), result.stdout
+    wallpaper = _wallpaper_would_lines(result)
+    assert len(wallpaper) == 1, result.stdout
+    assert [line for line in _boot_would_lines(result) if line not in wallpaper] == list(
+        BOOT_WOULD
+    ), result.stdout
+    would = _would_lines(result.stdout.splitlines())
+    assert would.index(BOOT_WOULD[-1]) < would.index(wallpaper[0]), result.stdout
 
 
 def test_boot_theme_is_opt_in_and_previews_in_order_without_writing(box, tmp_path):
@@ -2633,10 +2646,18 @@ def test_boot_theme_is_opt_in_and_previews_in_order_without_writing(box, tmp_pat
     before = boot.snapshot()
     stock = []
     for args in (("--check",), ()):
+        boot.clear_calls()
         result = boot.run(*args, trace_shell=True)
         assert result.returncode == 0, result.stdout + result.stderr
-        assert not _boot_would_lines(result)
-        assert boot.snapshot() == before, "plain provision altered the system or HOME"
+        wallpaper = _wallpaper_would_lines(result)
+        assert not [line for line in _boot_would_lines(result) if line not in wallpaper]
+        if args:
+            assert boot.snapshot() == before, "plain preview altered the system or HOME"
+        else:
+            assert not (boot.root / THEME_DIR).exists()
+            assert boot.selection.read_bytes() == boot.selection_before
+            assert boot.live.read_bytes() == CURRENT_ARCHIVE.encode()
+            assert boot.cmdline.read_bytes() == boot.cmdline_before
         boot.assert_safe_calls()
         assert not [e for e in boot.events() if e[0] in {
             "lsinitramfs", "mkinitramfs", "plymouth-set-default-theme", "sync",
@@ -2646,15 +2667,23 @@ def test_boot_theme_is_opt_in_and_previews_in_order_without_writing(box, tmp_pat
         boot_path = re.escape(str(boot.root / "boot"))
         assert not re.search(probes + boot_path, result.stderr, re.MULTILINE)
         stock.append(result)
-        boot.clear_calls()
+
+    assert (len(_wallpaper_would_lines(stock[0])), boot.wallpaper.is_file()) == (1, True), (
+        "plain preview must list the wallpaper install and plain apply must create it"
+    )
+    _assert_root_owned_asset(boot.wallpaper, WALLPAPER_ASSET, boot.events())
     help_result = boot.run("--help")
     assert help_result.returncode == 0
-    result = boot.run("--check", BOOT_FLAG)
-    _assert_preview(boot, result, before)
     assert BOOT_HELP in [line.strip() for line in help_result.stdout.splitlines()]
     for result in stock:
-        lines = [line for line in _boot_theme_output(result) if line.strip()]
+        lines = [line for line in _boot_theme_output(result) if line.startswith("  skip   ")]
         assert lines == [f"  skip   {BOOT_SKIP}"]
+
+    # Run the flagged preview with the wallpaper install still pending.
+    boot.wallpaper.unlink()
+    boot.clear_calls()
+    before = boot.snapshot()
+    _assert_preview(boot, boot.run("--check", BOOT_FLAG), before)
 
 
 def _boot_moves(events, destination):
@@ -2669,6 +2698,12 @@ def _assert_atomic_boot_publish(events, destination, body):
     assert sync in events[:events.index(move)], f"{destination.name} replaced before sync"
     assert destination.read_bytes() == body
     return events.index(move)
+
+
+def _assert_root_owned_asset(path, source, events):
+    assert path.is_file() and path.read_bytes() == source.read_bytes()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644
+    assert ("root-owned", str(path)) in events, f"{path.name} was not installed as root"
 
 
 def _assert_boot_apply(boot, result, expected_cmdline):
@@ -2706,11 +2741,9 @@ def _assert_boot_apply(boot, result, expected_cmdline):
     assets = {
         boot.root / THEME_DIR / name: desktop / "plymouth/sigint" / name for name in THEME_FILES
     }
-    assets[boot.wallpaper] = desktop / "boot-theme-wallpaper.png"
+    assets[boot.wallpaper] = WALLPAPER_ASSET
     for path, source in assets.items():
-        assert path.is_file() and path.read_bytes() == source.read_bytes()
-        assert stat.S_IMODE(path.stat().st_mode) == 0o644
-        assert ("root-owned", str(path)) in events, f"{path.name} was not installed as root"
+        _assert_root_owned_asset(path, source, events)
     assert verified_live < events.index(("root-owned", str(boot.wallpaper)))
 
 

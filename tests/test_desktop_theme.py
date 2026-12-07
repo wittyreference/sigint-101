@@ -64,9 +64,9 @@ def test_the_theme_installs_the_gtk_theme_frames_wallpaper_and_fonts(box):
     assert (home / ".themes/SIGINT101/gtk-3.0/gtk.css").is_file()
     assert (home / ".themes/SIGINT101/index.theme").is_file()
     assert (home / ".config/labwc/themerc-override").is_file()
-    assert (home / ".local/share/sigint101/wallpaper.png").is_file()
     assert list((home / ".local/share/fonts/sigint101").glob("ptmono-*.woff2"))
     assert list((home / ".local/share/fonts/sigint101").glob("russoone-*.woff2"))
+    assert not (home / ".local/share/sigint101").exists()
 
 
 def test_the_theme_selects_the_gtk_theme_and_the_mono_font(box):
@@ -82,13 +82,14 @@ def test_every_pcmanfm_screen_file_gets_the_wallpaper_and_green_labels(box):
     desk.mkdir(parents=True)
     screen = desk / "desktop-items-HDMI-A-1.conf"
     screen.write_text("[*]\nwallpaper=/usr/share/rpd-wallpaper/fisherman.jpg\nshow_trash=1\n")
-    box.run(THEME)
+    run = box.run(THEME)
+    assert run.returncode == 0, run.stderr
     keys = _keys(screen)
-    assert f"wallpaper={box.home}/.local/share/sigint101/wallpaper.png" in keys
     assert "desktop_bg=#000000000000" in keys
     assert "desktop_fg=#2e2ee6e66a6a" in keys
     assert "show_trash=1" in keys                      # the learner's other settings stay
     assert not (desk / "desktop-items-0.conf").exists()
+    assert "wallpaper=/usr/local/share/sigint101/theme/wallpaper.png" in keys
 
 
 def test_a_desktop_file_is_made_when_pcmanfm_has_none_yet(box):
@@ -138,53 +139,56 @@ def test_system_wallpaper_is_selected_without_writing_course_progress(
     theme_dir = tmp_path / "system/usr/local/share/sigint101/theme"
     system_wallpaper = theme_dir / "wallpaper.png"
     progress = box.home / ".local/share/sigint101"
-    stock_wallpaper = progress / "wallpaper.png"
     desk = box.home / ".config/pcmanfm/LXDE-pi"
     if existing_screens:
         desk.mkdir(parents=True)
         screens = [desk / f"desktop-items-{port}.conf" for port in ("HDMI-A-1", "HDMI-A-2")]
         for screen in screens:
             screen.write_text("[*]\nwallpaper=old.png\nwallpaper_mode=stretch\nshow_trash=1\n")
+        progress.mkdir(parents=True)
+        (progress / "progress.sqlite3").write_bytes(b"learner progress\n")
     else:
         screens = [desk / "desktop-items-0.conf"]
 
-    def assert_desktop(wallpaper):
+    def course_files():
+        if not progress.exists():
+            return None
+        return {
+            p.name: (p.read_bytes() if p.is_file() else None, p.stat().st_mtime_ns)
+            for p in progress.iterdir()
+        }
+
+    def assert_desktop(before):
         assert sorted(desk.glob("desktop-items-*.conf")) == sorted(screens)
+        wallpapers = {}
         for screen in screens:
             keys = _keys(screen)
             assert len(keys) == len({key.split("=", 1)[0] for key in keys})
             values = dict(key.split("=", 1) for key in keys)
-            assert values.get("wallpaper") == str(wallpaper), f"wrong wallpaper in {screen.name}"
+            wallpapers[screen.name] = values.get("wallpaper")
             assert {key: values.get(key) for key in _DESKTOP_APPEARANCE} == _DESKTOP_APPEARANCE
             if existing_screens:
                 assert values["show_trash"] == "1"
+        assert (wallpapers, course_files()) == (
+            {screen.name: str(system_wallpaper) for screen in screens}, before,
+        )
 
-    # Stock no-argument run, before the approved wallpaper exists, retains the legacy behavior.
+    # A no-argument run selects the system path even before the artwork is installed.
+    before = course_files()
     stock = box.run(THEME, SIGINT101_THEME_DIR=str(theme_dir))
     assert stock.returncode == 0, stock.stderr
-    assert stock_wallpaper.read_bytes() == (THEME.parent / "sigint101-wallpaper.png").read_bytes()
-    assert_desktop(stock_wallpaper)
+    assert_desktop(before)
 
     theme_dir.mkdir(parents=True)
     system_wallpaper.write_bytes(b"system artwork stand-in\n")
     if existing_screens:
-        stock_wallpaper.write_bytes(b"leave this old wallpaper alone\n")
-        (progress / "progress.sqlite3").write_bytes(b"learner progress\n")
-        before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in progress.iterdir()}
+        (progress / "wallpaper.png").write_bytes(b"leave this old wallpaper alone\n")
     else:
-        # Exercise fallback creation again, this time with no course data folder at all.
+        # Exercise fallback creation again now that the system artwork exists.
         screens[0].unlink()
-        stock_wallpaper.unlink()
-        progress.rmdir()
-        before = None
 
+    before = course_files()
     for _ in range(2):
         result = box.run(THEME, SIGINT101_THEME_DIR=str(theme_dir))
         assert result.returncode == 0, result.stderr
-        assert_desktop(system_wallpaper)
-        if before is None:
-            assert not progress.exists()
-        else:
-            assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in progress.iterdir()} == (
-                before
-            )
+        assert_desktop(before)
