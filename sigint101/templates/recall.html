@@ -7,7 +7,7 @@
 {% block content %}
 {% set fb = recall_feedback|default(none) %}
 <section class="stage-panel" data-stage="recall" aria-label="Pre-lesson recall card">
-  <div class="stage-panel__eyebrow">RECALL &middot; CARD {{ card_num }} OF {{ card_total }} &middot; FROM LESSON {{ source.id }}</div>
+  <div class="stage-panel__eyebrow">RECALL &middot; CARD {{ card_num }} OF {{ card_total }} &middot; FROM LESSON {{ teaching_position(source.id) }}</div>
   <h1 class="stage-panel__title">&#9773; {{ source.check.prompt }}</h1>
   <form class="predict{% if fb %} predict--committed{% endif %}" novalidate data-choice-commit
         method="post" action="{{ commit_url|default('#') }}">

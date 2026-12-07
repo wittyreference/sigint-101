@@ -812,6 +812,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
     templates = Jinja2Templates(directory=str(BASE_DIR / "templates"),
                                 context_processors=[status_bar, flock_tool, power_notice_context])
+    templates.env.globals["teaching_position"] = teaching_position
 
     receiver_factories, radio_census = build_receiver_factories(
         data_dir=data_dir,
@@ -1771,7 +1772,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             return back, "LoRa rack"
         if back and back.startswith("/") and not back.startswith("//"):
             if re.fullmatch(r"/lesson/\d+", back):
-                return back, f"Lesson {back.rsplit('/', 1)[-1]}"
+                position = teaching_position(int(back.rsplit("/", 1)[-1]))
+                return back, f"Lesson {position}" if position is not None else "Lesson"
             if re.fullmatch(r"/unit/\d+", back):
                 return back, f"Unit {back.rsplit('/', 1)[-1]}"
             if re.fullmatch(r"/unit/\d+/challenge", back):
