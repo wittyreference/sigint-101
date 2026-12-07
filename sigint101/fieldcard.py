@@ -36,10 +36,9 @@ MARAUDER_NOTE = (
     "not into a Linux terminal."
 )
 
-PAGER_LAW_NOTE = (
-    "Run by hand, multimon-ng prints each page's words. The console drops them before anything is "
-    "stored or shown: reading a carrier's page is a federal offence (18 USC 2511(1)(a)). "
-    "Lesson 15 explains why."
+PAGER_NOTE = (
+    "Run by hand, multimon-ng prints each page's words. "
+    "The console keeps the framing and length, not the words."
 )
 
 _FIXED_SENTENCES: dict[str, str] = {
@@ -138,7 +137,7 @@ def _row_note(key: str, tool: str) -> str | None:
     if key == "flock" and tool == "Marauder":
         return MARAUDER_NOTE
     if key == "pager":
-        return PAGER_LAW_NOTE
+        return PAGER_NOTE
     return None
 
 

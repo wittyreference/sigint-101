@@ -1708,12 +1708,12 @@ usage: provision.sh [--check] [--configure-lora] [--with-optional] [--with-flock
 
   With --configure-lora:
   SIGINT101_MESHTASTIC_TX_POWER_DBM      request an exact power at or below the ceiling
-  SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM  use the module's conducted power from its own FCC grant
+  SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM  use the module's documented conducted power
 
   The default ceiling is 8 dBm for the 500 kHz Long Turbo setup (Ebyte E22-900M22S,
-  FCC ID 2ALPH-E22900M22S, 0.0076 W conducted). With no exact request, only automatic
-  power (0) and values above the ceiling are changed. Both variables take nonzero
-  whole numbers from -9 to 22 dBm, the SX1262 range.
+  0.0076 W conducted). With no exact request, only automatic power (0) and values
+  above the ceiling are changed. Both variables take nonzero whole numbers from -9
+  to 22 dBm, the SX1262 range.
 U
 }
 
