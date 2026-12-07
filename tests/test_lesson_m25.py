@@ -5,6 +5,7 @@ from pathlib import Path
 
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
 from sigint101.sstv import DEFAULT_SSTV_HZ
+from tests.test_lessons_unit4 import _has, _mentions
 
 PACK = (Path(__file__).resolve().parent.parent / "lesson_packs" / "25-sstv.yaml")
 
@@ -51,3 +52,32 @@ def test_m25_explains_the_vis_header_and_tone_sweep_in_the_reveal():
     reveal = lesson.stages["explain"].lower()
     assert "vis" in reveal
     assert "tone" in reveal
+
+
+def test_m25_defines_a_ham_at_first_use():
+    first = next(_mentions(load_lesson_file(PACK), "hams?"), None)
+    assert first is not None, "Lesson 25 has no learner sentence naming a ham"
+    where, sentence = first
+    assert _has("amateur", sentence), (
+        f"Lesson 25 {where} must say 'amateur' in its first ham sentence: {sentence!r}"
+    )
+
+
+def test_m25_says_the_vis_header_names_the_picture_format():
+    first = next(_mentions(load_lesson_file(PACK), "VIS", case_sensitive=True), None)
+    assert first is not None, "Lesson 25 has no learner sentence naming VIS"
+    where, sentence = first
+    assert _has("format", sentence), (
+        f"Lesson 25 {where} must say 'format' in its first VIS sentence: {sentence!r}"
+    )
+
+
+def test_m25_defines_doppler_shift():
+    mentions = list(_mentions(load_lesson_file(PACK), "Doppler"))
+    assert mentions, "Lesson 25 has no learner sentence naming Doppler"
+    undefined = [(where, sentence) for where, sentence in mentions
+                 if not (_has("shift", sentence) and _has("toward|away", sentence))]
+    assert not undefined, (
+        "Lesson 25 must say 'shift' and 'toward' or 'away' in every Doppler sentence: "
+        f"{undefined!r}"
+    )
