@@ -2382,15 +2382,29 @@ body {
   padding-bottom: 11px;
 }
 
-/* Home can use tighter tiles: there are no per-lesson hardware tags in this grid. */
+/* Home has no per-lesson hardware tags, so tighter tiles keep three full rows (U1-U9, including
+   two-line titles) inside the 800x480 viewport at load while unit pages keep their 124px tiles. */
 .home-grid .tiles {
-  gap: 10px;
-  padding-block: 8px;
+  gap: 8px;
+  padding-block: 6px;
 }
 .home-grid .tile {
-  min-height: 112px;
-  padding-block: 6px;
-  gap: 4px;
+  min-height: 108px;
+  padding: 6px 12px;
+  gap: 3px;
+}
+.home-grid .tile__head {
+  line-height: 1.2;
+}
+.home-grid .tile__glyph {
+  width: 32px;
+  height: 32px;
+}
+.home-grid .tile__name {
+  line-height: 1.12;
+}
+.home-grid .tile__meta {
+  line-height: 1.2;
 }
 
 /* Honest empty state for a unit whose lessons are not built yet (no lock, D16). */
@@ -2713,6 +2727,11 @@ body {
   gap: 10px;
   grid-template-columns: repeat(2, 1fr);
 }
+/* Exam choices sit a point under the predict chips' 19px, so all four choices of a long pool
+   question fit the card at load. */
+.exam-chip .predict-chip__label {
+  font-size: 18px;
+}
 /* The correct option reads by brightness AND a check glyph, never colour alone. */
 .exam-chip--correct {
   border-color: var(--ok);
@@ -2773,78 +2792,70 @@ body {
 
 /* ===== Scored practice exam (sim) ======================================== */
 /* Entry link from the study card to the 35-question exam. */
-/* Home's licence-exam call-to-action: a full-width bar under the unit grid. It is a
-   cross-cutting track, not a unit, so it reads apart from the tiles — an accent double
-   border and no U-code/progress bar — rather than sitting in the grid as a seventh tile. */
-.exam-cta {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: var(--touch);
-  margin: 0 var(--gutter) 14px;
-  padding: 10px 16px;
-  background: var(--surface-2);
-  border: 3px double var(--accent);
-  color: var(--fg);
-  text-decoration: none;
-  position: relative;
-  z-index: 1;
-}
-.exam-cta__glyph {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  stroke: var(--accent);
-  fill: none;
-  stroke-width: 1.8;
-  stroke-linejoin: round;
-}
-.exam-cta__text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-right: auto;
-}
-.exam-cta__title {
-  font-family: var(--font-display);
-  font-size: 22px;
-  letter-spacing: 0.03em;
-  text-shadow: var(--glow);
-}
-.exam-cta__sub {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  color: var(--fg-dim);
-  letter-spacing: 0.04em;
-}
-.exam-cta__arrow {
-  flex: none;
-  font-size: 26px;
-  color: var(--accent);
-}
-/* The exam and operator bars share one row under the grid, half the width each, so the grid
-   keeps the height for two full rows of unit tiles. Each bar keeps its 76px touch height. */
-.home-tracks {
-  flex: none;
-  display: flex;
-  gap: 12px;
-  margin: 0 var(--gutter) 14px;
-}
-.home-tracks > .exam-cta {
-  flex: 1 1 0;
-  min-width: 0;
-  margin: 0;
-}
-
 .exam__sim-link {
   text-decoration: none;
 }
-/* The running score above the question — state by number, dim so the question leads. */
+/* One eyebrow row opens the card: the question count on the left, the running score on the
+   right at the eyebrow's size, so the question and its choices get the height a row cost. */
+.exam-sim__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  line-height: 1.2;
+}
+/* The running score — state by number, dim so the question leads. */
 .exam-sim__score {
-  font-size: 18px;
+  font-size: 13px;
   color: var(--fg-dim);
   letter-spacing: 0.02em;
+  text-align: right;
+}
+/* Practice-exam cards fit all four choices inside .exam__body at load without scrolling, even on
+   long pool items: compact vertical chrome, 72px touch floors, and a floated 22px option badge so
+   wrapped answer text uses the full chip width at 18px. Study cards stay untouched. */
+.exam-sim {
+  --touch: 72px;
+  gap: 4px;
+  padding: 4px 12px;
+}
+.exam-sim .exam__body {
+  gap: 5px;
+  scrollbar-gutter: auto;
+}
+.exam-sim .exam__foot {
+  margin-right: 0;
+}
+.exam-sim .exam__question {
+  line-height: 1.15;
+  letter-spacing: 0;
+}
+.exam-sim .exam-chips,
+.exam-sim .exam-chips--reviewed {
+  gap: 6px;
+}
+.exam-sim .exam-chip {
+  display: block;
+  padding: 4px 6px;
+  font-size: 18px;
+  line-height: 1.12;
+}
+.exam-sim .exam-chip--correct,
+.exam-sim .exam-chip--chosen {
+  padding-right: 34px;
+}
+.exam-sim .exam-chip .predict-chip__key {
+  float: left;
+  width: 22px;
+  height: 20px;
+  margin: 0 6px 0 0;
+  border-width: 1px;
+  font-size: 14px;
+  line-height: 1;
+}
+.exam-sim .exam-chip .predict-chip__label {
+  line-height: 1.12;
+  letter-spacing: 0;
 }
 
 /* Results screen: verdict led large, then score, pass line, and a per-subelement grid. */

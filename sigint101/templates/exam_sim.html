@@ -10,11 +10,14 @@
 <section class="exam exam-sim">
   <div class="scroll-frame">
     <div class="exam__body">
-      <div class="stage-panel__eyebrow">PRACTICE EXAM &middot; Question {{ position }} of {{ total }}</div>
-
-      <div class="exam-sim__score">
-        Score so far: {{ score }} right of {{ answered }} answered &middot; pass at {{ pass_mark }}/{{ total }}
-        {%- if skipped %} &middot; {{ skipped }} skipped{% endif %}
+      {# One eyebrow row: the question count on the left, the running score on the right, so the
+         question and its choices get the height a separate score row cost. #}
+      <div class="exam-sim__head">
+        <div class="stage-panel__eyebrow">PRACTICE EXAM &middot; Question {{ position }} of {{ total }}</div>
+        <div class="exam-sim__score">
+          {{ score }} right of {{ answered }} answered &middot; pass {{ pass_mark }}
+          {%- if skipped %} &middot; {{ skipped }} skipped{% endif %}
+        </div>
       </div>
 
       <div class="exam__ask">

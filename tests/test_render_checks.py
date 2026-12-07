@@ -2973,7 +2973,8 @@ SOLO_HOME_FITS = {
     "tilesWithClippedMeta": 0,
     "distinctMarks": True,
     "capstoneHref": "/capstone",
-    "tracksInView": True,
+    "trackTilesLastReachable": True,
+    "firstThreeRowsWhole": True,
 }
 SOLO_RACK_FITS = {
     "doc": [800, 480],
@@ -3089,7 +3090,7 @@ def test_solo_render_checks_tile_views_and_rack_in_all_three_themes(devtools):
     ("screen", {"minFontPx": 17}),
     ("screen", {"distinctResultParts": False}),
     ("home", {"tilesWithClippedMeta": 1}),
-    ("home", {"tracksInView": False}),
+    ("home", {"trackTilesLastReachable": False}),
     ("home", {"capstoneHref": "/wrong"}),
     ("capstone", {"huntFits": False}),
     pytest.param("capstone", {"huntNotesFit": False}, id="capstone-notes-clipped"),
@@ -3120,6 +3121,124 @@ def test_solo_render_fails_on_overflow_stepb_foot_glow_or_lost_back(devtools, ki
         "capstone_rack": "VERDICT: FAIL - solo capstone rack red-night",
     }[kind]
     assert expected in _verdicts(proc)
+    # The defect is set in red-night only, so every other theme passes: the case fails on its key.
+    elsewhere = [v for v in _verdicts(proc)
+                 if v.startswith("VERDICT: FAIL") and not v.endswith(" red-night")]
+    assert not elsewhere, f"a view failed outside the red-night defect: {elsewhere}"
+
+
+def test_solo_home_render_fails_when_first_three_rows_overflow_at_load(devtools):
+    port = devtools(_solo_pages(home_defect={"firstThreeRowsWhole": False}))
+    proc = run(render_tool("solo"), "http://127.0.0.1:9", port=port, fast=False)
+    verdicts = _verdicts(proc)
+    home = [v for v in verdicts if " - solo home " in v]
+    assert proc.returncode == 1, (
+        f"firstThreeRowsWhole=False was not rejected: {home}", proc.stderr)
+    assert [v for v in verdicts if v.startswith("VERDICT: FAIL")] == [
+        "VERDICT: FAIL - solo home capstone red-night",
+    ]
+    for theme in ("dark", "sunlight"):
+        assert f"VERDICT: PASS - solo home capstone {theme}" in verdicts
+
+
+EXAM_SIM_CASES = [
+    (qid, state, theme)
+    for theme in THEMES
+    for qid, states in (("T2C06", ("no-skips", "with-skips")),
+                        ("T7B06", ("no-skips", "with-skips", "last-deferred")),
+                        ("T1F07", ("no-skips", "with-skips")),
+                        ("T2A06", ("no-skips", "with-skips")))
+    for state in states
+]
+EXAM_SIM_FITS = {
+    "doc": [800, 480], "viewport": [800, 480],
+    "choicesFitInBody": True, "bodyBottom": 384, "cdBottom": 378,
+    "headSingleRow": True, "footFits": True,
+    "choiceKeysVisible": True, "choiceTextVisible": True,
+    "bodyScrollTop": 0, "bodyScrollLeft": 0,
+}
+
+
+def _exam_sim_tool():
+    path = render_tool("exam_sim")
+    assert path.is_file(), "the scratch practice-exam render check has not been implemented"
+    return path
+
+
+def _exam_sim_verdicts(failing=None):
+    return sorted(f"VERDICT: {'FAIL' if case == failing else 'PASS'} - exam sim {' '.join(case)}"
+                  for case in EXAM_SIM_CASES)
+
+
+def _exam_sim_pages(*, failing=None, defect=None):
+    # Like the other theme fixtures, return the measurement only for the matching browser call.
+    # The three leading args identify a seeded card on /exam/sim, not on the declared GET-walk page.
+    def on_sim(measure):
+        return lambda url: measure if urlsplit(url).path == "/exam/sim" else {}
+
+    pages = {}
+    for qid, state, theme in EXAM_SIM_CASES:
+        measure = {**EXAM_SIM_FITS, "qid": qid, "state": state, "theme": theme, "path": "/exam/sim"}
+        if (qid, state, theme) == failing:
+            measure.update(defect)
+        args = ", ".join(map(json.dumps, (qid, state, theme)))
+        pages[f"measureExamSim({args}"] = on_sim(measure)
+    return pages
+
+
+def test_exam_sim_render_is_discovered_as_a_scratch_check():
+    path = _exam_sim_tool()
+    checks = {c.name: c for c in discover_checks(RENDER_DIR)}
+    assert checks.get("exam_sim") == Check(path, "exam_sim", ("/exam",), True, 136)
+    # GET /exam/sim can start a sim. The live render-page walk must stay read-only.
+    assert "/exam" in RENDER_CHECK_PAGES and "/exam/sim" not in RENDER_CHECK_PAGES
+
+
+def test_exam_sim_render_checks_exactly_the_27_seeded_cases(devtools):
+    path = _exam_sim_tool()
+    proc = run(path, port=devtools(_exam_sim_pages()), fast=False)
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert sorted(_verdicts(proc)) == _exam_sim_verdicts()
+
+
+@pytest.mark.parametrize("qid,state,defect", [
+    pytest.param("T2C06", "no-skips", {"choicesFitInBody": False}, id="choices-fit"),
+    pytest.param("T7B06", "with-skips", {"cdBottom": 511}, id="cd-below-body"),
+    pytest.param("T1F07", "no-skips", {"headSingleRow": False}, id="wrapped-header"),
+    pytest.param("T7B06", "last-deferred", {"footFits": False}, id="footer-clipped"),
+    pytest.param("T2C06", "with-skips", {"doc": [800, 481]}, id="document-overflow"),
+    pytest.param("T7B06", "last-deferred", {"choiceKeysVisible": False}, id="choice-key-hidden"),
+    pytest.param("T2A06", "with-skips", {"choiceTextVisible": False}, id="choice-text-clipped"),
+    pytest.param("T1F07", "with-skips", {"bodyScrollTop": 127}, id="reading-body-scrolled"),
+])
+def test_exam_sim_render_fails_only_the_red_night_case_with_a_defect(devtools, qid, state, defect):
+    path = _exam_sim_tool()
+    failing = (qid, state, "red-night")
+    proc = run(path, port=devtools(_exam_sim_pages(failing=failing, defect=defect)), fast=False)
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert sorted(_verdicts(proc)) == _exam_sim_verdicts(failing)
+
+
+def test_exam_sim_render_console_uses_no_radio_probe(tmp_path, monkeypatch):
+    path = _exam_sim_tool()
+    import runpy
+
+    import sigint101.app
+
+    class ProbeCaptured(Exception):
+        pass
+
+    def capture_probe(*_args, **kwargs):
+        probe = kwargs.get("probe")
+        assert callable(probe), "render_exam_sim._run_server must supply its own probe"
+        assert probe().present is False
+        raise ProbeCaptured  # No actual server is needed to inspect the app's hardware boundary.
+
+    monkeypatch.setattr(sigint101.app, "create_app", capture_probe)
+    monkeypatch.syspath_prepend(str(path.parent))
+    exam_sim = runpy.run_path(str(path))
+    with pytest.raises(ProbeCaptured):
+        exam_sim["_run_server"](tmp_path)
 
 
 def test_solo_render_console_uses_no_radio_probe(tmp_path, monkeypatch):

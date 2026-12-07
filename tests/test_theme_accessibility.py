@@ -311,6 +311,7 @@ def test_instructions_and_status_values_are_at_least_18px():
         ".error-screen__detail",
         ".empty-note",
         ".exam__question",
+        ".exam-chip .predict-chip__label",
         ".exam-result",
         # Status values
         ".readout__value",
@@ -325,7 +326,8 @@ def test_instructions_and_status_values_are_at_least_18px():
         ".rack__tune .tune__freq",
         ".rack__gain-value",
         ".radar__count b",
-        ".exam-sim__score",
+        # (Not the practice exam's running score: it rides the eyebrow row at the eyebrow's 13 px,
+        # pinned in test_templates.py.)
         # Tier C solos
         ".solo-hunt__band",
         ".solo-hunt__clue",

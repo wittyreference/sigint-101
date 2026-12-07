@@ -119,12 +119,86 @@ HOME_MEASURE = r"""
 function measureSoloHome(expectedTheme) {
   const app = document.querySelector('.app');
   const tiles = document.querySelector('.tiles');
-  const tracks = document.querySelector('.home-tracks');
   const soloTile = document.querySelector('[data-solo-tile][data-solo-id="capstone-4-9"]');
   const mark = soloTile && soloTile.querySelector('[data-solo-mark]');
   const clk = soloTile && soloTile.querySelector('[data-solo-clock]');
   const ui = window.SoloUI;
-  if (!app || !tiles || !tracks || !soloTile || !mark || !clk || !ui) return null;
+  if (!app || !tiles || !soloTile || !mark || !clk || !ui) return null;
+
+  const clientBox = (el) => {
+    const r = el.getBoundingClientRect();
+    const x = r.left + el.clientLeft;
+    const y = r.top + el.clientTop;
+    return [x, y, x + el.clientWidth, y + el.clientHeight];
+  };
+  const insideBox = (r, box) => (
+    r.width > 0 && r.height > 0 &&
+    r.left >= box[0] - 0.5 && r.top >= box[1] - 0.5 &&
+    r.right <= box[2] + 0.5 && r.bottom <= box[3] + 0.5
+  );
+  const screenBox = [0, 0, innerWidth, innerHeight];
+  const tileVisibleIn = (tileEl, gridBox) => {
+    if (!tileEl.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return false;
+    const tr = tileEl.getBoundingClientRect();
+    if (tr.height < 72 || !insideBox(tr, gridBox) || !insideBox(tr, screenBox)) return false;
+    const tileClient = clientBox(tileEl);
+    for (const sel of ['.tile__name', '.tile__meta']) {
+      const part = tileEl.querySelector(sel);
+      if (!part || !part.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) {
+        return false;
+      }
+      const pr = part.getBoundingClientRect();
+      if (!insideBox(pr, tileClient) || !insideBox(pr, gridBox) || !insideBox(pr, screenBox)) {
+        return false;
+      }
+      const range = document.createRange();
+      range.selectNodeContents(part);
+      const lines = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+      if (!lines.length || !lines.every(r => insideBox(r, tileClient) && insideBox(r, gridBox))) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  // Snapshot the initial load geometry before any state toggle or scroll: rows 1-3 (U1-U9, U1
+  // active) must sit wholly inside the visible grid client box without scrolling.
+  const allTiles = [...tiles.querySelectorAll('.tile')];
+  const loadGridBox = clientBox(tiles);
+  let firstThreeRowsWhole = (
+    tiles.scrollTop === 0 && tiles.scrollLeft === 0 &&
+    allTiles.length >= 9 &&
+    allTiles[0].classList.contains('tile--active')
+  );
+  const firstThreeRowBottoms = [];
+  if (firstThreeRowsWhole) {
+    for (let i = 0; i < 9; i++) {
+      const t = allTiles[i];
+      const code = t.querySelector('.tile__code');
+      const name = t.querySelector('.tile__name');
+      const meta = t.querySelector('.tile__meta');
+      if (!code || code.textContent.trim() !== `U${i + 1}` ||
+          t.getAttribute('href') !== `/unit/${i + 1}` ||
+          !name || !name.textContent.trim() || !meta || !meta.textContent.trim() ||
+          !tileVisibleIn(t, loadGridBox)) {
+        firstThreeRowsWhole = false;
+        break;
+      }
+    }
+  }
+  if (firstThreeRowsWhole) {
+    for (const start of [0, 3, 6]) {
+      const row = allTiles.slice(start, start + 3).map(t => t.getBoundingClientRect());
+      if (!row.every(r => Math.abs(r.top - row[0].top) <= 0.5)) firstThreeRowsWhole = false;
+      if (row[0].right > row[1].left + 0.5 || row[1].right > row[2].left + 0.5) {
+        firstThreeRowsWhole = false;
+      }
+      firstThreeRowBottoms.push(Math.max(...row.map(r => r.bottom)));
+      if (start > 0 && firstThreeRowBottoms[firstThreeRowBottoms.length - 2] > row[0].top + 0.5) {
+        firstThreeRowsWhole = false;
+      }
+    }
+  }
 
   const states = ['idle', 'active', 'reception_passed', 'passed', 'call_missed', 'expired'];
   const seenText = new Set();
@@ -156,9 +230,30 @@ function measureSoloHome(expectedTheme) {
     }
   }
 
-  const tr = tracks.getBoundingClientRect();
-  const tracksInView = tr.width > 0 && tr.height > 0 && tr.top >= 0 &&
-                       tr.right <= innerWidth + 0.5 && tr.bottom <= innerHeight + 0.5;
+  // Every tile after row 3 (remaining units, audited Capstone, and EXAM then OPS last) must be
+  // reachable wholly inside the grid's visible client box on scroll. Put the scroll back after.
+  const kids = tiles.children;
+  const exam = kids[kids.length - 2];
+  const ops = kids[kids.length - 1];
+  let trackTilesLastReachable = false;
+  if (exam && ops && exam.matches('a.tile.tile--track[href="/exam"]') &&
+      ops.matches('a.tile.tile--track[href="/operate"]')) {
+    const before = tiles.scrollTop;
+    let restReachable = true;
+    for (const target of allTiles.slice(9)) {
+      tiles.scrollTop += target.getBoundingClientRect().top - clientBox(tiles)[1];
+      if (!target.getAttribute('href') || !tileVisibleIn(target, clientBox(tiles))) {
+        restReachable = false;
+        break;
+      }
+    }
+    tiles.scrollTop = tiles.scrollHeight;
+    const endBox = clientBox(tiles);
+    trackTilesLastReachable = (
+      restReachable && tileVisibleIn(exam, endBox) && tileVisibleIn(ops, endBox)
+    );
+    tiles.scrollTop = before;
+  }
   return {
     theme: app.dataset.theme,
     doc: [maxDocW, maxDocH],
@@ -166,7 +261,9 @@ function measureSoloHome(expectedTheme) {
     tilesWithClippedMeta: clipped,
     distinctMarks: seenText.size === 6 && seenShape.size === 6,
     capstoneHref: soloTile.getAttribute('href'),
-    tracksInView,
+    trackTilesLastReachable,
+    firstThreeRowsWhole,
+    firstThreeRowBottoms,
   };
 }
 """
@@ -760,7 +857,8 @@ def main(_console=None):
                             and home.get("tilesWithClippedMeta") == 0
                             and home.get("distinctMarks") is True
                             and home.get("capstoneHref") == "/capstone"
-                            and home.get("tracksInView") is True
+                            and home.get("trackTilesLastReachable") is True
+                            and home.get("firstThreeRowsWhole") is True
                         )
                         failed |= verdict(home_ok, f"solo home capstone {theme}", home)
 
