@@ -484,6 +484,14 @@
     });
   }
 
+  function collapseCommand() {
+    if (!window.DecoderPanel || !window.DecoderPanel.collapseCommand) return;
+    panels.forEach(function (p) {
+      var instrument = p.canvas.closest(".instrument");
+      if (instrument) window.DecoderPanel.collapseCommand(instrument);
+    });
+  }
+
   // The reason the band is empty, as page text over the canvas (null hides it).
   function showReason(p, down) {
     if (!p.reason) return;
@@ -742,6 +750,7 @@
 
   function renderRestart() {
     var key = restartKey(lastPoll, restartPending);
+    if (key.shown) collapseCommand();
     panels.forEach(function (p) {
       if (!p.restart) return;
       p.restart.hidden = !key.shown;
@@ -768,7 +777,10 @@
     send: postRestart,
     onPending: function (pending) {
       restartPending = pending;
-      if (pending) renderRestart();
+      if (pending) {
+        collapseCommand();
+        renderRestart();
+      }
     },
     onResult: function (res) {
       var note = restartNote(res);
@@ -939,6 +951,8 @@
         return res.json().then(function (body) { return { code: res.status, body: body }; });
       })
       .then(function (result) {
+        var prevStale = lastPoll && lastPoll.code === 200 && lastPoll.body
+          ? lastPoll.body.stale : null;
         lastPoll = result;
         renderRestart();
         if (restartNoteText && seq > restartNoteSeq) {
@@ -948,6 +962,9 @@
         if (result.code !== 200 || result.body.available === false) {
           showUnavailable(result.body);
           return;
+        }
+        if (result.body.stale === "restarting" && prevStale !== "restarting") {
+          collapseCommand();
         }
         showCommand(result.body.command);
         waiting = false;

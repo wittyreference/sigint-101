@@ -90,6 +90,20 @@
     if (!text && strip.classList.contains("cmdstrip--open")) toggle(strip);
   }
 
+  // Collapse an open lesson sweep strip without clearing its text or hiding it. The rack's
+  // non-button strip is left alone.
+  function collapseCommand(panel) {
+    if (!panel) return;
+    var scope = panel.closest("[data-command-scope]") || panel;
+    var strip = scope.querySelector("button.cmdstrip--sweep[data-command]");
+    if (!strip) return;
+    if (strip.classList.contains("cmdstrip--open") ||
+        strip.getAttribute("aria-expanded") === "true") {
+      strip.classList.remove("cmdstrip--open");
+      strip.setAttribute("aria-expanded", "false");
+    }
+  }
+
   // Open the strip to its whole line over the panel, or close it back to one line.
   function toggle(strip) {
     var open = strip.classList.toggle("cmdstrip--open");
@@ -104,21 +118,24 @@
     showCommand(panel, null);
   }
 
-  // A lesson's strip is a one-line preview in its panel's head. The touch target that opens it is
-  // the whole panel (124 px by the full width), not the strip row alone, which is far under the
-  // 72 px touch rule; the strip stays a button so a keyboard can open it too, and its click
-  // reaches the panel's handler like any other tap there. Nothing running, nothing to open.
+  // A lesson's decoder strip is a one-line preview in its panel's head; the touch target that opens
+  // it is the whole panel (124 px by the full width), not the strip row alone. On the waterfall the
+  // sweep strip is not inside a .decoder, so only the button itself opens and closes it — leaving
+  // taps on the waterfall canvas free to tune. Nothing running, nothing to open.
   function wire(strip) {
     var panel = strip.closest(".decoder") || strip;
-    panel.addEventListener("click", function () {
+    panel.addEventListener("click", function (ev) {
+      if (panel === strip) ev.stopPropagation();
       if (!strip.hidden) toggle(strip);
     });
   }
 
-  // Only the lesson strips take a tap; the sweep's and the rack's show their whole line.
+  // Only the button strips take a tap (the lesson decoders and the sweep); the rack's shows its
+  // whole line as plain text under the panel.
   Array.prototype.forEach.call(document.querySelectorAll("button[data-command]"), wire);
 
-  root.DecoderPanel = { showCommand: showCommand, showDown: showDown, showLive: showLive,
+  root.DecoderPanel = { showCommand: showCommand, collapseCommand: collapseCommand,
+                        showDown: showDown, showLive: showLive,
                         downState: downState, refusalText: refusalText, renderRefusal: renderRefusal,
                         quietText: quietText };
 })(this);

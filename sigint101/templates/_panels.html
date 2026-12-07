@@ -25,13 +25,16 @@
 {% macro safety_notice(text) %}{% if text %}<p class="safety-notice" role="note" data-safety-notice><span class="safety-notice__tag" aria-hidden="true">[!]</span> {{ text }}</p>{% endif %}{% endmacro %}
 
 {# A waterfall canvas with optional tap-to-tune, kept empty until a real sweep arrives.
-   Lessons with no radio use a plain text stage instead. #}
-{% macro waterfall(tune_band=none, interactive=true) %}
+   Lessons with no radio use a plain text stage instead. In a lesson (head_command=true) the
+   sweep's command strip rides the waterfall's top edge out of flow; the rack draws its own
+   command strip under the panel instead (head_command=false). #}
+{% macro waterfall(tune_band=none, interactive=true, head_command=false) %}
                 <div class="waterfall-wrap">
                   <canvas class="waterfall" width="760" height="200"{% if interactive %} data-tune{% endif %}
                           {% if tune_band %}data-tune-low="{{ tune_band.low_hz }}" data-tune-high="{{ tune_band.high_hz }}"{% if tune_band.bin_hz %} data-tune-bin="{{ tune_band.bin_hz }}"{% endif %}{% endif %}
                           aria-label="Spectrogram waterfall"></canvas>
                   <span class="badge badge--sample">CHECKING</span>
+                  {% if head_command %}{{ sweep_command_strip() }}{% endif %}
                   {# Restart sweep: hidden until waterfall.js reads STALLED from the console, the only
                      state it shows in. A press stops the stalled rtl_power (/api/spectrum/restart). #}
                   <button class="btn waterfall__restart" type="button" data-wf-restart hidden>Restart sweep</button>
@@ -116,13 +119,11 @@
 {% endmacro %}
 
 {# The sweep's command strip: /api/spectrum carries the live rtl_power line as `command`;
-   waterfall.js fills this hook with DecoderPanel.showCommand. Empty and hidden until it does, so it
-   takes no room. It has the instrument's full width, so it shows the whole line and takes no tap
-   (the panel beside it is the waterfall, where a tap tunes). #}
-{% macro sweep_command_strip() %}
-              <div class="cmdstrip cmdstrip--sweep" data-command hidden
-                   aria-label="The command the waterfall is running"><code data-command-text></code></div>
-{% endmacro %}
+   waterfall.js fills this hook with DecoderPanel.showCommand. Empty and hidden until it does, and
+   laid over the waterfall's top edge out of page flow so it takes no height. A tap on the button
+   opens the whole line over the waterfall without tuning; a second tap closes it. #}
+{% macro sweep_command_strip() %}<button class="cmdstrip cmdstrip--sweep" type="button" data-command hidden aria-expanded="false"
+                                         aria-label="The command the waterfall is running; tap to show it whole"><code data-command-text></code></button>{% endmacro %}
 
 {# ---- Decode instrument (M10): rtl_433 reads the ISM band and lists what each sensor said. FSK's
    two tones do not resolve on a 125 kHz-bin waterfall, so the honest instrument here is the

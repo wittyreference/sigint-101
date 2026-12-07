@@ -1256,10 +1256,11 @@ body {
 }
 
 /* Restart sweep: a house key over the top right of a STALLED waterfall, the only state it shows
-   in. At its full 76 px it fits every live waterfall at 800x480: 5 px clear of the axis on a
-   lesson's 120 px row, and 16 px clear of the badge on the rack's narrowest (Health), with 12 px
-   side padding where the house 20 px left it 0.07 px. Pressed, it is disabled (.btn:disabled)
-   until the console answers. */
+   in. At its full 76 px it fits every live waterfall at 800x480: top: 8px keeps it clear of the
+   axis on a lesson's 120 px row and clear of STALLED on the wide rack waterfall, while the
+   side-panel rack rows (Health and Clock, ~262 px inner width) drop it to top: 48px below
+   STALLED and above the axis. Pressed, it is disabled (.btn:disabled) until the console
+   answers. */
 .waterfall__restart {
   position: absolute;
   top: 8px;
@@ -1367,12 +1368,39 @@ body {
 .cmdstrip[hidden] { display: none; }
 .cmdstrip::before { content: "$ "; color: var(--accent); }
 .cmdstrip code { font: inherit; }
+/* On the waterfall instrument the strip sits over the waterfall's top edge, out of page flow:
+   one 15 px line with an ellipsis beside the live badge. A tap opens the whole line over the
+   waterfall (.cmdstrip--open) without tuning; a second tap closes it. */
+.cmdstrip--sweep {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  left: 140px;
+  z-index: 1;
+  flex: none;
+  display: block;
+  width: calc(100% - 148px);
+  padding: 2px 6px;
+  font-size: 15px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--wf-axis);
+  background: color-mix(in srgb, var(--wf-bg) 85%, transparent);
+  border: 1px dashed var(--wf-grid);
+}
+.cmdstrip--sweep::before {
+  color: var(--wf-ok);
+}
 /* Open, the strip covers its whole panel, head included, with the full line wrapped at the panel's
    width; the panel keeps its height, so nothing under it moves. A tap anywhere on it closes it. */
 .cmdstrip--open {
   position: absolute;
   inset: 0;
   z-index: 2;
+  width: 100%;
+  height: 100%;
   /* Read from the top: a button centres its content, and a line too long for the panel would
      then overflow above the top as well, out of reach of the scroll. */
   display: flex;
@@ -1388,15 +1416,11 @@ body {
 /* The prompt hangs beside the wrapped line; as its own flex item it would lose its space. */
 .cmdstrip--open::before {
   white-space: pre;
+  color: var(--accent);
 }
-/* On the waterfall instrument the strip is its own row between the waterfall and the tune strip.
-   It has the instrument's full width, so it shows the whole line, wrapping rather than truncating,
-   and takes no tap. */
-.cmdstrip--sweep {
-  flex: none;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  cursor: default;
+/* While Restart sweep shows over the stalled waterfall, hide the sweep strip so it never collides. */
+.waterfall-wrap:has([data-wf-restart]:not([hidden])) .cmdstrip--sweep {
+  display: none;
 }
 .decoder__list {
   flex: 1 1 auto;
@@ -1956,44 +1980,48 @@ body {
 /* The capture key stands beside the readout, not under it: the 120px instrument row has no room
    for a touch-sized key below four lines of readout. */
 .prov-panel {
-  flex: 0 0 300px;
+  flex: 0 0 320px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 112px;
+  grid-template-columns: minmax(0, 1fr) 96px;
   align-content: center;
-  column-gap: 8px;
-  row-gap: 4px;
+  column-gap: 6px;
+  row-gap: 2px;
   border: 3px double var(--border-strong);
   background: var(--surface);
-  padding: 5px 8px;
+  padding: 3px 6px;
   font-family: var(--font-mono);
   min-height: 0;
   overflow: hidden;
 }
 .prov__title {
   font-size: 13px;
+  line-height: 1.1;
   letter-spacing: 0.14em;
   color: var(--fg-dim);
   text-align: center;
 }
 /* The verdict is the lesson — read by word + glyph + brightness, never colour alone. */
 .prov__verdict {
-  font-size: 18px;
+  font-size: 16px;
   line-height: 1.05;
+  white-space: pre-line;
   text-align: center;
   color: var(--fg);
 }
 .prov__verdict--ok { color: var(--ok); }
 .prov__verdict--bad { color: var(--sel-bg); }
 .prov__verdict--na { color: var(--fg-mute); }
-.prov__ref { font-size: 13px; color: var(--fg-dim); text-align: center; }
+.prov__ref { font-size: 13px; line-height: 1.1; color: var(--fg-dim); text-align: center; }
 .prov__ref b { color: var(--fg); }
 .prov__meta {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 4px;
+  gap: 1px 4px;
   font-size: 13px;
+  line-height: 1.1;
   color: var(--fg-dim);
-  white-space: nowrap;
+  white-space: normal;
 }
 .prov__meta b { color: var(--fg); }
 .prov-panel > :not(.prov__capture) {
@@ -2004,7 +2032,9 @@ body {
   grid-row: 1 / span 4;
   align-self: center;
   min-height: var(--touch);
-  padding: 0 6px;
+  padding: 0 4px;
+  gap: 2px;
+  letter-spacing: 0.02em;
   font-size: 15px;
   line-height: 1.2;
   white-space: normal;
@@ -2015,26 +2045,28 @@ body {
    it, and the button captures the pilot. State by word + glyph, never colour alone. */
 /* The measure key stands beside the readout, as on the provenance panel, at full touch size. */
 .ppm-panel {
-  flex: 0 0 290px;
+  flex: 0 0 320px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 112px;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
   align-content: center;
-  column-gap: 8px;
-  row-gap: 4px;
+  column-gap: 6px;
+  row-gap: 1px;
   border: 3px double var(--border-strong);
   background: var(--surface);
-  padding: 5px 8px;
+  padding: 2px 6px;
   font-family: var(--font-mono);
   min-height: 0;
   overflow: hidden;
 }
 .ppm__title {
   font-size: 13px;
+  line-height: 1.1;
   letter-spacing: 0.14em;
   color: var(--fg-dim);
   text-align: center;
 }
-.ppm__status { font-size: 13px; color: var(--fg-dim); text-align: center; }
+.ppm__status { font-size: 13px; line-height: 1.1; color: var(--fg-dim); text-align: center; }
 .ppm__status b { color: var(--fg); }
 /* The measurement is the lesson — read large. */
 .ppm__result {
@@ -2046,8 +2078,11 @@ body {
 .ppm__result--ok { color: var(--accent); }
 .ppm__result--na { color: var(--fg-mute); }
 .ppm__detail {
+  min-height: 0;
+  overflow-y: auto;
   font-size: 13px;
   line-height: 1.1;
+  white-space: pre-line;
   color: var(--fg-dim);
   text-align: center;
 }
@@ -2059,7 +2094,9 @@ body {
   grid-row: 1 / span 4;
   align-self: center;
   min-height: var(--touch);
-  padding: 0 6px;
+  padding: 0 4px;
+  gap: 2px;
+  letter-spacing: 0.02em;
   font-size: 15px;
   line-height: 1.2;
   white-space: normal;
@@ -2198,6 +2235,7 @@ body {
   width: var(--touch);
   height: var(--touch);
   flex: none;
+  font-family: var(--font-mono);
   font-size: 34px;
   font-weight: 400;
   background: var(--surface-2);
@@ -2218,6 +2256,8 @@ body {
 .tune__dial {
   flex: 1 1 auto;
   min-width: 0;
+  align-self: stretch;
+  min-height: var(--touch);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2229,11 +2269,11 @@ body {
 
 .tune__freq {
   font-family: var(--font-mono);
-  font-size: 30px;
+  font-size: 26px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.03em;
-  line-height: 1;
+  line-height: 1.15;
   color: var(--accent);
 }
 
@@ -3031,6 +3071,15 @@ body {
   height: auto;
   min-height: 0;
 }
+/* Health and Clock put a 320 px panel beside the waterfall (~262 px inner width), where STALLED
+   and Restart sweep would collide at top: 8px; drop the key below the badge and above the axis. */
+.rack__row:has(.prov-panel, .ppm-panel) .waterfall__restart {
+  top: 48px;
+}
+.rack__row .ppm-panel {
+  grid-template-rows: none;
+  align-content: center;
+}
 .rack__panel {
   flex: 1 1 auto;
   min-height: 0;
@@ -3190,7 +3239,7 @@ body {
   line-height: 1;
 }
 .tune .tune-btn--replay {
-  width: 132px;
+  width: 144px;
   height: var(--touch);
   padding-inline: 0;
   font-size: 18px;
@@ -3831,7 +3880,7 @@ body {
 .find-screen__clock {
   font-family: var(--font-mono);
   font-size: 30px;
-  line-height: 1;
+  line-height: 1.15;
   color: var(--fg);
 }
 .find-screen__start {
@@ -4706,7 +4755,7 @@ body {
 .solo-hunt__clock {
   font-family: var(--font-mono);
   font-size: 30px;
-  line-height: 1;
+  line-height: 1.15;
   color: var(--fg);
 }
 .solo-hunt__start {
