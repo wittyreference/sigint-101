@@ -23,19 +23,30 @@
 
   // The sensor's actual message, as a compact line. Temperature and humidity lead when present
   // (the weather-sensor case M10 uses); otherwise whatever fields the device reported, minus the
-  // identity keys that are not a reading. Pure, so it is unit-tested without a DOM.
-  function summarizeReadings(readings) {
+  // identity keys that are not a reading. When opts.showField is passed (Tier A bench mode),
+  // explicitly prepend `<field>: <value>` so the learner sees the exact decoded answer field on
+  // screen before answering. Default (opts omitted) is byte-identical for live ISM.
+  function summarizeReadings(readings, opts) {
     readings = readings || {};
+    var showField = opts && opts.showField ? String(opts.showField) : "";
     var parts = [];
-    if ("temperature_C" in readings) parts.push(Number(readings.temperature_C).toFixed(1) + " °C");
-    if ("humidity" in readings) parts.push(readings.humidity + "% RH");
-    if (!parts.length) {
+    var showed = false;
+    if (showField && Object.prototype.hasOwnProperty.call(readings, showField) &&
+        readings[showField] !== undefined && readings[showField] !== null) {
+      parts.push(showField + ": " + String(readings[showField]));
+      showed = true;
+    }
+    var summaryParts = [];
+    if ("temperature_C" in readings) summaryParts.push(Number(readings.temperature_C).toFixed(1) + " °C");
+    if ("humidity" in readings) summaryParts.push(readings.humidity + "% RH");
+    if (!summaryParts.length) {
       Object.keys(readings).forEach(function (k) {
         if (k === "id" || k === "channel") return;   // identity, not a reading
-        parts.push(k + " " + readings[k]);
+        if (showed && k === showField) return;
+        summaryParts.push(k + " " + readings[k]);
       });
     }
-    return parts.join(" · ");
+    return parts.concat(summaryParts).join(" · ");
   }
 
   // FSK rides two frequencies, so it is shown as a mark/space pair — the shape of the lesson.
@@ -48,7 +59,7 @@
   }
 
   // Also used by other course screens that show a decoded row.
-  function renderRow(doc, decode, replayMark) {
+  function renderRow(doc, decode, replayMark, opts) {
     var row = doc.createElement("li");
     row.className = "decoder__item decoder__item--" + (decode.mod === "FSK" ? "fsk" : "ask");
     if (replayMark) {
@@ -61,14 +72,25 @@
       span.textContent = text == null ? "" : String(text);
       row.appendChild(span);
     }
+    var readings = decode.readings || {};
+    if (opts && opts.showField) {
+      var field = String(opts.showField);
+      if (!Object.prototype.hasOwnProperty.call(readings, field) &&
+          Object.prototype.hasOwnProperty.call(decode, field) &&
+          decode[field] !== undefined && decode[field] !== null) {
+        var copy = Object.assign({}, readings);
+        copy[field] = decode[field];
+        readings = copy;
+      }
+    }
     append("model", decode.model);
     append("mod", decode.mod);
-    append("read", summarizeReadings(decode.readings));
+    append("read", summarizeReadings(readings, opts));
     append("tone", toneLabel(decode));
     return row;
   }
 
-  root.DecodePanel = { renderRow: renderRow };
+  root.DecodePanel = { renderRow: renderRow, summarizeReadings: summarizeReadings };
 
   // All instrument stages on this page share one decoder and one replay.
   var panels = Array.from(document.querySelectorAll("[data-decode-panel]"));
@@ -78,6 +100,13 @@
   var generation = 0;
   var busy = false;
   var recording = null;
+  var startRefusal = "";
+
+  class ConsoleHTTPError extends Error {
+    constructor(status) {
+      super("Console returned HTTP " + status + ".");
+    }
+  }
 
   function updateKeys(body) {
     keys.forEach(function (key) {
@@ -105,21 +134,25 @@
       init.body = JSON.stringify(payload);
     }
     return fetch(path, init).then(async function (reply) {
-      var body = await reply.json();
-      return gen === generation ? { ok: reply.ok, body: body } : null;
+      try {
+        var body = await reply.json();
+        return gen === generation ? { ok: reply.ok, body: body } : null;
+      } catch (error) {
+        if (!reply.ok) throw new ConsoleHTTPError(reply.status);
+        throw error;
+      }
     });
   }
 
   async function listRecordings() {
     // The kit's recordings belong to the page, regardless of which mode is on screen.
     var reply = await fetch("/api/replay/recordings", { cache: "no-store" });
-    if (reply.ok) {
-      var body = await reply.json();
-      recording = (body.recordings || []).find(function (item) {
-        return item.instrument === "ism";
-      });
-      updateKeys();
-    }
+    if (!reply.ok) throw new ConsoleHTTPError(reply.status);
+    var body = await reply.json();
+    recording = (body.recordings || []).find(function (item) {
+      return item.instrument === "ism";
+    });
+    updateKeys();
   }
 
   function replayNote(body) {
@@ -139,6 +172,7 @@
       list.replaceChildren();
       if (!replaying && !ok) {
         DecoderPanel.showDown(panel, badge, empty, body);
+        if (startRefusal) empty.prepend(startRefusal + " · ");
         return;
       }
       var mark = replaying ? panel.querySelector("[data-replay-mark]") : null;
@@ -147,14 +181,15 @@
       DecoderPanel.showLive(badge, replaying ? { mode: "replay" } : body);
       DecoderPanel.showCommand(panel, replaying && body.command && body.input
         ? body.command + " < " + body.input : body.command);
-      empty.hidden = rows.length > 0 && !(replaying && body.reason);
+      empty.hidden = rows.length > 0 && !(replaying ? body.reason : startRefusal);
       if (!empty.hidden) empty.textContent = replaying
-        ? replayNote(body) : DecoderPanel.quietText(body, "nothing decoded yet");
+        ? replayNote(body) : startRefusal || DecoderPanel.quietText(body, "nothing decoded yet");
     });
   }
 
-  function switchMode(next) {
+  function switchMode(next, refusal = "") {
     mode = next;
+    startRefusal = refusal;
     var gen = ++generation;
     updateKeys();
     paint(next === "replay" ? {} : { state: "starting" }, true);
@@ -172,14 +207,16 @@
     try {
       var result = await read(gen, replaying ? "/api/replay/ism" : "/api/decode?limit=12");
       if (!result) return;
-      if (!replaying && result.body.cause === "replaying") {
+      // Keep a refused start visible until live polling recovers, even if another replay blocks it.
+      if (!replaying && !startRefusal && result.body.cause === "replaying") {
         poll(switchMode("replay"));
         return;
       }
       var ok = result.ok && result.body.available !== false;
+      if (!replaying && ok) startRefusal = "";
       paint(result.body, ok);
-      if (replaying && result.body.state === "replaying") later(gen, 500);
-      if (!replaying) later(gen, ok ? 1500 : 5000);
+      if (replaying) later(gen, 500);
+      else later(gen, ok ? 1500 : 5000);
     } catch (_) {
       if (gen !== generation) return;
       paint({ reason: "Lost contact with the console." }, false);
@@ -206,10 +243,24 @@
         poll(switchMode("live"));
         return;
       }
+      if (!back && !result.ok) {
+        var reason = result.body.reason;
+        poll(switchMode("live", reason ? "Replay could not start · " + reason
+          : "Replay could not start."));
+        return;
+      }
       paint(result.body, result.ok);
-      if (result.body.state === "replaying") later(gen, 500);
-    } catch (_) {
-      if (gen === generation) paint({ reason: "Lost contact with the console." }, false);
+      later(gen, 500);
+    } catch (error) {
+      if (gen !== generation) return;
+      var reason = error instanceof ConsoleHTTPError ? error.message : "Lost contact with the console.";
+      if (back) {
+        paint({ reason: reason }, false);
+        later(gen, 500);
+      } else {
+        // A lost reply cannot tell us whether the replay actually started.
+        poll(switchMode("live", "Replay start unconfirmed · " + reason));
+      }
     } finally {
       busy = false;
       updateKeys();

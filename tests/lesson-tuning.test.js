@@ -11,7 +11,7 @@ const source = name => readFileSync(require.resolve(`../sigint101/static/${name}
 const RACK_HZ = 433_920_000;   // where the rack left the receivers
 const HOME_HZ = 315_000_000;   // where the lesson expects them
 const TIMEOUT_MS = 3000;       // how long the panels wait for the restore before polling anyway
-// The room the rail leaves the note beside "Locked until you predict" at 800 px: 113 px, about
+// The room the rail leaves the note beside "Predict first — it sticks" at 800 px: about
 // 14 characters of its 13 px type. Each line the script writes itself must fit there whole.
 const RAIL_CHARS = 14;
 
@@ -23,6 +23,7 @@ const PANELS = [
   { name: "acars", selector: "[data-acars-panel]", poll: "/api/acars" },
   { name: "rds", selector: "[data-rds-panel]", poll: "/api/rds" },
   { name: "dmr", selector: "[data-dmr-panel]", poll: "/api/dmr" },
+  { name: "sstv", selector: "[data-sstv-panel]", poll: "/api/sstv" },
   { name: "waterfall", selector: ".waterfall-wrap", poll: "/api/spectrum" },
 ];
 
@@ -408,6 +409,16 @@ test("a restore that skipped a receiver for the learner's own tune says so, not 
   assert.equal(page.note.hidden, false);
   assert.deepEqual(page.note.lines, ["Tuning skipped", "you retuned"]);
   for (const line of page.note.lines) assert.ok(line.length <= RAIL_CHARS, line);
+});
+
+test("a restore that left an SSTV capture running says so on the rail without blocking", async () => {
+  const page = lessonPage({ panels: ["sstv"] });
+  await page.answer(200, { tuned: false, lesson_id: 25, skipped: { sstv: "capturing" } });
+  assert.equal(page.note.hidden, false);
+  assert.deepEqual(page.note.lines, ["SSTV capturing", "left running"]);
+  for (const line of page.note.lines) assert.ok(line.length <= RAIL_CHARS, line);
+  assert.equal(page.full.hidden, true, "short rail lines open no overlay over the lesson");
+  assert.equal(page.polls("/api/sstv").length, 1, "the lesson still polls without blocking");
 });
 
 test("a restore overtaken by a newer lesson says the lesson changed", async () => {

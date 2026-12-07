@@ -13,26 +13,26 @@ panels: []
 
 stages:
   frame: >-
-    Last lesson the front-end lifted the faint RF clear of the noise, comrade. But it is still a wave
+    Last lesson the front end lifted the faint RF clear of the noise. But it is still a wave
     wobbling a hundred million times a second, and the chip can count only a few million. So tonight:
     before you measure the wave, slow it down.
   demo: >-
-    Multiply the antenna signal against a clean tone the radio makes itself — the local oscillator.
-    Keep their difference, which lands low where the slow ADC can count it. To change stations you
-    move only that oscillator: tuning is sliding the LO. That is the superheterodyne.
+    The mixer multiplies the signal by a tone from the radio's local oscillator (LO) to produce
+    the lower difference frequency the sampler can read. To change stations, move the LO: tuning
+    is sliding the LO.
   try: >-
-    The mixer is blunt, comrade: it keeps only the difference, which carries no sign. Park the LO at
+    The mixer is blunt: it keeps only the difference, which carries no sign. Park the LO at
     100.0 and a station at 100.1 lands at 0.1. Is 100.1 really the only signal that would land on that
     same spot?
   predict: >-
     LO parked at 100.0 MHz. A station at 100.1 lands at 0.1. Is a SECOND frequency landing on that
     same spot? Lock it in.
   observe: >-
-    Hold your guess against the one rule: the mixer keeps the distance from the LO, nothing else. The
-    LO sits at 100.0, and 100.1 is a tenth above. What else sits a tenth away — and could a blunt
+    Hold your guess against what the mixer keeps: the distance from the LO. The LO sits at 100.0,
+    and 100.1 is a tenth above. What else sits a tenth away — and could a blunt
     mixer tell them apart?
   explain: >-
-    Yes, comrade — the image. A station at 99.9 is also a tenth from the LO, so it lands on 0.1 too,
+    Yes — the image. A station at 99.9 is also a tenth from the LO, so it lands on 0.1 too,
     stacked under your signal: an unwanted ghost. The fix runs two mixers a quarter-turn apart —
     quadrature, I and Q — the next lesson.
 

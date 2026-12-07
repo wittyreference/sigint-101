@@ -22,17 +22,17 @@ tune:
 
 stages:
   frame: >-
-    Another signal to read, comrade, and this one announces itself. Up on 2 metres, 144.390, radio
+    Another signal to read, and this one announces itself. Up on 2 metres, 144.390, radio
     amateurs run a packet network called APRS: little bursts of data a half-second long, each one
     carrying a station's callsign, the path it took to reach you, and usually where that station is
     standing — latitude and longitude — or a short message to someone. On the waterfall it is a blip
     you would never look twice at. Decoded, it is a postcard with a return address. Tonight you read
     the mail.
   demo: >-
-    Watch — hands off. rtl_fm and multimon-ng turn 144.390 AFSK into AX.25 frames. Each row:
-    callsign-SSID (-9 mobile), digipeaters, and position, status or message.
+    Watch — hands off. A decoder program called multimon-ng reads each burst.
+    Each row: callsign, the digipeaters that relayed it, and a position, status or message.
   try: >-
-    Give it a few minutes, comrade — stations beacon in bursts. Read a row: who sent it, its
+    Give it a few minutes — stations beacon in bursts. Read a row: who sent it, its
     latitude and longitude, or who a message was for.
   predict: >-
     A 2m APRS burst is a half-second blip on the waterfall. Decoded, what is inside it? Lock it in.
@@ -43,11 +43,10 @@ stages:
     A structured packet. APRS speaks AX.25, amateur radio's packet link protocol; every frame has
     one skeleton: source callsign and SSID, destination, digipeater path and an information field
     whose first character says what follows: a position (often with a comment), a message, or a
-    status. multimon-ng recovers the tones and HDLC framing, checks the CRC so a corrupted burst is
-    dropped, never shown wrong, and hands up the clean TNC2 line behind each row. Open by design:
-    amateur radio may not be encrypted, so it's all meant to be heard. Carry this out the door: a
-    waterfall sees a signal exists; a decoder knowing the frame sees what it says. Next: a message
-    sent as openly, but not meant for you.
+    status. The decoder rebuilds each frame and checks it, so a corrupted burst is dropped,
+    never shown wrong. Open by design: APRS packets go out in the clear, so any receiver can
+    unpack them. Takeaway: a waterfall sees a signal exists; a decoder knowing the frame sees what
+    it says. Next: a message sent as openly, but not meant for you.
 # The closing line sets up M15 (POCSAG pagers): sent in the clear, but not addressed to you.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans

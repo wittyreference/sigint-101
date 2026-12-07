@@ -16,7 +16,7 @@
 
   // The rail's note: hidden while all is well, so a restore that worked says nothing. It has two
   // short lines, the verdict and why, each read at a glance in the room the rail has left beside
-  // "Locked until you predict" (about 14 characters), so no word depends on a hover.
+  // "Predict first — it sticks" (about 14 characters), so no word depends on a hover.
   var note = document.querySelector("[data-lesson-tuning]");
   var head = note && note.querySelector("[data-lesson-tuning-head]");
   var why = note && note.querySelector("[data-lesson-tuning-why]");
@@ -72,8 +72,14 @@
   function read(res, body) {
     if (res.ok) {
       if (body.tuned !== false || body.faded) return null;
-      var why = Object.keys(body.skipped || {}).map(function (k) { return body.skipped[k]; });
-      return ["Tuning skipped", why.indexOf("you retuned") >= 0 ? "you retuned" : "lesson changed"];
+      var skipped = body.skipped || {};
+      var why = Object.keys(skipped).map(function (k) { return skipped[k]; });
+      if (why.indexOf("you retuned") >= 0) return ["Tuning skipped", "you retuned"];
+      if (why.indexOf("a newer lesson") >= 0) return ["Tuning skipped", "lesson changed"];
+      if (why.indexOf("capturing") >= 0) {
+        return [skipped.sstv === "capturing" ? "SSTV capturing" : "Capture active", "left running"];
+      }
+      return ["Tuning skipped", "lesson changed"];
     }
     if (body.stale) return ["Not retuned", "lesson changed"];
     var reason = body.reason || body.detail;

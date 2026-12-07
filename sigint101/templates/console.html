@@ -1,12 +1,12 @@
 <!-- ABOUTME: Lesson screen — walks one stage at a time of the predict->...->explain loop for
-     ABOUTME: both pack shapes, keeps the keyboard-free predict gate, and seals every stage past predict. -->
+     ABOUTME: both pack shapes, keeps the keyboard-free predict form, and renders every stage hidden until stepped. -->
 {% extends "base.html" %}
 {# The instrument panels themselves live in _panels.html, one macro each, so the rack draws the
    same panel a lesson does. #}
 {% import "_panels.html" as panels %}
 
 {# Headings per stage, by lesson type: hardware lessons put the learner in front of a live
-   instrument, while no-hardware lessons (5, 17, 20-23) walk through ideas and scenarios in text. #}
+   instrument, while no-hardware lessons (17, 20-23, 40) walk through ideas and scenarios in text. #}
 {% set HEADINGS = {
   'frame': 'The setup',
   'demo': 'Watch it happen' if lesson.needs_hardware else 'The idea',
@@ -22,6 +22,14 @@
 {% set mhz = (tuned_hz|default(100300000)) / 1000000 %}
 {% set call_choice = (predict_choices | selectattr('key', 'equalto', committed_choice) | list | first)
     if (prediction_committed and committed_choice) else none %}
+{% set unlocked_choice_obj = (predict_choices | selectattr('key', 'equalto', unlocked_choice) | list | first)
+    if (not prediction_committed and unlocked_choice|default(none)) else none %}
+{% set call_prefix = 'Your call (revised):' if prediction_revised|default(false)
+    else ('Your call (after reveal):' if prediction_after_reveal|default(false)
+          else 'Your call:') %}
+{% set instrument_call_prefix = 'Revised call:' if prediction_revised|default(false)
+    else ('After reveal:' if prediction_after_reveal|default(false)
+          else 'Your call:') %}
 
 {# Previous step: on every stage but the first, in the row that already holds Next (tune strip,
    predict actions or footer), so stepping back costs no screen height. #}
@@ -30,13 +38,13 @@
 {% macro scroll_text(text) %}
   <div class="scroll-frame">
     <div class="stage-panel__body">
-      <p class="scroll-copy">{{ text }}</p>
+      <p class="scroll-copy"><span class="exposure-notice" role="status" data-exposure-notice{% if not progress_notice %} hidden{% endif %}>{{ progress_notice or '' }}</span>{{ text }}</p>
     </div>
   </div>
 {% endmacro %}
 
 {% macro complete_lesson() %}
-  <span class="predict__hint" role="status" data-complete-status></span>
+  <span class="predict__hint" role="status" data-complete-status>{% if progress_notice %}{{ progress_notice }}{% endif %}</span>
   <button class="btn btn--primary" type="button" data-complete data-lesson="{{ lesson.id }}"
           data-next-href="{{ complete_href|default('/') }}">Complete lesson</button>
 {% endmacro %}
@@ -49,13 +57,13 @@
   <div class="rail">
     <ol class="rail__steps" aria-label="Lesson progress">
       {% for stage in lesson.stage_order %}
-        {% set sealed = stage in lesson.sealed_stages and not prediction_committed %}
-        {% set state = 'locked' if sealed else ('active' if stage == cur
-            else ('done' if loop.index0 <= reached_at else 'ahead')) %}
+        {% set state = 'active' if stage == cur
+            else (('skipped' if (stage == 'predict' and not prediction_committed) else 'done')
+                  if loop.index0 <= reached_at else 'ahead') %}
         <li class="rail-pip rail-pip--{{ state }}" data-stage="{{ stage }}"{% if state == 'active' %} aria-current="step"{% endif %}>{{ stage }}</li>
       {% endfor %}
     </ol>
-    {% if not prediction_committed %}<span class="rail__gate">Locked until you predict</span>{% endif %}
+    {% if not prediction_committed %}<span class="rail__gate">Predict first &mdash; it sticks</span>{% endif %}
     {# Filled by lesson-tuning.js only when the radios are not yet, or could not be, put on this
        lesson's frequencies; hidden otherwise. #}
     <span class="rail__tuning" role="status" data-lesson-tuning hidden><span class="rail__tuning-head" data-lesson-tuning-head></span><span class="rail__tuning-why" data-lesson-tuning-why></span></span>
@@ -64,25 +72,25 @@
      rail's note opens it again. #}
   <button class="tuning-full" type="button" data-lesson-tuning-full hidden><span class="tuning-full__text" role="status" data-lesson-tuning-full-text></span><span class="tuning-full__close" aria-hidden="true">Tap to close</span></button>
 
-  {# ---- One stage at a time. Sealed stages are not rendered at all until a
-         prediction is committed: commit-before-reveal is enforced server-side,
-         so the answer is never in the page for the learner to peek at. ---- #}
-  <div class="stage" data-lesson-id="{{ lesson.id }}" data-reached="{{ reached_at }}">
+  {# ---- One stage at a time. Every stage renders on load so stepping ahead is never blocked;
+         post-predict stages start hidden and exposure is recorded before they open. ---- #}
+  <div class="stage" data-lesson-id="{{ lesson.id }}" data-reached="{{ reached_at }}"
+       data-predict-index="{{ lesson.stage_order.index('predict') }}"
+       data-prediction-committed="{{ '1' if prediction_committed else '0' }}"
+       data-reveal-exposed="{{ '1' if reveal_exposed|default(false) else '0' }}"{% if exposure_unverified|default(false) %} data-exposure-unverified="1"{% endif %}{% if record_id|default('') %} data-record-id="{{ record_id }}"{% endif %}>
     {% for stage in lesson.stage_order %}
-      {% set sealed = stage in lesson.sealed_stages %}
-      {% if (not sealed) or prediction_committed %}
-        <section class="stage-panel{% if stage in INSTRUMENT and lesson.needs_hardware %} stage-panel--instrument{% endif %}{% if stage == 'try' and lesson.sort %} stage-panel--sort{% endif %}" data-stage="{{ stage }}"{% if stage == 'try' and lesson.sort %} data-sort-panel data-lesson-id="{{ lesson.id }}"{% endif %}{% if stage != cur %} hidden{% endif %}>
+      <section class="stage-panel{% if stage in INSTRUMENT and lesson.needs_hardware %} stage-panel--instrument{% endif %}" data-stage="{{ stage }}"{% if stage != cur %} hidden{% endif %}>
           {# The eyebrow is the step and stage only. Reprinting the concept here squeezed the
              frame/explain bodies to a few px on the long-concept lessons and ate the instrument
              narration band, and on the frame it gave away the predict answer. The concept is the
-             lesson's takeaway, shown once inside the explain body, after the commit. #}
+             lesson's takeaway, shown once inside the explain body. #}
           <div class="stage-panel__eyebrow">
             Step {{ loop.index }} of {{ loop.length }} &middot; {{ stage|upper }}
           </div>
 
           {% if stage == 'predict' %}
             {# ---- Keyboard-free predict gate: tap a chip, then commit. No text input. ---- #}
-            <h1 class="stage-panel__title">&#9773; {{ lesson.stages['predict'] }}</h1>
+            <h1 class="stage-panel__title" tabindex="-1">&#9773; {{ lesson.stages['predict'] }}</h1>
             {# Frozen context frame (MC's call): the instrument chrome, dimmed, with NO signal
                drawn — orients the learner to the band without revealing where the station lands.
                No canvas here, so there is nothing to invent; the frequency axis is chrome. Only a
@@ -96,7 +104,7 @@
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; READS HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
                 <div class="decoder__axis" aria-hidden="true">rtl_433 &middot; {{ "%.3f"|format(mhz) }} MHz</div>
               </div>
@@ -107,7 +115,7 @@
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; PACKETS HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
                 <div class="decoder__axis" aria-hidden="true">meshtastic &middot; US LoRa band</div>
               </div>
@@ -118,7 +126,7 @@
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; STATION DATA HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
                 <div class="decoder__axis" aria-hidden="true">redsea &middot; RDS on {{ "%.1f"|format(mhz) }} MHz</div>
               </div>
@@ -129,7 +137,7 @@
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; SKY HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
                 <div class="decoder__axis" aria-hidden="true">dump1090 &middot; ADS-B on 1090 MHz</div>
               </div>
@@ -140,7 +148,7 @@
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; ROSTER HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
                 <div class="decoder__axis" aria-hidden="true">multimon-ng &middot; APRS on 144.39 MHz</div>
               </div>
@@ -151,7 +159,7 @@
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; PAGES HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
                 <div class="decoder__axis" aria-hidden="true">multimon-ng &middot; POCSAG on {{ "%.4f"|format(mhz) }} MHz</div>
               </div>
@@ -162,7 +170,7 @@
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; MESSAGES HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
                 <div class="decoder__axis" aria-hidden="true">acarsdec &middot; ACARS on 131.55 MHz</div>
               </div>
@@ -173,7 +181,7 @@
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; VESSELS HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
                 <div class="decoder__axis" aria-hidden="true">{% if lesson.is_faded %}Marine VHF &middot; 162 MHz band{% else %}rtl_ais &middot; AIS on 161.975 / 162.025 MHz{% endif %}</div>
               </div>
@@ -184,20 +192,20 @@
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; CALLS HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
                 <div class="decoder__axis" aria-hidden="true">dsd-fme &middot; DMR / P25 on 450 MHz</div>
               </div>
             </div>
             {% elif lesson.uses_apt %}
-            {# An APT lesson seals the decoded weather image, not a waterfall. #}
+            {# An APT lesson seals the recorded weather image, not a waterfall. #}
             <div class="instrument instrument--frozen">
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; IMAGE HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
-                <div class="decoder__axis" aria-hidden="true">satdump &middot; NOAA APT on 137.1 MHz</div>
+                <div class="decoder__axis" aria-hidden="true">NOAA-19 APT recording &middot; 137.100 MHz</div>
               </div>
             </div>
             {% elif lesson.uses_sstv %}
@@ -206,7 +214,7 @@
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; IMAGE HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
                 <div class="decoder__axis" aria-hidden="true">sstv &middot; SSTV on {{ "%.3f"|format(mhz) }} MHz</div>
               </div>
@@ -217,7 +225,7 @@
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; DEVICES HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
                 <div class="decoder__axis" aria-hidden="true">{{ flock_tool }} &middot; monitor mode &middot; 2.4 GHz WiFi</div>
               </div>
@@ -228,7 +236,7 @@
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; FINDINGS HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
                 <div class="decoder__axis" aria-hidden="true">Rayhunter &middot; Orbic 192.168.1.1:8080</div>
               </div>
@@ -239,7 +247,7 @@
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; DEVICE HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
                 <div class="decoder__axis" aria-hidden="true">Flipper Zero &middot; USB serial CLI</div>
               </div>
@@ -250,9 +258,9 @@
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; CENSUS HIDDEN &mdash;</span>
-                  <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                  <small>Predict first</small>
                 </div>
-                <div class="decoder__axis" aria-hidden="true">nmcli &middot; Wi-Fi metadata only</div>
+                <div class="decoder__axis" aria-hidden="true">nmcli &middot; Wi-Fi survey</div>
               </div>
             </div>
             {% else %}
@@ -261,7 +269,7 @@
                 <div class="waterfall__empty">
                   <div class="waterfall__sealed">
                     <span>&mdash; SIGNAL HIDDEN &mdash;</span>
-                    <small>Predict first &middot; &#1054;&#1046;&#1048;&#1044;&#1040;&#1053;&#1048;&#1045;</small>
+                    <small>Predict first</small>
                   </div>
                 </div>
                 <div class="waterfall__axis" aria-hidden="true">
@@ -277,14 +285,20 @@
               {{ panels.safety_notice(safety_notice) }}
             {% endif %}
             <form class="predict{% if prediction_committed %} predict--committed{% endif %}" novalidate data-choice-commit
+                  {% if prediction_committed %}data-committed-choice="{{ committed_choice or '' }}"{% endif %}
                   method="post" action="{{ commit_url|default('#') }}">
+              <input type="hidden" name="exposure_unverified"
+                     value="{{ '1' if (exposure_unverified|default(false) or reveal_exposed|default(false)) else '' }}"
+                     data-reveal-mark>
+              {% if record_id|default('') %}
+              <input type="hidden" name="record_id" value="{{ record_id }}">
+              {% endif %}
               <fieldset class="predict-chips">
                 <legend class="sr-only">Tap to choose, then lock it in &mdash; no typing</legend>
                 {% for c in predict_choices %}
                   <label class="predict-chip">
                     <input type="radio" name="prediction" value="{{ c.key }}"
-                           {% if committed_choice == c.key %}checked{% endif %}
-                           {% if prediction_committed %}disabled{% endif %}
+                           {% if (committed_choice == c.key) or (not prediction_committed and unlocked_choice|default(none) == c.key) %}checked{% endif %}
                            {% if loop.first %}required{% endif %}>
                     <span class="predict-chip__key" aria-hidden="true">{{ "ABCDEFGH"[loop.index0] }}</span>
                     <span class="predict-chip__label">{{ c.label }}</span>
@@ -294,11 +308,24 @@
               <div class="predict__actions">
                 {{ prev_step(loop.first) }}
                 {% if prediction_committed %}
-                  <span class="predict__committed-note">Locked in, comrade &mdash; the rest is unlocked</span>
-                  <button class="btn btn--primary" type="button" data-nav="next">Next step</button>
+                  <span class="predict__committed-note" role="status" data-choice-status
+                        data-ready-text="{{ 'First call stays on record' if prediction_has_fresh|default(true) else 'After reveal — stays unscored' }}">{% if progress_notice %}{{ progress_notice }}{% elif prediction_has_fresh|default(true) %}First call stays on record{% else %}After reveal &mdash; stays unscored{% endif %}</span>
+                  <button class="btn btn--secondary btn-commit" type="submit">Update call</button>
+                  <button class="btn btn--primary" type="submit"
+                          formaction="/api/stage?lesson_id={{ lesson.id }}&amp;redirect=1"
+                          formmethod="post" formnovalidate
+                          name="stage" value="{{ lesson.sealed_stages[0] }}"
+                          data-nav="next">Next step</button>
                 {% else %}
-                  <span class="predict__hint" role="status" data-choice-status data-ready-text="Choice set. Lock it in to unlock.">Choose one, comrade</span>
-                  <button class="btn btn--primary btn-commit" type="submit" disabled>Lock it in</button>
+                  <span class="predict__hint" role="status" data-choice-status
+                        data-ready-text="Not locked in — Next skips your call"
+                        data-exposed-ready-text="Not locked in — call stays unscored">{% if progress_notice %}{{ progress_notice }}{% elif unlocked_choice_obj %}{{ 'Not locked in — call stays unscored' if reveal_exposed|default(false) else 'Not locked in — Next skips your call' }}{% else %}Choose one answer{% endif %}</span>
+                  <button class="btn btn--secondary" type="submit"
+                          formaction="/api/stage?lesson_id={{ lesson.id }}&amp;redirect=1"
+                          formmethod="post" formnovalidate
+                          name="stage" value="{{ lesson.sealed_stages[0] }}"
+                          data-nav="next">Next step</button>
+                  <button class="btn btn--primary btn-commit" type="submit"{% if not unlocked_choice_obj %} disabled{% endif %}>Lock it in</button>
                 {% endif %}
               </div>
             </form>
@@ -306,12 +333,13 @@
           {% elif stage == 'check' %}
             {# ---- The post-lesson check: one new situation on the lesson's concept, and scored,
                  unlike the predict. Tap a chip and commit, keyboard-free, as a plain form post.
-                 Once answered the chips keep the choice, the result reads Right or Missed with
-                 the chosen chip's why (and on a miss the right chip carries its own mark and
-                 why), and Complete finishes the lesson. Interactive, so it fits 800x480. ---- #}
+                 Once answered the chips stay enabled so the learner can try another chip to read
+                 its teaching why while the first answer stays on record, and Complete finishes the
+                 lesson. Interactive, so it fits 800x480. ---- #}
             {% set fb = check_feedback|default(none) %}
-            <h1 class="stage-panel__title">&#9773; {{ lesson.check.prompt }}</h1>
+            <h1 class="stage-panel__title" tabindex="-1">&#9773; {{ lesson.check.prompt }}</h1>
             <form class="predict{% if fb %} predict--committed{% endif %}" novalidate data-choice-commit
+                  {% if fb %}data-committed-choice="{{ check_answer or '' }}"{% endif %}
                   method="post" action="{{ check_url|default('#') }}">
               <fieldset class="predict-chips">
                 <legend class="sr-only">Tap to choose, then commit &mdash; no typing</legend>
@@ -320,7 +348,6 @@
                   <label class="predict-chip{% if is_answer %} predict-chip--answer{% endif %}">
                     <input type="radio" name="choice" value="{{ c.key }}"
                            {% if check_answer|default(none) == c.key %}checked{% endif %}
-                           {% if fb %}disabled{% endif %}
                            {% if loop.first %}required{% endif %}>
                     <span class="predict-chip__key" aria-hidden="true">{{ "ABCDEFGH"[loop.index0] }}</span>
                     <span class="predict-chip__label">{{ c.label }}{% if is_answer %}<span class="predict-chip__mark">&#10003; Answer</span>{% endif %}</span>
@@ -338,46 +365,28 @@
               <div class="predict__actions">
                 {{ prev_step(loop.first) }}
                 {% if fb %}
-                  {{ complete_lesson() }}
+                  <span class="predict__committed-note" role="status" data-choice-status data-complete-status
+                        data-ready-text="First answer stays on record.">{% if progress_notice %}{{ progress_notice }}{% else %}First answer stays on record.{% endif %}</span>
+                  <button class="btn btn--secondary btn-commit" type="submit">Try another</button>
+                  <button class="btn btn--primary" type="button" data-complete data-lesson="{{ lesson.id }}"
+                          data-next-href="{{ complete_href|default('/') }}">Complete lesson</button>
                 {% else %}
-                  <span class="predict__hint" role="status" data-choice-status data-ready-text="Choice set. Ready to commit.">Choose one, comrade</span>
+                  <span class="predict__hint" role="status" data-choice-status data-complete-status data-ready-text="Choice set. Ready to commit.">{% if progress_notice %}{{ progress_notice }}{% else %}Choose one answer{% endif %}</span>
+                  <button class="btn btn--secondary" type="button" data-complete data-lesson="{{ lesson.id }}"
+                          data-next-href="{{ complete_href|default('/') }}">Complete lesson</button>
                   <button class="btn btn--primary btn-commit" type="submit" disabled>Commit answer</button>
                 {% endif %}
               </div>
             </form>
 
-          {% elif stage == 'try' and lesson.sort %}
-            {# ---- One-card-at-a-time legal card sort (M5): three 80 px buttons, instant why +
-                 citation, and Show me the law one tap away. Score never gates Next or Complete. ---- #}
-            <div class="sort-head">
-              <span class="sort-head__counter" data-sort-counter>Card 1 of {{ lesson.sort|length }}</span>
-              <span class="sort-head__score" data-sort-score>Score 0/0 (0/{{ lesson.sort|length }})</span>
-              <span class="sort-head__unsaved" data-sort-unsaved hidden>not saved</span>
-            </div>
-            <p class="sort-intro" data-sort-intro>{{ lesson.stages['try'] }}</p>
-            <div class="sort-card">
-              <p class="sort-card__text" data-sort-text>{{ lesson.sort[0].text }}</p>
-              <div class="sort-feedback verdict" data-sort-feedback hidden>
-                <div class="verdict__why">
-                  <span class="verdict__tag" data-sort-tag></span>
-                  <b data-sort-answer></b>
-                  <span data-sort-why></span>
-                  <code class="sort-feedback__cite" data-sort-cite></code>
-                </div>
-              </div>
-            </div>
-            <div class="sort-choices" role="group" aria-label="Sort this situation">
-              <button class="btn sort-btn" type="button" data-sort-choice="legal" aria-pressed="false"><span data-sort-mark aria-hidden="true"></span>Legal</button>
-              <button class="btn sort-btn" type="button" data-sort-choice="illegal" aria-pressed="false"><span data-sort-mark aria-hidden="true"></span>Illegal</button>
-              <button class="btn sort-btn" type="button" data-sort-choice="depends" aria-pressed="false"><span data-sort-mark aria-hidden="true"></span>Depends</button>
-            </div>
-            <script type="application/json" data-sort-deck>{{ lesson.sort|tojson }}</script>
-            <script type="application/json" data-sort-saved>{{ (sort_answers|default({}))|tojson }}</script>
-
           {% elif stage in INSTRUMENT and lesson.needs_hardware %}
-            <h1 class="stage-panel__title">{{ HEADINGS[stage] }}</h1>
-            {% if stage == 'observe' and call_choice %}
-            <div class="observe-call">Your call: <b>{{ call_choice.label }}</b></div>
+            <h1 class="stage-panel__title" tabindex="-1">{{ HEADINGS[stage] }}</h1>
+            {% if stage == 'observe' %}
+              {% if call_choice %}
+              <div class="observe-call">{{ instrument_call_prefix }} <b>{{ call_choice.label }}</b></div>
+              {% elif not prediction_committed %}
+              <div class="observe-call" data-unlocked-call{% if not unlocked_choice_obj %} hidden{% endif %}>Not locked in: <b data-unlocked-call-label>{{ unlocked_choice_obj.label if unlocked_choice_obj else '' }}</b></div>
+              {% endif %}
             {% endif %}
             {% if lesson.uses_decoder %}
             {# Decode instrument (M10): the rtl_433 panel (panels.decode) over a fixed dial. #}
@@ -396,7 +405,12 @@
             </div>
             {% elif lesson.uses_lora %}
             {# LoRa instrument (M11): the meshtastic packet panel (panels.lora) over a fixed dial. #}
-            <div class="instrument instrument--decode">
+            {% set send_in_try = stage == 'try' and lesson.id == 28 and lesson.requires_tx %}
+            <div class="instrument instrument--decode{% if send_in_try %} instrument--lora-send{% endif %}">
+              {% if send_in_try %}
+              {{ panels.lora() }}
+              {{ panels.lora_send(lora_send_permit, safety_notice, prev_step(loop.first)) }}
+              {% else %}
               {{ panels.lora(safety_notice) }}
               <div class="tune tune--fixed">
                 <div class="tune__dial">
@@ -406,6 +420,7 @@
                 {{ prev_step(loop.first) }}
                 <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
+              {% endif %}
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
             {% elif lesson.uses_rds %}
@@ -527,13 +542,13 @@
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
             {% elif lesson.uses_apt %}
-            {# NOAA APT image (M24): the satdump picture frame (panels.apt) over a fixed dial. #}
+            {# NOAA APT image (M24): the labelled NOAA-19 recording (panels.apt_recording) over a fixed dial. #}
             <div class="instrument instrument--decode">
-              {{ panels.apt() }}
+              {{ panels.apt_recording() }}
               <div class="tune tune--fixed">
                 <div class="tune__dial">
                   <div class="tune__freq">137.100<span>MHz</span></div>
-                  <div class="tune__caption">NOAA APT &middot; satdump</div>
+                  <div class="tune__caption">NOAA APT &middot; recording</div>
                 </div>
                 {{ prev_step(loop.first) }}
                 <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
@@ -605,7 +620,7 @@
               <div class="tune tune--fixed">
                 <div class="tune__dial">
                   <div class="tune__freq">2.4–6<span>GHz</span></div>
-                  <div class="tune__caption">Wi-Fi &middot; metadata only, no payload</div>
+                  <div class="tune__caption">Wi-Fi &middot; cached channel list</div>
                 </div>
                 {{ prev_step(loop.first) }}
                 <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
@@ -614,10 +629,10 @@
             </div>
             {% else %}
             {# Instrument: the waterfall (panels.waterfall), with the pack's declared side panels
-               (gain, provenance, ppm) beside it and the sweep's command strip under the row. #}
+               (gain, provenance, ppm) beside it and the sweep's command strip over its top edge. #}
             <div class="instrument">
               <div class="instrument__row">
-                {{ panels.waterfall(tune_band, interactive=stage != "demo") }}
+                {{ panels.waterfall(tune_band, interactive=stage != "demo", head_command=true) }}
                 {% if 'gain' in lesson.panels %}
                 {{ panels.gain_meter(interactive=stage != "demo") }}
                 {% endif %}
@@ -628,20 +643,22 @@
                 {{ panels.ppm(primary=false) }}
                 {% endif %}
               </div>
-              {{ panels.sweep_command_strip() }}
               {# Demo shows the sweep without manual tuning. The dial starts on the lesson's target
                  and reads as tuned once the radio confirms the span. #}
               <div class="tune{% if stage == 'demo' %} tune--fixed{% endif %}" data-tune-strip
                    data-step-hz="{{ step_hz|default(100000) }}">
                 {% if stage != 'demo' %}
-                <button class="tune-btn" type="button" data-tune-step="-1" aria-label="Tune down">&minus;</button>
-                {% endif %}
+                <button class="tune-btn" type="button" data-tune-step="-1" aria-label="Tune down {{ ((step_hz|default(100000)) / 1000)|int }} kHz">&minus;</button>
+                <button class="tune__dial" type="button" data-stations-open aria-expanded="false">
+                  <span class="tune__freq tune__freq--pending" data-freq>{{ "%.3f"|format(mhz) }}<span>MHz</span></span>
+                  <span class="tune__caption" data-tune-caption>Tap: stations</span>
+                </button>
+                <button class="tune-btn" type="button" data-tune-step="1" aria-label="Tune up {{ ((step_hz|default(100000)) / 1000)|int }} kHz">+</button>
+                {% else %}
                 <div class="tune__dial">
                   <div class="tune__freq tune__freq--pending" data-freq>{{ "%.3f"|format(mhz) }}<span>MHz</span></div>
-                  <div class="tune__caption" data-tune-caption>{% if stage == 'demo' %}Watch the waterfall{% else %}Tap to tune &middot; {{ ((step_hz|default(100000)) / 1000)|int }} kHz{% endif %}</div>
+                  <div class="tune__caption" data-tune-caption>Watch the waterfall</div>
                 </div>
-                {% if stage != 'demo' %}
-                <button class="tune-btn" type="button" data-tune-step="1" aria-label="Tune up">+</button>
                 {% endif %}
                 {# Next-step rides on the tune strip here (not a separate footer) so the fixed 800x480
                    instrument stage keeps a scrollable band for the narration below. #}
@@ -649,12 +666,22 @@
                 <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
+              {% if stage != 'demo' %}
+              <div class="stations" data-stations-sheet hidden role="dialog" aria-label="Strongest stations">
+                <div class="stations__body">
+                  <div class="stations__title">Strongest stations</div>
+                  <div class="stations__list" data-stations-list hidden></div>
+                  <p class="stations__empty" data-stations-empty>No strong station in view</p>
+                </div>
+                <button class="btn btn--secondary stations__cancel" type="button" data-stations-cancel>Cancel</button>
+              </div>
+              {% endif %}
             </div>
             {% endif %}
 
           {% else %}
             {# ---- Text stage (frame, explain). ---- #}
-            <h1 class="stage-panel__title">{{ HEADINGS[stage] }}</h1>
+            <h1 class="stage-panel__title" tabindex="-1">{{ HEADINGS[stage] }}</h1>
             {% if stage == 'explain' %}
             {# The reveal leads; the concept closes it as the lesson's takeaway. It runs 80-140 words
                on the later lessons, so it rides inside the scrolling body after the explanation
@@ -665,17 +692,20 @@
                verdict is not repeated here because the explain body carries the explanation. A
                predict is a guess made before the teaching, so it is never scored here: no
                RIGHT/MISSED and no hit/miss styling (the stored `correct` is item-analysis data, not
-               learner feedback). Explain only renders after a commit, so the answer never reaches
-               the page early; a pack with no answer shows no header. #}
+               learner feedback). Every stage renders hidden on load, and exposure is recorded before
+               explain opens; a pack with no answer shows no header. #}
             {% set scored = lesson.score(committed_choice) if prediction_committed else none %}
             <div class="scroll-frame">
               <div class="stage-panel__body">
                 <div class="scroll-copy">
                   {% if scored %}
                   <div class="verdict">
-                    <div class="verdict__line">Your call: <b>{{ scored.said }}</b> &middot; {{ lesson.reveal_label }}: <b>{{ scored.answer|join(' or ') }}</b></div>
+                    <div class="verdict__line">{{ call_prefix }} <b>{{ scored.said }}</b> &middot; {{ lesson.reveal_label }}: <b>{{ scored.answer|join(' or ') }}</b></div>
                   </div>
+                  {% elif not prediction_committed %}
+                  <p class="explain-nudge" data-explain-nudge>{% if unlocked_choice_obj %}Selected ({{ unlocked_choice_obj.label }}), not locked in &mdash; tap Prev to lock it in.{% else %}No prediction logged &mdash; predicting first helps it stick.{% endif %}</p>
                   {% endif %}
+                  <p class="exposure-notice" role="status" data-exposure-notice{% if not progress_notice %} hidden{% endif %}>{{ progress_notice or '' }}</p>
                   <p>{{ lesson.stages[stage] }}</p>
                   <p class="stage-panel__concept">{{ lesson.concept }}</p>
                 </div>
@@ -685,6 +715,7 @@
             <div class="scroll-frame">
               <div class="stage-panel__body">
                 <div class="scroll-copy">
+                  <p class="exposure-notice" role="status" data-exposure-notice{% if not progress_notice %} hidden{% endif %}>{{ progress_notice or '' }}</p>
                   <div class="field-lesson" data-field-lesson="{{ field_row.key }}">
                     {% if field_error %}<p class="field__error" role="status">{{ field_error }}</p>{% endif %}
                     <div class="field__heading">
@@ -710,11 +741,16 @@
                 </div>
               </div>
             </div>
-            {% elif stage == 'observe' and call_choice %}
+            {% elif stage == 'observe' %}
             <div class="scroll-frame">
               <div class="stage-panel__body">
                 <div class="scroll-copy">
-                  <div class="observe-call observe-call--text">Your call: <b>{{ call_choice.label }}</b></div>
+                  <p class="exposure-notice" role="status" data-exposure-notice{% if not progress_notice %} hidden{% endif %}>{{ progress_notice or '' }}</p>
+                  {% if call_choice %}
+                  <div class="observe-call observe-call--text">{{ call_prefix }} <b>{{ call_choice.label }}</b></div>
+                  {% elif not prediction_committed %}
+                  <div class="observe-call observe-call--text" data-unlocked-call{% if not unlocked_choice_obj %} hidden{% endif %}>Selected (not locked in): <b data-unlocked-call-label>{{ unlocked_choice_obj.label if unlocked_choice_obj else '' }}</b></div>
+                  {% endif %}
                   <p>{{ lesson.stages[stage] }}</p>
                 </div>
               </div>
@@ -728,20 +764,14 @@
              theirs in their own action row; every other stage (the text stages, and the no-hardware
              instrument stages that render as text) keeps the footer. #}
           {% if stage not in ('predict', 'check') and not (stage in INSTRUMENT and lesson.needs_hardware) %}
-            <footer class="stage-foot{% if loop.last %} predict__actions{% endif %}{% if stage == 'try' and lesson.sort %} sort-foot{% endif %}">
+            <footer class="stage-foot{% if loop.last %} predict__actions{% endif %}">
               {{ prev_step(loop.first) }}
-              {% if stage == 'try' and lesson.sort %}
-              {# The card steps are one joined, dashed pair labelled "Card", kept apart from the
-                 stage steps ("‹ Prev", "Next step") by the law link, so a tap meant for the next
-                 card cannot land on Next step and leave the sort. #}
-              <div class="sort-step" role="group" aria-label="Step through the cards" data-sort-step>
-                <button class="btn sort-step__btn" type="button" data-sort-prev aria-label="Previous card">&lsaquo; Card</button>
-                <button class="btn sort-step__btn" type="button" data-sort-next aria-label="Next card">Card &rsaquo;</button>
-              </div>
-              <a class="btn btn--secondary sort-law-link" href="/law?back=/lesson/{{ lesson.id }}" data-sort-law>Show me the law</a>
-              {% endif %}
               {% if safety_notice and not lesson.uses_lora %}
               {{ panels.safety_notice(safety_notice) }}
+              {% endif %}
+              {% if not (safety_notice and not lesson.uses_lora) %}
+              <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>
+              <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
               {% endif %}
               {% if loop.last %}
               {{ complete_lesson() }}
@@ -751,7 +781,6 @@
             </footer>
           {% endif %}
         </section>
-      {% endif %}
     {% endfor %}
   </div>
   {% if lesson.uses_apt or lesson.uses_sstv %}
@@ -825,5 +854,4 @@
 {# Stage navigation: Next and Previous; each step is remembered server-side so a
    reload resumes in place, and Complete leads on to the next lesson or back to the unit. #}
 <script src="/static/lesson-nav.js"></script>
-<script src="/static/card-sort.js"></script>
 {% endblock %}

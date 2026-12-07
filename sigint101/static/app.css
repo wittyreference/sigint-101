@@ -480,7 +480,7 @@ body {
   height: var(--rail-h);
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 10px;
   padding: 0 var(--gutter);
   background: var(--surface);
   border-bottom: 3px double var(--border-strong);
@@ -493,7 +493,7 @@ body {
   flex: 1 1 auto;
   display: flex;
   justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
   list-style: none;
   padding: 0;
   margin: 0;
@@ -502,7 +502,7 @@ body {
 .rail-pip {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   padding-block: 3px;
   border-bottom: 2px dotted var(--border);
   color: var(--fg-mute);
@@ -515,7 +515,7 @@ body {
 
 .rail-pip::before {
   content: "\00b7";
-  width: 12px;
+  width: 9px;
   text-align: center;
 }
 
@@ -535,13 +535,12 @@ body {
 .rail-pip--done::before {
   content: "\2713";
 }
-
-.rail-pip--locked {
-  color: var(--warn);
-  border-bottom: 2px dashed var(--warn);
+.rail-pip--skipped {
+  color: var(--fg-dim);
+  border-bottom: 2px solid var(--border);
 }
-.rail-pip--locked::before {
-  content: "\25c7";
+.rail-pip--skipped::before {
+  content: "\00b7";
 }
 
 .rail__gate {
@@ -556,8 +555,8 @@ body {
 
 /* The lesson's tuning note (lesson-tuning.js): shown only while a slow restore is still running
    or after one was refused. Two short lines in the rail's height, the verdict over the reason,
-   so each is read whole in the room left beside "Locked until you predict" (113 px at 800 px);
-   a longer reason from the console ends in an ellipsis rather than pushing the steps off. */
+   so each is read whole in the room left beside "Predict first — it sticks" at 800 px; a longer
+   reason from the console ends in an ellipsis rather than crushing the steps. */
 .rail__tuning {
   flex: 0 1 auto;
   min-width: 9ch;
@@ -645,7 +644,7 @@ body {
   overflow: hidden;
 }
 
-/* One stage at a time: the template renders every unsealed panel and toggles the
+/* One stage at a time: the template renders every stage panel and toggles the
    `hidden` attribute to switch between them, so `hidden` must beat the panel's own
    display (an element with display:flex ignores the UA [hidden] rule otherwise). */
 .stage-panel[hidden] {
@@ -697,16 +696,21 @@ body {
   gap: 4px;
 }
 
+.stage-panel[data-stage="predict"] .stage-panel__eyebrow,
+.stage-panel[data-stage="check"] .stage-panel__eyebrow {
+  display: none;
+}
+
 .stage-panel__body {
-  font-size: 20px;
+  font-size: 18px;
   color: var(--fg-dim);
-  max-width: 62ch;
+  max-width: none;
   margin: 0;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-right: 16px;
+  padding-right: 8px;
 }
 
 /* A text stage (frame, explain) scrolls its own body so a long reveal never shoves the footer
@@ -727,21 +731,6 @@ body {
 }
 .scroll-frame[data-scrollable] > :first-child {
   scrollbar-color: var(--fg-dim) var(--surface-3);
-}
-/* Keep the continuation arrow in the scrollbar gutter, clear of the last whole line. */
-.scroll-frame[data-more-below]::after {
-  content: "\2193";
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 15px;
-  text-align: center;
-  font-size: 16px;
-  line-height: 1.2;
-  color: var(--fg);
-  background: var(--surface-3);
-  pointer-events: none;
-  z-index: 2;
 }
 .scroll-copy {
   display: flow-root;
@@ -789,8 +778,41 @@ body {
   grid-column: 1 / -1;
   align-self: stretch;
 }
-/* On observe, show the learner's sealed call without spending any vertical pixels on an
-   instrument stage: it rides the title row between the short heading and the step eyebrow. */
+
+/* Text stages (frame, explain and the no-radio stages) share the same title-and-eyebrow row so the
+   reading body gets that vertical space. */
+.stage-panel:has(> .scroll-frame) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 9px;
+}
+.stage-panel:has(> .scroll-frame)[hidden] {
+  display: none;
+}
+.stage-panel:has(> .scroll-frame) > .stage-panel__eyebrow {
+  grid-row: 1;
+  grid-column: 2;
+}
+.stage-panel:has(> .scroll-frame) > .stage-panel__title {
+  grid-row: 1;
+  grid-column: 1;
+}
+.stage-panel:has(> .scroll-frame) > .scroll-frame {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  align-self: stretch;
+}
+.stage-panel:has(> .scroll-frame) > .stage-foot {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  align-self: stretch;
+}
+/* On observe, show the learner's call (or unlocked selection) without spending any vertical
+   pixels on an instrument stage: it rides the title row between the short heading and the step
+   eyebrow. */
 .observe-call {
   font-family: var(--font-mono);
   font-size: 14px;
@@ -803,6 +825,9 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.observe-call[hidden] {
+  display: none;
+}
 .observe-call b {
   color: var(--fg);
   font-weight: 400;
@@ -813,7 +838,7 @@ body {
   margin-bottom: 12px;
   white-space: normal;
 }
-.stage-panel--instrument:has(> .observe-call) {
+.stage-panel--instrument:has(> .observe-call:not([hidden])) {
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
 .stage-panel--instrument > .observe-call {
@@ -822,7 +847,7 @@ body {
   justify-self: start;
   max-width: 100%;
 }
-.stage-panel--instrument:has(> .observe-call) > .stage-panel__eyebrow {
+.stage-panel--instrument:has(> .observe-call:not([hidden])) > .stage-panel__eyebrow {
   grid-column: 3;
 }
 
@@ -984,28 +1009,36 @@ body {
   color: var(--accent-ink);
   background: var(--ok);
 }
+.predict-chip--answer:has(input:checked) .predict-chip__mark {
+  color: var(--sel-bg);
+  background: var(--sel-ink);
+}
 
 .predict__actions {
   margin-top: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .predict__hint {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 18px;
+  line-height: 1.25;
   color: var(--fg-dim);
 }
 
 /* The keys keep their one-line labels; the hint or committed note beside them wraps instead. */
 .predict__actions > .btn {
   flex: none;
+  padding: 0 14px;
   white-space: nowrap;
 }
 
 .btn-commit {
-  min-width: 240px;
+  min-width: 180px;
 }
 
 .app .btn-commit:disabled {
@@ -1020,15 +1053,38 @@ body {
   visibility: hidden;
 }
 
-.predict--committed .predict-chip {
-  cursor: default;
-}
-
 .predict__committed-note {
+  flex: 1 1 auto;
+  min-width: 0;
   font-family: var(--font-mono);
   font-size: 18px;
+  line-height: 1.25;
   color: var(--ok);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
+}
+
+.explain-nudge {
+  margin: 0 0 10px;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.3;
+  color: var(--warn);
+}
+
+.exposure-notice {
+  display: block;
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border: 2px solid var(--warn);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--warn);
+}
+
+.exposure-notice[hidden] {
+  display: none;
 }
 
 /* ===== Explain verdict (the predict reveal) and the check result ========== */
@@ -1150,6 +1206,7 @@ body {
 
 /* ===== Instrument (waterfall + tune) ===================================== */
 .instrument {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1200,10 +1257,11 @@ body {
 }
 
 /* Restart sweep: a house key over the top right of a STALLED waterfall, the only state it shows
-   in. At its full 76 px it fits every live waterfall at 800x480: 5 px clear of the axis on a
-   lesson's 120 px row, and 16 px clear of the badge on the rack's narrowest (Health), with 12 px
-   side padding where the house 20 px left it 0.07 px. Pressed, it is disabled (.btn:disabled)
-   until the console answers. */
+   in. At its full 76 px it fits every live waterfall at 800x480: top: 8px keeps it clear of the
+   axis on a lesson's 120 px row and clear of STALLED on the wide rack waterfall, while the
+   side-panel rack rows (Health and Clock, ~262 px inner width) drop it to top: 48px below
+   STALLED and above the axis. Pressed, it is disabled (.btn:disabled) until the console
+   answers. */
 .waterfall__restart {
   position: absolute;
   top: 8px;
@@ -1311,12 +1369,39 @@ body {
 .cmdstrip[hidden] { display: none; }
 .cmdstrip::before { content: "$ "; color: var(--accent); }
 .cmdstrip code { font: inherit; }
+/* On the waterfall instrument the strip sits over the waterfall's top edge, out of page flow:
+   one 15 px line with an ellipsis beside the live badge. A tap opens the whole line over the
+   waterfall (.cmdstrip--open) without tuning; a second tap closes it. */
+.cmdstrip--sweep {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  left: 140px;
+  z-index: 1;
+  flex: none;
+  display: block;
+  width: calc(100% - 148px);
+  padding: 2px 6px;
+  font-size: 15px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--wf-axis);
+  background: color-mix(in srgb, var(--wf-bg) 85%, transparent);
+  border: 1px dashed var(--wf-grid);
+}
+.cmdstrip--sweep::before {
+  color: var(--wf-ok);
+}
 /* Open, the strip covers its whole panel, head included, with the full line wrapped at the panel's
    width; the panel keeps its height, so nothing under it moves. A tap anywhere on it closes it. */
 .cmdstrip--open {
   position: absolute;
   inset: 0;
   z-index: 2;
+  width: 100%;
+  height: 100%;
   /* Read from the top: a button centres its content, and a line too long for the panel would
      then overflow above the top as well, out of reach of the scroll. */
   display: flex;
@@ -1332,15 +1417,11 @@ body {
 /* The prompt hangs beside the wrapped line; as its own flex item it would lose its space. */
 .cmdstrip--open::before {
   white-space: pre;
+  color: var(--accent);
 }
-/* On the waterfall instrument the strip is its own row between the waterfall and the tune strip.
-   It has the instrument's full width, so it shows the whole line, wrapping rather than truncating,
-   and takes no tap. */
-.cmdstrip--sweep {
-  flex: none;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  cursor: default;
+/* While Restart sweep shows over the stalled waterfall, hide the sweep strip so it never collides. */
+.waterfall-wrap:has([data-wf-restart]:not([hidden])) .cmdstrip--sweep {
+  display: none;
 }
 .decoder__list {
   flex: 1 1 auto;
@@ -1609,6 +1690,8 @@ body {
   padding: 6px;
 }
 .gallery__img {
+  flex: 0 1 auto;
+  min-height: 0;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
@@ -1626,6 +1709,32 @@ body {
   font-size: 13px;
   letter-spacing: 0.06em;
   color: var(--accent);
+}
+/* Recorded NOAA-19 APT panel (M24): mirrors the ADS-B radar split so the weather image gets the
+   instrument's full height beside the narration, with the tune strip under both. */
+.instrument--decode:has(> .gallery--recording) {
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.gallery--recording {
+  grid-row: 1;
+  grid-column: 1;
+  height: auto;
+  min-height: 0;
+}
+.instrument--decode:has(> .gallery--recording) > .scroll-frame {
+  grid-row: 1;
+  grid-column: 2;
+}
+.instrument--decode:has(> .gallery--recording) > .tune {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.gallery--recording .gallery__cap {
+  text-align: center;
+  line-height: 1.25;
 }
 /* Rayhunter's recording "line" (M19): the one-glance status the device itself shows — green while
    it records and nothing is wrong, red when a heuristic fires, grey when it is not recording or has
@@ -1872,44 +1981,48 @@ body {
 /* The capture key stands beside the readout, not under it: the 120px instrument row has no room
    for a touch-sized key below four lines of readout. */
 .prov-panel {
-  flex: 0 0 300px;
+  flex: 0 0 320px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 112px;
+  grid-template-columns: minmax(0, 1fr) 96px;
   align-content: center;
-  column-gap: 8px;
-  row-gap: 4px;
+  column-gap: 6px;
+  row-gap: 2px;
   border: 3px double var(--border-strong);
   background: var(--surface);
-  padding: 5px 8px;
+  padding: 3px 6px;
   font-family: var(--font-mono);
   min-height: 0;
   overflow: hidden;
 }
 .prov__title {
   font-size: 13px;
+  line-height: 1.1;
   letter-spacing: 0.14em;
   color: var(--fg-dim);
   text-align: center;
 }
 /* The verdict is the lesson — read by word + glyph + brightness, never colour alone. */
 .prov__verdict {
-  font-size: 18px;
+  font-size: 16px;
   line-height: 1.05;
+  white-space: pre-line;
   text-align: center;
   color: var(--fg);
 }
 .prov__verdict--ok { color: var(--ok); }
 .prov__verdict--bad { color: var(--sel-bg); }
 .prov__verdict--na { color: var(--fg-mute); }
-.prov__ref { font-size: 13px; color: var(--fg-dim); text-align: center; }
+.prov__ref { font-size: 13px; line-height: 1.1; color: var(--fg-dim); text-align: center; }
 .prov__ref b { color: var(--fg); }
 .prov__meta {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 4px;
+  gap: 1px 4px;
   font-size: 13px;
+  line-height: 1.1;
   color: var(--fg-dim);
-  white-space: nowrap;
+  white-space: normal;
 }
 .prov__meta b { color: var(--fg); }
 .prov-panel > :not(.prov__capture) {
@@ -1920,7 +2033,9 @@ body {
   grid-row: 1 / span 4;
   align-self: center;
   min-height: var(--touch);
-  padding: 0 6px;
+  padding: 0 4px;
+  gap: 2px;
+  letter-spacing: 0.02em;
   font-size: 15px;
   line-height: 1.2;
   white-space: normal;
@@ -1931,26 +2046,28 @@ body {
    it, and the button captures the pilot. State by word + glyph, never colour alone. */
 /* The measure key stands beside the readout, as on the provenance panel, at full touch size. */
 .ppm-panel {
-  flex: 0 0 290px;
+  flex: 0 0 320px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 112px;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
   align-content: center;
-  column-gap: 8px;
-  row-gap: 4px;
+  column-gap: 6px;
+  row-gap: 1px;
   border: 3px double var(--border-strong);
   background: var(--surface);
-  padding: 5px 8px;
+  padding: 2px 6px;
   font-family: var(--font-mono);
   min-height: 0;
   overflow: hidden;
 }
 .ppm__title {
   font-size: 13px;
+  line-height: 1.1;
   letter-spacing: 0.14em;
   color: var(--fg-dim);
   text-align: center;
 }
-.ppm__status { font-size: 13px; color: var(--fg-dim); text-align: center; }
+.ppm__status { font-size: 13px; line-height: 1.1; color: var(--fg-dim); text-align: center; }
 .ppm__status b { color: var(--fg); }
 /* The measurement is the lesson — read large. */
 .ppm__result {
@@ -1962,8 +2079,11 @@ body {
 .ppm__result--ok { color: var(--accent); }
 .ppm__result--na { color: var(--fg-mute); }
 .ppm__detail {
+  min-height: 0;
+  overflow-y: auto;
   font-size: 13px;
   line-height: 1.1;
+  white-space: pre-line;
   color: var(--fg-dim);
   text-align: center;
 }
@@ -1975,7 +2095,9 @@ body {
   grid-row: 1 / span 4;
   align-self: center;
   min-height: var(--touch);
-  padding: 0 6px;
+  padding: 0 4px;
+  gap: 2px;
+  letter-spacing: 0.02em;
   font-size: 15px;
   line-height: 1.2;
   white-space: normal;
@@ -2114,6 +2236,7 @@ body {
   width: var(--touch);
   height: var(--touch);
   flex: none;
+  font-family: var(--font-mono);
   font-size: 34px;
   font-weight: 400;
   background: var(--surface-2);
@@ -2134,6 +2257,8 @@ body {
 .tune__dial {
   flex: 1 1 auto;
   min-width: 0;
+  align-self: stretch;
+  min-height: var(--touch);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2145,11 +2270,11 @@ body {
 
 .tune__freq {
   font-family: var(--font-mono);
-  font-size: 30px;
+  font-size: 26px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.03em;
-  line-height: 1;
+  line-height: 1.15;
   color: var(--accent);
 }
 
@@ -2225,12 +2350,115 @@ body {
   padding: 0 12px;
 }
 
+button.tune__dial {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  color: inherit;
+  margin: 0;
+  cursor: pointer;
+}
+
+button.tune__dial:active {
+  transform: translateY(1px);
+}
+
+/* Station picker sheet over the lesson waterfall instrument: while open, it takes the instrument
+   space above the still-live tune strip so Next and +/- stay visible and tappable at 800x480,
+   arranging up to three 76 px measured peaks in two columns beside Cancel. */
+.instrument:has(> .stations:not([hidden])) > .instrument__row,
+.instrument:has(> .stations:not([hidden])) > .scroll-frame {
+  display: none;
+}
+
+.instrument:has(> .stations:not([hidden])) > .tune {
+  order: 2;
+}
+
+.stations {
+  order: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 3px double var(--border-strong);
+}
+
+.stations[hidden] {
+  display: none;
+}
+
+.stations__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+}
+
+.stations__title {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+}
+
+.stations__list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stations__list[hidden] {
+  display: none;
+}
+
+.stations__row {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--touch);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  justify-content: flex-start;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.stations__empty {
+  margin: 0;
+  font-size: 18px;
+  color: var(--fg-dim);
+  text-align: center;
+}
+
+.stations__empty[hidden] {
+  display: none;
+}
+
+.stations__cancel {
+  flex: none;
+  align-self: center;
+  min-width: 140px;
+}
+
 .stage-foot {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
+}
+.stage-foot > .btn {
+  flex: none;
+  white-space: nowrap;
 }
 .stage-foot .safety-notice {
   flex: 1 1 auto;
@@ -2241,6 +2469,40 @@ body {
 }
 .stage-foot .btn--prev {
   margin-right: auto;            /* back on the left, onward on the right */
+}
+.stage-page-key {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  font: inherit;
+  font-size: 24px;
+  color: var(--fg-dim);
+  background: transparent;
+  border: 2px solid var(--border);
+  border-radius: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.stage-page-key:active {
+  transform: translateY(1px);
+}
+.stage-page-key:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.stage-page-key[hidden] {
+  display: none;
+}
+.stage-foot > .stage-page-key:first-child {
+  margin-left: auto;
+}
+.stage-foot > [data-page-key="down"] {
+  margin-right: auto;
 }
 
 /* ===== Error screen (404 and other refusals) ============================= */
@@ -2298,15 +2560,29 @@ body {
   padding-bottom: 11px;
 }
 
-/* Home can use tighter tiles: there are no per-lesson hardware tags in this grid. */
+/* Home has no per-lesson hardware tags, so tighter tiles keep three full rows (U1-U9, including
+   two-line titles) inside the 800x480 viewport at load while unit pages keep their 124px tiles. */
 .home-grid .tiles {
-  gap: 10px;
-  padding-block: 8px;
+  gap: 8px;
+  padding-block: 6px;
 }
 .home-grid .tile {
-  min-height: 112px;
-  padding-block: 6px;
-  gap: 4px;
+  min-height: 108px;
+  padding: 6px 12px;
+  gap: 3px;
+}
+.home-grid .tile__head {
+  line-height: 1.2;
+}
+.home-grid .tile__glyph {
+  width: 32px;
+  height: 32px;
+}
+.home-grid .tile__name {
+  line-height: 1.12;
+}
+.home-grid .tile__meta {
+  line-height: 1.2;
 }
 
 /* Honest empty state for a unit whose lessons are not built yet (no lock, D16). */
@@ -2571,11 +2847,12 @@ body {
   text-align: center;
   text-decoration: none;
 }
-/* Full-screen diagram: hidden until its #figure-T-n is the URL target; tapping anywhere closes.
+/* Full-screen diagram: hidden until its #figure-T-n is the URL target.
    The NCVEC art is black line work on white, so each theme re-inks it (green / red on black,
    or dark on cream) rather than flashing a white sheet — red-night must stay red. */
 .exam-figure {
   display: none;
+  flex-direction: column;
   position: fixed;
   inset: 0;
   z-index: 50;
@@ -2585,14 +2862,10 @@ body {
   display: flex;
 }
 .exam-figure__close {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 4px;
+  flex: none;
+  height: 72px;
+  min-height: 72px;
   text-decoration: none;
-  min-height: 0;
 }
 .exam-figure__img {
   flex: 1 1 auto;
@@ -2603,10 +2876,6 @@ body {
   /* The re-inked paper is pure black (or white in sunlight); blending drops it into the theme's
      own background instead of leaving a mismatched rectangle. */
   mix-blend-mode: var(--figure-blend);
-}
-.exam-figure__bar {
-  width: 100%;
-  flex: 0 0 auto;
 }
 .app[data-theme="dark"] {
   --figure-ink: url(#figure-ink-dark);
@@ -2628,6 +2897,11 @@ body {
   display: grid;
   gap: 10px;
   grid-template-columns: repeat(2, 1fr);
+}
+/* Exam choices sit a point under the predict chips' 19px, so all four choices of a long pool
+   question fit the card at load. */
+.exam-chip .predict-chip__label {
+  font-size: 18px;
 }
 /* The correct option reads by brightness AND a check glyph, never colour alone. */
 .exam-chip--correct {
@@ -2682,6 +2956,10 @@ body {
   font-size: 19px;
   color: var(--fg);
 }
+.exam-note {
+  margin: 0;
+  font-size: 18px;
+}
 .exam-refs {
   color: var(--fg-dim);
   font-size: 15px;
@@ -2689,78 +2967,70 @@ body {
 
 /* ===== Scored practice exam (sim) ======================================== */
 /* Entry link from the study card to the 35-question exam. */
-/* Home's licence-exam call-to-action: a full-width bar under the unit grid. It is a
-   cross-cutting track, not a unit, so it reads apart from the tiles — an accent double
-   border and no U-code/progress bar — rather than sitting in the grid as a seventh tile. */
-.exam-cta {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: var(--touch);
-  margin: 0 var(--gutter) 14px;
-  padding: 10px 16px;
-  background: var(--surface-2);
-  border: 3px double var(--accent);
-  color: var(--fg);
-  text-decoration: none;
-  position: relative;
-  z-index: 1;
-}
-.exam-cta__glyph {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  stroke: var(--accent);
-  fill: none;
-  stroke-width: 1.8;
-  stroke-linejoin: round;
-}
-.exam-cta__text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-right: auto;
-}
-.exam-cta__title {
-  font-family: var(--font-display);
-  font-size: 22px;
-  letter-spacing: 0.03em;
-  text-shadow: var(--glow);
-}
-.exam-cta__sub {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  color: var(--fg-dim);
-  letter-spacing: 0.04em;
-}
-.exam-cta__arrow {
-  flex: none;
-  font-size: 26px;
-  color: var(--accent);
-}
-/* The exam and operator bars share one row under the grid, half the width each, so the grid
-   keeps the height for two full rows of unit tiles. Each bar keeps its 76px touch height. */
-.home-tracks {
-  flex: none;
-  display: flex;
-  gap: 12px;
-  margin: 0 var(--gutter) 14px;
-}
-.home-tracks > .exam-cta {
-  flex: 1 1 0;
-  min-width: 0;
-  margin: 0;
-}
-
 .exam__sim-link {
   text-decoration: none;
 }
-/* The running score above the question — state by number, dim so the question leads. */
+/* One eyebrow row opens the card: the question count on the left, the running score on the
+   right at the eyebrow's size, so the question and its choices get the height a row cost. */
+.exam-sim__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  line-height: 1.2;
+}
+/* The running score — state by number, dim so the question leads. */
 .exam-sim__score {
-  font-size: 18px;
+  font-size: 13px;
   color: var(--fg-dim);
   letter-spacing: 0.02em;
+  text-align: right;
+}
+/* Practice-exam cards fit all four choices inside .exam__body at load without scrolling, even on
+   long pool items: compact vertical chrome, 72px touch floors, and a floated 22px option badge so
+   wrapped answer text uses the full chip width at 18px. Study cards stay untouched. */
+.exam-sim {
+  --touch: 72px;
+  gap: 4px;
+  padding: 4px 12px;
+}
+.exam-sim .exam__body {
+  gap: 5px;
+  scrollbar-gutter: auto;
+}
+.exam-sim .exam__foot {
+  margin-right: 0;
+}
+.exam-sim .exam__question {
+  line-height: 1.15;
+  letter-spacing: 0;
+}
+.exam-sim .exam-chips,
+.exam-sim .exam-chips--reviewed {
+  gap: 6px;
+}
+.exam-sim .exam-chip {
+  display: block;
+  padding: 4px 6px;
+  font-size: 18px;
+  line-height: 1.12;
+}
+.exam-sim .exam-chip--correct,
+.exam-sim .exam-chip--chosen {
+  padding-right: 34px;
+}
+.exam-sim .exam-chip .predict-chip__key {
+  float: left;
+  width: 22px;
+  height: 20px;
+  margin: 0 6px 0 0;
+  border-width: 1px;
+  font-size: 14px;
+  line-height: 1;
+}
+.exam-sim .exam-chip .predict-chip__label {
+  line-height: 1.12;
+  letter-spacing: 0;
 }
 
 /* Results screen: verdict led large, then score, pass line, and a per-subelement grid. */
@@ -2936,6 +3206,15 @@ body {
   height: auto;
   min-height: 0;
 }
+/* Health and Clock put a 320 px panel beside the waterfall (~262 px inner width), where STALLED
+   and Restart sweep would collide at top: 8px; drop the key below the badge and above the axis. */
+.rack__row:has(.prov-panel, .ppm-panel) .waterfall__restart {
+  top: 48px;
+}
+.rack__row .ppm-panel {
+  grid-template-rows: none;
+  align-content: center;
+}
 .rack__panel {
   flex: 1 1 auto;
   min-height: 0;
@@ -2950,37 +3229,116 @@ body {
 .rack__tune {
   gap: 8px;
 }
-.rack-lora {
+/* Put the receiver and radio report above Try's instructions and Send controls. */
+.instrument--lora-send {
+  display: grid;
+  grid-template-columns: 94px 180px 76px minmax(0, 1fr) 76px;
+  grid-template-rows: minmax(0, 1fr) auto 76px;
+  gap: 6px;
+}
+.instrument--lora-send > .decoder {
+  grid-area: 1 / 1 / 2 / 3;
+  height: auto;
+  min-height: 0;
+}
+.instrument--lora-send .decoder__title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.instrument--lora-send > .scroll-frame {
+  grid-area: 2 / 1 / 3 / 3;
+}
+.instrument--lora-send .lora-send,
+.instrument--lora-send .lora-send__action {
+  display: contents;
+}
+.instrument--lora-send .lora-send__readout {
+  grid-area: 1 / 3 / 3 / -1;
+  align-self: start;
+  font-family: system-ui, sans-serif;
+}
+.instrument--lora-send .safety-notice {
+  grid-area: 3 / 4;
+  align-self: center;
+}
+.instrument--lora-send [data-nav="prev"] {
+  grid-area: 3 / 1;
+}
+.instrument--lora-send .lora-send__destination {
+  grid-area: 3 / 2;
+}
+.instrument--lora-send [data-lora-send] {
+  grid-area: 3 / 3;
+  align-self: center;
+}
+.instrument--lora-send [data-nav="next"] {
+  grid-area: 3 / 5;
+}
+.instrument--lora-send .stage-panel__body {
+  max-width: none;
+  font-size: 18px;
+  line-height: 1.2;
+  padding-right: 0;
+}
+.lora-send {
   flex: none;
   min-width: 0;
 }
-.rack-lora__action {
+.instrument--lora-send .scroll-copy {
+  font-family: system-ui, sans-serif;
+}
+.lora-send__destination {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 18px;
+}
+.lora-send__destination > input {
+  width: 150px;
+  height: 72px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--fg);
+  font: inherit;
+}
+.lora-send__destination > input::placeholder {
+  color: var(--fg-dim);
+}
+.lora-send__action {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 4px;
+  margin-top: 4px;
 }
-.rack-lora__action > button {
+.lora-send__action > [data-lora-send] {
   flex: 0 0 76px;
   height: 72px;
   font-size: 20px;
 }
-.rack-lora__readout {
+.lora-send__action > [data-nav] {
+  min-width: var(--touch);
+  padding-inline: 7px;
+}
+.lora-send__readout {
+  flex: 1 1 auto;
   min-width: 0;
   font-size: 18px;
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
-.rack-lora__outcome {
+.lora-send__outcome {
   border-left: 3px dashed var(--fg);
   padding-left: 6px;
 }
-.rack-lora__outcome[data-state="repeated"] {
+.lora-send__outcome[data-state="repeated"],
+.lora-send__outcome[data-state="acknowledged"] {
   border-left-style: solid;
 }
-.rack-lora__outcome[data-state="no-repeat"],
-.rack-lora__outcome[data-state="error"],
-.rack-lora__outcome[data-state="lost"] {
+.lora-send__outcome[data-state="no-repeat"],
+.lora-send__outcome[data-state="no-ack"],
+.lora-send__outcome[data-state="error"],
+.lora-send__outcome[data-state="lost"] {
   border-left: 4px double var(--fg);
 }
 .rack__tune .tune-btn {
@@ -2994,7 +3352,7 @@ body {
   line-height: 1;
 }
 .tune .tune-btn--replay {
-  width: 132px;
+  width: 144px;
   height: var(--touch);
   padding-inline: 0;
   font-size: 18px;
@@ -3031,9 +3389,15 @@ body {
 .rack__tune .tune__caption {
   font-size: 13px;
 }
-.rack__tune[data-decoder-tune="decode"] [data-tune-caption] {
+.rack__tune[data-decoder-tune] [data-tune-caption] {
   line-height: 1.15;
   white-space: normal;
+}
+.rack__tune .tune__caption--warn {
+  color: var(--warn);
+  font-weight: 700;
+  text-decoration: underline dashed;
+  text-underline-offset: 2px;
 }
 .rack__tune.tune--fixed .tune__dial {
   flex: 1 1 auto;
@@ -3154,6 +3518,14 @@ body {
 .logbook-mark--replay {
   border-radius: 0;
   color: var(--fg);
+}
+.logbook-mark--practice {
+  border: 2px dashed var(--accent);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 18px;
 }
 .logbook__frame,
 .logbook__entries {
@@ -3300,242 +3672,14 @@ body {
   margin: 6px 0 0;
 }
 
-/* ===== M5 legal card sort (try stage) ==================================== */
-/* Fits 800x480 with three 80 px choice buttons and a pinned 72 px footer (no page scroll). */
-.stage-panel--sort {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
-  align-items: stretch;
-  column-gap: 12px;
-  row-gap: 4px;
-  padding: 4px var(--gutter) 6px;
-}
-.stage-panel--sort > .sort-head {
-  grid-row: 1;
-  grid-column: 1;
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  font-family: var(--font-mono);
-  font-size: 16px;
-}
-.stage-panel--sort > .stage-panel__eyebrow {
-  grid-row: 1;
-  grid-column: 2;
-  align-self: center;
-}
-.stage-panel--sort > .sort-intro {
-  grid-row: 2;
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: 18px;
-  line-height: 1.2;
-  color: var(--fg-dim);
-}
-.sort-head__counter {
-  color: var(--fg);
-  letter-spacing: 0.04em;
-}
-.sort-head__score {
-  color: var(--fg-dim);
-}
-/* Quiet: the tap's feedback still stands; only the server copy of that answer is missing. */
-.sort-head__unsaved {
-  color: var(--fg-dim);
-  font-style: italic;
-}
-.sort-head__unsaved[hidden] {
-  display: none;
-}
-.stage-panel--sort > .sort-card {
-  grid-row: 3;
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 5px;
-  min-height: 0;
-  padding: 5px 12px;
-  border: 2px solid var(--border-strong);
-  background: var(--surface-2);
-  overflow-y: auto;
-}
-.sort-card__text {
-  margin: 0;
-  font-size: 19px;
-  line-height: 1.24;
-  color: var(--fg);
-}
-.sort-feedback {
-  margin: 0;
-  padding: 4px 10px;
-  font-size: 16px;
-  line-height: 1.2;
-}
-.sort-feedback[hidden] {
-  display: none;
-}
-.sort-feedback__cite {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  color: var(--fg);
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  background: var(--surface-3);
-}
-.stage-panel--sort > .sort-choices {
-  grid-row: 4;
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.sort-btn {
-  height: 80px;
-  min-height: 80px;
-  border: 3px double var(--border-strong);
-  background: var(--surface-2);
-  color: var(--fg);
-  font-size: 20px;
-}
-.sort-btn--picked {
-  border-color: var(--sel-bg);
-  background: var(--sel-bg);
-  color: var(--sel-ink);
-  text-shadow: none;
-}
-.sort-btn--answer:not(.sort-btn--picked) {
-  border: 3px solid var(--accent);
-}
-.stage-panel--sort > .stage-foot {
-  grid-row: 5;
-  grid-column: 1 / -1;
-}
-.sort-foot {
-  gap: 8px;
-}
-.sort-law-link {
-  flex: none;
-  padding: 0 12px;
-  font-size: 17px;
-  white-space: nowrap;
-  text-decoration: none;
-}
-/* The card steps: one joined pair with a dashed edge, a different shape from the solid, separate
-   stage buttons (Prev, Next step), and labelled "Card" rather than Prev or Next. */
-.sort-step {
-  flex: none;
-  display: flex;
-}
-.sort-step__btn {
-  flex: none;
-  min-width: var(--touch);
-  padding: 0 12px;
-  font-size: 17px;
-  white-space: nowrap;
-  border: 2px dashed var(--border-strong);
-  color: var(--fg);
-  background: var(--surface-2);
-  text-shadow: none;
-}
-.sort-step__btn + .sort-step__btn {
-  border-left-style: solid;
-  border-left-width: 1px;
-}
-.sort-foot .btn--primary {
-  margin-left: auto;
-  padding: 0 14px;
-  font-size: 18px;
-  white-space: nowrap;
-}
-
-/* ===== Show me the law (/law reading page) =============================== */
-/* Fixed heading + caution, scrollable authorities list, Back pinned in the status bar. */
-.law {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px var(--gutter) 10px;
-}
-.law__head {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.law__title {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 22px;
-  line-height: 1.15;
-  color: var(--fg);
-}
-.law__caution {
-  margin: 0;
-  font-size: 17px;
-  line-height: 1.3;
-  color: var(--fg-dim);
-  border-left: 3px solid var(--accent);
-  padding-left: 10px;
-}
-.law__frame,
-.law__entries {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-.law__entries {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-right: 18px;
-}
-.law__entries::-webkit-scrollbar { width: 16px; }
-.law__entries::-webkit-scrollbar-track {
+.solo-result__reading::-webkit-scrollbar { width: 16px; }
+.solo-result__reading::-webkit-scrollbar-track {
   background: color-mix(in srgb, var(--fg) 10%, transparent);
   border-radius: 8px;
 }
-.law__entries::-webkit-scrollbar-thumb {
+.solo-result__reading::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--fg) 45%, transparent);
   border-radius: 8px;
-}
-.law__list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.law__section {
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-}
-.law__section-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-}
-.law__section-title {
-  margin: 0;
-  font-size: 18px;
-  line-height: 1.25;
-  color: var(--fg);
-}
-.law__cite {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  color: var(--accent);
-  padding: 2px 6px;
-  border: 1px solid var(--border);
-  background: var(--surface-3);
-}
-.law__summary {
-  margin: 6px 0 0;
-  font-size: 18px;
-  line-height: 1.35;
-  color: var(--fg-dim);
 }
 
 /* ===== Tier B live find (state marks, unit tile, challenge screen) ======== */
@@ -3568,6 +3712,11 @@ body {
   border: 2px dashed var(--accent);
   background: transparent;
   color: var(--fg);
+}
+.find-mark--unreadable {
+  border: 2px dotted var(--accent);
+  background: transparent;
+  color: var(--fg-dim);
 }
 .tile__meta--find {
   display: flex;
@@ -3613,7 +3762,7 @@ body {
 .find-screen__clock {
   font-family: var(--font-mono);
   font-size: 30px;
-  line-height: 1;
+  line-height: 1.15;
   color: var(--fg);
 }
 .find-screen__start {
@@ -3645,6 +3794,118 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ===== Tier A bench (recorded-replay challenge marks, tile, and screen) ==== */
+.bench-mark {
+  display: inline-block;
+  padding: 2px 6px;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+  border-radius: 4px;
+  background: transparent;
+  white-space: nowrap;
+}
+.bench-mark[hidden] {
+  display: none;
+}
+.bench-mark--idle {
+  border: 2px solid var(--accent);
+  background: transparent;
+  color: var(--fg);
+}
+.bench-mark--replaying {
+  border: 4px double var(--accent);
+  background: transparent;
+  color: var(--fg);
+}
+.bench-mark--no_clip {
+  border: 2px dotted var(--border-hi);
+  background: transparent;
+  color: var(--fg-dim);
+}
+.bench-mark--passed {
+  border: 2px dashed var(--accent);
+  background: transparent;
+  color: var(--fg);
+}
+.bench-mark--unreadable {
+  border: 2px dotted var(--accent);
+  background: transparent;
+  color: var(--fg-dim);
+}
+.tile__meta--bench {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+}
+.find-screen--bench {
+  gap: 8px;
+  padding: 8px var(--gutter);
+}
+.bench-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bench-head__marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.bench-head__prompt {
+  font-size: 18px;
+  line-height: 1.25;
+}
+.bench-screen__run {
+  height: 76px;
+  min-height: 76px;
+  width: 100%;
+  font-size: 20px;
+  flex: none;
+}
+.bench-replay__list {
+  height: 94px;
+  flex: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 2px solid var(--border);
+  background: var(--surface);
+}
+.bench-replay__rows {
+  flex: none;
+  overflow: visible;
+}
+.bench-replay__empty {
+  margin: 0;
+  padding: 12px 10px;
+  font-size: 18px;
+  line-height: 1.3;
+  color: var(--fg-dim);
+}
+.bench-replay__empty[hidden] {
+  display: none;
+}
+.bench-choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  flex: none;
+}
+.bench-choice {
+  height: 74px;
+  min-height: 74px;
+  font-family: var(--font-mono);
+  font-size: 20px;
+}
+.bench-screen__evidence {
+  flex: none;
 }
 
 /* ===== Course band map (/bands) =========================================== */
@@ -3801,34 +4062,156 @@ body {
   padding-inline: 10px;
 }
 .capture {
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
-  grid-template-rows: auto minmax(57px, auto) 28px var(--touch) auto;
-  align-content: start;
-  gap: 12px;
-  padding: 14px var(--gutter);
+  grid-template-columns: 244px minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 6px;
+  padding: 6px var(--gutter);
   color: var(--fg);
 }
 .capture p {
   margin: 0;
   overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+.capture__head {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
 }
 .capture [data-capture-tune] {
-  font-size: 22px;
+  font-size: 20px;
+  white-space: nowrap;
+}
+.capture__status {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  font-size: 18px;
+}
+.capture [data-capture-saved] {
+  font-size: 16px;
+  color: var(--fg-dim);
+  white-space: nowrap;
+}
+.capture [data-capture-saved][hidden] {
+  display: none;
 }
 .capture__actions {
+  grid-column: 1;
+  grid-row: 3;
   display: flex;
-  gap: 12px;
+  flex-direction: column;
+  gap: 10px;
+  align-self: start;
 }
 .capture__actions .btn {
   height: var(--touch);
-  min-width: 180px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 12px;
+  white-space: nowrap;
 }
-.capture__law {
+.capture__clips {
+  grid-column: 2;
+  grid-row: 3;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-self: start;
+  min-width: 0;
+}
+.capture__clips[hidden] {
+  display: none;
+}
+.capture__clip {
   display: flex;
   align-items: center;
-  min-height: 72px;
+  justify-content: space-between;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 16px;
+  line-height: 1;
+  white-space: nowrap;
+  min-width: 0;
+}
+.capture__clip--confirm {
+  height: auto;
+  min-height: 82px;
+  padding: 4px 8px;
+  border-color: var(--border-strong);
+  white-space: normal;
+}
+.capture__clip-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.capture__clip-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.capture__clip--confirm .capture__clip-meta {
+  white-space: normal;
+  line-height: 1.15;
+}
+.capture__clip-confirm {
+  font-size: 15px;
+  line-height: 1.15;
+  white-space: normal;
+}
+.capture__clip-actions {
+  display: inline-flex;
+  gap: 6px;
+  flex: none;
+}
+.capture__clip-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
   color: var(--fg);
-  line-height: 1.25;
+  background: var(--surface);
+  border: 2px solid var(--border-strong);
+  border-radius: 0;
+  height: 24px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+}
+.capture__clip--confirm .capture__clip-btn {
+  min-width: 78px;
+  height: var(--touch);
+  padding: 0 8px;
+  font-size: 16px;
+}
+.capture__clip-btn--confirm {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.capture__clip-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 /* ===== Low-battery safe-shutdown banner =================================== */
@@ -3899,7 +4282,8 @@ body {
   text-transform: uppercase;
   text-shadow: none;
 }
-.power-notice__detail {
+.power-notice__detail,
+.power-notice__stale {
   font-size: 18px;
   line-height: 1.15;
   letter-spacing: 0.01em;
@@ -4076,5 +4460,320 @@ body {
 }
 .apt-replay__link {
   font-size: 18px;
+  text-decoration: none;
+}
+
+/* ===== Tier C solos (6-state marks, unit tile, Hunt / Step A / Step B / Result) ======== */
+.solo-mark {
+  display: inline-block;
+  padding: 2px 8px;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.15;
+  letter-spacing: 0.06em;
+  border-radius: 0;
+  white-space: nowrap;
+}
+.solo-mark--idle {
+  border: 2px solid var(--accent);
+  background: transparent;
+  color: var(--fg);
+}
+.solo-mark--active {
+  border: 4px double var(--accent);
+  background: transparent;
+  color: var(--accent);
+}
+.solo-mark--passed {
+  border: 2px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.solo-mark--expired {
+  border: 2px dashed var(--accent);
+  background: transparent;
+  color: var(--fg);
+}
+.solo-mark--unreadable {
+  border: 2px dashed var(--crit);
+  background: var(--surface-2);
+  color: var(--crit);
+}
+.tile__meta--solo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.solo-tile__clock {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  color: var(--accent);
+}
+.solo-tile__clock[hidden] {
+  display: none;
+}
+
+.solo-screen {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.solo-view {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px var(--gutter);
+  overflow: hidden;
+}
+.solo-view[hidden] {
+  display: none;
+}
+.solo-view--multi {
+  gap: 4px;
+  padding: 4px var(--gutter);
+}
+.solo-hunt__brief {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.solo-hunt__band {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  line-height: 1.2;
+  color: var(--fg);
+  text-shadow: none;
+}
+.solo-hunt__clue {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.25;
+  color: var(--fg-dim);
+  text-shadow: none;
+}
+.solo-hunt__hw {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.2;
+  color: var(--fg-mute);
+}
+.solo-legs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.solo-leg {
+  padding: 3px 10px;
+  background: var(--surface-2);
+  border: 2px solid var(--border);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 10px;
+}
+.solo-leg__band {
+  font-family: var(--font-mono);
+  color: var(--fg);
+  text-shadow: none;
+}
+.solo-leg__tag {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.2;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.solo-leg__clue {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  line-height: 1.15;
+  color: var(--fg-dim);
+  text-shadow: none;
+}
+.solo-leg .solo-hunt__hw {
+  grid-column: 1 / -1;
+  text-shadow: none;
+}
+.solo-hunt__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.solo-hunt__status {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.solo-hunt__clock {
+  font-family: var(--font-mono);
+  font-size: 30px;
+  line-height: 1.15;
+  color: var(--fg);
+}
+.solo-hunt__start {
+  height: 76px;
+  min-height: 76px;
+  min-width: 190px;
+  font-size: 20px;
+}
+.solo-hunt__actions {
+  display: flex;
+  gap: 12px;
+}
+.solo-hunt__rack {
+  flex: 1 1 auto;
+  height: 74px;
+  min-height: 74px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  text-decoration: none;
+}
+.solo-view--multi .solo-hunt__rack {
+  height: 76px;
+}
+.solo-hunt__evidence {
+  margin: 0;
+  min-height: 24px;
+  font-size: 18px;
+  line-height: 1.3;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.solo-result__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.solo-result__head--multi {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  justify-items: start;
+  gap: 6px 12px;
+}
+.solo-result__summary {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+}
+.solo-result__summary .solo-part-mark {
+  white-space: pre-line;
+  text-align: center;
+}
+.solo-result__summary .solo-part-mark:empty {
+  display: none;
+}
+.solo-result__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.solo-result__heard {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.25;
+  color: var(--accent);
+  white-space: normal;
+}
+.solo-part-mark {
+  display: inline-block;
+  padding: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.solo-part-mark--ok {
+  border: 2px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.solo-result__frame {
+  flex: 1 1 auto;
+}
+.solo-result__reading {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 8px;
+}
+.solo-result__frame[data-scrollable] > .solo-result__reading {
+  /* Let Chromium use the themed 16 px WebKit track. */
+  scrollbar-color: auto;
+}
+.solo-result__leg {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  background: var(--surface-2);
+  border: 2px solid var(--border);
+}
+.solo-result__leg + .solo-result__leg {
+  margin-top: 8px;
+}
+.solo-result__leg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.solo-result__band {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  color: var(--fg);
+  text-shadow: none;
+}
+.solo-result__clue {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.25;
+  color: var(--fg-dim);
+  text-shadow: none;
+}
+.solo-result__hw {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.2;
+  color: var(--fg-mute);
+  text-shadow: none;
+}
+.solo-result__leg .solo-result__heard {
+  margin: 0;
+  white-space: normal;
+}
+.solo-result__foot {
+  margin-top: auto;
+  display: flex;
+}
+.solo-result__frame + .solo-result__foot {
+  flex: none;
+}
+.solo-result__retry {
+  flex: 1 1 auto;
+  height: 74px;
+  min-height: 74px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
   text-decoration: none;
 }

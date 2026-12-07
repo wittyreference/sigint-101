@@ -17,11 +17,12 @@ stages:
     go inside, to the first inch between antenna and everything else — pure theory, but the inch that
     decides how faint a signal you can ever hear.
   demo: >-
-    Follow the signal in. A wave wiggles your antenna's electrons into a microvolt whisper. The first
-    amplifier, the LNA, lifts it before the receiver's own hiss buries it. Each stage adds hiss — its
-    noise figure — but the FIRST stage's sets the whole receiver's sensitivity.
+    Follow the signal path: antenna, front end, mixer, sampler, FFT. An antenna turns a faint wave
+    into a microvolt whisper. The front end is the first stage, where the low-noise amplifier (LNA)
+    lifts that whisper. Each stage adds hiss — its noise figure — but the FIRST stage's does most to
+    set sensitivity.
   try: >-
-    Reason it through, comrade. Two amplifiers go behind the antenna — one quiet, one ordinary and
+    Reason it through. Two amplifiers go behind the antenna — one quiet, one ordinary and
     hissy. One meets the bare whisper first; the other sees a signal already lifted. Which position
     does more to decide what you can hear?
   predict: >-
@@ -32,7 +33,7 @@ stages:
     while it is still a bare whisper, and whatever hiss it adds no later stage can undo. So whose hiss
     matters most?
   explain: >-
-    The quiet one first, comrade — always. Its hiss lands on the bare whisper and rides forever; a
+    The quiet one first — always. Its hiss lands on the bare whisper and rides forever; a
     noisy amp there poisons the well. That is why the first stage's noise figure sets sensitivity. But
     too much gain overloads the front end on a strong signal, spraying false copies.
 

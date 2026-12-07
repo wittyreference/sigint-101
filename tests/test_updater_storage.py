@@ -43,6 +43,8 @@ from sigint101.storage import (
     verify_managed_connection,
 )
 
+pytestmark = pytest.mark.slow
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -62,8 +64,14 @@ _REPLAY_PROGRESS_BASES = {
 
 def _build_progress_v0(path: Path, variant: str) -> dict:
     """Create a real historical version-0 progress.db fixture and return seeded expected rows."""
-    with_replay = variant in _REPLAY_PROGRESS_BASES
-    variant = _REPLAY_PROGRESS_BASES.get(variant, variant)
+    with_bench = variant == "v0_bench"
+    with_solos = with_bench or variant == "v0_solos"
+    with_replay = with_solos or variant in _REPLAY_PROGRESS_BASES
+    variant = (
+        "v0_challenges_retrieval"
+        if with_solos
+        else _REPLAY_PROGRESS_BASES.get(variant, variant)
+    )
     conn = sqlite3.connect(path)
     expected: dict = {}
     if variant == "empty":
@@ -243,9 +251,128 @@ def _build_progress_v0(path: Path, variant: str) -> dict:
         replay_row = ("ism", 106.0, 2, "clip", "ab" * 32)
         conn.execute("INSERT INTO replays_seen VALUES(?, ?, ?, ?, ?)", replay_row)
         expected["replays_seen"] = [replay_row]
+    if with_solos:
+        conn.executescript("""
+            CREATE TABLE solo_attempts (
+                solo_id       TEXT PRIMARY KEY,
+                attempt_id    TEXT NOT NULL,
+                started_at    REAL NOT NULL,
+                window_s      INTEGER NOT NULL,
+                boot_id       TEXT NOT NULL DEFAULT '',
+                attempt_order INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE solo_passes (
+                solo_id    TEXT NOT NULL,
+                attempt_id TEXT NOT NULL,
+                started_at REAL NOT NULL,
+                band_slot  INTEGER NOT NULL,
+                passed_at  REAL NOT NULL,
+                instrument TEXT NOT NULL,
+                provenance TEXT NOT NULL,
+                digest     TEXT NOT NULL,
+                PRIMARY KEY (solo_id, attempt_id, band_slot)
+            );
+            CREATE TABLE solo_calls (
+                solo_id       TEXT NOT NULL,
+                attempt_id    TEXT NOT NULL,
+                started_at    REAL NOT NULL,
+                band_slot     INTEGER NOT NULL,
+                call          TEXT NOT NULL,
+                why_key       TEXT NOT NULL,
+                call_correct  INTEGER NOT NULL,
+                why_correct   INTEGER NOT NULL,
+                answered_at   REAL NOT NULL,
+                item_revision TEXT NOT NULL,
+                PRIMARY KEY (solo_id, attempt_id, band_slot)
+            );
+        """)
+        solo_prov = json.dumps({"instrument": "ism", "tool": "rtl_433"})
+        solo_digest = "ef" * 32
+        conn.execute(
+            "INSERT INTO solo_attempts(solo_id, attempt_id, started_at, window_s, boot_id, "
+            "attempt_order) VALUES('u4-solo', '1', 2000.0, 900, 'boot-0', 1)"
+        )
+        conn.execute(
+            "INSERT INTO solo_passes("
+            "solo_id, attempt_id, started_at, band_slot, passed_at, instrument, provenance, digest"
+            ") VALUES('u4-solo', '1', 2000.0, 0, 2050.0, 'ism', ?, ?)",
+            (solo_prov, solo_digest),
+        )
+        conn.execute(
+            "INSERT INTO solo_calls("
+            "solo_id, attempt_id, started_at, band_slot, call, why_key, call_correct, "
+            "why_correct, answered_at, item_revision"
+            ") VALUES('u4-solo', '1', 2000.0, 0, 'legal', 'readily-accessible', 1, 1, "
+            "2060.0, 'rev-1')"
+        )
+        expected["solo_attempts"] = [("u4-solo", "1", 2000.0, 900, "boot-0", 1)]
+        expected["solo_passes"] = [
+            ("u4-solo", "1", 2000.0, 0, 2050.0, "ism", solo_prov, solo_digest)
+        ]
+        expected["solo_calls"] = [
+            ("u4-solo", "1", 2000.0, 0, "legal", "readily-accessible", 1, 1, 2060.0, "rev-1")
+        ]
+    if with_bench:
+        conn.executescript("""
+            CREATE TABLE bench_attempts (
+                unit_id            INTEGER PRIMARY KEY,
+                attempt_id         TEXT    NOT NULL,
+                started_at         REAL    NOT NULL,
+                window_s           INTEGER NOT NULL,
+                replay_run_id      TEXT    NOT NULL,
+                recording          TEXT    NOT NULL,
+                digest             TEXT    NOT NULL,
+                recording_identity TEXT    NOT NULL,
+                tries              INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE bench_challenge_passes (
+                unit_id       INTEGER NOT NULL,
+                attempt_id    TEXT    NOT NULL,
+                started_at    REAL    NOT NULL,
+                passed_at     REAL    NOT NULL,
+                window_s      INTEGER NOT NULL,
+                recording     TEXT    NOT NULL,
+                digest        TEXT    NOT NULL,
+                tries         INTEGER NOT NULL,
+                answer_field  TEXT    NOT NULL,
+                choice        TEXT    NOT NULL,
+                PRIMARY KEY (unit_id, attempt_id)
+            );
+        """)
+        bench_digest = "cd" * 32
+        bench_ident = '{"data":[1,2,3,4],"meta":[1,2,3,4],"root":[1,2]}'
+        conn.execute(
+            "INSERT INTO bench_attempts("
+            "unit_id, attempt_id, started_at, window_s, replay_run_id, recording, digest, "
+            "recording_identity, tries"
+            ") VALUES(4, 'att-1', 2100.0, 900, 'run-1', 'u4-ism-bench', ?, ?, 1)",
+            (bench_digest, bench_ident),
+        )
+        conn.execute(
+            "INSERT INTO bench_challenge_passes("
+            "unit_id, attempt_id, started_at, passed_at, window_s, recording, digest, tries, "
+            "answer_field, choice"
+            ") VALUES(4, 'att-1', 2100.0, 2110.0, 900, 'u4-ism-bench', ?, 1, 'id', 'id-12345')",
+            (bench_digest,),
+        )
+        expected["bench_attempts"] = [
+            (4, "att-1", 2100.0, 900, "run-1", "u4-ism-bench", bench_digest, bench_ident, 1)
+        ]
+        expected["bench_challenge_passes"] = [
+            (4, "att-1", 2100.0, 2110.0, 900, "u4-ism-bench", bench_digest, 1, "id", "id-12345")
+        ]
     conn.commit()
     conn.close()
     return expected
+
+
+def _assert_migrated_progress_rows(conn, expected):
+    for table, rows in expected.items():
+        actual = conn.execute(f'SELECT * FROM "{table}"').fetchall()
+        migrated_rows = (
+            [(*row, "") for row in rows] if table in ("challenges", "challenge_passes") else rows
+        )
+        assert actual == migrated_rows, (table, actual, migrated_rows)
 
 
 def _build_exam_v0(path: Path, variant: str) -> dict:
@@ -360,7 +487,7 @@ def _counting_write_authorizer(counter: list[str]):
     [
         "empty", "v0_72ddf9c", "v0_02c2095", "v0_e72c706", "v0_1a35a1a",
         "v0_retrieval", "v0_challenges", "v0_challenges_retrieval",
-        *_REPLAY_PROGRESS_BASES,
+        *_REPLAY_PROGRESS_BASES, "v0_solos", "v0_bench",
     ],
 )
 @pytest.mark.parametrize(
@@ -400,10 +527,12 @@ def test_both_v0_stores_migrate_once_and_keep_every_value(tmp_path, p_variant, e
     # Verify head=1, exact v1 schema, and every single seeded value preserved.
     conn_p = sqlite3.connect(dst_p)
     assert conn_p.execute("PRAGMA user_version").fetchone()[0] == PROGRESS_SCHEMA_VERSION
-    assert schema_signature(conn_p) == reviewed_signatures("progress")["v1"]
-    for table, rows in exp_p.items():
-        actual = conn_p.execute(f'SELECT * FROM "{table}"').fetchall()
-        assert actual == rows, (p_variant, table, actual, rows)
+    assert PROGRESS_SCHEMA_VERSION == 1
+    sig_p = schema_signature(conn_p)
+    assert sig_p == reviewed_signatures("progress")["v1"]
+    assert "bench_attempts" in sig_p["tables"]
+    assert "bench_challenge_passes" in sig_p["tables"]
+    _assert_migrated_progress_rows(conn_p, exp_p)
     conn_p.close()
 
     conn_e = sqlite3.connect(dst_e)
@@ -421,7 +550,7 @@ def test_both_v0_stores_migrate_once_and_keep_every_value(tmp_path, p_variant, e
     assert prog.get(1) is not None or p_variant == "empty"
     if p_variant in (
         "v0_e72c706", "v0_1a35a1a", "v0_retrieval", "v0_challenges", "v0_challenges_retrieval",
-        *_REPLAY_PROGRESS_BASES,
+        *_REPLAY_PROGRESS_BASES, "v0_solos", "v0_bench",
     ):
         assert len(prog.stamps()) == 1
         assert prog.stamps()[0]["count"] == 3
@@ -1175,7 +1304,7 @@ def test_events_dir_synced_after_unfenced_create_or_rotation(tmp_path, monkeypat
     events_mod.log_event(retry_log, "prediction", {"lesson": 1}, sync=True)
     assert calls == [("file", "events.jsonl"), ("dir", "f5_retry")]
 
-    # 4) End-to-end managed app: refused completion (unfenced create) followed by /api/predict.
+    # 4) End-to-end managed app: blank prediction refusal (unfenced create) then /api/predict.
     gen_dir = tmp_path / "f5_gen"
     gen_dir.mkdir()
     migrate_store_copy(tmp_path / "p.db", gen_dir / "progress.db",
@@ -1187,7 +1316,7 @@ def test_events_dir_synced_after_unfenced_create_or_rotation(tmp_path, monkeypat
     app = create_app(data_dir=gen_dir, probe=_absent, managed=True)
     with TestClient(app) as client:
         calls.clear()
-        refused = client.post("/api/complete?lesson_id=1")
+        refused = client.post("/api/predict?lesson_id=1", data={"prediction": "   "})
         assert refused.status_code == 400
         assert calls == []
         assert (gen_dir / "events.jsonl").is_file()
@@ -1569,3 +1698,35 @@ def test_apt_report_skips_announcement_when_sync_fails(tmp_path, monkeypatch):
     assert run.ready.is_set()
     assert emitted == ["apt/pass2.png"]
     assert "simulated fsync EIO on pass1" in (decoder.error or "")
+
+
+def test_live_find_identity_preserves_legacy_evidence_on_both_open_paths(tmp_path):
+    source = tmp_path / "legacy" / "progress.db"
+    source.parent.mkdir()
+    _build_progress_v0(source, "v0_bench")
+    dest = tmp_path / "managed" / "progress.db"
+    dest.parent.mkdir()
+
+    migrate_store_copy(source, dest, store="progress", scratch_dir=tmp_path / "scratch")
+    for path, managed in ((dest, True), (source, False)):
+        prog = Progress(path, managed=managed)
+        try:
+            saved = prog.challenge(4)
+            assert saved["attempt"]["attempt_id"] == saved["attempt_pass"]["attempt_id"] == ""
+            assert saved["latest_pass"]["passed_at"] == 1050.0
+            assert saved["passes"] == 1
+
+            assert prog.start_challenge(4, 1000.0, 900)
+            restarted = prog.challenge(4)
+            assert restarted["attempt"]["attempt_id"]
+            assert restarted["attempt_pass"] is None
+            assert restarted["latest_pass"] == saved["latest_pass"]
+        finally:
+            prog.close()
+
+    # A legacy console can open and upgrade the source before a later management enrollment.
+    reopened = tmp_path / "managed" / "reopened.db"
+    report = migrate_store_copy(
+        source, reopened, store="progress", scratch_dir=tmp_path / "scratch-after-open",
+    )
+    assert report["matched_v0"] == "v0_live_find_identity"

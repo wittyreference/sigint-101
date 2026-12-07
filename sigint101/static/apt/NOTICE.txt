@@ -1,0 +1,14 @@
+noaa19-apt-2021-06-18.jpg
+
+NOAA-19 APT image, 18 June 2021, 01:14:11 UTC, received on 137.100 MHz and decoded with WXtoImg
+2.11.2 beta: both APT channels (visible and infrared) with their sync and telemetry bands.
+
+Source: Wikimedia Commons, https://commons.wikimedia.org/wiki/File:NOAA_19_APT_Image.jpg
+(original file: https://upload.wikimedia.org/wikipedia/commons/5/57/NOAA_19_APT_Image.jpg, 800,199 bytes).
+
+Licence: public domain. Commons marks it as a work of the United States federal government (NOAA)
+and with the Creative Commons Public Domain Mark 1.0. No attribution is required; this notice is a
+courtesy and the provenance record.
+
+Changes: the embedded EXIF and XMP metadata were removed. The image data is unchanged.
+sha256 638562c62e25410531a019d5fe8d1da5e8acdeba48f8c935984464fdb6801834 (795,787 bytes).

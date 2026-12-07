@@ -23,16 +23,17 @@ tune:
 
 stages:
   frame: >-
-    Tonight, comrade, you meet the simplest code on the air. Last lesson both carriers stayed lit
-    through the quiet; this one does the opposite — it blinks all the way out and back, a
-    flashlight signalling in the dark. Doorbells, cheap sensors, some remotes: much of 433 MHz
-    speaks it (Flipper: Sub-GHz → Frequency Analyzer finds a remote's frequency).
+    Tonight, you meet on-off keying, or OOK, the simplest code on the air. Last lesson both
+    carriers stayed lit through the quiet; this one does the opposite — it blinks all the way out
+    and back, a flashlight signalling in the dark. Doorbells, cheap sensors, some remotes: much of
+    433 MHz speaks it. Optional, if you have the Flipper Zero, a pocket radio tool: its Sub-GHz →
+    Frequency Analyzer finds a remote's frequency.
   demo: >-
     Watch — hands off. Keyed on 433.92, a bright column stabs out of the noise, drops clean to the
     floor, then returns — not dimming like AM, switching off like Morse.
   try: >-
-    Key a 433 MHz remote you own, a metre off, or wait for a neighbour's sensor. In the gaps, does
-    the line drop to the floor? Match blinks in Flipper's Sub-GHz → Read RAW.
+    Key your 433 MHz remote 1 m off or wait for a neighbour's sensor. Does it hit the floor?
+    Optional if you have the Flipper Zero: match blinks in Sub-GHz → Read RAW.
   predict: >-
     The call is about the quiet between presses. When nothing is keyed at 433.92, what sits where the
     column was — a carrier still lit like AM's, the signal dropped to the noise floor, or a dim
@@ -42,13 +43,12 @@ stages:
     or bare noise floor? If the carrier comes and goes, what carries the message?
   explain: >-
     All the way down, as the last lesson promised. With no carrier half the time, the message
-    can't ride height or pitch: it *is* the pattern of burst and gap lengths, Morse with a
+    can't ride height or pitch: it is the pattern of burst and gap lengths, Morse with a
     flashlight. So the cheapest hardware uses it: a remote just flicks a transmitter on and off, no
     fine modulation needed. The waterfall drew the blink in frequency, Read RAW as a pulse train in
     time: one event, two windows. Seeing blinks isn't reading them: turning a pattern into "unlock"
-    or "ring the bell" is decoding, the next climb — under Unit 2's rule on whose remote you may
-    lawfully decode. Carry this out the door: a column blinking clean off is OOK, anywhere on the
-    dial.
+    or "ring the bell" is decoding, the next climb. Takeaway: a column blinking clean off is OOK,
+    anywhere on the dial.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
 # (yes/no/on/off/true/false), so they load as plain strings without needing quotes.
@@ -61,3 +61,19 @@ choices:
 answer: [floor]
 verdict: >-
   Down to the floor: on-off keying switches the carrier fully off, so the gaps are bare noise.
+
+# Check what carries the message when the carrier blinks all the way off.
+check:
+  prompt: >-
+    Two doorbell messages blink at the same spot on the dial. Where would a difference in the messages show?
+  choices:
+    - key: brightness
+      label: Peak brightness
+      why: OOK switches the carrier fully off and on. How bright it gets isn't the code.
+    - key: pitch
+      label: Carrier pitch
+      why: The column sits in one spot. The message is in when it lights and goes dark.
+    - key: timing
+      label: Burst and gap lengths
+      why: Read the lengths of the blinks and the dark gaps, like Morse with a flashlight.
+  answer: timing

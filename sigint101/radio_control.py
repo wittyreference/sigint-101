@@ -33,23 +33,31 @@ class RadioArbiter:
             self._closing = True
             self._lock.notify_all()
 
+    def _wait_available_unlocked(self, unavailable, deadline):
+        # A ppm holder may stretch this claim's wait, but never past one PPM_HOLD_S from its
+        # arrival, however many ppm claims take the radio in turn.
+        ppm_cap = time.monotonic() + PPM_HOLD_S
+        while self._claim is not None and not self._closing:
+            owner, started = self._claim
+            holder_deadline = deadline
+            if owner == "ppm":
+                holder_deadline = max(deadline, min(started + PPM_HOLD_S, ppm_cap))
+            left = holder_deadline - time.monotonic()
+            if left <= 0:
+                raise unavailable("the radio is busy finishing another request")
+            self._lock.wait(left)
+        if self._closing:
+            raise unavailable("the console is shutting down")
+
+    def wait_available(self, unavailable, deadline):
+        """Wait for availability without reserving the radio. Launch still needs reserve()."""
+        with self._lock:
+            self._wait_available_unlocked(unavailable, deadline)
+
     @contextmanager
     def reserve(self, receiver, unavailable, deadline):
         with self._lock:
-            # A ppm holder may stretch this claim's wait, but never past one PPM_HOLD_S from its
-            # arrival, however many ppm claims take the radio in turn.
-            ppm_cap = time.monotonic() + PPM_HOLD_S
-            while self._claim is not None and not self._closing:
-                owner, started = self._claim
-                holder_deadline = deadline
-                if owner == "ppm":
-                    holder_deadline = max(deadline, min(started + PPM_HOLD_S, ppm_cap))
-                left = holder_deadline - time.monotonic()
-                if left <= 0:
-                    raise unavailable("the radio is busy finishing another request")
-                self._lock.wait(left)
-            if self._closing:
-                raise unavailable("the console is shutting down")
+            self._wait_available_unlocked(unavailable, deadline)
             self._claim = (receiver, time.monotonic())
         try:
             yield
@@ -71,6 +79,7 @@ CALIBRATION = "ppm"
 TUNED = "tuned"
 YOU_RETUNED = "you retuned"           # the learner tuned it after the restore's action
 NEWER_LESSON = "a newer lesson"       # a lesson opened after this one is restoring instead
+CAPTURING = "capturing"               # a finite capture is in progress and was left running
 STALE_REASON = "a newer lesson was opened"
 
 
@@ -204,8 +213,8 @@ class TuningGate:
                     return NEWER_LESSON
                 if self._tuned_at.get(receiver, float("-inf")) > token:
                     return YOU_RETUNED
-            reset()
-            return TUNED
+            outcome = reset()
+            return TUNED if outcome is None else outcome
 
     def tune(self, receiver: str, at: float, action):
         """Run a learner's tune of `receiver` at `at`, unless a newer action has overtaken it."""

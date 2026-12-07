@@ -23,7 +23,6 @@ COMMAND_SOURCES: dict[str, tuple[str, str, str | None]] = {
     "ais": ("ais", "ais_start", "ais"),
     "rds": ("rds", "rds_start", "rds"),
     "dmr": ("dmr", "dmr_start", "dmr"),
-    "apt": ("apt", "apt_start", "apt"),
     "sstv": ("sstv", "sstv_start", "sstv"),
     "meteor": ("meteor", "meteor_start", "meteor"),
     "flock": ("flock", "flock_start", "flock"),
@@ -37,13 +36,17 @@ MARAUDER_NOTE = (
     "not into a Linux terminal."
 )
 
-PAGER_LAW_NOTE = (
-    "Run by hand, multimon-ng prints each page's words. The console drops them before anything is "
-    "stored or shown: reading a carrier's page is a federal offence (18 USC 2511(1)(a)). "
-    "Lesson 15 explains why."
+PAGER_NOTE = (
+    "Run by hand, multimon-ng prints each page's words. "
+    "The console keeps the framing and length, not the words."
 )
 
 _FIXED_SENTENCES: dict[str, str] = {
+    "apt": (
+        "No command line. NOAA satellites stopped sending APT in August 2025, "
+        'so the console no longer runs it; the lesson "A Picture From Space" '
+        "shows a recorded NOAA-19 image."
+    ),
     "rayhunter": (
         "No command line. Rayhunter runs on the Orbic itself; "
         "the console only polls its web API over Wi-Fi, read-only."
@@ -135,7 +138,7 @@ def _row_note(key: str, tool: str) -> str | None:
     if key == "flock" and tool == "Marauder":
         return MARAUDER_NOTE
     if key == "pager":
-        return PAGER_LAW_NOTE
+        return PAGER_NOTE
     return None
 
 

@@ -5,9 +5,10 @@ Power on the Recon. In a minute or two the Raspberry Pi desktop starts and the c
 full-screen on top of it, by itself. Everything is driven by touch. **Back** is in the status bar at
 the top of every screen except home, and the home screen lists the units in order.
 
-**The check.** Each lesson asks you to predict before you watch, and that call is never scored.
-Unit 1's lessons then end on a one-question **check**: a new situation on the same idea, scored
-Right or Not yet with the reason, and **Complete lesson** appears once you answer it.
+**The check.** Each lesson invites you to predict before you watch, with no score shown for that
+call. Lessons 1–4 and 6–12 end on a scored, one-question **check** about a new situation on the same idea.
+Your answer shows **Right** or **Missed** with the reason. You can tap **Try another** to see the
+reason for a different choice. Your first answer stays on record. Tap **Complete lesson** to finish.
 
 ## Leaving the course, and coming back
 - **Exit.** On the home screen, the top-left control is **Exit SIGINT 101**. Tap it to close the
@@ -43,20 +44,20 @@ Tap the theme button in the status bar to cycle **dark → sunlight → red-nigh
 for outdoors. Red-night keeps your night vision. The box remembers your choice.
 
 ## Licence exam trainer
-Tap **Licence exam** under the unit grid on the home screen. It has study cards drawn from the
-Technician question pool, and a 35-question practice exam. Receiving is open to anyone, but
-transmitting on most bands takes a licence, and this is the on-ramp to one.
+Tap the **Licence exam** tile (EXAM) on the home screen: it follows the units at the end of the
+tile grid, so scroll the grid down to reach it. It has study cards drawn from the official
+Technician question pool and a 35-question practice exam.
 
 ## Kit pieces some lessons use
 | Piece | Lessons |
 |---|---|
 | Telescopic dipole | M6–M7 antennas. It also helps FM reception for M4 and M12 |
-| RTL-SDR Blog V3 (1 ppm clock) | Optional. M4 explains why its clock would read near zero against an exact pilot; the console itself uses the built-in radio |
+| RTL-SDR Blog V3 (1 ppm clock) | Optional. M4 measures the clock error of the built-in radio against a stereo FM pilot |
 | Flipper Zero (use a **data** USB cable) | M9 on-off keying |
 | USB Wi-Fi adapter (RTL8821CU) + a **self-powered USB hub** | M18 Flock detector. Plug the adapter into the powered hub, never straight into the Recon: the Recon's own ports can't feed it in monitor mode and brown out, which resets the touch panel too. Then run `provision.sh --with-flock-adapter` once, and it switches to listen-only monitor mode by itself |
 | Orbic hotspot running Rayhunter | M19 IMSI-catcher detection. Power it on and join the box's Wi-Fi to the Orbic's network; the lesson reads its report from there |
 | A second Meshtastic node | M11 LoRa and M28 Meshtastic need someone to hear. Attach the antenna before powering it and leave it on. Match the box's region, Long Turbo preset and default primary channel |
-| An antenna for the band | ADS-B (1090 MHz), APRS (2 m), ISS SSTV (437.550 MHz), NOAA APT (137 MHz), AIS (marine VHF), pager framing (929 MHz). A lesson says when it needs one |
+| An antenna for the band | ADS-B (1090 MHz), APRS (2 m), ISS SSTV (437.550 MHz), Meteor-M LRPT (137.9 MHz), AIS (marine VHF), pager framing (929 MHz). A lesson says when it needs one |
 
 ## Set it up for your site
 A few lessons need facts about where the box lives. Set them once, at provisioning. Each one has a
@@ -99,40 +100,83 @@ Exit the course and open **Terminal** from the desktop menu, or SSH in. The cour
 `~/sigint-101`.
 
 ## Updating
-Fit the antenna before provisioning a kit because the firmware may transmit briefly when the
-region is first set.
+Connect the box to a network to update. When the box is offline, keep using the installed course
+and retry the update once it is online.
 
-Connect the box to a network first, then run:
+### One-time update for older checkouts
+If `~/sigint-101/deploy/provision.sh --help` omits the line about restarting after a guarded
+checkout update, run this one-time pull before running provisioning. Finish any other installer
+or desktop Open first. Use it on a clean `main` checkout with the public course repository as
+`origin`.
+If you follow another branch, fast-forward that branch explicitly using `pull --ff-only origin`
+with its branch name. If Git refuses, keep the current checkout and resolve the error before
+continuing. Save local edits first if Git reports any. The command stops on a diverged branch.
 
 ```
-~/sigint-101/deploy/provision.sh --check   # preview what would change
-~/sigint-101/deploy/provision.sh           # pull the latest course and apply it
-sudo reboot
+git -C ~/sigint-101 pull --ff-only origin main
 ```
+
+### Preview the update
+The preview reports the changes using the current checkout. Review its output before applying.
+If it reports local edits, save them before retrying. If it reports a different branch or origin,
+verify the checkout and origin, and use `--branch NAME` in both commands for an intentional branch.
+If it cannot reach the repository, keep using the installed course until the connection is back.
+
+```
+~/sigint-101/deploy/provision.sh --check
+```
+
+### Apply the update
+Provisioning waits for any active installer or desktop Open, checks the checkout, fast-forwards
+it, and restarts in the updated script before applying the remaining steps. If the fast-forward
+fails, resolve the Git error before retrying. If provisioning reports enrollment, it stops without
+changing the course. The installed course keeps working.
+
+```
+~/sigint-101/deploy/provision.sh && sudo reboot
+```
+
+The reboot also puts the desktop account in the `sigint101-capture` capture group; until then,
+the Flock source reports that `tcpdump` is not installed.
 
 The script can be re-run safely, and it skips anything already in place. Your progress lives in
-`~/sigint-101/data` and survives updates.
+`~/sigint-101/data` and survives updates. Routine provisioning reports the radio's region, preset,
+power and transmit state and preserves those settings. It warns when the region is unset. A routine
+apply attempts one transmit-off write only if an interrupted bench setup left that restoration
+pending and the radio reports a set region with transmit on. `--check` previews any recovery.
+If the region still reads unset, the pending marker stays. Rerun provisioning after the region
+settles, or retry bench setup with `--configure-lora` if it stays unset. If recovery reads back
+US and Long Turbo with the preset enabled, it records those one-time defaults as applied.
+The Meshtastic CLI sends the whole LoRa configuration when it writes the transmit-off setting.
 
-Provisioning sets the US and Long Turbo defaults the first time it can configure the local
-Meshtastic service. You can change them afterward. Provisioning uses an 8 dBm ceiling for the
-500 kHz Long Turbo setup on the Ebyte E22-900M22S. The module's FCC grant lists 0.0076 W conducted.
+### Setting up the bench radio
+Fit the antenna before bench setup because the firmware may transmit briefly when the region is
+first set. To apply the course's US and Long Turbo defaults deliberately, run
+`~/sigint-101/deploy/provision.sh --configure-lora`. Add `--check` to preview the changes.
+The defaults use an 8 dBm ceiling for the 500 kHz Long Turbo setup on the Ebyte E22-900M22S.
+The module's FCC grant lists 0.0076 W conducted.
 Look up FCC ID 2ALPH-E22900M22S (grantee `2ALPH`, product `-E22900M22S`, granted October 29, 2021).
 [FCC Equipment Authorization records](https://apps.fcc.gov/oetcf/eas/reports/GenericSearch.cfm)
 
-If provisioning cannot confirm that it turned transmit back off, transmit may be on now.
-Rerun provisioning to turn it back off before using the radio.
+The box ships with transmit off; lesson 28, "A Message That Hops", shows how to turn it on.
 
-By default, provisioning caps automatic power (0) and values above the ceiling. It leaves lower
-settings alone. `--check` reports the configured power and any pending change. For a kit with a
-different module, use the conducted power listed in its own FCC grant to choose the ceiling
+If provisioning reports pending restoration with a set region, rerun provisioning to check and
+restore transmit-off before using the radio. If it reports that the region is still unset and
+transmit reads off, wait for the region to settle and retry bench setup if it stays unset.
+
+With `--configure-lora`, provisioning caps automatic power (0) and values above the ceiling.
+It leaves lower settings alone. For a kit with a different module, use the conducted power listed
+in its own FCC grant to choose the ceiling
 `SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM`. Set `SIGINT101_MESHTASTIC_TX_POWER_DBM` only to request an
 exact power at or below that ceiling. Both variables take nonzero whole numbers from -9 to 22 dBm,
 the SX1262 range. For a module with an amplifier, configure its gain in meshtasticd with
 `TX_GAIN_LORA` so the power setting accounts for that gain.
 [Meshtastic amplifier gain handling](https://github.com/meshtastic/firmware/blob/6d41e279f1f5/src/mesh/RadioInterface.cpp#L951-L973)
 
-Three decoders are not installed by default: digital voice (M27), NOAA APT (M24) and SSTV
-(M25). Until they are, those lessons say so. To build them, run
+### Optional decoders
+Three decoders are not installed by default: digital voice (M27), SatDump (for the rack's Meteor-M
+LRPT instrument) and SSTV (M25). Until they are, those instruments say so; lesson 24 ships a
+recorded NOAA-19 APT image instead. To build them, run
 `~/sigint-101/deploy/provision.sh --with-optional` (expect a few hours on a Pi 4).
 
 ## When something's off
@@ -144,15 +188,17 @@ Three decoders are not installed by default: digital voice (M27), NOAA APT (M24)
 
 ## Low-battery safe shutdown
 `deploy/provision.sh` installs the non-root low-battery power watcher (`sigint101-power.service`)
-and the learner-session desktop notice (`sigint101-power-notice.service`). **It ships hard-disarmed
-in slice 2b**: no cut-off voltage is set or guessed in code or config, and arming stays locked off
-until slice 2c lifts the lock at the bench after measuring the pack's cut-off voltage.
+and the learner-session desktop notice (`sigint101-power-notice.service`). When
+`/etc/sigint101/power.conf` does not exist, `deploy/provision.sh` writes it with
+`SIGINT101_POWER_THRESHOLD_V=9.9` (3.3 V per cell on the 3S pack), so provisioned units arm at
+9.9 V; it never overwrites an existing file. The watcher code keeps no threshold of its own and
+reads only `/etc/sigint101/power.conf`.
 
-### Arming the watcher (once slice 2c unlocks arming after bench measurement)
-1. Measure your Recon's real pack cut-off voltage under load and choose a threshold strictly between
-   `8.0` and `12.6` V with enough margin for the 60 s hold, 60 s notice, and clean OS shutdown.
-2. Create `/etc/sigint101/power.conf` as root (`deploy/provision.sh` never creates or overwrites
-   this file). Each line must be blank, a `#` comment, `SIGINT101_POWER_THRESHOLD_V=<decimal>`, or
+### Changing the threshold
+1. Choose a threshold strictly between `8.0` and `12.6` V with enough margin for the 60 s hold,
+   60 s notice, and clean OS shutdown.
+2. Edit `/etc/sigint101/power.conf` as root (`deploy/provision.sh` never overwrites an existing
+   file). Each line must be blank, a `#` comment, `SIGINT101_POWER_THRESHOLD_V=<decimal>`, or
    `SIGINT101_POWER_RECOVER_V=<decimal>` (no UTF-8 BOM, quotes, `export`, key whitespace, unknown
    keys, or duplicate assignments):
 
@@ -166,9 +212,9 @@ until slice 2c lifts the lock at the bench after measuring the pack's cut-off vo
    sudo chmod 0644 /etc/sigint101/power.conf
    ```
 
-   Replace `<MEASURED_V>` with the threshold you measured for your pack (for example `9.50`, strictly
-   between `8.0` and `12.6` V). Any unset, blank, non-numeric, or out-of-range value keeps the
-   watcher disarmed with zero I2C reads.
+   Replace `<MEASURED_V>` with your chosen threshold (for example `9.50`, strictly between `8.0`
+   and `12.6` V). Any unset, blank, non-numeric, or out-of-range value keeps the watcher disarmed
+   with zero I2C reads.
 3. Restart the watcher and confirm it is armed in the journal:
 
    ```
@@ -183,15 +229,21 @@ When armed and discharging below the threshold for 60 continuous seconds, the wa
 `LOW BATTERY` banner below the status bar (leaving **Back** and **Exit** tappable), and
 `sigint101-power-notice.service` shows a critical desktop notification in the learner's session so
 anyone on the desktop or in Terminal is warned too. Plugging in the charger cancels the countdown
-and clears both notices immediately. If automatic `systemctl poweroff` ever fails, both notices
-stay visible with the retry countdown and tell you to save and shut down manually.
+and clears both notices immediately. If the warning stops updating, the banner and the desktop
+warning stay up until the countdown ends, with the line "This warning is no longer updating." If
+automatic `systemctl poweroff` ever fails, both notices stay visible with the retry countdown and
+tell you to save and shut down manually.
 
 ### Off switch
-- **Disarm cleanly (keeps the service installed, zero I2C reads):** empty or delete
-  `/etc/sigint101/power.conf` and restart the watcher:
+- **Disarm cleanly (keeps the service installed, zero I2C reads):** comment the
+  `SIGINT101_POWER_THRESHOLD_V` line out in `/etc/sigint101/power.conf` (or empty the file) and
+  restart the watcher. Do not delete the file: a deleted `/etc/sigint101/power.conf` comes back at
+  9.9 V on the next `deploy/provision.sh` run, while an existing commented or empty file is kept.
 
   ```
-  sudo rm -f /etc/sigint101/power.conf
+  sudo sed -i 's/^SIGINT101_POWER_THRESHOLD_V=/# SIGINT101_POWER_THRESHOLD_V=/' /etc/sigint101/power.conf
+  # Or empty the file:
+  # sudo truncate -s 0 /etc/sigint101/power.conf
   sudo systemctl restart sigint101-power.service
   ```
 
@@ -209,3 +261,10 @@ stay visible with the retry countdown and tell you to save and shut down manuall
   If `provision.sh` restarts `sigint101-power.service` while a countdown is active, the watcher
   clears `/run/sigint101-power/notice.json` on shutdown and starts a fresh 60 s hold and 60 s notice
   if the pack is still low.
+
+## Meteor LRPT gallery
+An earlier pass's pictures stay servable during its receipts, even if the radio starts another
+pass. A completed pass with pictures waits up to 3 seconds to enter publication; if the earlier
+pass is still publishing or reporting when that wait ends, the next pass is interrupted with no
+publication and no receipt credit. A reception hook that never returns keeps the slot, so later
+publishable passes time out until the console restarts.

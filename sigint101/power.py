@@ -99,7 +99,6 @@ def _validate_threshold_v(value: float) -> float:
 
 _THRESHOLD_LINE_RE = re.compile(r"^SIGINT101_POWER_THRESHOLD_V=([0-9]+(?:\.[0-9]+)?)$")
 _RECOVER_LINE_RE = re.compile(r"^SIGINT101_POWER_RECOVER_V=([0-9]+(?:\.[0-9]+)?)$")
-_SLICE_2B_LOCK_REASON = "locked disarmed in slice 2b (arming unlocks in slice 2c)"
 
 
 def _has_disallowed_control(line: str) -> bool:
@@ -108,7 +107,7 @@ def _has_disallowed_control(line: str) -> bool:
 
 
 def parse_threshold(raw: str | None) -> tuple[float | None, str]:
-    """Validate SIGINT101_POWER_THRESHOLD_V; slice 2b keeps the hard-disarm lock engaged."""
+    """Parse SIGINT101_POWER_THRESHOLD_V; unset, invalid, or out-of-range stays disarmed."""
     if raw is None or not raw.strip():
         return None, "unset"
     text = raw.strip()
@@ -121,8 +120,7 @@ def parse_threshold(raw: str | None) -> tuple[float | None, str]:
             None,
             f"{ENV_THRESHOLD_V}={text} outside ({THRESHOLD_MIN_V}, {THRESHOLD_MAX_V}) V",
         )
-    # Slice 2b hard-disarm lock (restored from 2a): never arm until slice 2c lifts this at bench.
-    return None, _SLICE_2B_LOCK_REASON
+    return value, ""
 
 
 def parse_recover_v(raw: str | None) -> tuple[float, str]:
@@ -144,8 +142,9 @@ def load_power_config(
     """Read /etc/sigint101/power.conf under a strict allowlisted grammar (F1b).
 
     Allowed lines: blank, `#` comment, `SIGINT101_POWER_THRESHOLD_V=<decimal>`, or
-    `SIGINT101_POWER_RECOVER_V=<decimal>`. No BOM, key whitespace, quotes, `export`, or other
-    keys; any violation or duplicate refuses the whole file with a diagnostic.
+    `SIGINT101_POWER_RECOVER_V=<decimal>`. With the exact recovery key and `=` prefix,
+    malformed, out-of-range, or duplicate recovery assignments warn and use 0.0 V.
+    File-level refusals still take precedence, and invalid or duplicate thresholds disarm.
     Returns (threshold_v, disarmed_reason, recover_v, diagnostics).
     """
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -199,6 +198,8 @@ def load_power_config(
 
     threshold_values: list[str] = []
     recover_values: list[str] = []
+    recover_line_count = 0
+    diagnostics: list[str] = []
 
     for lineno, raw_line in enumerate(text.split("\n"), start=1):
         if raw_line.endswith("\r"):
@@ -217,38 +218,42 @@ def load_power_config(
         m_rec = _RECOVER_LINE_RE.match(raw_line)
         if m_rec:
             recover_values.append(m_rec.group(1))
+            recover_line_count += 1
+            continue
+        if raw_line.startswith(f"{ENV_RECOVER_V}="):
+            recover_line_count += 1
+            diagnostics.append(
+                f"{path}:{lineno}: invalid {ENV_RECOVER_V} line in power.conf; using 0.0 V"
+            )
             continue
         msg = f"{path}:{lineno}: invalid line in power.conf; refusing file"
         return None, msg, 0.0, [msg]
 
-    if len(recover_values) > 1:
-        msg = (
-            f"duplicate {ENV_RECOVER_V} assignments ({len(recover_values)}) in {path}; "
-            "refusing file"
-        )
-        return None, msg, 0.0, [msg]
-
     recover_v = 0.0
-    if len(recover_values) == 1:
+    if recover_line_count > 1:
+        diagnostics.append(
+            f"duplicate {ENV_RECOVER_V} assignments ({recover_line_count}) in {path}; using 0.0 V"
+        )
+    elif len(recover_values) == 1:
         recover_v, recover_warn = parse_recover_v(recover_values[0])
         if recover_warn:
-            return None, recover_warn, 0.0, [recover_warn]
+            recover_v = 0.0
+            diagnostics.append(recover_warn)
 
     if len(threshold_values) > 1:
         msg = (
             f"duplicate {ENV_THRESHOLD_V} assignments ({len(threshold_values)}) in {path}; "
             "refusing file"
         )
-        return None, msg, 0.0, [msg]
+        return None, msg, 0.0, diagnostics + [msg]
 
     if len(threshold_values) == 0:
-        return None, "unset", recover_v, []
+        return None, "unset", recover_v, diagnostics
 
     threshold_v, reason = parse_threshold(threshold_values[0])
-    diagnostics: list[str] = []
-    if threshold_v is None and reason != "unset":
-        diagnostics.append(reason)
-    return threshold_v, reason, recover_v, diagnostics
+    if threshold_v is None:
+        return None, reason, 0.0, diagnostics + [reason]
+    return threshold_v, "", recover_v, diagnostics
 
 
 def adc_time_s(code: int) -> float:
@@ -356,10 +361,13 @@ def read_power_notice(
 
     now = float(clock())
     age = now - updated_mono
-    if age > NOTICE_STALE_S or age < -NOTICE_FUTURE_TOLERANCE_S:
+    if age < -NOTICE_FUTURE_TOLERANCE_S:
         return inactive
+    stale = age > NOTICE_STALE_S
 
     if failed:
+        if stale:
+            return inactive
         if updated_mono < deadline_mono:
             return inactive
         retry_deadline = _to_finite_float(data.get("retry_deadline_mono"))
@@ -377,18 +385,24 @@ def read_power_notice(
             "threshold_v": threshold_v,
         }
 
-    return {
+    if stale and now > deadline_mono + NOTICE_STALE_S:
+        return inactive
+
+    result = {
         "active": True,
         "failed": False,
         "remaining_s": max(0, math.ceil(deadline_mono - now)),
         "voltage": voltage,
         "threshold_v": threshold_v,
     }
+    if stale:
+        result["live"] = False
+    return result
 
 
 def format_power_notice(notice: dict | None) -> dict:
     """Format a validated read_power_notice() dict into banner fields (matches power-notice.js)."""
-    hidden = {"visible": False, "failed": False, "headline": "", "detail": ""}
+    hidden = {"visible": False, "failed": False, "headline": "", "detail": "", "stale": ""}
     if not isinstance(notice, dict) or notice.get("active") is not True:
         return hidden
     failed = notice.get("failed")
@@ -416,17 +430,20 @@ def format_power_notice(notice: dict | None) -> dict:
                 f"LOW BATTERY · AUTOMATIC POWER-OFF FAILED · {when} · SAVE AND SHUT DOWN NOW"
             ),
             "detail": detail,
+            "stale": "",
         }
     remaining = notice.get("remaining_s")
     if not _is_finite_number(remaining):
         return hidden
     sec = max(0, math.ceil(float(remaining)))
     when = "POWERING OFF NOW" if sec == 0 else f"POWERING OFF IN {sec} s"
+    stale = "This warning is no longer updating." if notice.get("live") is False else ""
     return {
         "visible": True,
         "failed": False,
         "headline": f"LOW BATTERY · {when}",
         "detail": detail,
+        "stale": stale,
     }
 
 

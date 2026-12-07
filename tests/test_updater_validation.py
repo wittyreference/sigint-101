@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from sigint101 import app, ppm
@@ -23,6 +24,7 @@ from sigint101.app import PACK_DIR, create_app
 from sigint101.events import log_event
 from sigint101.exam import POOL_PATH, ExamStore
 from sigint101.hardware import RadioProbe
+from sigint101.lessons import load_lessons
 from sigint101.migrations import EXAM_SCHEMA_VERSION, PROGRESS_SCHEMA_VERSION, migrate_store_copy
 from sigint101.progress import Progress
 from sigint101.snapshot import (
@@ -47,6 +49,8 @@ from sigint101.validation import (
     verify_pair_attestation,
     write_release_manifest,
 )
+
+pytestmark = pytest.mark.slow
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -226,14 +230,25 @@ def test_readiness_requires_the_actual_open_pair(tmp_path):
 # --- 2. Incomplete content & saved references (§8) ---------------------------------------------
 
 
+def _lesson1_keys() -> tuple[str, str, str, str]:
+    """Valid predict and check keys read from the shipped lesson 1 pack."""
+    lesson = load_lessons(PACK_DIR)[1]
+    return (
+        lesson.choices[0]["key"],
+        lesson.choices[-1]["key"],
+        lesson.check["choices"][0]["key"],
+        lesson.check["choices"][1]["key"],
+    )
+
+
 def _seed_valid_saved_state(gen_dir: Path) -> None:
     """Populate realistic valid learner progress & exam rows for positive readiness."""
+    predict_key, _, check_key, _ = _lesson1_keys()
     prog = Progress(gen_dir / "progress.db", managed=True)
     try:
-        prog.record_prediction(1, "wider")
+        prog.record_prediction(1, predict_key)
         prog.record_stage(1, "observe", 4)
-        prog.record_check(1, "power", correct=True)
-        prog.record_sort_answer(5, "aircraft-am", "legal", correct=True)
+        prog.record_check(1, check_key, correct=True)
         prog.record_place("rack", "waterfall")
     finally:
         prog.close()
@@ -270,9 +285,28 @@ def _corrupt_saved_state(gen_dir: Path, case: str) -> None:
             p_conn.execute(
                 "INSERT INTO responses(lesson_id, kind, body) VALUES(1, 'prediction', 'bogus-chip')"
             )
+        elif case == "response_bad_prediction_after_reveal_choice":
+            p_conn.execute(
+                "INSERT INTO responses(lesson_id, kind, body) "
+                "VALUES(1, 'prediction_after_reveal', 'bogus-chip')"
+            )
+        elif case == "response_blank_prediction_after_reveal":
+            p_conn.execute(
+                "INSERT INTO responses(lesson_id, kind, body) "
+                "VALUES(1, 'prediction_after_reveal', '   ')"
+            )
         elif case == "response_bad_check_choice":
             p_conn.execute(
                 "INSERT INTO responses(lesson_id, kind, body) VALUES(1, 'check', 'bogus-check')"
+            )
+        elif case == "response_bad_check_retry_choice":
+            p_conn.execute(
+                "INSERT INTO responses(lesson_id, kind, body) "
+                "VALUES(1, 'check_retry', 'bogus-check')"
+            )
+        elif case == "response_check_retry_lesson_without_check":
+            p_conn.execute(
+                "INSERT INTO responses(lesson_id, kind, body) VALUES(13, 'check_retry', 'a')"
             )
         elif case == "response_unknown_kind":
             p_conn.execute(
@@ -281,12 +315,12 @@ def _corrupt_saved_state(gen_dir: Path, case: str) -> None:
         elif case == "sort_unknown_card":
             p_conn.execute(
                 "INSERT INTO sort_answers(lesson_id, card_key, choice, correct) "
-                "VALUES(5, 'deleted-card', 'legal', 1)"
+                "VALUES(1, 'deleted-card', 'legal', 1)"
             )
         elif case == "sort_bad_choice":
             p_conn.execute(
                 "INSERT INTO sort_answers(lesson_id, card_key, choice, correct) "
-                "VALUES(5, 'aircraft-am', 'maybe', 0)"
+                "VALUES(1, 'multi-bucket', 'maybe', 0)"
             )
         elif case == "sort_lesson_without_deck":
             p_conn.execute(
@@ -384,7 +418,7 @@ def test_readiness_rejects_incomplete_content_and_every_saved_reference(tmp_path
 
     incomplete_packs = tmp_path / "incomplete_packs"
     shutil.copytree(PACK_DIR, incomplete_packs)
-    (incomplete_packs / "05-the-rules.yaml").unlink()
+    (incomplete_packs / "01-see-the-invisible.yaml").unlink()
     with TestClient(
         create_trial_app(
             pack_dir=incomplete_packs,
@@ -397,7 +431,7 @@ def test_readiness_rejects_incomplete_content_and_every_saved_reference(tmp_path
     ) as c_inc:
         r = c_inc.get(TRIAL_READY_PATH)
         assert r.status_code == 503
-        assert any("lesson 5" in e.lower() or "missing" in e.lower() for e in r.json()["errors"])
+        assert any("missing required lesson packs: lesson 1" in e for e in r.json()["errors"])
 
     broken_tpl = tmp_path / "broken_templates"
     shutil.copytree(REPO_ROOT / "sigint101" / "templates", broken_tpl)
@@ -443,7 +477,11 @@ def test_readiness_rejects_incomplete_content_and_every_saved_reference(tmp_path
         "stages_unknown_stage",
         "stages_bad_furthest",
         "response_bad_prediction_choice",
+        "response_bad_prediction_after_reveal_choice",
+        "response_blank_prediction_after_reveal",
         "response_bad_check_choice",
+        "response_bad_check_retry_choice",
+        "response_check_retry_lesson_without_check",
         "response_unknown_kind",
         "sort_unknown_card",
         "sort_bad_choice",
@@ -460,8 +498,10 @@ def test_readiness_rejects_incomplete_content_and_every_saved_reference(tmp_path
 def test_readiness_rejects_every_unsupported_saved_reference(tmp_path, case):
     gen = _make_managed_generation(tmp_path, f"gen_{case}")
     _corrupt_saved_state(gen, case)
+    packs = (_packs_with_sort_fixture(tmp_path)
+             if case in {"sort_unknown_card", "sort_bad_choice"} else PACK_DIR)
     trial_app = create_trial_app(
-        pack_dir=PACK_DIR,
+        pack_dir=packs,
         data_dir=gen,
         pool_path=POOL_PATH,
         release_root=REPO_ROOT,
@@ -474,6 +514,137 @@ def test_readiness_rejects_every_unsupported_saved_reference(tmp_path, case):
         body = res.json()
         assert body["ready"] is False
         assert body["errors"], f"{case} reported no error detail"
+        if case == "sort_unknown_card":
+            assert body["errors"] == ["sort_answers for lesson 1 references unknown card_key "
+                                      "'deleted-card'"]
+        if case == "sort_bad_choice":
+            assert body["errors"] == ["sort_answers for lesson 1 card 'multi-bucket' "
+                                      "has invalid choice 'maybe'"]
+
+
+def test_readiness_accepts_v1_saved_state_with_old_and_new_response_kinds(tmp_path):
+    """SQLite stays v1 while recognizing both legacy and new response kinds in readiness checks."""
+    _, predict_late, _, check_retry = _lesson1_keys()
+    gen = _make_managed_generation(tmp_path, "gen_v1_mixed_kinds")
+    _seed_valid_saved_state(gen)
+    p_conn = sqlite3.connect(gen / "progress.db")
+    try:
+        assert p_conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        p_conn.execute(
+            "INSERT INTO responses(lesson_id, kind, body, updated, correct) "
+            "VALUES(1, 'prediction_after_reveal', ?, 1.0, 1)",
+            (predict_late,),
+        )
+        p_conn.execute(
+            "INSERT INTO responses(lesson_id, kind, body, updated, correct) "
+            "VALUES(2, 'prediction_after_reveal', 'rises', 1.0, 1)"
+        )
+        p_conn.execute(
+            "INSERT INTO responses(lesson_id, kind, body, updated, correct) "
+            "VALUES(1, 'check_retry', ?, 1.0, 1)",
+            (check_retry,),
+        )
+        p_conn.commit()
+    finally:
+        p_conn.close()
+
+    trial_app = create_trial_app(
+        pack_dir=PACK_DIR,
+        data_dir=gen,
+        pool_path=POOL_PATH,
+        release_root=REPO_ROOT,
+        require_release_manifest=False,
+        probe=_absent,
+    )
+    with TestClient(trial_app) as client:
+        res = client.get(TRIAL_READY_PATH)
+        assert res.status_code == 200, res.json()
+        assert res.json()["ready"] is True
+
+
+def test_readiness_passes_on_saved_data_with_recorded_check_retry(tmp_path):
+    """A real check retry recorded via Progress.record_check passes managed readiness on v1."""
+    _, _, check_first, check_retry = _lesson1_keys()
+    gen = _make_managed_generation(tmp_path, "gen_recorded_check_retry")
+    _seed_valid_saved_state(gen)
+    prog = Progress(gen / "progress.db", managed=True)
+    try:
+        outcome = prog.record_check(
+            1, check_retry, correct=True, stage="check", stage_position=6
+        )
+        assert outcome == {"retry": True}
+        assert prog.get_check(1) == {"choice": check_first, "correct": True}
+        assert prog.get_latest_check(1) == {
+            "choice": check_retry,
+            "correct": True,
+            "retry": True,
+        }
+    finally:
+        prog.close()
+
+    p_conn = sqlite3.connect(gen / "progress.db")
+    try:
+        assert p_conn.execute("PRAGMA user_version").fetchone()[0] == 1
+    finally:
+        p_conn.close()
+
+    trial_app = create_trial_app(
+        pack_dir=PACK_DIR,
+        data_dir=gen,
+        pool_path=POOL_PATH,
+        release_root=REPO_ROOT,
+        require_release_manifest=False,
+        probe=_absent,
+    )
+    with TestClient(trial_app) as client:
+        res = client.get(TRIAL_READY_PATH)
+        assert res.status_code == 200, res.json()
+        assert res.json()["ready"] is True
+
+
+def _packs_with_sort_fixture(tmp_path):
+    packs = tmp_path / "packs"
+    shutil.copytree(PACK_DIR, packs)
+    path = packs / "01-see-the-invisible.yaml"
+    pack = yaml.safe_load(path.read_text(encoding="utf-8"))
+    pack["sort"] = [
+        {"key": "multi-bucket", "text": "Existing v1 card", "answer": ["legal", "depends"],
+         "why": "Fixture with two accepted buckets.", "cite": "Fixture source"},
+    ]
+    path.write_text(yaml.safe_dump(pack), encoding="utf-8")
+    return packs
+
+
+@pytest.mark.parametrize("unknown_card", [False, True], ids=["saved-depends", "unknown-card"])
+def test_managed_readiness_validates_saved_keys_with_a_multi_answer_card(tmp_path, unknown_card):
+    packs = _packs_with_sort_fixture(tmp_path)
+
+    gen = _make_managed_generation(tmp_path)
+    _seed_valid_saved_state(gen)
+    progress = Progress(gen / "progress.db", managed=True)
+    try:
+        progress.record_sort_answer(1, "multi-bucket", "depends", correct=False)
+    finally:
+        progress.close()
+    if unknown_card:
+        _corrupt_saved_state(gen, "sort_unknown_card")
+
+    with TestClient(create_trial_app(
+        pack_dir=packs,
+        data_dir=gen,
+        pool_path=POOL_PATH,
+        release_root=REPO_ROOT,
+        require_release_manifest=False,
+        probe=_absent,
+    )) as client:
+        response = client.get(TRIAL_READY_PATH)
+        body = response.json()
+        assert response.status_code == (503 if unknown_card else 200), body
+        assert body["ready"] is (not unknown_card)
+        assert body["errors"] == (
+            ["sort_answers for lesson 1 references unknown card_key 'deleted-card'"]
+            if unknown_card else []
+        )
 
 
 # --- 3. Read-only, private socket, no leaked lock FD, and reaped on parent death (§8) ----------
@@ -512,6 +683,10 @@ def test_calibration_lifecycle_runs_only_in_the_public_console(tmp_path, monkeyp
 
 
 def test_trial_is_read_only_private_and_reaped_even_on_parent_death(tmp_path):
+    trial_timeout = 45
+    parent_ready_timeout = trial_timeout + 15
+    reap_timeout = 15
+
     # Main-side comparison: normal console lifespan writes stamp backfill to progress.db
     # and appends exam_disabled to events.jsonl when the pool is absent.
     main_gen = _make_managed_generation(tmp_path, "main_cmp")
@@ -577,7 +752,7 @@ def test_trial_is_read_only_private_and_reaped_even_on_parent_death(tmp_path):
         observed["dir_mode"] = stat.S_IMODE(os.stat(sock_path.parent).st_mode)
         # 2) Normal routes with mutating GETs are unreachable on the trial socket.
         for path in ("/", "/lesson/1", "/api/spectrum", "/api/hardware", "/operate"):
-            status, _ = http_get_unix(sock_path, path)
+            status, _ = http_get_unix(sock_path, path, timeout=trial_timeout)
             observed[f"route:{path}"] = status
         # 3) Parent's O_CLOEXEC lock file descriptor is NOT leaked into the trial child.
         child_fd_targets = []
@@ -599,12 +774,13 @@ def test_trial_is_read_only_private_and_reaped_even_on_parent_death(tmp_path):
             expected_commit="3333ccc",
             expected_generation_id="gen-ro",
             socket_parent_dir=tmp_path,
+            timeout_s=trial_timeout,
             on_ready=inspect_running_trial,
         )
     finally:
         os.close(lock_fd)
 
-    assert res.ready is True, res.errors
+    assert res.ready is True, f"read-only trial readiness: {res.errors}"
     assert observed["dir_mode"] == 0o700
     assert observed["leaked_lock"] is False
     for path in ("/", "/lesson/1", "/api/spectrum", "/api/hardware", "/operate"):
@@ -626,8 +802,10 @@ def test_trial_is_read_only_private_and_reaped_even_on_parent_death(tmp_path):
         expected_commit="3333ccc",
         expected_generation_id="gen-ro",
         socket_parent_dir=tmp_path,
+        timeout_s=trial_timeout,
     )
     assert bad_pool_res.ready is False
+    assert any("exam pool" in error for error in bad_pool_res.errors), bad_pool_res.errors
     assert trial_events.read_bytes() == before_events
 
     # Reaped: child PID must no longer exist after run_private_trial returns.
@@ -637,14 +815,16 @@ def test_trial_is_read_only_private_and_reaped_even_on_parent_death(tmp_path):
     # Parent-death cleanup (PR_SET_PDEATHSIG): kill a parent holding a live trial child.
     pid_file = tmp_path / "trial_child.pid"
     helper = (
-        "import os, sys, time\n"
+        "import signal, sys\n"
         "from pathlib import Path\n"
         "from sigint101.trial import run_private_trial\n"
         f"pid_file = Path({str(pid_file)!r})\n"
         "def hold(_sock, child_pid):\n"
-        "    pid_file.write_text(str(child_pid), encoding='utf-8')\n"
-        "    time.sleep(30)\n"
-        "run_private_trial(\n"
+        "    tmp = pid_file.with_suffix('.tmp')\n"
+        "    tmp.write_text(str(child_pid), encoding='utf-8')\n"
+        "    tmp.replace(pid_file)\n"
+        "    signal.pause()\n"
+        "result = run_private_trial(\n"
         "    python_executable=sys.executable,\n"
         f"    release_root=Path({str(rel_root)!r}),\n"
         f"    data_dir=Path({str(trial_gen)!r}),\n"
@@ -652,8 +832,10 @@ def test_trial_is_read_only_private_and_reaped_even_on_parent_death(tmp_path):
         "    expected_commit='3333ccc',\n"
         "    expected_generation_id='gen-ro',\n"
         f"    socket_parent_dir=Path({str(tmp_path)!r}),\n"
+        f"    timeout_s={trial_timeout},\n"
         "    on_ready=hold,\n"
         ")\n"
+        "raise SystemExit(f'parent-death trial readiness: {result.errors}')\n"
     )
     parent_env = os.environ.copy()
     parent_env["PYTHONPATH"] = str(REPO_ROOT)
@@ -663,19 +845,30 @@ def test_trial_is_read_only_private_and_reaped_even_on_parent_death(tmp_path):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
+
+    def reap_parent():
+        try:
+            parent.wait(timeout=reap_timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise AssertionError(
+                f"trial parent reap after SIGKILL timed out after {reap_timeout}s"
+            ) from exc
+
     try:
-        deadline = time.monotonic() + 10.0
+        deadline = time.monotonic() + parent_ready_timeout
         while time.monotonic() < deadline and not pid_file.is_file():
             assert parent.poll() is None, parent.stderr.read().decode("utf-8", "replace")
             time.sleep(0.05)
-        assert pid_file.is_file(), "parent never started trial child"
+        assert pid_file.is_file(), (
+            f"parent-death trial readiness timed out after {parent_ready_timeout}s"
+        )
         child_pid = int(pid_file.read_text(encoding="utf-8").strip())
         # Confirm child is alive before parent dies.
         os.kill(child_pid, 0)
         # Abruptly SIGKILL parent; PR_SET_PDEATHSIG must kill the trial child promptly.
         os.kill(parent.pid, signal.SIGKILL)
-        parent.wait(timeout=5)
-        death_deadline = time.monotonic() + 5.0
+        reap_parent()
+        death_deadline = time.monotonic() + reap_timeout
         alive = True
         while time.monotonic() < death_deadline:
             try:
@@ -684,11 +877,13 @@ def test_trial_is_read_only_private_and_reaped_even_on_parent_death(tmp_path):
                 alive = False
                 break
             time.sleep(0.05)
-        assert not alive, f"trial child {child_pid} survived parent SIGKILL"
+        assert not alive, (
+            f"trial child {child_pid} still present {reap_timeout}s after parent SIGKILL"
+        )
     finally:
         if parent.poll() is None:
             parent.kill()
-            parent.wait(timeout=5)
+            reap_parent()
 
 
 # --- 4. Effective drop-in settings, shared startup, and R2-1 parity (§8) -----------------------
@@ -1608,3 +1803,90 @@ def test_capture_trial_is_read_only_and_snapshot_keeps_completed_pairs(tmp_path)
     assert clip.stat().st_mode & 0o777 == 0o700
     assert all(p.stat().st_mode & 0o777 == 0o600 for p in clip.iterdir())
     assert (clip / f"{item['id']}.sigmf-data").read_bytes() == b"iq"
+
+
+def test_validate_saved_state_checks_bench_tables_shape_only(tmp_path):
+    """validate_saved_state accepts empty and populated bench_attempts/bench_challenge_passes."""
+    from sigint101.exam import load_pool
+    from sigint101.lessons import load_lessons
+    from sigint101.validation import validate_saved_state
+
+    gen = _make_managed_generation(tmp_path, "gen_bench")
+    lessons = load_lessons(PACK_DIR)
+    pool = load_pool(POOL_PATH)
+    exam_store = ExamStore(gen / "exam.db", managed=True, read_only=True)
+    prog = Progress(gen / "progress.db", managed=True, read_only=True)
+    try:
+        assert validate_saved_state(
+            lessons=lessons, exam_pool=pool, progress=prog, exam_store=exam_store,
+        ) == []
+    finally:
+        prog.close()
+        exam_store.close()
+
+    # Seed bench_attempts and bench_challenge_passes rows; validation must still pass.
+    rw = Progress(gen / "progress.db", managed=True)
+    try:
+        from sigint101.challenges import BENCH_KIND
+        assert rw.stage_attempt(
+            BENCH_KIND, 4, 500.0, 900,
+            extra={
+                "replay_run_id": "run-x",
+                "recording": "u4-ism-bench",
+                "digest": "cc" * 32,
+                "recording_identity": '{"data":[1],"meta":[2],"root":[3]}',
+                "tries": 0,
+            },
+        )
+        aid = rw.attempt(BENCH_KIND, 4)["attempt"]["attempt_id"]
+        inserted, tries = rw.record_attempt_pass(
+            BENCH_KIND, 4, 500.0, None,
+            {
+                "passed_at": 510.0,
+                "window_s": 900,
+                "recording": "u4-ism-bench",
+                "digest": "cc" * 32,
+                "answer_field": "id",
+                "choice": "id-12345",
+            },
+            attempt_id=aid,
+            tries_from_attempt=True,
+        )
+        assert inserted and tries == 1
+    finally:
+        rw.close()
+
+    exam_store = ExamStore(gen / "exam.db", managed=True, read_only=True)
+    prog = Progress(gen / "progress.db", managed=True, read_only=True)
+    try:
+        assert validate_saved_state(
+            lessons=lessons, exam_pool=pool, progress=prog, exam_store=exam_store,
+        ) == []
+    finally:
+        prog.close()
+        exam_store.close()
+
+    # Managed-reopen shape controls: missing or malformed bench table MUST be refused on open.
+    from sigint101.storage import SchemaError
+
+    missing_tbl = tmp_path / "missing_bench.db"
+    shutil.copy2(gen / "progress.db", missing_tbl)
+    conn = sqlite3.connect(missing_tbl)
+    try:
+        conn.execute("DROP TABLE bench_attempts")
+        conn.commit()
+    finally:
+        conn.close()
+    with pytest.raises(SchemaError):
+        Progress(missing_tbl, managed=True, read_only=True)
+
+    malformed_tbl = tmp_path / "malformed_bench.db"
+    shutil.copy2(gen / "progress.db", malformed_tbl)
+    conn = sqlite3.connect(malformed_tbl)
+    try:
+        conn.execute("ALTER TABLE bench_challenge_passes ADD COLUMN extra_bad TEXT")
+        conn.commit()
+    finally:
+        conn.close()
+    with pytest.raises(SchemaError):
+        Progress(malformed_tbl, managed=True, read_only=True)

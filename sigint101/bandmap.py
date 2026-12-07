@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from .lessons import LessonError
 from .operate import INSTRUMENTS, instrument
 from .spectrum import DEFAULT_HIGH, DEFAULT_LOW, TUNER_MAX_HZ, TUNER_MIN_HZ
+from .units import teaching_position
 
 CAPTION = "Where each lesson tunes. A pin never means a signal on the air now."
 KEY_LINE = "US table key: CAPITALS = primary service; lowercase = secondary."
@@ -25,6 +26,7 @@ RADIO_NOTE: dict[str, str] = {
     "wifi-monitor": "A Wi-Fi radio, not this one.",
     "orbic-rayhunter": "The Orbic's own phone radio.",
     "flipper": "The Flipper's own radios.",
+    "dipole": "The kit's dipole, on this radio.",
 }
 
 
@@ -32,9 +34,7 @@ RADIO_NOTE: dict[str, str] = {
 class Allocation:
     """One cited band allocation heading on the course band map.
 
-    `edge_hz` is set only for a printed table boundary whose owning row is unsettled (450.0 MHz,
-    the shared edge of 420-450 and 450-454 MHz), so it matches that exact frequency while the
-    neighbouring interval row stays strictly below it.
+    Contiguous allocations include their lower edge and exclude their upper edge.
 
     `channel_bands` and `between_hz` cover paired narrow channels such as US52's AIS 1 and AIS 2,
     where the course tunes the gap frequency between the two bands so one receiver hears both.
@@ -45,25 +45,23 @@ class Allocation:
     heading: str
     service: str
     cite: str
-    edge_hz: int | None = None
+    plain_name: str = ""
     channel_bands: tuple[tuple[int, int], ...] = ()
     between_hz: int | None = None
 
     def contains_hz(self, hz: int) -> bool:
-        if self.edge_hz is not None:
-            return hz == self.edge_hz
         if self.channel_bands:
             return self.between_hz == hz or any(lo <= hz < hi for lo, hi in self.channel_bands)
         return self.low_hz <= hz < self.high_hz
 
     def contains_band(self, low_hz: int, high_hz: int) -> bool:
-        if self.edge_hz is not None or self.channel_bands:
+        if self.channel_bands:
             return False
         return self.low_hz <= low_hz and high_hz <= self.high_hz
 
 
 # Primary-source allocations only:
-# - Table rows: NTIA Redbook Table of Frequency Allocations (redbook.ntia.gov, read 2026-11-28).
+# - Table rows: NTIA Redbook Table of Frequency Allocations (see citations for read dates).
 # - Footnotes: 47 CFR 2.106 on eCFR, up to date as of 2026-11-25 (read 2026-11-28).
 # Per the US table convention, ALL CAPS marks primary services and lowercase marks secondary.
 ALLOCATIONS: tuple[Allocation, ...] = (
@@ -71,6 +69,7 @@ ALLOCATIONS: tuple[Allocation, ...] = (
         low_hz=88_000_000,
         high_hz=108_000_000,
         heading="88-108 MHz",
+        plain_name="FM broadcast radio",
         service="BROADCASTING (FM, non-Federal, primary)",
         cite=(
             "NTIA Table of Frequency Allocations, row 88-108 MHz (read 2026-11-28); "
@@ -82,6 +81,7 @@ ALLOCATIONS: tuple[Allocation, ...] = (
         low_hz=117_975_000,
         high_hz=137_000_000,
         heading="117.975-137 MHz",
+        plain_name="Aircraft radio",
         service="AERONAUTICAL MOBILE (primary)",
         cite=(
             "NTIA Table of Frequency Allocations, rows 123.5875-128.8125 and 128.8125-132.0125 MHz "
@@ -94,6 +94,7 @@ ALLOCATIONS: tuple[Allocation, ...] = (
         low_hz=137_000_000,
         high_hz=138_000_000,
         heading="137-138 MHz",
+        plain_name="Weather and other satellites",
         service=(
             "space-to-Earth: METEOROLOGICAL-SATELLITE, SPACE OPERATION, SPACE RESEARCH; "
             "MOBILE-SATELLITE (primary at 137.5 MHz; mobile-satellite secondary on "
@@ -111,6 +112,7 @@ ALLOCATIONS: tuple[Allocation, ...] = (
         low_hz=144_000_000,
         high_hz=148_000_000,
         heading="144-148 MHz",
+        plain_name="Amateur (ham) radio",
         service=(
             "AMATEUR (non-Federal, primary; AMATEUR-SATELLITE primary on 144-146 MHz; "
             "no Federal service)"
@@ -123,6 +125,7 @@ ALLOCATIONS: tuple[Allocation, ...] = (
         low_hz=161_962_500,
         high_hz=162_037_500,
         heading="AIS 1 (161.9625-161.9875 MHz) and AIS 2 (162.0125-162.0375 MHz)",
+        plain_name="Ship tracking",
         service=(
             "MARITIME MOBILE, MOBILE-SATELLITE (Earth-to-space), "
             "AERONAUTICAL MOBILE (OR) — AIS (US52)"
@@ -142,6 +145,7 @@ ALLOCATIONS: tuple[Allocation, ...] = (
         low_hz=420_000_000,
         high_hz=450_000_000,
         heading="420-450 MHz",
+        plain_name="Radar and ham radio (also used by short-range devices)",
         service="RADIOLOCATION (Federal, primary); amateur (non-Federal, secondary)",
         cite=(
             "NTIA Table of Frequency Allocations, row 420-450 MHz (read 2026-11-28); "
@@ -151,24 +155,21 @@ ALLOCATIONS: tuple[Allocation, ...] = (
     ),
     Allocation(
         low_hz=450_000_000,
-        high_hz=450_000_000,
-        heading="450.0 MHz · edge of 420-450 and 450-454 MHz",
-        service=(
-            "420-450 MHz (Federal RADIOLOCATION, primary; non-Federal amateur, secondary) and "
-            "450-454 MHz (non-Federal LAND MOBILE, primary; US87 space telecommand "
-            "449.75-450.25 MHz)"
-        ),
+        high_hz=454_000_000,
+        heading="450-454 MHz",
+        plain_name="Two-way radio",
+        service="LAND MOBILE (non-Federal, primary; US87 space telecommand 449.75-450.25 MHz)",
         cite=(
-            "NTIA Table of Frequency Allocations, rows 420-450 and 450-454 MHz (read 2026-11-28); "
+            "NTIA Table of Frequency Allocations, row 450-454 MHz (read 2026-11-30); "
             "47 CFR 2.106(b)(286) (5.286) (eCFR as of 2026-11-25, read 2026-11-28); "
             "47 CFR 2.106(c)(87) (US87) (eCFR as of 2026-11-25, read 2026-11-28)"
         ),
-        edge_hz=450_000_000,
     ),
     Allocation(
         low_hz=929_000_000,
         high_hz=930_000_000,
         heading="929-930 MHz",
+        plain_name="Paging",
         service=(
             "FIXED, LAND MOBILE (non-Federal, primary); "
             "Federal ship radiolocation offshore (US268)"
@@ -183,6 +184,7 @@ ALLOCATIONS: tuple[Allocation, ...] = (
         low_hz=960_000_000,
         high_hz=1_164_000_000,
         heading="960-1164 MHz",
+        plain_name="Aircraft navigation and tracking",
         service="AERONAUTICAL RADIONAVIGATION, AERONAUTICAL MOBILE (R) (both primary)",
         cite=(
             "NTIA Table of Frequency Allocations, row 960-1164 MHz (read 2026-11-28); "
@@ -275,28 +277,28 @@ def _format_mhz(hz: int) -> str:
 
 
 def format_lesson_ids(ids: list[int] | tuple[int, ...]) -> str:
-    """Format no-radio lesson ids as a compact line, collapsing runs of 3+ (e.g. M20-M23)."""
-    if not ids:
+    """Format no-radio lesson tile numbers, collapsing runs of 3+ (e.g. L20-L24)."""
+    positions = sorted({pos for lid in ids if (pos := teaching_position(lid)) is not None})
+    if not positions:
         return ""
-    ordered = sorted(ids)
     parts: list[str] = []
-    start = prev = ordered[0]
-    for lid in ordered[1:]:
-        if lid == prev + 1:
-            prev = lid
+    start = prev = positions[0]
+    for pos in positions[1:]:
+        if pos == prev + 1:
+            prev = pos
             continue
         parts.append(_range_token(start, prev))
-        start = prev = lid
+        start = prev = pos
     parts.append(_range_token(start, prev))
     return "No radio in: " + ", ".join(parts)
 
 
 def _range_token(start: int, end: int) -> str:
     if end - start >= 2:
-        return f"M{start}-M{end}"
+        return f"L{start}-L{end}"
     if end == start + 1:
-        return f"M{start}, M{end}"
-    return f"M{start}"
+        return f"L{start}, L{end}"
+    return f"L{start}"
 
 
 def _instrument_for_lesson(lesson):
@@ -312,10 +314,7 @@ def _allocation_for_row(row: BandRow) -> Allocation:
     if row.kind == "tuned":
         assert row.center_hz is not None
         for alloc in ALLOCATIONS:
-            if alloc.edge_hz is not None and alloc.contains_hz(row.center_hz):
-                return alloc
-        for alloc in ALLOCATIONS:
-            if alloc.edge_hz is None and alloc.contains_hz(row.center_hz):
+            if alloc.contains_hz(row.center_hz):
                 return alloc
         return Allocation(
             low_hz=row.center_hz,
@@ -455,7 +454,7 @@ def build_map(lessons: dict) -> BandMap:
         BandGroup(allocation=alloc, rows=tuple(rows))
         for alloc, rows in sorted(
             grouped.items(),
-            key=lambda item: (item[0].low_hz, item[0].high_hz, item[0].edge_hz is not None),
+            key=lambda item: (item[0].low_hz, item[0].high_hz),
         )
     )
 

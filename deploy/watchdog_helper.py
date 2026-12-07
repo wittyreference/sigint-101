@@ -6,6 +6,8 @@
         prints each PID holding the flock on LOCK.
     watchdog_helper.py FIND LOCK INSTALLED CHECKOUT [PID...]
         prints "PID:START" for each PID that is the watchdog (with no PID, each holder).
+    watchdog_helper.py REPLACEMENT LOCK INSTALLED CHECKOUT [PID...]
+        Like FIND, limited to reviewed watchdogs with proof of taking the lock after exec.
     watchdog_helper.py TERM|KILL LOCK INSTALLED CHECKOUT PID:START...
         pins every PID with a pidfd, then signals through it each pinned process that is still
         that watchdog (same start time). Prints each PID signalled. Under KILL, a watchdog not
@@ -37,6 +39,8 @@ import signal
 import sys
 
 SHELLS = ("/bin/bash", "/usr/bin/bash", "/bin/sh", "/usr/bin/sh")
+# Linux /proc/PID/stat flags: set on fork, cleared on successful exec.
+_PF_FORKNOEXEC = 0x40
 
 
 def same_file(path, other):
@@ -57,7 +61,7 @@ def launcher_path(pid, argv):
     return script if script.startswith("/") else f"/proc/{pid}/cwd/{script}"
 
 
-def watchdog_start(pid, lock, launchers):
+def watchdog_start(pid, lock, launchers, *, replacement=False):
     """The start time of PID if it is the watchdog, else None."""
     proc = f"/proc/{pid}"
     try:
@@ -67,24 +71,38 @@ def watchdog_start(pid, lock, launchers):
             return None
         with open(f"{proc}/stat", encoding="utf-8", errors="replace") as f:
             fields = f.read().rpartition(") ")[2].split()
-        if len(fields) < 20:
+        if len(fields) < 20 or int(fields[6]) & _PF_FORKNOEXEC:
             return None
         with open(f"{proc}/cmdline", "rb") as f:
             argv = f.read().split(b"\0")[:-1]
         if len(argv) != 3 or argv[2] != b"watch":
             return None
-        if not any(same_file(launcher_path(pid, argv), path) for path in launchers):
+        script = launcher_path(pid, argv)
+        if not any(same_file(script, path) for path in launchers):
             return None
         for fd in os.listdir(f"{proc}/fd"):
             try:
                 if os.readlink(f"{proc}/fd/{fd}") != lock:
                     continue
                 with open(f"{proc}/fdinfo/{fd}", encoding="utf-8") as f:
-                    if any(ln.startswith("lock:") and "FLOCK" in ln for ln in f):
-                        return fields[19]
-            except OSError:
+                    info = f.readlines()
+                flocks = [line.split() for line in info
+                          if line.startswith("lock:") and "FLOCK" in line]
+                if not flocks:
+                    continue
+                if not replacement:
+                    return fields[19]
+                # A reviewed watch_loop holds its acquired lock in Bash's saved close-on-exec
+                # descriptor. A plain inherited fd (including a legacy launcher's fd 9) cannot
+                # prove admission: it could already have been locked before this process exec'd.
+                flags = next((line.split(":", 1)[1] for line in info
+                              if line.startswith("flags:")), "0")
+                if (int(flags, 8) & os.O_CLOEXEC and any("WRITE" in row for row in flocks)
+                        and kill_refusal(pid, script) is None):
+                    return fields[19]
+            except (OSError, ValueError):
                 continue
-    except OSError:
+    except (OSError, ValueError):
         pass
     return None
 
@@ -255,11 +273,11 @@ def main(args):
         for pid in lock_holders(lock):
             print(pid)
         return 0
-    if name == "FIND":
+    if name in ("FIND", "REPLACEMENT"):
         # With no PIDs given, the lock's holders: one process does the whole scan, so one
         # timeout bounds all of it.
         for pid in targets or lock_holders(lock):
-            start = watchdog_start(pid, lock, launchers)
+            start = watchdog_start(pid, lock, launchers, replacement=name == "REPLACEMENT")
             if start is not None:
                 print(f"{pid}:{start}")
         return 0

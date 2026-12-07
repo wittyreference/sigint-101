@@ -147,6 +147,7 @@ def test_notice_for_returns_text_for_lora_antenna_and_requires_tx_only():
 # --- Rendered pages: exact coverage and never disables controls (D16) --------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("lesson_id", sorted(LESSONS))
 def test_notice_renders_only_on_m6_m7_m11_m28(client, lesson_id):
     from sigint101.safety import ANTENNA_NOTICE
@@ -161,6 +162,7 @@ def test_notice_renders_only_on_m6_m7_m11_m28(client, lesson_id):
         assert 'data-safety-notice' not in res.text
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("inst", INSTRUMENTS, ids=lambda i: i.key)
 def test_notice_renders_only_on_operate_lora(client, inst):
     from sigint101.safety import ANTENNA_NOTICE
@@ -207,6 +209,7 @@ def test_notice_renders_on_fixture_pack_with_requires_tx(tmp_path, pack_type):
         assert commit.status_code == 303
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("lesson_id", sorted(NOTICED_LESSONS))
 def test_notice_never_disables_controls_on_noticed_lessons(client, lesson_id):
     before = client.get(f"/lesson/{lesson_id}").text
@@ -218,12 +221,24 @@ def test_notice_never_disables_controls_on_noticed_lessons(client, lesson_id):
     assert len(radios) >= 2
     assert all("disabled" not in tag for tag in radios)
 
-    # Prediction commit unlocks explain and Complete lesson without any acknowledgment gate.
-    first_key = LESSONS[lesson_id].choices[0]["key"]
+    # Prediction commit unlocks the remaining stages without any acknowledgment gate.
+    lesson = LESSONS[lesson_id]
+    first_key = lesson.choices[0]["key"]
     post = client.post(f"/api/predict?lesson_id={lesson_id}", data={"prediction": first_key},
                        follow_redirects=False)
     assert post.status_code == 303
     after = client.get(f"/lesson/{lesson_id}").text
+    check = lesson.check
+    if check is not None:
+        check_radios = re.findall(r'<input\b[^>]*name="choice"[^>]*>', after)
+        assert len(check_radios) == len(check["choices"])
+        assert all("disabled" not in tag for tag in check_radios)
+        choice = check["choices"][0]["key"]
+        post = client.post(f"/api/check?lesson_id={lesson_id}", data={"choice": choice},
+                           follow_redirects=False)
+        assert post.status_code == 303
+        after = client.get(f"/lesson/{lesson_id}").text
+
     assert 'data-complete' in after
     complete_tags = re.findall(r"<button\b[^>]*data-complete[^>]*>", after)
     assert complete_tags and all("disabled" not in tag for tag in complete_tags)
@@ -309,12 +324,12 @@ def test_transmit_verbs_appear_only_in_safety_module():
     )
 
 
-def test_only_the_rack_route_reaches_the_transmit_boundary():
+def test_only_the_send_route_reaches_the_transmit_boundary():
     expected = {
         "sendText": [("safety.py", "send_lora_text")],
         "send_lora_text": [("lora.py", "send")],
         "app.state.lora.send": [("app.py", "lora_send")],
-        "rack_lora_send": [("app.py", "lora_send")],
+        "lora_send_request": [("app.py", "lora_send")],
     }
     actual = {name: [] for name in expected}
 
@@ -342,8 +357,17 @@ def test_only_the_rack_route_reaches_the_transmit_boundary():
         CallSites(path).visit(ast.parse(path.read_text(encoding="utf-8")))
     assert actual == expected
     js = (STATIC_DIR / "lora.js").read_text(encoding="utf-8")
-    click = js.split('addEventListener("click"', 1)[1].split("\n    });", 1)[0]
+    click = js.split('querySelector("[data-lora-send]").addEventListener("click"', 1)[1]
+    click = click.split("\n    });", 1)[0]
     assert 'fetch("/api/lora/send"' in click
     assert js.count("/api/lora/send") == 1
     assert not any("/api/lora/send" in path.read_text(encoding="utf-8")
                    for path in STATIC_DIR.rglob("*.js") if path.name != "lora.js")
+
+    templates = PKG_DIR / "templates"
+    panel = (templates / "_panels.html").read_text(encoding="utf-8")
+    assert panel.count('data-lora-send-permit=') == panel.count('data-lora-send>') == 1
+    assert {path.name: count for path in templates.glob("*.html")
+            if (count := path.read_text(encoding="utf-8").count("panels.lora_send("))} == {
+                "console.html": 1, "operate.html": 1,
+            }

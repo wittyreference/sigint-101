@@ -287,3 +287,53 @@ def test_m7_explain_still_says_more_gain_past_the_widest_gap_fixes_neither():
     lines = [s for s in _sentences(explain)
              if any(_tied(s, m) for m in _refusals(s)) or (SCOPE.search(s) and NARROWS.search(s))]
     assert lines, "M7's explain must still say that past the widest gap more gain fixes neither"
+
+
+M3_PACK = PACK.parent / "03-baseline.yaml"
+GRASS = re.compile(r"\bgrass\w*\b", re.I)
+
+
+def _collapse(text: str) -> str:
+    return " ".join(text.split())
+
+
+def test_m2_frame_defines_the_noise_floor_at_first_use():
+    frame = _collapse(load_lesson_file(PACK).stages["frame"])
+    assert frame == (
+        "Tonight you learn the one number that decides whether you can hear a signal: the gap "
+        "between the signal and the noise floor: the faint hiss every radio hears, seen on the "
+        "waterfall as the dim speckle under the stations. That gap is the SNR, the "
+        "signal-to-noise ratio, measured in decibels (dB). You also learn why gain, the first "
+        "setting everyone turns up, is not that number."
+    )
+
+
+def test_m2_demo_and_try_read_the_meter_in_plain_words():
+    lesson = load_lesson_file(PACK)
+    assert _collapse(lesson.stages["demo"]) == (
+        "Watch, hands off. FLOOR is the noise floor. PEAK is the station. SNR is the gap: "
+        "PEAK minus FLOOR, in dB. +10 dB is ten times the power."
+    )
+    assert _collapse(lesson.stages["try"]) == (
+        "Step gain with \u2212 and + from the bottom: stop at low, then middle. At each, read "
+        "and note floor, peak and gap off the meter. Don't chase the tallest peak."
+    )
+
+
+def test_m2_and_m3_say_noise_floor_never_grass():
+    m2 = load_lesson_file(PACK)
+    m3 = load_lesson_file(M3_PACK)
+    hits = [
+        (lesson.id, where, match.group(0))
+        for lesson in (m2, m3)
+        for where, text in _learner_lines(lesson)
+        for match in GRASS.finditer(_collapse(text))
+    ]
+    assert not hits, f"lessons 2 and 3 must say noise floor, never grass: {hits}"
+    assert "Watch the noise floor:" in _collapse(m2.stages["predict"]), (
+        f"M2 predict must say 'Watch the noise floor:'; got {m2.stages['predict']!r}"
+    )
+    assert any(
+        re.search(r"\bnoise floor\b", _collapse(text), re.I)
+        for _, text in _learner_lines(m3)
+    ), "M3 must say 'noise floor' in place of 'grass'"

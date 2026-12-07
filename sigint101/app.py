@@ -3,15 +3,18 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
+import math
 import os
 import re
 import sqlite3
 import threading
 import time
-from collections import Counter, deque
-from contextlib import asynccontextmanager
+from collections import Counter, OrderedDict, deque
+from contextlib import asynccontextmanager, nullcontext
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from secrets import token_hex, token_urlsafe
@@ -41,9 +44,19 @@ from .bandmap import build_map as build_band_map
 from .battery import BatteryGauge
 from .capture import Capture, CaptureUnavailable
 from .challenges import (
+    BENCH_CATALOG,
+    BENCH_KIND,
+    CHALLENGE_KIND,
+    CHALLENGES,
+    RESERVED_EVENT_FLAGS,
+    AttemptKind,
+    bench_for,
     challenge_for,
+    format_bench_pass_summary,
     format_evidence,
     format_pass_summary,
+    has_bench_display_value,
+    matches_bench_decode,
     rack_label,
 )
 from .challenges import (
@@ -52,6 +65,7 @@ from .challenges import (
 from .challenges import (
     status as challenge_status,
 )
+from .childproc import command_line
 from .decode import Decoder, DecodeUnavailable
 from .dmr import DmrDecoder, DmrUnavailable
 from .events import log_event, read_events
@@ -64,6 +78,7 @@ from .exam import (
     load_pool,
     next_sim_question,
     score_exam,
+    study_note,
 )
 from .fieldcard import LESSON_PROMPT_LINE, build_field_rows, field_row_for
 from .flipper import FlipperError, FlipperSelectionError
@@ -76,15 +91,15 @@ from .hardware import (
     probe_rtlsdr,
     select_rtlsdr_index,
 )
-from .kiosk import request_exit
-from .law import LAW_CAUTION, LAW_SECTIONS
-from .lessons import CHECK_STAGE, COMMIT_STAGE, SORT_ANSWERS, load_lessons
+from .kiosk import KioskExitBlocked, legacy_exit_gate, request_exit
+from .lessons import CHECK_STAGE, COMMIT_STAGE, load_lessons
 from .lora import LoRaListener, LoRaSendLost, LoRaTxDisabled, LoRaUnavailable
 from .meteor import MeteorDecoder, MeteorUnavailable
 from .operate import (
     DEFAULT_INSTRUMENT,
     INSTRUMENTS,
     RECEIVERS,
+    decoder_band_note,
     reception_record,
     tunable,
     validate_decoder_hz,
@@ -94,7 +109,13 @@ from .operate import instrument as rack_instrument
 from .pocsag import PocsagDecoder, PocsagUnavailable
 from .power import DEFAULT_NOTICE_PATH, format_power_notice, read_power_notice
 from .ppm import PpmCalibration, PpmUnavailable, measure_pilot_ppm
-from .progress import CheckAlreadyAnswered, PredictionAlreadyCommitted, Progress, RecallNotDue
+from .progress import (
+    _UNSET,
+    AttemptSuperseded,
+    Progress,
+    RecallNotDue,
+    RollbackQuarantineError,
+)
 from .provenance import (
     BaselineLog,
     compare_to_baseline,
@@ -102,6 +123,7 @@ from .provenance import (
     record_baseline_sample,
 )
 from .radio_control import (
+    CAPTURING,
     CLAIM_QUEUE_WAIT_S,
     TUNED,
     RadioArbiter,
@@ -113,20 +135,42 @@ from .radio_control import (
 )
 from .rayhunter import RayhunterMonitor, RayhunterUnavailable
 from .rds import RDSDecoder, RDSUnavailable
+from .receiver_lifecycle import (
+    OwnedRun,
+    RunRef,
+    SupervisedReceiver,
+    bound_receiver_run,
+    owned_run_scope,
+    register_owned_run,
+)
 from .receiver_socket import PortOccupied
 from .replay import (
     RECORDINGS_DIR,
+    LaunchedReplay,
     Recording,
     RecordingNotFound,
     RecordingRefused,
+    ReplayBusy,
     ReplayDecoder,
     ReplayUnavailable,
+    canonical_pair_identity,
     list_recordings,
     load_recording,
 )
 from .retrieval import MAX_CARDS
 from .retrieval import due as recall_due
-from .safety import notice_for, rack_lora_send
+from .safety import LoRaDestinationRefused, lora_send_request, notice_for
+from .solos import (
+    SOLO_AUDITS,
+    SOLO_KIND,
+    SOLOS,
+    format_solo_payload,
+    solo_is_audited,
+    validate_solo_catalog,
+)
+from .solos import (
+    qualifies_slot as solo_qualifies_slot,
+)
 from .spectrum import (
     DEFAULT_BIN,
     DEFAULT_HIGH,
@@ -139,7 +183,7 @@ from .spectrum import (
     validate_span,
     validate_target_span,
 )
-from .sstv import DEFAULT_SSTV_HZ, SstvDecoder, SstvUnavailable
+from .sstv import SstvDecoder, SstvUnavailable
 from .stamps import STAMP_INSTRUMENTS, mint
 from .survey import SurveyUnavailable, WifiSurvey
 from .units import UNITS, get_unit, teaching_position, unit_for_lesson
@@ -151,11 +195,25 @@ DATA_DIR = REPO_DIR / "data"
 REPLAY_RUNNING = "a replay is running"
 
 
-class ReplayBusy(ReplayUnavailable):
-    """Another replay is running or acquiring the arbiter."""
+class SoloStandDownError(RuntimeError):
+    """A running receiver failed to stand down when starting a solo attempt."""
 
 
-def start_replay(state, recording: Recording) -> None:
+class SoloSendBusyError(RuntimeError):
+    """A LoRa send is in flight or awaiting its report, so a solo Start must wait."""
+
+
+@dataclass(frozen=True)
+class _AttemptStartOutcome:
+    """Structured outcome from `_start_attempt(..., return_outcome=True)`."""
+
+    started_at: float
+    error: str | None
+    failure_kind: str | None = None
+    failure_exc: BaseException | None = None
+
+
+def start_replay(state, recording: Recording) -> OwnedRun:
     """Start a validated recording under the same reservation as the live decoder."""
     replay = state.replay
     if not state.replay_start_lock.acquire(blocking=False):
@@ -166,11 +224,13 @@ def start_replay(state, recording: Recording) -> None:
         if reason := replay.release_failure(pending=True):
             raise ReplayUnavailable(reason)
         deadline = time.monotonic() + CLAIM_QUEUE_WAIT_S
+        # The reservation covers stand-down and spawn only. Afterwards replay.running
+        # keeps live ISM polls from starting the decoder.
         with state.radio_arbiter.reserve("replay", ReplayUnavailable, deadline):
             state.decoder.release()
             if reason := state.decoder.release_failure(pending=True):
                 raise ReplayUnavailable(reason)
-            replay.start_replay(recording)
+            return replay.start_replay(recording)
     finally:
         state.replay_start_lock.release()
 
@@ -351,21 +411,19 @@ def _pool_refusal(exc: Exception) -> str:
     return f"pool file is malformed: {exc}"
 
 
-def _resume_stage(lesson, saved, committed: bool) -> tuple:
+def _resume_stage(lesson, saved) -> tuple:
     """The stage a lesson opens on and the furthest position reached, from the saved place.
 
-    Opens where the learner left it, provided that stage is one this visit renders: a sealed stage
-    never opens before a commit (commit-before-reveal), and an unknown name falls back to the
-    start. With nothing saved it opens on the first stage, or the first sealed one once committed.
-    The furthest position never passes predict before a commit, and always covers the open stage.
+    Every stage in the lesson's order is reachable on first load. Opens where the learner left
+    it when saved; with nothing saved it opens on the first stage (never jumping past predict
+    solely from a prediction row whose stage advance has not been durably recorded).
     """
     order = lesson.stage_order
-    open_now = order if committed else order[:order.index(COMMIT_STAGE) + 1]
-    current = lesson.sealed_stages[0] if committed else order[0]
-    if saved and saved["stage"] in open_now:
+    current = order[0]
+    if saved and saved["stage"] in order:
         current = saved["stage"]
     reached = max(saved["furthest"] if saved else 0, order.index(current))
-    return current, min(reached, len(open_now) - 1)
+    return current, min(reached, len(order) - 1)
 
 
 def build_receiver_factories(
@@ -458,6 +516,13 @@ def build_receiver_factories(
     return factories, radio_census
 
 
+@dataclass(frozen=True)
+class _RegisteredAttemptKind:
+    kind: AttemptKind
+    qualifies: object = None
+    backfill_gate: object = None
+
+
 def initialize_console_state(
     state,
     *,
@@ -508,6 +573,10 @@ def initialize_console_state(
         resolved_data / "progress.db", managed=managed, read_only=read_only
     )
     try:
+        try:
+            state.store_id = state.progress.store_id()
+        except sqlite3.Error:
+            state.store_id = None
         state.events_path = resolved_data / "events.jsonl"
         state.baseline = BaselineLog(state.events_path)
         for attr, factory in receiver_factories.items():
@@ -544,6 +613,12 @@ def initialize_console_state(
         state.stamp_error = None
         state.challenge_error = None
         state.challenge_start_errors = {}
+        state.attempt_errors = {}
+        state.attempt_start_errors = {}
+        if not hasattr(state, "attempt_registry"):
+            state.attempt_registry = {}
+        state.boot_id = uuid4().hex
+        state.rx_order = 0
         state.stamp_window = None
         state.stamp_retry_at = 0.0
         if not trial and backfill_stamps is not None:
@@ -690,15 +765,19 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                survey_factory=None, pool_path=None,
                recordings_dir=RECORDINGS_DIR, replay_factory=None,
                ppm_measure=None, list_devices=list_rtlsdr_devices,
-               kiosk_exit=request_exit, battery_gauge=None,
+               kiosk_exit=request_exit, kiosk_home=None, battery_gauge=None,
                power_notice_path=DEFAULT_NOTICE_PATH, power_clock=time.monotonic,
-               clock=time.time, managed: bool = False) -> FastAPI:
+               clock=time.time, managed: bool = False,
+               solos=None, solo_audits=None) -> FastAPI:
     """Build the console with its collaborators injectable.
 
     Tests hand in a fixture pack, a temp data dir, their own probe, and a sweeper that truthfully
     reports "no radio" — which is how the suite honours the no-mock-hardware invariant with no
     dongle attached. The module-level `app` below uses the real ones.
     """
+    active_solos = SOLOS if solos is None else tuple(solos)
+    active_solo_audits = SOLO_AUDITS if solo_audits is None else dict(solo_audits)
+    validate_solo_catalog(active_solos, active_solo_audits, require_audit=False)
     # The status bar reads the UPS's INA219. A box without a measurement shows a dash.
     # Tests can supply a gauge at the app boundary.
     battery = BatteryGauge() if battery_gauge is None else battery_gauge
@@ -731,6 +810,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
     templates = Jinja2Templates(directory=str(BASE_DIR / "templates"),
                                 context_processors=[status_bar, flock_tool, power_notice_context])
+    templates.env.globals["teaching_position"] = teaching_position
 
     receiver_factories, radio_census = build_receiver_factories(
         data_dir=data_dir,
@@ -756,7 +836,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         flipper_factory=flipper_factory,
         survey_factory=survey_factory,
     )
-    lora_send_permit = token_urlsafe(24)
+    lora_send_permits = {surface: token_urlsafe(24) for surface in ("rack", "lesson-28")}
 
     def record_transmission(kind, payload):
         try:
@@ -766,15 +846,38 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
     def _run_startup_backfill(state) -> None:
         """The public console's startup writes; the read-only trial never runs this hook."""
+        # Preserve already-earned evidence even if startup backfill quarantines the store.
+        for challenge in CHALLENGES:
+            state.progress.challenge_history(challenge.unit_id)
+        try:
+            state.store_id = state.progress.ensure_store_id()
+        except sqlite3.Error as exc:
+            logging.getLogger(__name__).error("progress store id: %s", exc)
+        try:
+            state.progress.archive_retired_lessons(state.lessons, now=clock())
+        except sqlite3.Error as exc:
+            logging.getLogger(__name__).error("retired lesson archive: %s", exc)
+        try:
+            state.progress.archive_retired_answers(state.lessons, now=clock())
+        except sqlite3.Error as exc:
+            logging.getLogger(__name__).error("retired answer archive: %s", exc)
+        try:
+            state.progress.migrate_stage_layouts(state.lessons, now=clock())
+        except sqlite3.Error as exc:
+            logging.getLogger(__name__).error("stage layout migration: %s", exc)
         try:
             _backfill_stamps(state.progress, _stamp_window())
         except (OSError, sqlite3.Error) as exc:
             _stamp_failed(exc)
-        # Check lessons completed before enrolment moved to the completion post have no recall
-        # row yet: enrol them once here, at startup, so no page load ever has to write one.
+        # Check lessons completed with an answered check before enrolment moved to the completion
+        # post have no recall row yet: enrol them once here, at startup, so no page load ever has
+        # to write one. Never enrol a lesson whose check was not answered, or a recall card would
+        # show the check's answer before the learner's first fresh check.
         try:
             sources = [lid for lid, item in state.lessons.items()
-                       if item.check and (state.progress.get(lid) or {}).get("completed")]
+                       if item.check
+                       and (state.progress.get(lid) or {}).get("completed")
+                       and state.progress.get_check(lid) is not None]
             state.progress.enroll_recall(sources, now=clock())
         except (OSError, sqlite3.Error) as exc:
             logging.getLogger(__name__).error("recall enrolment backfill: %s", exc)
@@ -825,9 +928,34 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             await shutdown_console_state(app.state, trial=False)
 
     app = FastAPI(title="SIGINT 101", lifespan=lifespan)
+    app.state.attempt_registry = {}
+    app.state.reveal_exposed_lessons = set()
+    app.state.solos = active_solos
+    app.state.solo_audits = active_solo_audits
+    app.state.boot_id = uuid4().hex
+    app.state.rx_order = 0
+    app.state.order_lock = threading.Lock()
     app.add_middleware(_Arrival)
     app.add_middleware(_UncachedPages)
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
+
+    def _audited_solo_by_id(solo_id: str):
+        for item in app.state.solos:
+            if item.id == solo_id and solo_is_audited(item, app.state.solo_audits):
+                return item
+        return None
+
+    def _audited_solo_for_unit(unit_id: int):
+        for item in app.state.solos:
+            if item.unit_id == unit_id and solo_is_audited(item, app.state.solo_audits):
+                return item
+        return None
+
+    def _audited_capstone():
+        for item in app.state.solos:
+            if item.unit_id is None and solo_is_audited(item, app.state.solo_audits):
+                return item
+        return None
 
     @app.exception_handler(StarletteHTTPException)
     async def error_page(request: Request, exc: StarletteHTTPException):
@@ -862,6 +990,21 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         to practise on a trainer that is off.
         """
         tiles = _unit_tiles(app.state.lessons, app.state.progress)
+        capstone = _audited_capstone()
+        if capstone is not None:
+            cap_state = _solo_payload(capstone)
+            tiles.append({
+                "kind": "solo",
+                "solo_id": capstone.id,
+                "unit_id": None,
+                "code": "CAPSTONE",
+                "name": "Solo capstone",
+                "glyph": "decode",
+                "status": "",
+                "href": "/capstone",
+                "solo_state": cap_state["state"],
+                "remaining_s": cap_state["remaining_s"],
+            })
         return templates.TemplateResponse(
             request=request,
             name="home.html",
@@ -894,10 +1037,24 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         lands home once the kiosk is closed, or gets a themed page saying there was nothing to close
         (the dev server has no kiosk at all), never a raw JSON sheet.
         """
-        result = kiosk_exit()
-        log_event(app.state.events_path, "kiosk_exit",
-                  {"closed": list(result.closed), "reason": result.reason})
         wants_page = "text/html" in request.headers.get("accept", "")
+        gate = nullcontext() if managed else legacy_exit_gate(home=kiosk_home)
+        try:
+            with gate:
+                result = kiosk_exit()
+                log_event(app.state.events_path, "kiosk_exit",
+                          {"closed": list(result.closed), "reason": result.reason})
+        except KioskExitBlocked as exc:
+            if wants_page:
+                heading = "Exit unavailable"
+                return templates.TemplateResponse(
+                    request=request, name="error.html", status_code=exc.status,
+                    context={"title": heading, "back_href": "/", "back_label": "Home",
+                             "status": exc.status, "heading": heading, "detail": str(exc)},
+                )
+            return JSONResponse(status_code=exc.status, content={
+                "exited": False, "closed": [], "reason": str(exc),
+            })
         if result.exited:
             if wants_page:
                 return RedirectResponse("/", status_code=303)
@@ -936,6 +1093,35 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "find_state": find["state"],
                 "remaining_s": find["remaining_s"],
             })
+        bench = bench_for(unit.id)
+        if tiles and bench is not None:
+            bench_data, bench_mark = _bench_view_payload(bench, include_snap=False)
+            tiles.append({
+                "kind": "bench",
+                "unit_id": unit.id,
+                "code": "BENCH",
+                "name": "Bench (replay)",
+                "glyph": "decode",
+                "status": "",
+                "href": f"/unit/{unit.id}/bench",
+                "bench_mark": bench_mark,
+                "clip_available": bench_data["clip_available"],
+            })
+        solo = _audited_solo_for_unit(unit.id)
+        if tiles and solo is not None:
+            solo_state = _solo_payload(solo)
+            tiles.append({
+                "kind": "solo",
+                "solo_id": solo.id,
+                "unit_id": unit.id,
+                "code": "SOLO",
+                "name": "Solo",
+                "glyph": unit.glyph,
+                "status": "",
+                "href": f"/unit/{unit.id}/solo",
+                "solo_state": solo_state["state"],
+                "remaining_s": solo_state["remaining_s"],
+            })
         return templates.TemplateResponse(
             request=request,
             name="unit.html",
@@ -966,8 +1152,14 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
         def home(receiver):
             want = getattr(receiver, "home_hz", None)
-            if want is not None and receiver.freq_hz != want:
-                receiver.retune(want)
+            if want is None or receiver.freq_hz == want:
+                return None
+            # Leave an in-progress finite capture (SSTV) running so opening a lesson never
+            # silently discards a pass picture; the restore reports it and the next open restores.
+            if getattr(getattr(receiver, "watch", None), "finite", False) and receiver.running:
+                return CAPTURING
+            receiver.retune(want)
+            return None
 
         def fm(sweeper):
             if ((sweeper.low, sweeper.high, sweeper.bin_size) != (DEFAULT_LOW, DEFAULT_HIGH,
@@ -1009,7 +1201,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             if not item.check:
                 continue
             row = app.state.progress.get(lid)
-            if row and row["completed"]:
+            if row and row["completed"] and app.state.progress.get_check(lid) is not None:
                 sources.append(lid)
         return sources
 
@@ -1119,38 +1311,108 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
         return None
 
-    @app.get("/lesson/{lesson_id}", response_class=HTMLResponse)
-    def lesson_view(request: Request, lesson_id: int):
-        """Render one lesson, sealing every post-predict stage until a prediction exists.
+    _UNSCORED_NOTICE = "Saved progress unavailable — reading in unscored mode"
+    _REVEAL_COOKIE_MAX_AGE = 10 * 365 * 86400
 
-        Commit-before-reveal is enforced here, server-side. Whether the learner has committed is
-        read from the persisted prediction (`get_prediction(...) is not None`); that single bool
-        is what the template uses to decide which stages it emits, so the sealed bodies are never
-        put into the HTML before the commit. Lesson.reveal() is asked for the sealed material only
-        once committed — it refuses otherwise — as the code-level backstop behind the template.
-        Opening a lesson counts as progress but never as completion; the page records it once
-        shown (POST /api/opened), so this GET writes no learner state. Nor does it touch a
-        receiver: the page puts the radios on the lesson's frequencies itself (POST /api/tuning)
-        before its panels start polling. It opens on the stage the learner last reached (a reload
-        or a power cut resumes in place), and Back leads to the lesson's unit rather than skipping
-        it.
-        """
-        _require_lesson(lesson_id)
-        lesson = app.state.lessons[lesson_id]
-        saved_stage = app.state.progress.get_stage(lesson_id)
-        prediction = app.state.progress.get_prediction(lesson_id)
+    def _reveal_cookie_name(lesson_id: int) -> str:
+        return f"s101_rv_{lesson_id}"
+
+    def _store_id() -> str | None:
+        return getattr(app.state, "store_id", None)
+
+    def _matches_store_id(value: str | None) -> bool:
+        store_id = _store_id()
+        return bool(store_id) and value == store_id
+
+    def _has_server_reveal_exposure(request: Request, lesson_id: int) -> bool:
+        return (
+            _matches_store_id(request.cookies.get(_reveal_cookie_name(lesson_id)))
+            or lesson_id in app.state.reveal_exposed_lessons
+        )
+
+    def _set_reveal_cookie(response, lesson_id: int) -> None:
+        store_id = _store_id()
+        if not store_id:
+            return
+        response.set_cookie(
+            _reveal_cookie_name(lesson_id),
+            store_id,
+            max_age=_REVEAL_COOKIE_MAX_AGE,
+            path="/",
+            samesite="strict",
+            httponly=True,
+        )
+
+    def _wants_json(request: Request) -> bool:
+        return (
+            "application/json" in request.headers.get("accept", "")
+            or "application/json" in request.headers.get("content-type", "")
+        )
+
+    def _valid_predict_choice(lesson, value: str | None) -> str | None:
+        clean = (value or "").strip()
+        if clean and clean in {c["key"] for c in lesson.choices}:
+            return clean
+        return None
+
+    def _render_lesson_response(
+        request: Request,
+        lesson,
+        *,
+        forced_stage: str | None = None,
+        exposure_unverified: bool = False,
+        progress_notice: str | None = None,
+        allow_recall: bool = True,
+        status_code: int = 200,
+        unlocked_choice: str | None = None,
+    ):
+        lesson_id = lesson.id
         unit = unit_for_lesson(lesson_id)
-        # Read-only: a completed check lesson is enrolled for recall when it is completed (POST
-        # /api/complete) or, for older completions, when the console starts; never by a GET.
-        sources = _recall_sources()
-        now = clock()
-        if saved_stage is None and prediction is None:
-            recall_page = _recall_response(request, lesson, unit, sources, now)
-            if recall_page is not None:
-                return recall_page
-        committed = prediction is not None
-        revealed = lesson.reveal(prediction_committed=True) if committed else None
-        current, reached = _resume_stage(lesson, saved_stage, committed)
+        saved_stage = None
+        latest_prediction = None
+        has_any = False
+        answered_check = None
+        try:
+            saved_stage = app.state.progress.get_effective_stage(lesson)
+            latest_prediction = app.state.progress.get_latest_prediction(lesson_id, lesson=lesson)
+            has_any = app.state.progress.has_any_response(lesson_id)
+            if lesson.check:
+                answered_check = app.state.progress.get_latest_check(lesson_id)
+            if allow_recall and saved_stage is None and not has_any:
+                # Read-only: completed check lessons enrol on /api/complete, /api/check, or startup.
+                sources = _recall_sources()
+                recall_page = _recall_response(request, lesson, unit, sources, clock())
+                if recall_page is not None:
+                    return recall_page
+        except sqlite3.Error:
+            exposure_unverified = True
+            progress_notice = progress_notice or _UNSCORED_NOTICE
+            saved_stage = None
+            latest_prediction = None
+            answered_check = None
+
+        if forced_stage is not None and forced_stage in lesson.stage_order:
+            current = forced_stage
+            reached = max(
+                saved_stage["furthest"] if saved_stage else 0,
+                lesson.stage_order.index(forced_stage),
+            )
+        else:
+            current, reached = _resume_stage(lesson, saved_stage)
+
+        predict_idx = lesson.stage_order.index(COMMIT_STAGE)
+        server_exposed = _has_server_reveal_exposure(request, lesson_id)
+        # Durable/known reveal exposure only — a failed GET progress read on an unrevealed lesson
+        # keeps reveal_exposed False so lesson-nav.js never persists a permanent localStorage mark.
+        reveal_exposed = (
+            (reached > predict_idx)
+            or (answered_check is not None)
+            or server_exposed
+        )
+        committed = latest_prediction is not None
+        committed_choice = latest_prediction["choice"] if latest_prediction else None
+        unlocked = None if committed else _valid_predict_choice(lesson, unlocked_choice)
+        revealed = lesson.reveal(prediction_committed=committed)
         context = {
             "title": lesson.title,
             "back_href": f"/unit/{unit.id}" if unit else "/",
@@ -1160,119 +1422,251 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             "reached": reached,
             "complete_href": _after_complete_href(lesson_id, app.state.lessons),
             "prediction_committed": committed,
-            "committed_choice": prediction,
+            "committed_choice": committed_choice,
+            "unlocked_choice": unlocked,
+            "prediction_has_fresh": bool(latest_prediction and latest_prediction["has_fresh"]),
+            "prediction_after_reveal": bool(
+                latest_prediction and latest_prediction["after_reveal"]
+            ),
+            "prediction_revised": bool(latest_prediction and latest_prediction["revised"]),
+            "reveal_exposed": reveal_exposed,
+            "exposure_unverified": exposure_unverified,
+            "record_id": _store_id() or "",
+            "progress_notice": progress_notice,
             "predict_choices": lesson.choices,
             "commit_url": f"/api/predict?lesson_id={lesson.id}",
             "revealed": revealed,
             "safety_notice": notice_for(lesson=lesson),
         }
-        # A lesson with a check: where its answer posts, and once answered, the feedback to show.
-        # The check is sealed with the rest of the reveal, so none of this is read before a commit.
-        if lesson.check and committed:
-            answered = app.state.progress.get_check(lesson_id)
+        if lesson.id == 28 and lesson.requires_tx and lesson.uses_lora:
+            context["lora_send_permit"] = lora_send_permits["lesson-28"]
+        if lesson.check:
             context["check_url"] = f"/api/check?lesson_id={lesson.id}"
-            context["check_answer"] = answered["choice"] if answered else None
-            context["check_feedback"] = (lesson.check_feedback(answered["choice"])
-                                         if answered else None)
-        if lesson.sort:
-            context["sort_answers"] = app.state.progress.get_sort_answers(lesson_id)
-        if lesson.field_instrument and committed:
+            check_answer = answered_check["choice"] if answered_check else None
+            if check_answer not in {c["key"] for c in lesson.check["choices"]}:
+                check_answer = None
+            context["check_answer"] = check_answer
+            context["check_feedback"] = (
+                lesson.check_feedback(check_answer) if check_answer is not None else None
+            )
+        if lesson.field_instrument:
             events, earned, field_error = _read_field_sources()
             context["field_row"] = field_row_for(
                 lesson.field_instrument, app.state, events, earned
             )
             context["field_lesson_prompt"] = LESSON_PROMPT_LINE
             context["field_error"] = field_error
-        # A lesson that names its own band starts the instrument there instead of the default FM
-        # sweep: the dial reads its centre and step, and the live waterfall carries the band edges
-        # the console retunes the sweep to. A lesson with no band leaves these unset, so the
-        # template's FM defaults stand and no retune edges are emitted.
         if lesson.tune:
             context["tuned_hz"] = lesson.tune["center_hz"]
             context["step_hz"] = lesson.tune["step_hz"]
             context["tune_band"] = lesson.tune
-        return templates.TemplateResponse(request=request, name="console.html", context=context)
+        return templates.TemplateResponse(
+            request=request, name="console.html", context=context, status_code=status_code
+        )
+
+    @app.get("/lesson/{lesson_id}", response_class=HTMLResponse)
+    def lesson_view(request: Request, lesson_id: int, unlocked: str | None = None):
+        """Render one lesson with every stage reachable and a predict-first nudge.
+
+        Opening a lesson writes no learner state and touches no receiver: POST /api/opened and
+        POST /api/tuning run from the page once shown. If saved progress cannot be read, the
+        lesson still renders in readable unscored mode and never defaults to fresh scoring.
+        """
+        _require_lesson(lesson_id)
+        return _render_lesson_response(
+            request, app.state.lessons[lesson_id], unlocked_choice=unlocked
+        )
 
     @app.post("/api/predict")
     async def predict(lesson_id: int, request: Request):
-        """Record the learner's guess. Nothing past predict unlocks without one.
+        """Record the learner's prediction with atomic fresh vs. after-reveal classification.
 
-        Fails closed on a blank guess (record_prediction raises), because an empty prediction is
-        not a commitment and accepting it would unlock the reveal for free. On success the browser
-        is redirected back to the now-unsealed lesson, so the gate works with no JavaScript.
+        Fails closed on a blank guess (400) or unreadable exposure state (503). When a post-predict
+        stage was already exposed — durably in stages.furthest, via a check answer, via lesson
+        completion, via the record-scoped server reveal cookie or in-memory set, or via a
+        same-record form exposure field or page reveal mark — records `prediction_after_reveal`
+        without writing a fresh row. Native form posts on storage faults land on a readable lesson
+        screen with the reason and a way on, never raw JSON.
         """
         _require_lesson(lesson_id)
-        # The pack scores the chip (None when it names no answer); the score is stored with the
-        # prediction. A second commit is refused (409): once the explain has shown the answer, a
-        # re-answer would only copy it.
+        lesson = app.state.lessons[lesson_id]
         body = await _field(request, "prediction")
-        correct = app.state.lessons[lesson_id].is_correct((body or "").strip())
+        clean_choice = _valid_predict_choice(lesson, body)
+        form_record_id = (await _field(request, "record_id")).strip()
+        same_record_form = (not form_record_id) or _matches_store_id(form_record_id)
+        exposure_flag = (await _field(request, "exposure_unverified")).strip().lower()
+        revealed_mark = (await _field(request, "revealed")).strip()
+        exposure_unverified = (
+            (
+                same_record_form
+                and (
+                    exposure_flag in ("1", "true", "yes")
+                    or _matches_store_id(revealed_mark)
+                )
+            )
+            or _has_server_reveal_exposure(request, lesson_id)
+        )
+        correct = lesson.is_correct((body or "").strip())
+        predict_idx = lesson.stage_order.index(COMMIT_STAGE)
         try:
-            app.state.progress.record_prediction(lesson_id, body, correct=correct)
+            if (body or "").strip():
+                app.state.progress.migrate_stage_layout(lesson, now=clock())
+            outcome = app.state.progress.record_prediction(
+                lesson_id,
+                body,
+                correct=correct,
+                predict_position=predict_idx,
+                exposure_unverified=exposure_unverified,
+                lesson=lesson,
+                archive_now=clock(),
+            )
         except ValueError as exc:
             log_event(app.state.events_path, "prediction_refused",
                       {"lesson": lesson_id, "reason": str(exc)})
             return JSONResponse(status_code=400, content={"recorded": False, "reason": str(exc)})
-        except PredictionAlreadyCommitted as exc:
-            log_event(app.state.events_path, "prediction_refused",
-                      {"lesson": lesson_id, "reason": str(exc)})
-            return JSONResponse(status_code=409, content={"recorded": False, "reason": str(exc)})
+        except sqlite3.Error as exc:
+            if _wants_json(request):
+                return JSONResponse(status_code=503, content={
+                    "recorded": False, "reason": f"progress store unavailable: {exc}"})
+            return _render_lesson_response(
+                request,
+                lesson,
+                forced_stage=COMMIT_STAGE,
+                exposure_unverified=True,
+                progress_notice=_UNSCORED_NOTICE,
+                allow_recall=False,
+                status_code=503,
+                unlocked_choice=clean_choice,
+            )
         try:
             log_event(
                 app.state.events_path,
                 "prediction",
-                {"lesson": lesson_id, "correct": correct},
+                {
+                    "lesson": lesson_id,
+                    "correct": correct,
+                    "after_reveal": outcome["after_reveal"],
+                    "revised": outcome["revised"],
+                },
                 sync=managed,
             )
         except OSError as exc:
-            if not managed:
-                raise
-            return JSONResponse(status_code=500, content={
-                "recorded": False, "reason": f"event log sync failed: {exc}"})
-        # Committing walks the learner past the gate, so the lesson reopens on the first sealed
-        # stage rather than resuming on the predict screen they just left.
-        lesson = app.state.lessons[lesson_id]
+            reason = f"event log {'sync' if managed else 'write'} failed: {exc}"
+            if _wants_json(request):
+                return JSONResponse(status_code=500, content={
+                    "recorded": True, "event_logged": False, "reason": reason})
+            return _render_lesson_response(
+                request,
+                lesson,
+                forced_stage=COMMIT_STAGE,
+                progress_notice=(
+                    "Call saved, but the event log could not be written"
+                    " — tap Next step to continue"
+                ),
+                allow_recall=False,
+                status_code=500,
+            )
         first_sealed = lesson.sealed_stages[0]
-        app.state.progress.record_stage(lesson_id, first_sealed,
-                                        lesson.stage_order.index(first_sealed))
+        try:
+            app.state.progress.record_stage(lesson_id, first_sealed,
+                                            lesson.stage_order.index(first_sealed))
+        except sqlite3.Error as exc:
+            app.state.reveal_exposed_lessons.add(lesson_id)
+            if _wants_json(request):
+                resp = JSONResponse(status_code=503, content={
+                    "recorded": True, "stage_recorded": False,
+                    "reason": f"progress store unavailable: {exc}"})
+            else:
+                resp = _render_lesson_response(
+                    request,
+                    lesson,
+                    forced_stage=first_sealed,
+                    exposure_unverified=True,
+                    progress_notice=(
+                        "Call saved, but stage progress could not be saved"
+                        " — reading in unscored mode"
+                    ),
+                    allow_recall=False,
+                    status_code=503,
+                )
+            _set_reveal_cookie(resp, lesson_id)
+            return resp
         return RedirectResponse(f"/lesson/{lesson_id}", status_code=303)
 
     @app.post("/api/check")
     async def check(lesson_id: int, request: Request):
         """Record the learner's answer to a lesson's check, scored, then reopen on its feedback.
 
-        The check sits past the predict gate, so it is refused (400) before a prediction. The
-        answer must be one of the check's own chips (400 otherwise), and a second answer is refused
-        (409): the feedback names the key, so a re-answer would only copy it. A lesson with no
-        check has nothing here (404). Like the predict gate it posts a plain form, no JavaScript.
+        Allowed with or without a prior prediction. Commits the check row and advances
+        stages.furthest atomically in the same SQLite transaction so viewing check feedback
+        always marks post-predict exposure durably. If the lesson was already completed before its
+        check was answered, enrols recall here once the fresh check exists.
         """
         _require_lesson(lesson_id)
         lesson = app.state.lessons[lesson_id]
         if not lesson.check:
             return JSONResponse(status_code=404, content={
                 "recorded": False, "reason": f"lesson {lesson_id} has no check"})
-        if app.state.progress.get_prediction(lesson_id) is None:
-            return JSONResponse(status_code=400, content={
-                "recorded": False, "reason": "predict before the check"})
         choice = (await _field(request, "choice")).strip()
         if choice not in [c["key"] for c in lesson.check["choices"]]:
             return JSONResponse(status_code=400, content={
                 "recorded": False, "reason": f"'{choice}' is not one of the check's choices"})
         correct = choice == lesson.check["answer"]
         try:
-            app.state.progress.record_check(lesson_id, choice, correct=correct)
-        except CheckAlreadyAnswered as exc:
-            return JSONResponse(status_code=409, content={"recorded": False, "reason": str(exc)})
+            has_fresh = app.state.progress.get_prediction(lesson_id) is not None
+            outcome = app.state.progress.record_check(
+                lesson_id,
+                choice,
+                correct=correct,
+                stage=CHECK_STAGE,
+                stage_position=lesson.stage_order.index(CHECK_STAGE),
+            )
+        except sqlite3.Error as exc:
+            if _wants_json(request):
+                return JSONResponse(status_code=503, content={
+                    "recorded": False, "reason": f"progress store unavailable: {exc}"})
+            return _render_lesson_response(
+                request,
+                lesson,
+                forced_stage=CHECK_STAGE,
+                exposure_unverified=True,
+                progress_notice=_UNSCORED_NOTICE,
+                allow_recall=False,
+                status_code=503,
+            )
         try:
-            log_event(app.state.events_path, "check", {"lesson": lesson_id, "correct": correct},
-                      sync=managed)
+            if (app.state.progress.get(lesson_id) or {}).get("completed"):
+                app.state.progress.enroll_recall([lesson_id], now=clock())
+        except sqlite3.Error as exc:
+            logging.getLogger(__name__).warning("recall enrolment after check: %s", exc)
+        try:
+            log_event(
+                app.state.events_path,
+                "check",
+                {
+                    "lesson": lesson_id,
+                    "correct": correct,
+                    "predicted_first": has_fresh,
+                    "retry": outcome["retry"],
+                },
+                sync=managed,
+            )
         except OSError as exc:
-            if not managed:
-                raise
-            return JSONResponse(status_code=500, content={
-                "recorded": False, "reason": f"event log sync failed: {exc}"})
-        app.state.progress.record_stage(lesson_id, CHECK_STAGE,
-                                        lesson.stage_order.index(CHECK_STAGE))
+            reason = f"event log {'sync' if managed else 'write'} failed: {exc}"
+            if _wants_json(request):
+                return JSONResponse(status_code=500, content={
+                    "recorded": True, "event_logged": False, "reason": reason})
+            return _render_lesson_response(
+                request,
+                lesson,
+                forced_stage=CHECK_STAGE,
+                progress_notice=(
+                    "Answer saved, but the event log could not be written"
+                    " — tap Complete lesson to continue"
+                ),
+                allow_recall=False,
+                status_code=500,
+            )
         return RedirectResponse(f"/lesson/{lesson_id}", status_code=303)
 
     @app.post("/api/recall")
@@ -1284,20 +1678,30 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "recorded": False, "reason": f"recall card must be 1 or 2, got {card}"})
         src_lesson = app.state.lessons.get(source)
         src_progress = app.state.progress.get(source) if src_lesson is not None else None
+        src_check = app.state.progress.get_check(source) if src_lesson is not None else None
         if (src_lesson is None or not src_lesson.check or source == lesson_id
-                or not src_progress or not src_progress["completed"]):
+                or not src_progress or not src_progress["completed"] or src_check is None):
             return JSONResponse(status_code=400, content={
                 "recorded": False, "reason": f"lesson {source} is not a recall source"})
         choice = (await _field(request, "choice")).strip()
-        if choice not in [c["key"] for c in src_lesson.check["choices"]]:
+        valid_choices = [c["key"] for c in src_lesson.check["choices"]]
+        if choice not in valid_choices:
             return JSONResponse(status_code=400, content={
                 "recorded": False, "reason": f"'{choice}' is not one of the check's choices"})
+        feedback_url = f"/lesson/{lesson_id}?recall=answered&source={source}&card={card}"
+        progress = app.state.progress
+        # A restored pre-lesson form must not count again after the lesson has moved on,
+        # even if the source is due again. The lesson view resumes the saved stage.
+        if (progress.get_stage(lesson_id) is not None
+                or progress.get_prediction(lesson_id) is not None):
+            return RedirectResponse(feedback_url, status_code=303)
         correct = choice == src_lesson.check["answer"]
         try:
-            new_box = app.state.progress.record_recall(
-                source, choice, correct=correct, now=clock()
-            )
+            new_box = progress.record_recall(source, choice, correct=correct, now=clock())
         except RecallNotDue as exc:
+            saved = progress.get_retrieval([source]).get(source, {})
+            if saved.get("last_choice") in valid_choices:
+                return RedirectResponse(feedback_url, status_code=303)
             return JSONResponse(status_code=409, content={"recorded": False, "reason": str(exc)})
         try:
             log_event(
@@ -1311,89 +1715,34 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 raise
             return JSONResponse(status_code=500, content={
                 "recorded": False, "reason": f"event log sync failed: {exc}"})
-        return RedirectResponse(
-            f"/lesson/{lesson_id}?recall=answered&source={source}&card={card}",
-            status_code=303,
-        )
-
-    @app.post("/api/sort")
-    async def sort_answer(lesson_id: int, request: Request):
-        """Record one card-sort answer (M5's 12-card law sort) and return its why and citation.
-
-        Law is taught as knowledge, never a lockout (D16): any card may be sorted or re-sorted
-        freely, and the score never gates moving on or completing the lesson.
-        """
-        _require_lesson(lesson_id)
-        lesson = app.state.lessons[lesson_id]
-        if not lesson.sort:
-            return JSONResponse(status_code=404, content={
-                "recorded": False, "reason": f"lesson {lesson_id} has no card sort"})
-        card = (await _field(request, "card")).strip()
-        choice = (await _field(request, "choice")).strip()
-        known_cards = {c["key"] for c in lesson.sort}
-        if card not in known_cards:
-            return JSONResponse(status_code=400, content={
-                "recorded": False, "reason": f"'{card}' is not one of the sort cards"})
-        if choice not in SORT_ANSWERS:
-            return JSONResponse(status_code=400, content={
-                "recorded": False, "reason": f"'{choice}' is not a valid sort answer"})
-        fb = lesson.sort_feedback(card, choice)
-        app.state.progress.record_sort_answer(lesson_id, card, choice, correct=fb["correct"])
-        try:
-            log_event(
-                app.state.events_path,
-                "sort_answer",
-                {"lesson": lesson_id, "card": card, "choice": choice, "correct": fb["correct"]},
-                sync=managed,
-            )
-        except OSError as exc:
-            if not managed:
-                raise
-            return JSONResponse(status_code=500, content={
-                "recorded": False, "reason": f"event log sync failed: {exc}"})
-        saved = app.state.progress.get_sort_answers(lesson_id)
-        answered = sum(1 for c in lesson.sort if c["key"] in saved)
-        score = sum(1 for c in lesson.sort if saved.get(c["key"], {}).get("correct"))
-        if "application/json" in request.headers.get("accept", "") or (
-            "application/json" in request.headers.get("content-type", "")
-        ):
-            return {"recorded": True, **fb, "answered": answered, "score": score,
-                    "total": len(lesson.sort)}
-        return RedirectResponse(f"/lesson/{lesson_id}", status_code=303)
+        return RedirectResponse(feedback_url, status_code=303)
 
     def _safe_back(back: str | None) -> tuple[str, str]:
-        """Resolve an optional internal back path for /law and /operate, refusing external URLs."""
+        """Resolve an optional internal back path for /operate, refusing external URLs."""
         if back == "/capture":
             return back, "Capture"
+        if back == "/operate/lora":
+            return back, "LoRa rack"
         if back and back.startswith("/") and not back.startswith("//"):
             if re.fullmatch(r"/lesson/\d+", back):
-                return back, f"Lesson {back.rsplit('/', 1)[-1]}"
+                position = teaching_position(int(back.rsplit("/", 1)[-1]))
+                return back, f"Lesson {position}" if position is not None else "Lesson"
             if re.fullmatch(r"/unit/\d+", back):
                 return back, f"Unit {back.rsplit('/', 1)[-1]}"
             if re.fullmatch(r"/unit/\d+/challenge", back):
                 return back, "Live find"
+            if re.fullmatch(r"/unit/\d+/solo", back):
+                return back, "Solo"
+            if back == "/capstone":
+                return back, "Capstone"
         return "/", "Home"
 
     @app.get("/capture", response_class=HTMLResponse)
     def capture_view(request: Request):
-        law = {section.id: section for section in LAW_SECTIONS}
         return templates.TemplateResponse(request=request, name="capture.html", context={
             "capture_status": capture_status(),
-            "back_href": "/operate/waterfall", "back_label": "Back",
-            "wiretap_cite": "18 USC " + law["wiretap-limits"].cite.rsplit(", ", 1)[1],
-            "disclosure_cite": law["divulge-605"].cite,
+            "back_href": "/operate/waterfall", "back_label": "Waterfall",
         })
-
-    @app.get("/law", response_class=HTMLResponse)
-    def law_reference(request: Request, back: str | None = None):
-        """Show me the law: a scrolling quick-reference citing each authority behind the rules."""
-        back_href, back_label = _safe_back(back)
-        return templates.TemplateResponse(
-            request=request,
-            name="law.html",
-            context={"title": "The Law", "back_href": back_href, "back_label": back_label,
-                     "caution": LAW_CAUTION, "sections": LAW_SECTIONS},
-        )
 
     @app.get("/api/tuning")
     def lesson_tuning_state():
@@ -1462,45 +1811,76 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         return {"opened": True, "lesson_id": lesson_id}
 
     @app.post("/api/stage")
-    async def stage(lesson_id: int, request: Request):
+    async def stage(lesson_id: int, request: Request, redirect: bool = False):
         """Remember the stage the learner is on, so a reload or a power cut resumes there.
 
-        The lesson screen posts this on every step, forward or back. A stage the lesson does not
-        have is refused, and so is any sealed stage before a prediction exists: commit-before-reveal
-        covers where a learner can be, not only what the page shows.
+        Any stage in the lesson's order is allowed with or without a prediction. When `redirect=1`
+        (the native no-JS Next button), commits durably before redirecting 303 to the lesson; if
+        the save fails, renders the requested stage directly in readable unscored mode and sets a
+        persistent server cookie plus in-memory mark whenever the stage is past predict.
         """
         _require_lesson(lesson_id)
         lesson = app.state.lessons[lesson_id]
         name = (await _field(request, "stage")).strip()
+        unlocked = _valid_predict_choice(lesson, await _field(request, "prediction"))
         if name not in lesson.stage_order:
             return JSONResponse(status_code=400, content={
                 "recorded": False, "reason": f"lesson {lesson_id} has no stage '{name}'"})
-        if name in lesson.sealed_stages and app.state.progress.get_prediction(lesson_id) is None:
-            return JSONResponse(status_code=400, content={
-                "recorded": False, "reason": "predict before going past the gate"})
-        app.state.progress.record_stage(lesson_id, name, lesson.stage_order.index(name))
-        furthest = app.state.progress.get_stage(lesson_id)["furthest"]
-        return {"recorded": True, "stage": name, "furthest": furthest}
+        pos = lesson.stage_order.index(name)
+        predict_idx = lesson.stage_order.index(COMMIT_STAGE)
+        try:
+            app.state.progress.migrate_stage_layout(lesson, now=clock())
+            app.state.progress.record_stage(lesson_id, name, pos)
+            furthest = app.state.progress.get_stage(lesson_id)["furthest"]
+        except sqlite3.Error as exc:
+            if pos > predict_idx:
+                app.state.reveal_exposed_lessons.add(lesson_id)
+            if redirect:
+                resp = _render_lesson_response(
+                    request,
+                    lesson,
+                    forced_stage=name,
+                    exposure_unverified=True,
+                    progress_notice=_UNSCORED_NOTICE,
+                    allow_recall=False,
+                    unlocked_choice=unlocked,
+                )
+            else:
+                resp = JSONResponse(status_code=503, content={
+                    "recorded": False, "reason": f"progress store unavailable: {exc}"})
+            if pos > predict_idx:
+                _set_reveal_cookie(resp, lesson_id)
+            return resp
+        if redirect:
+            dest = f"/lesson/{lesson_id}"
+            if unlocked and app.state.progress.get_latest_prediction(lesson_id) is None:
+                dest = f"{dest}?unlocked={unlocked}"
+            return RedirectResponse(dest, status_code=303)
+        return {
+            "recorded": True,
+            "stage": name,
+            "furthest": furthest,
+            "reveal_exposed": furthest > predict_idx,
+        }
 
     @app.post("/api/complete")
     def complete(lesson_id: int):
-        """Mark a lesson finished — refused (400) until its prediction was made.
-
-        The teaching loop starts with a guess, so a completion with no recorded prediction is a
-        loop run in the wrong order; it is refused rather than silently accepted.
-        """
+        """Mark a lesson finished, recording whether a fresh prediction was made."""
         _require_lesson(lesson_id)
-        if app.state.progress.get_prediction(lesson_id) is None:
-            reason = "predict before completing; the loop starts with a guess"
-            log_event(app.state.events_path, "completion_refused",
-                      {"lesson": lesson_id, "reason": reason})
-            return JSONResponse(status_code=400, content={"completed": False, "reason": reason})
+        has_fresh = app.state.progress.get_prediction(lesson_id) is not None
         app.state.progress.mark_completed(lesson_id)
-        # A completed lesson with a check becomes a pre-lesson recall source from now (box 1).
-        if app.state.lessons[lesson_id].check:
+        # Enrol in pre-lesson recall only once the lesson's own check has been answered, so recall
+        # never reveals the check's answer before the learner's first fresh check.
+        if (app.state.lessons[lesson_id].check
+                and app.state.progress.get_check(lesson_id) is not None):
             app.state.progress.enroll_recall([lesson_id], now=clock())
         try:
-            log_event(app.state.events_path, "completed", {"lesson": lesson_id}, sync=managed)
+            log_event(
+                app.state.events_path,
+                "completed",
+                {"lesson": lesson_id, "predicted": has_fresh},
+                sync=managed,
+            )
         except OSError as exc:
             if not managed:
                 raise
@@ -1591,7 +1971,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             request=request,
             name="exam.html",
             context={"title": "Exam Trainer", "back_href": "/", "back_label": "Home",
-                     "question": question, "reviewed": True,
+                     "question": question, "reviewed": True, "note": study_note(question.id),
                      "chosen": chosen, "correct": chosen == question.answer},
         )
 
@@ -1717,7 +2097,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             request=request,
             name="exam_sim.html",
             context={"title": "Practice Exam", "back_href": "/exam", "back_label": "Exam",
-                     "question": question, "reviewed": True,
+                     "question": question, "reviewed": True, "note": study_note(question.id),
                      "chosen": chosen, "correct": chosen == question.answer,
                      "position": ids.index(question_id) + 1, "total": len(ids),
                      "score": correct, "answered": len(sim["answers"]), "pass_mark": PASS_MARK,
@@ -1884,10 +2264,68 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         "pocsag": PocsagUnavailable, "acars": AcarsUnavailable, "ais": AisUnavailable,
         "dmr": DmrUnavailable, "apt": AptUnavailable, "sstv": SstvUnavailable,
         "meteor": MeteorUnavailable, "capture": CaptureUnavailable,
+        "solo": SoloStandDownError,
     }
 
-    def _claim_sdr(target: str, start=None, *, reclaim=True, explicit=False):
-        """Reserve the radio through stand-down and start, without holding the arbiter mutex."""
+    def _next_order() -> int:
+        """Allocate one strictly monotonic process-wide run/attempt order (leaf lock)."""
+        with app.state.order_lock:
+            app.state.rx_order += 1
+            return app.state.rx_order
+
+    claim_receipt_lock = threading.Lock()
+    claim_receipts: OrderedDict[str, OwnedRun] = OrderedDict()
+    request_claim_var: contextvars.ContextVar[list[tuple[str, OwnedRun]] | None] = (
+        contextvars.ContextVar("sigint101_request_claims", default=None)
+    )
+
+    @app.middleware("http")
+    async def _attach_claim_receipt_header(request: Request, call_next):
+        box: list[tuple[str, OwnedRun]] = []
+        tok = request_claim_var.set(box)
+        try:
+            with owned_run_scope(None):
+                response = await call_next(request)
+        finally:
+            request_claim_var.reset(tok)
+        if box:
+            response.headers["X-Sigint-Claim"] = box[-1][0]
+        return response
+
+    def _record_owned_claim(handle: OwnedRun | None) -> OwnedRun | None:
+        if handle is None:
+            return None
+        register_owned_run(handle)
+        req_box = request_claim_var.get()
+        if req_box is not None:
+            claim_id = uuid4().hex
+            with claim_receipt_lock:
+                claim_receipts[claim_id] = handle
+                while len(claim_receipts) > 256:
+                    claim_receipts.popitem(last=False)
+            req_box.append((claim_id, handle))
+        return handle
+
+    def _owned_run_for_response(response) -> OwnedRun | None:
+        """Return the OwnedRun attached to an HTTP claim response, or None if borrowed."""
+        headers = getattr(response, "headers", None)
+        if not headers:
+            return None
+        receipt_id = headers.get("x-sigint-claim")
+        if not receipt_id:
+            return None
+        with claim_receipt_lock:
+            return claim_receipts.get(receipt_id)
+
+    def _claim_sdr_owned(
+        target: str, start=None, *, reclaim=True, explicit=False
+    ) -> tuple[object, OwnedRun | None]:
+        """Reserve the radio through stand-down and start, without holding the arbiter mutex.
+
+        Returns (result, owned_run) where owned_run is an OwnedRun iff this claim actually
+        spawned a new receiver run, or None when it borrowed an already-running receiver or
+        ran a synchronous one-shot action.
+        """
         refusal = unavailable[target]
         consumers = {name: getattr(app.state, name) for name in SDR_CONSUMERS}
         receiver = consumers.get(target)
@@ -1937,8 +2375,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                     if reason := calibration.release_failure():
                         raise refusal(reason)
                     protect_capture()
-                    # A replay of a recording holds the ISM panel; the live decoder waits for it.
-                    if target == "decoder" and app.state.replay.running:
+                    # A replay of a recording holds the ISM panel; live decoder and solo wait.
+                    if target in ("decoder", "solo") and app.state.replay.running:
                         raise refusal(REPLAY_RUNNING)
                     if not reclaim and getattr(receiver, "released", False):
                         raise refusal("the radio was released to another program")
@@ -1960,20 +2398,56 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                                     if failure and (reason := failure(pending=True)):
                                         raise refusal(reason)
                             if prepare is not None:
-                                return receiver.launch_start(intent, claimed=True)
+                                if intent is not None:
+                                    run_order = _next_order()
+                                    intent.order = run_order
+                                    intent.token = f"{app.state.boot_id}:{run_order}"
+                                launched = receiver.launch_start(intent, claimed=True)
+                                if intent is None or intent.run is None:
+                                    return launched, None
+                                exact_run = intent.run
+                                handle = OwnedRun(
+                                    name=target,
+                                    run_id=exact_run,
+                                    stop=lambda rx=receiver, r=exact_run: rx.stop_owned_run(r),
+                                    result=launched,
+                                    order=exact_run.order,
+                                    token=exact_run.token,
+                                )
+                                _record_owned_claim(handle)
+                                return launched, handle
                             if receiver is not None and reclaim:
                                 receiver.resume()
-                            return start() if start is not None else None
+                            if (
+                                receiver is not None
+                                and hasattr(receiver, "start_owned")
+                                and start is not None
+                                and start == getattr(receiver, "start", None)
+                            ):
+                                handle = receiver.start_owned(name=target)
+                                _record_owned_claim(handle)
+                                return (
+                                    handle.result if handle is not None else None,
+                                    handle,
+                                )
+                            if start is None:
+                                return None, None
+                            return start(), None
                         finally:
                             gate.end_claim(target)
             finally:
                 if intent is not None:
                     receiver.discard_start(intent)
 
+    def _claim_sdr(target: str, start=None, *, reclaim=True, explicit=False):
+        """Reserve the radio through stand-down and start, returning the start result."""
+        return _claim_sdr_owned(target, start, reclaim=reclaim, explicit=explicit)[0]
+
     # The last refusal logged per route. A route that cannot start answers every poll, and logging
     # every identical refusal is how events.jsonl grew by 42 lines a minute behind a dead Flock. A
     # refusal is logged when it changes, and again after the next successful start.
     last_refusal = {}
+    capture_refusal_lock = threading.Lock()
 
     def _receiver_cause(kind, exc, reason):
         """Classify the refusal that actually fired, without polling hardware again."""
@@ -2131,9 +2605,9 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     def decode(limit: int | None = None):
         """Recent rtl_433 decodes on the ISM band. No radio or no rtl_433 is a 503 with the reason.
 
-        The decoder holds the dongle rtl_power otherwise sweeps, so the sweep is released first and
-        stays released until a /api/spectrum poll takes it back. resume() clears any release left on
-        the decoder by that reclaim, so flipping between the two keeps working.
+        The decoder holds the dongle rtl_power otherwise sweeps, so _claim_sdr runs its supervised
+        preflight, stands the other consumers down, and starts it via a claimed launch that clears
+        any prior release, keeping turn-taking with the sweep working.
         """
         decoder = app.state.decoder
         if app.state.replay.running:
@@ -2214,11 +2688,21 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         """
         listener = app.state.lora
         if not listener.running:
+            run_order = _next_order()
+            run_ref = RunRef(order=run_order, token=f"{app.state.boot_id}:{run_order}")
             try:
-                listener.start()
+                if hasattr(listener, "start_run"):
+                    opened = listener.start_run(run_ref)
+                else:
+                    listener._run = run_ref
+                    listener.start()
+                    opened = True
             except LoRaUnavailable as exc:
                 return _refused("lora", exc, {"packets": [], **listener.send_state()})
-            _started("lora", {"host": listener.hostname, "port": listener.port})
+            if opened:
+                _started("lora", {
+                    "host": listener.hostname, "port": listener.port, "run_id": run_ref.token,
+                })
         return {
             "available": True,
             # meshtasticd is a daemon the console reads, not a tool it runs: no command line.
@@ -2230,11 +2714,19 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         }
 
     @app.post("/api/lora/send")
-    def lora_send(request: Request):
-        """One explicit rack tap hands one fixed test text to the local radio."""
+    def lora_send(request: Request, payload: dict = Body(default={})):
+        """One explicit Send tap hands one fixed text to the local radio."""
         try:
-            with rack_lora_send(request, lora_send_permit):
-                send = app.state.lora.send(f"SIGINT 101 test {token_hex(2)}")
+            with lora_send_request(request, lora_send_permits) as surface:
+                if "surface" in payload:
+                    return JSONResponse(status_code=422, content={
+                        "reason": "The send permit determines the surface."})
+                send = app.state.lora.send(f"SIGINT 101 test {token_hex(2)}",
+                                          destination=payload.get("destination", "^all"))
+        except LoRaDestinationRefused as exc:
+            reason = str(exc)
+            record_transmission("transmission_refused", {"surface": surface, "reason": reason})
+            return JSONResponse(status_code=422, content={"reason": reason})
         except PermissionError as exc:
             return JSONResponse(status_code=403, content={"reason": str(exc)})
         except LoRaTxDisabled as exc:
@@ -2550,10 +3042,15 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         decoder = app.state.sstv
         if not decoder.running:
             try:
-                _claim_sdr("sstv", decoder.start)
+                _, handle = _claim_sdr_owned("sstv", decoder.start)
             except SstvUnavailable as exc:
                 return _refused("sstv", exc, {"images": []}, decoder.watch)
-            _started("sstv", {"freq_hz": DEFAULT_SSTV_HZ, "command": decoder.live_command(),
+            run = handle.run_id if handle is not None else None
+            capture = (run.args[0] if run is not None and run.args
+                       else getattr(decoder, "_capture", None))
+            launched_hz = capture.freq_hz if capture is not None else decoder.freq_hz
+            cmd = command_line(run.proc) if run is not None else decoder.live_command()
+            _started("sstv", {"freq_hz": launched_hz, "command": cmd,
                               "command_from": "process"})
         return {
             "available": True,
@@ -2566,23 +3063,32 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     @app.get("/api/capture")
     def capture_status():
         state = app.state
-        return state.capture.snapshot(state.sweeper.capture_settings())
+        return {
+            **state.capture.snapshot(state.sweeper.capture_settings()),
+            "clips": state.capture.store.catalog(),
+        }
 
     @app.post("/api/capture/start")
     def capture_start(payload=Body(default={})):
         state = app.state
         try:
-            return state.capture.request_start(
+            result = state.capture.request_start(
                 payload, settings=state.sweeper.capture_settings,
                 ppm=lambda: state.last_ppm,
                 claim=lambda: _claim_sdr("capture", explicit=True),
             )
         except CaptureUnavailable as exc:
             reason = str(exc)
-            state.capture.on_event("capture_refused", {"reason": reason})
+            with capture_refusal_lock:
+                if last_refusal.get("capture") != reason:
+                    last_refusal["capture"] = reason
+                    state.capture.on_event("capture_refused", {"reason": reason})
             return JSONResponse(status_code=exc.status, content={
                 **capture_status(), "reason": reason,
             })
+        with capture_refusal_lock:
+            last_refusal.pop("capture", None)
+        return {**result, "clips": state.capture.store.catalog()}
 
     @app.post("/api/capture/stop")
     def capture_stop():
@@ -2595,6 +3101,20 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         if app.state.capture.release_failure(pending=True):
             return JSONResponse(status_code=503, content=capture_status())
         return capture_status()
+
+    @app.post("/api/capture/delete")
+    def capture_delete(payload=Body(default={})):
+        state = app.state
+        clip_id = payload.get("id") if isinstance(payload, dict) else None
+        try:
+            receipt = state.capture.delete(clip_id)
+        except CaptureUnavailable as exc:
+            return JSONResponse(status_code=exc.status, content={
+                "deleted": None,
+                "reason": str(exc),
+                "clips": state.capture.store.catalog(),
+            })
+        return {"deleted": receipt["id"], "clips": state.capture.store.catalog()}
 
     @app.get("/api/meteor")
     def meteor_status():
@@ -2763,6 +3283,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     # substrate later badges cite. A replay or sample has no receiver behind it, so it never logs.
 
     reception_lock = threading.Lock()
+    app.state.reception_lock = reception_lock
 
     def _stamp_window():
         try:
@@ -2775,45 +3296,713 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         app.state.stamp_error = f"a reception badge could not be saved: {exc}"
         app.state.stamp_retry_at = monotonic() + STAMP_RETRY_S
 
+    def _set_attempt_error(kind: AttemptKind, message: str | None) -> None:
+        if message is None:
+            app.state.attempt_errors.pop(kind.kind, None)
+        else:
+            app.state.attempt_errors[kind.kind] = message
+        if kind.kind == CHALLENGE_KIND.kind:
+            app.state.challenge_error = message
+
+    def _set_attempt_start_error(kind: AttemptKind, key, message: str | None) -> None:
+        if message is None:
+            app.state.attempt_start_errors.pop((kind.kind, key), None)
+        else:
+            app.state.attempt_start_errors[(kind.kind, key)] = message
+        if kind.kind == CHALLENGE_KIND.kind:
+            if message is None:
+                app.state.challenge_start_errors.pop(key, None)
+            else:
+                app.state.challenge_start_errors[key] = message
+
+    def _register_attempt_kind(
+        kind: AttemptKind,
+        *,
+        qualifies=None,
+        backfill_gate=None,
+    ) -> None:
+        if kind.credit == "live_reception" and qualifies is None:
+            raise ValueError(
+                f"live_reception attempt kind {kind.kind!r} requires a qualifies callback"
+            )
+        app.state.attempt_registry[kind.kind] = _RegisteredAttemptKind(
+            kind=kind,
+            qualifies=qualifies,
+            backfill_gate=backfill_gate,
+        )
+
+    _reserved_event_flags = RESERVED_EVENT_FLAGS
+
+    def _finalize_event_payload(kind: AttemptKind, payload: dict) -> dict:
+        """Reserve replay/source across every payload source and derive them strictly from kind."""
+        for flag in _reserved_event_flags:
+            payload.pop(flag, None)
+        payload.update(kind.replay_flags())
+        return payload
+
+    def _start_event_payload(
+        kind: AttemptKind,
+        key,
+        started_at: float,
+        window_s: int,
+        extra_cols: dict,
+        *,
+        attempt_id: str | None = None,
+        event_fields: dict | None = None,
+    ) -> dict:
+        payload: dict = {
+            kind.payload_key: key,
+            "started_at": started_at,
+            "window_s": window_s,
+        }
+        if kind.identity_column is not None and attempt_id is not None:
+            payload[kind.identity_column] = attempt_id
+        for col, val in extra_cols.items():
+            if col not in _reserved_event_flags and col not in payload:
+                payload[col] = val
+        if event_fields:
+            reserved = set(payload.keys()) | _reserved_event_flags
+            for field_key, field_val in event_fields.items():
+                if field_key not in reserved:
+                    payload[field_key] = field_val
+        return _finalize_event_payload(kind, payload)
+
+    def _pass_event_payload(
+        kind: AttemptKind,
+        key,
+        started_at: float,
+        slot,
+        pass_row: dict,
+        *,
+        attempt_id: str | None = None,
+        event_fields: dict | None = None,
+    ) -> dict:
+        payload: dict = {
+            kind.payload_key: key,
+            "started_at": started_at,
+        }
+        if kind.identity_column is not None:
+            resolved_id = (
+                attempt_id if attempt_id is not None else pass_row.get(kind.identity_column)
+            )
+            if resolved_id is not None:
+                payload[kind.identity_column] = resolved_id
+        if kind.slot_column is not None and kind.slot_column not in _reserved_event_flags:
+            payload[kind.slot_column] = slot
+        json_cols = set(kind.json_pass_columns)
+        for col in kind.pass_columns:
+            if col == "passed_at" or col in json_cols or col in _reserved_event_flags:
+                continue
+            payload[col] = pass_row[col]
+        if kind.credit == "live_reception":
+            payload["event_id"] = pass_row.get("event_id")
+        if event_fields:
+            reserved = set(payload.keys()) | _reserved_event_flags
+            for field_key, field_val in event_fields.items():
+                if field_key not in reserved:
+                    payload[field_key] = field_val
+        return _finalize_event_payload(kind, payload)
+
     def _challenge_qualifies(attempt: dict, stamp: dict) -> bool:
         ch = challenge_for(attempt["unit_id"])
         return ch is not None and challenge_qualifies(ch, attempt, stamp)
 
-    def _credit_challenges(progress, stamps, *, qualifies_fn=None) -> None:
-        check = qualifies_fn or _challenge_qualifies
+    def _credit_attempts(kind: AttemptKind, progress, stamps, *, qualifies_fn) -> None:
+        if kind.credit != "live_reception":
+            raise ValueError(
+                f"_credit_attempts only accepts live_reception kinds, got {kind.credit!r}"
+            )
+        label = kind.display_label
         try:
-            credited = progress.credit_challenges(stamps, check)
+            if kind == CHALLENGE_KIND:
+                credited = progress.credit_challenges(stamps, qualifies_fn)
+            else:
+                credited = progress.credit_attempts(kind, stamps, qualifies_fn)
         except (OSError, sqlite3.Error) as exc:
-            app.state.challenge_error = f"a live find pass could not be saved: {exc}"
+            _set_attempt_error(kind, f"a {label} pass could not be saved: {exc}")
             return
-        app.state.challenge_error = None
+        _set_attempt_error(kind, None)
         for passed in credited:
+            slot = passed.get(kind.slot_column) if kind.slot_column is not None else None
+            aid = (
+                passed.get(kind.identity_column)
+                if kind.identity_column is not None
+                else None
+            )
+            payload = _pass_event_payload(
+                kind,
+                passed[kind.key_column],
+                passed["started_at"],
+                slot,
+                passed,
+                attempt_id=aid,
+            )
             try:
                 log_event(
                     app.state.events_path,
-                    "challenge_pass",
-                    {
-                        "unit": passed["unit_id"],
-                        "started_at": passed["started_at"],
-                        "instrument": passed["instrument"],
-                        "digest": passed["digest"],
-                        "event_id": passed.get("event_id"),
-                    },
+                    kind.pass_event,
+                    payload,
                     sync=managed,
                 )
             except OSError as exc:
-                app.state.challenge_error = f"a live find pass could not be logged: {exc}"
+                _set_attempt_error(kind, f"a {label} pass could not be logged: {exc}")
+
+    def _credit_live_attempts(progress, stamps) -> None:
+        for entry in tuple(app.state.attempt_registry.values()):
+            if entry.kind.credit != "live_reception" or entry.qualifies is None:
+                continue
+            _credit_attempts(entry.kind, progress, stamps, qualifies_fn=entry.qualifies)
+
+    def _claim_sdr_run(
+        target: str, start=None, *, reclaim: bool = True, explicit: bool = False
+    ) -> OwnedRun | None:
+        """Claim an SDR receiver and return its OwnedRun handle, or None if borrowed."""
+        return _claim_sdr_owned(target, start, reclaim=reclaim, explicit=explicit)[1]
+
+    app.state.claim_sdr = _claim_sdr_run
+    app.state.owned_run_for_response = _owned_run_for_response
+
+    def _start_attempt(
+        kind: AttemptKind,
+        key,
+        window_s: int,
+        *,
+        extra: dict | None = None,
+        extra_from_launch=None,
+        expected_prior_id=_UNSET,
+        event_fields: dict | None = None,
+        pre_start=None,
+        launch=None,
+        cleanup=None,
+        return_outcome: bool = False,
+    ):
+        """Stage a new attempt and log its start event, stopping any owned runs on failure.
+
+        `launch` runs synchronously in the calling thread inside `owned_run_scope`, so
+        ContextVar registration captures every `OwnedRun` acquired during launch. Callers must
+        not launch receivers from an unpropagated background thread.
+        """
+        label = kind.display_label
+        start_error = None
+        failure_kind: str | None = None
+        failure_exc: BaseException | None = None
+        extra_cols = dict(extra or {})
+        if extra_from_launch is None:
+            Progress._validate_attempt_extra(kind, extra_cols)
+        elif launch is None:
+            raise ValueError("extra_from_launch requires a launch callable")
+        # Run pre_start and launch before acquiring reception_lock so standing down or claiming a
+        # receiver (which joins reader threads via release_for_claim) cannot deadlock an in-flight
+        # _heard callback, and a failed launch never writes an eligible attempt row to SQLite.
+        if pre_start is not None:
+            pre_start()
+        if reason := app.state.progress.quarantined_reason:
+            started_at = round(clock(), 3)
+            start_error = f"the {label} could not be started: {reason}"
+            with app.state.reception_lock:
+                _set_attempt_start_error(kind, key, start_error)
+            if return_outcome:
+                return _AttemptStartOutcome(started_at, start_error, failure_kind="quarantined")
+            return started_at, start_error
+        if app.state.progress.closed:
+            started_at = round(clock(), 3)
+            start_error = f"the {label} store is closed"
+            with app.state.reception_lock:
+                _set_attempt_start_error(kind, key, start_error)
+            if return_outcome:
+                return _AttemptStartOutcome(started_at, start_error, failure_kind="storage")
+            return started_at, start_error
+
+        # Install the owned-run cleanup boundary BEFORE invoking launch so every run acquired
+        # during launch registers immediately, and every later failure (hook exception, handle
+        # check, derived-column validation, clock exception, INSERT/event/COMMIT error, or any
+        # BaseException) unwinds both locks and atomically compare-and-stops only the runs owned
+        # by this Start.
+        owned_handles: list[OwnedRun] = []
+        extra_cleanups: list = []
+        if cleanup is not None:
+            extra_cleanups.append(cleanup)
+
+        def _register_handle(handle: OwnedRun) -> None:
+            if not any(
+                existing.run_id is handle.run_id
+                or (existing.name == handle.name and existing.run_id == handle.run_id)
+                for existing in owned_handles
+            ):
+                owned_handles.append(handle)
+
+        def _collect_returned(launched) -> None:
+            if launched is None:
+                return
+            if isinstance(launched, OwnedRun):
+                _register_handle(launched)
+                return
+            if (
+                isinstance(launched, (list, tuple))
+                and all(isinstance(item, OwnedRun) for item in launched)
+            ):
+                for item in launched:
+                    _register_handle(item)
+                return
+            if hasattr(launched, "headers"):
+                receipt = _owned_run_for_response(launched)
+                if receipt is not None:
+                    _register_handle(receipt)
+                return
+            if callable(launched):
+                extra_cleanups.append(launched)
+                return
+            raise TypeError(
+                f"launch hook returned unsupported handle {type(launched).__name__}; "
+                "return an OwnedRun, HTTP response receipt, cleanup callable, or None"
+            )
+
+        def _run_owned_cleanup() -> str | None:
+            failures: list[str] = []
+            for cb in extra_cleanups:
+                try:
+                    res = cb()
+                    if isinstance(res, str) and res.strip():
+                        failures.append(res.strip())
+                except Exception as exc:  # noqa: BLE001
+                    failures.append(str(exc) or exc.__class__.__name__)
+            for handle in owned_handles:
+                try:
+                    err = handle.stop()
+                    if isinstance(err, str) and err.strip():
+                        failures.append(err.strip())
+                except Exception as exc:  # noqa: BLE001
+                    failures.append(str(exc) or exc.__class__.__name__)
+            return "; ".join(failures) if failures else None
+
+        succeeded = False
+        caught_exc: BaseException | None = None
+        launch_failed_msg: str | None = None
+        started_at = 0.0
+        try:
+            launched = None
+            if launch is not None:
+                with owned_run_scope(_register_handle):
+                    try:
+                        launched = launch()
+                    except Exception as exc:  # noqa: BLE001
+                        failure_kind = "launch"
+                        failure_exc = exc
+                        launch_failed_msg = f"the {label} could not be launched: {exc}"
+                if launch_failed_msg is None:
+                    _collect_returned(launched)
+                    if extra_from_launch is not None:
+                        derived = extra_from_launch(launched)
+                        if not isinstance(derived, dict):
+                            raise TypeError(
+                                "extra_from_launch must return a dict of attempt columns"
+                            )
+                        extra_cols = dict(derived)
+                        Progress._validate_attempt_extra(kind, extra_cols)
+
+            if launch_failed_msg is not None:
+                start_error = launch_failed_msg
+                started_at = round(clock(), 3)
+                with app.state.reception_lock:
+                    _set_attempt_start_error(kind, key, start_error)
+            else:
+                # Hold reception_lock across reading the clock, staging the attempt, and appending
+                # the start event so log order matches what live receptions see, while preserving
+                # lock order (reception_lock -> Progress._lock -> events._WRITE_LOCK).
+                with app.state.reception_lock:
+                    started_at = round(clock(), 3)
+
+                    def _log_start(issued_id: str | None = None) -> None:
+                        payload = _start_event_payload(
+                            kind,
+                            key,
+                            started_at,
+                            window_s,
+                            extra_cols,
+                            attempt_id=issued_id,
+                            event_fields=event_fields,
+                        )
+                        log_event(
+                            app.state.events_path,
+                            kind.start_event,
+                            payload,
+                            sync=managed,
+                        )
+
+                    if kind == CHALLENGE_KIND and "start_challenge" in app.state.progress.__dict__:
+                        # Preserve monkeypatch hook used by existing Tier B unit tests.
+                        previous = None
+                        try:
+                            previous = app.state.progress.challenge(key)["attempt"]
+                            saved = app.state.progress.start_challenge(key, started_at, window_s)
+                        except (OSError, sqlite3.Error) as exc:
+                            saved = False
+                            failure_kind = "storage"
+                            failure_exc = exc
+                            start_error = f"the {label} could not be started: {exc}"
+                        if saved:
+                            try:
+                                current = app.state.progress.challenge(key)["attempt"]
+                                issued_id = (
+                                    (current.get(kind.identity_column) or None)
+                                    if (
+                                        current is not None
+                                        and current != previous
+                                        and kind.identity_column is not None
+                                    )
+                                    else None
+                                )
+                                _log_start(issued_id)
+                            except (OSError, sqlite3.Error) as exc:
+                                failure_kind = "storage"
+                                failure_exc = exc
+                                start_error = f"the {label} start could not be logged: {exc}"
+                                try:
+                                    app.state.progress.restore_challenge(key, previous)
+                                except (OSError, sqlite3.Error):
+                                    pass
+                            except BaseException:
+                                try:
+                                    app.state.progress.restore_challenge(key, previous)
+                                except (OSError, sqlite3.Error):
+                                    pass
+                                raise
+                        elif start_error is None:
+                            failure_kind = "storage"
+                            start_error = f"the {label} store is closed"
+                    else:
+                        try:
+                            saved = app.state.progress.stage_attempt(
+                                kind,
+                                key,
+                                started_at,
+                                window_s,
+                                extra=extra_cols,
+                                on_staged=_log_start,
+                                expected_prior_id=expected_prior_id,
+                            )
+                        except AttemptSuperseded as exc:
+                            failure_kind = "superseded"
+                            failure_exc = exc
+                            start_error = str(exc)
+                        except RollbackQuarantineError as exc:
+                            failure_kind = "quarantined"
+                            failure_exc = exc
+                            start_error = f"the {label} could not be started: {exc}"
+                        except OSError as exc:
+                            failure_kind = "storage"
+                            failure_exc = exc
+                            start_error = f"the {label} start could not be logged: {exc}"
+                        except sqlite3.Error as exc:
+                            failure_kind = (
+                                "quarantined"
+                                if app.state.progress.quarantined_reason
+                                else "storage"
+                            )
+                            failure_exc = exc
+                            start_error = f"the {label} could not be started: {exc}"
+                        else:
+                            if not saved:
+                                failure_kind = "storage"
+                                start_error = f"the {label} store is closed"
+                    if failure_kind != "superseded":
+                        _set_attempt_start_error(kind, key, start_error)
+                    succeeded = start_error is None
+        except BaseException as exc:
+            caught_exc = exc
+        # Both reception_lock and Progress._lock are released before running owned cleanup so
+        # stopping a receiver that joins its reader thread cannot deadlock _heard.
+        if not succeeded and (extra_cleanups or owned_handles):
+            cleanup_err = _run_owned_cleanup()
+            if caught_exc is not None:
+                if cleanup_err:
+                    if isinstance(caught_exc, Exception):
+                        if caught_exc.args and isinstance(caught_exc.args[0], str):
+                            caught_exc.args = (
+                                f"{caught_exc.args[0]}; {cleanup_err}",
+                                *caught_exc.args[1:],
+                            )
+                        else:
+                            caught_exc.args = (*caught_exc.args, cleanup_err)
+                        if hasattr(caught_exc, "add_note"):
+                            caught_exc.add_note(cleanup_err)
+                    else:
+                        logging.getLogger(__name__).error(
+                            "Owned-run cleanup failed while unwinding %s during %s start: %s",
+                            type(caught_exc).__name__,
+                            label,
+                            cleanup_err,
+                        )
+            elif cleanup_err:
+                start_error = f"{start_error}; {cleanup_err}"
+                if failure_kind != "superseded":
+                    with app.state.reception_lock:
+                        _set_attempt_start_error(kind, key, start_error)
+        if caught_exc is not None:
+            with app.state.reception_lock:
+                _set_attempt_start_error(
+                    kind, key, f"the {label} start failed: {caught_exc}",
+                )
+            raise caught_exc
+        if return_outcome:
+            return _AttemptStartOutcome(
+                started_at,
+                start_error,
+                failure_kind=failure_kind,
+                failure_exc=failure_exc,
+            )
+        return started_at, start_error
+
+    def _record_attempt_pass(
+        kind: AttemptKind,
+        key,
+        started_at: float,
+        slot,
+        pass_row: dict,
+        *,
+        attempt_id: str | None = None,
+        event_fields: dict | None = None,
+        tries_from_attempt: bool = False,
+    ):
+        if kind.credit != "replay_answer":
+            raise ValueError(
+                f"_record_attempt_pass only accepts replay_answer kinds, got {kind.credit!r}"
+            )
+        label = kind.display_label
+        with app.state.reception_lock:
+            try:
+                if tries_from_attempt:
+                    inserted, recorded_tries = app.state.progress.record_attempt_pass(
+                        kind,
+                        key,
+                        started_at,
+                        slot,
+                        pass_row,
+                        attempt_id=attempt_id,
+                        tries_from_attempt=True,
+                    )
+                else:
+                    inserted = app.state.progress.record_attempt_pass(
+                        kind, key, started_at, slot, pass_row, attempt_id=attempt_id,
+                    )
+                    recorded_tries = None
+            except (OSError, sqlite3.Error) as exc:
+                err = f"a {label} pass could not be saved: {exc}"
+                _set_attempt_error(kind, err)
+                return (False, None, err) if tries_from_attempt else (False, err)
+            _set_attempt_error(kind, None)
+            if not inserted:
+                return (False, None, None) if tries_from_attempt else (False, None)
+            event_row = (
+                {**pass_row, "tries": recorded_tries}
+                if tries_from_attempt
+                else pass_row
+            )
+            payload = _pass_event_payload(
+                kind,
+                key,
+                started_at,
+                slot,
+                event_row,
+                attempt_id=attempt_id,
+                event_fields=event_fields,
+            )
+            try:
+                log_event(app.state.events_path, kind.pass_event, payload, sync=managed)
+            except OSError as exc:
+                err = f"a {label} pass could not be logged: {exc}"
+                _set_attempt_error(kind, err)
+                return (True, recorded_tries, err) if tries_from_attempt else (True, err)
+            return (True, recorded_tries, None) if tries_from_attempt else (True, None)
+
+    def _parse_run_token(token) -> tuple[str, int] | None:
+        if not isinstance(token, str) or ":" not in token:
+            return None
+        boot, sep, order_text = token.rpartition(":")
+        if not boot or not sep or not order_text.isdecimal():
+            return None
+        return boot, int(order_text)
+
+    def _lora_send_pending(lora_listener) -> bool:
+        if hasattr(lora_listener, "has_pending_send"):
+            return bool(lora_listener.has_pending_send())
+        if getattr(lora_listener, "running", False) and hasattr(lora_listener, "send_state"):
+            return any(
+                row.get("status") == "handed"
+                for row in lora_listener.send_state().get("sends", ())
+            )
+        return False
+
+    def _stand_down_for_solo() -> int:
+        """Stop every running SDR consumer via _claim_sdr, stop LoRa, and mint attempt order.
+
+        Runs outside reception_lock so joining a receiver's reader thread cannot deadlock an
+        in-flight reception callback, and assigns the attempt's order via leaf order_lock.
+        Refuses with SoloSendBusyError before any stand-down while a LoRa send is pending.
+        """
+        lora_listener = app.state.lora
+        if _lora_send_pending(lora_listener):
+            raise SoloSendBusyError("a LoRa send is in progress, try again in a moment")
+        _claim_sdr("solo", start=None, reclaim=False)
+        if lora_listener.running:
+            try:
+                if hasattr(lora_listener, "stop_if_idle"):
+                    if not lora_listener.stop_if_idle():
+                        raise SoloSendBusyError(
+                            "a LoRa send is in progress, try again in a moment"
+                        )
+                else:
+                    lora_listener.stop()
+            except LoRaUnavailable as exc:
+                raise SoloStandDownError(str(exc)) from exc
+        return _next_order()
+
+    def _solo_qualifies(attempt: dict, stamp: dict) -> int | None:
+        solo = _audited_solo_by_id(attempt["solo_id"])
+        if solo is None:
+            return None
+        slot = solo_qualifies_slot(solo, attempt, stamp)
+        if slot is None:
+            return None
+        # Match the exact receiver run that heard this reception (never the instrument's latest
+        # order). Both attempt_order and run_id are immutable values assigned at admission, so
+        # no lock is acquired here. Fail closed whenever either side lacks a valid run identity.
+        attempt_boot = attempt.get("boot_id") or ""
+        attempt_order = int(attempt.get("attempt_order") or 0)
+        if not attempt_boot or attempt_order <= 0:
+            return None
+        prov = stamp.get("provenance") or {}
+        parsed = _parse_run_token(prov.get("run_id"))
+        if parsed is None:
+            return None
+        rx_boot, rx_order = parsed
+        # A reception token from a different boot qualifies because each console lifespan mints a
+        # fresh boot_id and starts fresh receivers after restart (and on backfill _backfill_stamps
+        # enforces log_pos > start_pos so earlier-boot receptions before solo_start cannot match).
+        if rx_boot == attempt_boot and not (rx_order > attempt_order):
+            return None
+        return slot
+
+    def _solo_backfill_gate(
+        attempt: dict,
+        stamp: dict,
+        events_list: list[dict],
+        start_pos: dict,
+    ) -> bool:
+        # Fail closed unless both the attempt and the reception carry exact run identities;
+        # _solo_qualifies already verified same-boot order and _backfill_stamps verified
+        # log_pos > start_pos by attempt_id.
+        if not (attempt.get("boot_id") or "") or int(attempt.get("attempt_order") or 0) <= 0:
+            return False
+        prov = stamp.get("provenance") or {}
+        return _parse_run_token(prov.get("run_id")) is not None
+
+    def _solo_payload(solo) -> dict:
+        read_error = None
+        saved = None
+        passed_before_ts = None
+        if (reason := app.state.progress.quarantined_reason) is not None:
+            read_error = f"the solo state could not be read: {reason}"
+        elif app.state.progress.closed:
+            read_error = "the solo state could not be read: progress store is closed"
+        else:
+            try:
+                saved = app.state.progress.attempt(SOLO_KIND, solo.id)
+                passed_before_ts = app.state.progress.latest_solo_complete_pass_ts(
+                    solo.id, len(solo.legs)
+                )
+            except (OSError, sqlite3.Error) as exc:
+                saved = None
+                passed_before_ts = None
+                read_error = f"the solo state could not be read: {exc}"
+        error = (
+            read_error
+            or app.state.attempt_start_errors.get((SOLO_KIND.kind, solo.id))
+            or app.state.attempt_errors.get(SOLO_KIND.kind)
+        )
+        if saved is None:
+            return {
+                "id": solo.id,
+                "unit_id": solo.unit_id,
+                "title": solo.title,
+                "window_s": solo.window_s,
+                "state": "unreadable",
+                "attempt_id": None,
+                "started_at": None,
+                "remaining_s": 0,
+                "reason": "store_unreadable",
+                "error": error,
+                "passed_before_date": None,
+                "legs": [
+                    {
+                        "slot": leg.slot,
+                        "band_label": leg.band_label,
+                        "clue": leg.clue,
+                        "hardware_note": leg.hardware_note,
+                        "passed": False,
+                    }
+                    for leg in solo.legs
+                ],
+            }
+        now = round(clock(), 3)
+        return format_solo_payload(
+            solo,
+            saved["attempt"],
+            saved.get("attempt_passes", []),
+            passed_before_ts,
+            now,
+            error=error,
+        )
+
+    _register_attempt_kind(CHALLENGE_KIND, qualifies=_challenge_qualifies)
+    _register_attempt_kind(
+        SOLO_KIND,
+        qualifies=_solo_qualifies,
+        backfill_gate=_solo_backfill_gate,
+    )
+    app.state.register_attempt_kind = _register_attempt_kind
+    app.state.start_attempt = _start_attempt
+    app.state.record_attempt_pass = _record_attempt_pass
 
     def _challenge_payload(unit_id: int) -> dict:
         ch = challenge_for(unit_id)
         if ch is None or get_unit(unit_id) is None:
             raise HTTPException(status_code=404, detail=f"unit {unit_id} has no live find")
+        allowed = [
+            {"key": key, "label": rack_label(key),
+             "href": f"/operate/{key}?back=/unit/{unit_id}/challenge"}
+            for key in ch.allowed
+        ]
         read_error = None
-        try:
-            saved = app.state.progress.challenge(unit_id)
-        except (OSError, sqlite3.Error) as exc:
-            saved = {"attempt": None, "attempt_pass": None, "latest_pass": None, "passes": 0}
-            read_error = f"the live find state could not be read: {exc}"
+        saved = None
+        if (reason := app.state.progress.quarantined_reason) is not None:
+            read_error = f"the live find state could not be read: {reason}"
+        elif app.state.progress.closed:
+            read_error = "the live find state could not be read: progress store is closed"
+        else:
+            try:
+                saved = app.state.progress.challenge(unit_id)
+            except (OSError, sqlite3.Error, ValueError) as exc:
+                read_error = f"the live find state could not be read: {exc}"
+        if saved is None:
+            history = app.state.progress.challenge_history(unit_id)
+            return {
+                "unit_id": unit_id,
+                "state": "unreadable",
+                "prompt": ch.prompt,
+                "allowed": allowed,
+                "window_s": ch.window_s,
+                "started_at": None,
+                "remaining_s": 0,
+                "reason": "store_unreadable",
+                "latest_pass": format_pass_summary(history["latest_pass"]) if history else None,
+                "passes": history["passes"] if history else None,
+                "error": (
+                    read_error
+                    or app.state.challenge_start_errors.get(unit_id)
+                    or app.state.challenge_error
+                ),
+            }
         now = round(clock(), 3)
         st = challenge_status(
             ch, saved["attempt"], saved["latest_pass"], now,
@@ -2824,11 +4013,6 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             if st["state"] == "passed" and saved["attempt_pass"] is not None
             else saved["latest_pass"]
         )
-        allowed = [
-            {"key": key, "label": rack_label(key),
-             "href": f"/operate/{key}?back=/unit/{unit_id}/challenge"}
-            for key in ch.allowed
-        ]
         return {
             "unit_id": unit_id,
             "state": st["state"],
@@ -2850,18 +4034,34 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     def _backfill_stamps(progress, window, appended=()):
         # In append order, including rotations. Remembering each credited event tolerates a
         # clock reset. Compact the watermark when the log rolls without removing earned badges.
+        live_entries = [
+            entry for entry in app.state.attempt_registry.values()
+            if entry.kind.credit == "live_reception" and entry.qualifies is not None
+        ]
+        start_events: dict[str, list[AttemptKind]] = {}
+        for entry in live_entries:
+            start_events.setdefault(entry.kind.start_event, []).append(entry.kind)
         events_list = read_events(app.state.events_path)
-        start_pos: dict[tuple[int, float], int] = {}
+        start_pos: dict[tuple[str, int | str, float | str], int] = {}
         legacy: Counter[str] = Counter()
         stamps_list = []
-        challenge_stamps = []
+        live_stamps = []
         for idx, event in enumerate(events_list):
-            if isinstance(event, dict) and event.get("kind") == "challenge_start":
-                pl = event.get("payload")
-                if (isinstance(pl, dict)
-                        and type(pl.get("unit")) is int
-                        and type(pl.get("started_at")) in (int, float)):
-                    start_pos[(pl["unit"], float(pl["started_at"]))] = idx
+            if isinstance(event, dict):
+                ev_kind = event.get("kind")
+                if isinstance(ev_kind, str) and ev_kind in start_events:
+                    pl = event.get("payload")
+                    if isinstance(pl, dict) and type(pl.get("started_at")) in (int, float):
+                        for kind in start_events[ev_kind]:
+                            key_val = pl.get(kind.payload_key)
+                            if type(key_val) is not kind.key_type:
+                                continue
+                            ev_id = pl.get(kind.identity_column) if kind.identity_column else None
+                            if isinstance(ev_id, str) and ev_id:
+                                start_pos[(kind.kind, key_val, ev_id)] = idx
+                            elif kind.identity_column is None or kind == CHALLENGE_KIND:
+                                # Starts issued before live-find identities used the clock anchor.
+                                start_pos[(kind.kind, key_val, pl["started_at"])] = idx
             if (stamp := mint(event)) is None:
                 continue
             if "event_id" not in event:
@@ -2871,26 +4071,48 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                     # Occurrence belongs in the watermark only; the evidence hash stays canonical.
                     stamp["watermark"] = f"{digest}{legacy[digest]:016x}"
             stamps_list.append(stamp)
-            challenge_stamps.append(
+            live_stamps.append(
                 {**stamp, "event_id": event.get("event_id"), "_log_pos": idx}
             )
         tail_pos = len(events_list)
         for s in appended:
             stamps_list.append(s)
-            challenge_stamps.append({**s, "_log_pos": tail_pos})
+            live_stamps.append({**s, "_log_pos": tail_pos})
 
-        def _backfill_qualifies(attempt: dict, stamp: dict) -> bool:
-            if not _challenge_qualifies(attempt, stamp):
-                return False
-            # Only receptions logged after the attempt's own challenge_start line can satisfy
-            # it during backfill, so a backward clock step cannot credit a pre-Start reception.
-            # If the start line has already rotated out of the retained log, every retained event
-            # arrived after it and stays eligible.
-            pos = start_pos.get((attempt["unit_id"], float(attempt["started_at"])))
-            log_pos = stamp.get("_log_pos")
-            return pos is None or log_pos is None or log_pos > pos
+        for entry in live_entries:
+            kind = entry.kind
+            qualifies = entry.qualifies
+            extra_gate = entry.backfill_gate
 
-        _credit_challenges(progress, challenge_stamps, qualifies_fn=_backfill_qualifies)
+            def _make_backfill_qualifies(k=kind, q=qualifies, gate=extra_gate):
+                reject = None if k.slot_column is not None else False
+
+                def _backfill_qualifies(attempt: dict, stamp: dict):
+                    match = q(attempt, stamp)
+                    if k.slot_column is not None:
+                        if match is None or match is False:
+                            return None
+                    elif not match:
+                        return False
+                    # Only receptions logged after the attempt's own start line can satisfy it
+                    # during backfill, so a backward clock step cannot credit a pre-Start
+                    # reception. If the start line has rotated out of the retained log, every
+                    # retained event arrived after it and stays eligible.
+                    identity = attempt[k.identity_column] if k.identity_column else None
+                    if k.identity_column is None or (k == CHALLENGE_KIND and identity == ""):
+                        identity = attempt["started_at"]
+                    pos_key = (k.kind, attempt[k.key_column], identity)
+                    pos = start_pos.get(pos_key)
+                    log_pos = stamp.get("_log_pos")
+                    if pos is not None and log_pos is not None and not (log_pos > pos):
+                        return reject
+                    if gate is not None and not gate(attempt, stamp, events_list, start_pos):
+                        return reject
+                    return match
+
+                return _backfill_qualifies
+
+            _credit_attempts(kind, progress, live_stamps, qualifies_fn=_make_backfill_qualifies())
         # A different log writer may already have rotated out the event this hook just appended.
         # When it is still in the snapshot its event ID makes the second credit a no-op.
         if progress.record_stamps(stamps_list, backfill=True):
@@ -2929,6 +4151,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             if command is None:
                 live_command = getattr(receiver, "live_command", None)
                 command = live_command() if live_command else None
+            is_bound, active_run = bound_receiver_run()
+            if not is_bound and not isinstance(receiver, (SupervisedReceiver, LoRaListener)):
+                active_run = getattr(receiver, "_run", None)
+            run_token = getattr(active_run, "token", None)
             record = reception_record(
                 inst, item, freq_hz=freq,
                 command=command,
@@ -2939,9 +4165,11 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 # the last measurement this run rides along for whoever reads the record.
                 ppm={"correction": "raw", "measured_ppm": app.state.last_ppm},
                 radio=radio if radio is not None else _radio(inst, receiver))
+            if isinstance(run_token, str) and run_token:
+                record["run_id"] = run_token
             # Keep the log order through badge credit. The lock order is reception_lock
             # before Progress's lock. Progress.close() only needs the latter.
-            with reception_lock:
+            with app.state.reception_lock:
                 if app.state.progress is not progress or not sink.allows_log():
                     return
                 try:
@@ -2955,7 +4183,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                     app.state.receptions.append(without_page_words(event))
                 stamp = mint(event)
                 if stamp is not None:
-                    _credit_challenges(
+                    _credit_live_attempts(
                         progress, ({**stamp, "event_id": event.get("event_id")},)
                     )
                 if monotonic() < app.state.stamp_retry_at:
@@ -2983,7 +4211,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         with a line built from the framing for the response and the rack's LOG. Other item fields
         and receptions from other instruments pass through as stored, and the file is left alone.
         """
-        with reception_lock:
+        with app.state.reception_lock:
             if app.state.receptions is None:
                 logged = (without_page_words(e) for e in read_events(app.state.events_path)
                           if e.get("kind") == "reception")
@@ -3027,10 +4255,28 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             if row["replayed"]:
                 row["first_seen"] = datetime.fromtimestamp(row["replayed"]["first_ts"],
                                                            tz=timezone.utc)
+        bench_passes = []
+        if not app.state.progress.quarantined_reason and not app.state.progress.closed:
+            for bench in BENCH_CATALOG:
+                try:
+                    saved_bench = app.state.progress.attempt(BENCH_KIND, bench.unit_id)
+                except (OSError, sqlite3.Error):
+                    continue
+                latest = saved_bench.get("latest_pass")
+                if latest and saved_bench.get("passes", 0) > 0:
+                    bench_passes.append({
+                        "unit_id": bench.unit_id,
+                        "recording": latest["recording"],
+                        "tries": latest["tries"],
+                        "passes": saved_bench["passes"],
+                        "latest_heard": datetime.fromtimestamp(
+                            latest["passed_at"], tz=timezone.utc
+                        ),
+                    })
         return templates.TemplateResponse(
             request=request, name="logbook.html",
             context={"title": "Logbook", "back_href": "/operate", "back_label": "Rack",
-                     "stamps": rows, "stamp_error": error},
+                     "stamps": rows, "stamp_error": error, "bench_passes": bench_passes},
         )
 
     def _read_field_sources():
@@ -3063,10 +4309,554 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                      "rows": rows, "field_error": error},
         )
 
+    def _bench_recording_state(bench, attempt: dict | None):
+        """Metadata-only clip availability and pair-identity staleness check (zero IQ hashing)."""
+        try:
+            recording = load_recording(recordings_dir, bench.recording)
+        except (RecordingNotFound, RecordingRefused):
+            return None, False, attempt is not None
+        if recording.instrument != bench.instrument:
+            return None, False, attempt is not None
+        pair_id = canonical_pair_identity(recording.pair_identity)
+        clip_stale = attempt is not None and attempt.get("recording_identity") != pair_id
+        return recording, True, clip_stale
+
+    _BENCH_MSG_UNREADABLE = "The progress store is unreadable."
+    _BENCH_MSG_REPLAY_DOWN = "Replay is unavailable."
+    _BENCH_MSG_CLIP_MISSING = "The bench recording is missing."
+    _BENCH_MSG_CLIP_INVALID = "The bench recording could not be verified."
+    _BENCH_MSG_CLIP_MISMATCH = "The bench recording does not match this unit."
+    _BENCH_MSG_CLIP_CHANGED = "The bench recording changed on disk. Run the clip again."
+    _BENCH_MSG_BUSY = "Another replay is already running. Try again in a moment."
+    _BENCH_MSG_REPLAY_UNAVAIL = "The bench replay is unavailable right now."
+    _BENCH_MSG_START_FAILED = "The bench replay could not start."
+    _BENCH_MSG_STORE_START_FAILED = "The bench challenge could not be started."
+    _BENCH_MSG_SUPERSEDED = "Another bench run started first. Try again."
+    _BENCH_MSG_REPLAY_ERROR = "The bench replay stopped with an error."
+    _BENCH_MSG_BAD_ANSWER = "Choose one of the listed answers."
+    _BENCH_MSG_REPLACED = "This bench run was replaced. Run the clip again."
+    _BENCH_MSG_ALREADY_PASSED = "This bench run already passed."
+    _BENCH_MSG_NO_DECODE = "Wait for the matching sensor row to decode first."
+    _BENCH_MSG_ANSWER_SAVE_FAILED = "The bench answer could not be saved."
+    _BENCH_MSG_ANSWER_CONFLICT = "This bench run already passed or was replaced."
+    _BENCH_MSG_LOG_WARNING = "Practice saved, but the event log could not be written."
+
+    def _bench_mark_key(body: dict) -> str:
+        if body["state"] == "unreadable":
+            return "unreadable"
+        if body["passed_ever"] or body["practice_badge"] == "PRACTICE" or body["state"] == "passed":
+            return "passed"
+        if not body["clip_available"]:
+            return "no_clip"
+        if body["state"] == "replaying":
+            return "replaying"
+        return "idle"
+
+    def _bench_payload_dict(
+        bench,
+        *,
+        state_override: str | None = None,
+        error: str | None = None,
+        save_warning: str | None = None,
+        evidence_override: str | None = None,
+        saved: dict | None = None,
+        snap: dict | None = None,
+        clip_info: tuple | None = None,
+        fetch_snap: bool = True,
+    ) -> dict:
+        """Build the strict 18-key Tier A bench payload with fixed learner-safe messages."""
+        store_unreadable = state_override == "unreadable"
+        if saved is None and not store_unreadable:
+            if app.state.progress.quarantined_reason is not None or app.state.progress.closed:
+                store_unreadable = True
+                error = error or _BENCH_MSG_UNREADABLE
+            else:
+                try:
+                    saved = app.state.progress.attempt(BENCH_KIND, bench.unit_id)
+                except (OSError, sqlite3.Error):
+                    store_unreadable = True
+                    error = error or _BENCH_MSG_UNREADABLE
+
+        attempt = saved["attempt"] if saved is not None else None
+        attempt_passed = bool(saved and saved["attempt_passes"])
+        pass_count = int(saved["passes"]) if saved is not None else 0
+        passed_ever = pass_count > 0
+        shown_pass = (
+            saved["attempt_pass"]
+            if saved is not None and attempt_passed and saved["attempt_pass"] is not None
+            else (saved["latest_pass"] if saved is not None else None)
+        )
+        latest_pass = format_bench_pass_summary(shown_pass)
+
+        if clip_info is None:
+            _, clip_available, clip_stale = _bench_recording_state(bench, attempt)
+        else:
+            _, clip_available, clip_stale = clip_info
+
+        if fetch_snap and snap is None and not store_unreadable and app.state.replay is not None:
+            snap = app.state.replay.snapshot(consume_error=False, include_run_id=True)
+
+        owned_snap = (
+            attempt is not None
+            and not clip_stale
+            and snap is not None
+            and snap.get("run_id") == attempt["replay_run_id"]
+            and snap.get("recording") == attempt["recording"]
+            and snap.get("digest") == attempt["digest"]
+        )
+        decodes = list(snap["decodes"]) if owned_snap else []
+        can_answer = (
+            not store_unreadable
+            and attempt is not None
+            and not clip_stale
+            and not attempt_passed
+            and owned_snap
+            and any(has_bench_display_value(bench, row) for row in decodes)
+        )
+
+        if store_unreadable:
+            state = "unreadable"
+        elif state_override is not None:
+            state = state_override
+        elif attempt_passed:
+            state = "passed"
+        elif owned_snap:
+            snap_state = snap.get("state")
+            state = (
+                snap_state
+                if snap_state in ("idle", "replaying", "finished", "stopped", "error")
+                else "error"
+            )
+            if state == "error" and error is None:
+                error = _BENCH_MSG_REPLAY_ERROR
+        else:
+            state = "idle"
+
+        if evidence_override is not None:
+            evidence = evidence_override
+        elif state == "unreadable":
+            evidence = _BENCH_MSG_UNREADABLE
+        elif error:
+            evidence = str(error)
+        elif not clip_available:
+            evidence = _BENCH_MSG_CLIP_MISSING
+        elif clip_stale:
+            evidence = _BENCH_MSG_CLIP_CHANGED
+        elif state == "passed" and latest_pass:
+            tries_n = latest_pass["tries"]
+            word = "try" if tries_n == 1 else "tries"
+            ts_str = datetime.fromtimestamp(
+                latest_pass["passed_at"], tz=timezone.utc
+            ).strftime("%Y-%m-%d %H:%M:%S UTC")
+            evidence = f"Practice passed in {tries_n} {word} · {ts_str}"
+        else:
+            evidence = ""
+
+        attempt_view = (
+            {
+                "attempt_id": attempt["attempt_id"],
+                "run_id": attempt["replay_run_id"],
+                "started_at": attempt["started_at"],
+                "window_s": attempt["window_s"],
+                "tries": attempt["tries"],
+                "passed": attempt_passed,
+            }
+            if attempt is not None
+            else None
+        )
+        return {
+            "unit_id": bench.unit_id,
+            "mode": "bench",
+            "state": state,
+            "prompt": bench.prompt,
+            "display_field": bench.display_field,
+            "choices": [{"id": c.id, "label": c.label} for c in bench.choices],
+            "clip_available": clip_available,
+            "clip_stale": clip_stale,
+            "can_answer": can_answer,
+            "attempt": attempt_view,
+            "decodes": decodes,
+            "passed_ever": passed_ever,
+            "pass_count": pass_count,
+            "latest_pass": latest_pass,
+            "practice_badge": "PRACTICE" if (passed_ever or attempt_passed) else None,
+            "evidence": evidence,
+            "error": str(error) if error is not None else None,
+            "save_warning": str(save_warning) if save_warning is not None else None,
+        }
+
+    def _bench_view_payload(bench, *, include_snap: bool = True) -> tuple[dict, str]:
+        """Strictly read-only bench state for HTML templates (/unit/4 tile and /unit/4/bench)."""
+        body = _bench_payload_dict(bench, fetch_snap=include_snap)
+        return body, _bench_mark_key(body)
+
+    def _bench_response(
+        bench,
+        *,
+        status_code: int = 200,
+        state_override: str | None = None,
+        error: str | None = None,
+        save_warning: str | None = None,
+        evidence_override: str | None = None,
+        saved: dict | None = None,
+        snap: dict | None = None,
+        clip_info: tuple | None = None,
+    ) -> JSONResponse:
+        """Build every Tier A bench JSON reply through one strict allowlisted projection."""
+        body = _bench_payload_dict(
+            bench,
+            state_override=state_override,
+            error=error,
+            save_warning=save_warning,
+            evidence_override=evidence_override,
+            saved=saved,
+            snap=snap,
+            clip_info=clip_info,
+        )
+        return JSONResponse(status_code=status_code, content=body)
+
+    def _require_bench_unit(unit_id: int):
+        bench = bench_for(unit_id)
+        if bench is None or get_unit(unit_id) is None:
+            raise HTTPException(
+                status_code=404, detail=f"No bench challenge for unit {unit_id}",
+            )
+        return bench
+
+    @app.get("/api/challenges/{unit_id}/bench")
+    def bench_get(unit_id: int):
+        """Strictly read-only state for one unit's Tier A bench challenge."""
+        bench = _require_bench_unit(unit_id)
+        if app.state.progress.quarantined_reason is not None or app.state.progress.closed:
+            return _bench_response(
+                bench, status_code=503, state_override="unreadable",
+                error=_BENCH_MSG_UNREADABLE,
+            )
+        if app.state.replay is None:
+            return _bench_response(
+                bench, status_code=503, state_override="error",
+                error=_BENCH_MSG_REPLAY_DOWN,
+            )
+        try:
+            saved = app.state.progress.attempt(BENCH_KIND, unit_id)
+        except (OSError, sqlite3.Error):
+            return _bench_response(
+                bench, status_code=503, state_override="unreadable",
+                error=_BENCH_MSG_UNREADABLE,
+            )
+        clip_info = _bench_recording_state(bench, saved["attempt"])
+        snap = app.state.replay.snapshot(consume_error=False, include_run_id=True)
+        return _bench_response(
+            bench, status_code=200, saved=saved, snap=snap, clip_info=clip_info,
+        )
+
+    @app.post("/api/challenges/{unit_id}/bench/start")
+    def bench_start(unit_id: int):
+        """Start or restart one unit's Tier A bench challenge (Phase A1 -> A2 -> B)."""
+        bench = _require_bench_unit(unit_id)
+        if app.state.progress.quarantined_reason is not None or app.state.progress.closed:
+            return _bench_response(
+                bench, status_code=503, state_override="unreadable",
+                error=_BENCH_MSG_UNREADABLE,
+            )
+        if app.state.replay is None:
+            return _bench_response(
+                bench, status_code=503, state_override="error",
+                error=_BENCH_MSG_REPLAY_DOWN,
+            )
+        try:
+            saved_prior = app.state.progress.attempt(BENCH_KIND, unit_id)
+        except (OSError, sqlite3.Error):
+            return _bench_response(
+                bench, status_code=503, state_override="unreadable",
+                error=_BENCH_MSG_UNREADABLE,
+            )
+        prior = saved_prior["attempt"]
+        expected_prior_id = prior["attempt_id"] if prior is not None else None
+        prior_run_id = prior["replay_run_id"] if prior is not None else None
+
+        # Phase A1: non-mutating clip + replay preflight before any stand-down or stop.
+        try:
+            recording = load_recording(recordings_dir, bench.recording)
+        except RecordingNotFound:
+            return _bench_response(
+                bench, status_code=409, saved=saved_prior, error=_BENCH_MSG_CLIP_MISSING,
+            )
+        except RecordingRefused:
+            return _bench_response(
+                bench, status_code=409, saved=saved_prior, error=_BENCH_MSG_CLIP_INVALID,
+            )
+        if recording.instrument != bench.instrument:
+            return _bench_response(
+                bench, status_code=409, saved=saved_prior, error=_BENCH_MSG_CLIP_MISMATCH,
+            )
+        try:
+            app.state.replay.preflight_replay(recording, allow_run_id=prior_run_id)
+        except RecordingRefused:
+            return _bench_response(
+                bench, status_code=409, saved=saved_prior, error=_BENCH_MSG_CLIP_INVALID,
+            )
+        except ReplayBusy:
+            return _bench_response(
+                bench, status_code=409, saved=saved_prior, error=_BENCH_MSG_BUSY,
+            )
+        except ReplayUnavailable:
+            return _bench_response(
+                bench, status_code=503, saved=saved_prior, error=_BENCH_MSG_REPLAY_UNAVAIL,
+            )
+
+        if prior_run_id:
+            # Let the current claim finish before stopping the prior replay. A later claim
+            # may still win the radio before start_replay takes its reservation.
+            deadline = time.monotonic() + CLAIM_QUEUE_WAIT_S
+            try:
+                app.state.radio_arbiter.wait_available(ReplayUnavailable, deadline)
+            except ReplayUnavailable:
+                return _bench_response(
+                    bench, status_code=409, saved=saved_prior, error=_BENCH_MSG_REPLAY_UNAVAIL,
+                )
+
+        # Phase A2 + Phase B: exact-run Restart teardown, shared launch, and guarded persistence.
+        def _launch_bench() -> OwnedRun:
+            if prior_run_id:
+                stop_err = app.state.replay.stop_run_id(prior_run_id)
+                if stop_err:
+                    raise ReplayUnavailable(stop_err)
+            return start_replay(app.state, recording)
+
+        def _bench_extra(handle) -> dict:
+            if not isinstance(handle, OwnedRun) or not isinstance(handle.result, LaunchedReplay):
+                raise RuntimeError("bench launch did not return a LaunchedReplay handle")
+            launched = handle.result
+            return {
+                "replay_run_id": launched.run_id,
+                "recording": launched.recording,
+                "digest": launched.digest,
+                "recording_identity": launched.recording_identity,
+                "tries": 0,
+            }
+
+        outcome = _start_attempt(
+            BENCH_KIND,
+            unit_id,
+            bench.window_s,
+            launch=_launch_bench,
+            extra_from_launch=_bench_extra,
+            expected_prior_id=expected_prior_id,
+            return_outcome=True,
+        )
+        if outcome.failure_kind is None:
+            return _bench_response(bench, status_code=200)
+        if outcome.failure_kind == "superseded":
+            return _bench_response(bench, status_code=409, error=_BENCH_MSG_SUPERSEDED)
+        if outcome.failure_kind == "quarantined":
+            return _bench_response(
+                bench, status_code=503, state_override="unreadable",
+                error=_BENCH_MSG_UNREADABLE,
+            )
+        if outcome.failure_kind == "launch":
+            if isinstance(outcome.failure_exc, RecordingRefused):
+                return _bench_response(bench, status_code=409, error=_BENCH_MSG_CLIP_CHANGED)
+            if isinstance(outcome.failure_exc, ReplayBusy):
+                return _bench_response(bench, status_code=409, error=_BENCH_MSG_BUSY)
+            return _bench_response(bench, status_code=503, error=_BENCH_MSG_START_FAILED)
+        return _bench_response(bench, status_code=503, error=_BENCH_MSG_STORE_START_FAILED)
+
+    @app.post("/api/challenges/{unit_id}/bench/answer")
+    def bench_answer(unit_id: int, payload: object = Body(default=None)):
+        """Score one bench answer against the owned replay run and record PRACTICE on pass."""
+        bench = _require_bench_unit(unit_id)
+        if app.state.progress.quarantined_reason is not None or app.state.progress.closed:
+            return _bench_response(
+                bench, status_code=503, state_override="unreadable",
+                error=_BENCH_MSG_UNREADABLE,
+            )
+        if app.state.replay is None:
+            return _bench_response(
+                bench, status_code=503, state_override="error",
+                error=_BENCH_MSG_REPLAY_DOWN,
+            )
+        if not isinstance(payload, dict):
+            return _bench_response(
+                bench, status_code=400, error=_BENCH_MSG_BAD_ANSWER,
+            )
+        choice_id = payload.get("choice")
+        attempt_id = payload.get("attempt_id")
+        run_id = payload.get("run_id")
+        started_at = payload.get("started_at")
+        started_at_val: float | None = None
+        if type(started_at) in (int, float):
+            try:
+                candidate = float(started_at)
+            except OverflowError:
+                candidate = None
+            if candidate is not None and math.isfinite(candidate):
+                started_at_val = candidate
+        valid_choices = {c.id: c for c in bench.choices}
+        if (
+            not isinstance(choice_id, str)
+            or choice_id not in valid_choices
+            or not isinstance(attempt_id, str)
+            or not attempt_id.strip()
+            or not isinstance(run_id, str)
+            or not run_id.strip()
+            or started_at_val is None
+        ):
+            return _bench_response(
+                bench, status_code=400, error=_BENCH_MSG_BAD_ANSWER,
+            )
+        try:
+            saved = app.state.progress.attempt(BENCH_KIND, unit_id)
+        except (OSError, sqlite3.Error):
+            return _bench_response(
+                bench, status_code=503, state_override="unreadable",
+                error=_BENCH_MSG_UNREADABLE,
+            )
+        attempt = saved["attempt"]
+        if (
+            attempt is None
+            or attempt["attempt_id"] != attempt_id
+            or attempt["replay_run_id"] != run_id
+            or float(attempt["started_at"]) != started_at_val
+        ):
+            return _bench_response(
+                bench, status_code=409, saved=saved, error=_BENCH_MSG_REPLACED,
+            )
+        if saved["attempt_passes"]:
+            return _bench_response(
+                bench, status_code=409, saved=saved, error=_BENCH_MSG_ALREADY_PASSED,
+            )
+        clip_info = _bench_recording_state(bench, attempt)
+        _, clip_available, clip_stale = clip_info
+        if not clip_available or clip_stale:
+            return _bench_response(
+                bench, status_code=409, saved=saved, clip_info=clip_info,
+                error=_BENCH_MSG_CLIP_CHANGED,
+            )
+        snap = app.state.replay.snapshot(consume_error=False, include_run_id=True)
+        owned_rows = (
+            snap["decodes"]
+            if (
+                snap.get("run_id") == attempt["replay_run_id"]
+                and snap.get("recording") == attempt["recording"]
+                and snap.get("digest") == attempt["digest"]
+            )
+            else []
+        )
+        if not any(matches_bench_decode(bench, row) for row in owned_rows):
+            return _bench_response(
+                bench, status_code=409, saved=saved, snap=snap, clip_info=clip_info,
+                error=_BENCH_MSG_NO_DECODE,
+            )
+        chosen = valid_choices[choice_id]
+        is_correct = (
+            type(chosen.value) is type(bench.expected_value)
+            and chosen.value == bench.expected_value
+        )
+        if not is_correct:
+            try:
+                new_tries = app.state.progress.increment_attempt_tries(
+                    BENCH_KIND,
+                    unit_id,
+                    attempt["started_at"],
+                    attempt_id=attempt["attempt_id"],
+                    replay_binding={
+                        "recording": attempt["recording"],
+                        "digest": attempt["digest"],
+                    },
+                )
+            except (OSError, sqlite3.Error) as exc:
+                _set_attempt_error(
+                    BENCH_KIND, f"a {BENCH_KIND.display_label} answer could not be saved: {exc}",
+                )
+                unreadable = bool(
+                    app.state.progress.quarantined_reason or app.state.progress.closed
+                )
+                return _bench_response(
+                    bench,
+                    status_code=503,
+                    state_override="unreadable" if unreadable else None,
+                    error=_BENCH_MSG_UNREADABLE if unreadable else _BENCH_MSG_ANSWER_SAVE_FAILED,
+                )
+            if new_tries is None:
+                return _bench_response(
+                    bench, status_code=409, error=_BENCH_MSG_ANSWER_CONFLICT,
+                )
+            return _bench_response(
+                bench, status_code=200,
+                evidence_override="Not quite — check the decoded row and try again.",
+            )
+
+        pass_row = {
+            "passed_at": round(clock(), 3),
+            "window_s": attempt["window_s"],
+            "recording": attempt["recording"],
+            "digest": attempt["digest"],
+            "answer_field": bench.answer_field,
+            "choice": chosen.id,
+        }
+        inserted, _tries, save_err = _record_attempt_pass(
+            BENCH_KIND,
+            unit_id,
+            attempt["started_at"],
+            None,
+            pass_row,
+            attempt_id=attempt["attempt_id"],
+            tries_from_attempt=True,
+        )
+        if not inserted:
+            if save_err is not None:
+                unreadable = bool(
+                    app.state.progress.quarantined_reason or app.state.progress.closed
+                )
+                return _bench_response(
+                    bench,
+                    status_code=503,
+                    state_override="unreadable" if unreadable else None,
+                    error=_BENCH_MSG_UNREADABLE if unreadable else _BENCH_MSG_ANSWER_SAVE_FAILED,
+                )
+            return _bench_response(
+                bench, status_code=409, error=_BENCH_MSG_ANSWER_CONFLICT,
+            )
+        return _bench_response(
+            bench,
+            status_code=200,
+            save_warning=_BENCH_MSG_LOG_WARNING if save_err is not None else None,
+        )
+
+    @app.get("/unit/{unit_id}/bench", response_class=HTMLResponse)
+    def bench_view(request: Request, unit_id: int):
+        """Interactive Tier A bench (recorded-replay) challenge screen reusing challenge.html."""
+        unit = get_unit(unit_id)
+        bench = bench_for(unit_id)
+        if unit is None or bench is None:
+            raise HTTPException(
+                status_code=404, detail=f"No bench challenge for unit {unit_id}",
+            )
+        bench_payload, bench_mark = _bench_view_payload(bench, include_snap=True)
+        return templates.TemplateResponse(
+            request=request,
+            name="challenge.html",
+            status_code=503 if bench_payload["state"] == "unreadable" else 200,
+            context={
+                "title": f"Unit {unit.id} · Bench (replay)",
+                "back_href": f"/unit/{unit.id}",
+                "back_label": f"Unit {unit.id}",
+                "unit": unit,
+                "mode": "bench",
+                "bench": bench_payload,
+                "bench_mark": bench_mark,
+                "bench_match_model": bench.match_model,
+            },
+        )
+
     @app.get("/api/challenges/{unit_id}")
     def challenge_get(unit_id: int):
         """Return one unit's live-find challenge state, countdown, rack links, and pass history."""
-        return _challenge_payload(unit_id)
+        payload = _challenge_payload(unit_id)
+        if payload["state"] == "unreadable":
+            return JSONResponse(status_code=503, content=payload)
+        return payload
 
     @app.post("/api/challenges/{unit_id}/start")
     def challenge_start(unit_id: int):
@@ -3074,46 +4864,12 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         ch = challenge_for(unit_id)
         if ch is None or get_unit(unit_id) is None:
             raise HTTPException(status_code=404, detail=f"unit {unit_id} has no live find")
-        start_error = None
-        # Hold reception_lock across reading the clock, storing the attempt, and appending
-        # challenge_start so the log order matches what live receptions see, while preserving
-        # the console's lock order (reception_lock -> Progress._lock -> events._WRITE_LOCK).
-        with reception_lock:
-            started_at = round(clock(), 3)
-            previous = None
-            try:
-                previous = app.state.progress.challenge(unit_id)["attempt"]
-                saved = app.state.progress.start_challenge(unit_id, started_at, ch.window_s)
-            except (OSError, sqlite3.Error) as exc:
-                saved = False
-                start_error = f"the live find could not be started: {exc}"
-            if saved:
-                try:
-                    log_event(
-                        app.state.events_path,
-                        "challenge_start",
-                        {
-                            "unit": unit_id,
-                            "started_at": started_at,
-                            "window_s": ch.window_s,
-                            "allowed": list(ch.allowed),
-                        },
-                        sync=managed,
-                    )
-                except OSError as exc:
-                    start_error = f"the live find start could not be logged: {exc}"
-                    # Undo the saved attempt so a restart after a clock step cannot credit
-                    # a pre-Start reception without a challenge_start line to order against.
-                    try:
-                        app.state.progress.restore_challenge(unit_id, previous)
-                    except (OSError, sqlite3.Error):
-                        pass
-            elif start_error is None:
-                start_error = "the live find store is closed"
-            if start_error is None:
-                app.state.challenge_start_errors.pop(unit_id, None)
-            else:
-                app.state.challenge_start_errors[unit_id] = start_error
+        _, start_error = _start_attempt(
+            CHALLENGE_KIND,
+            unit_id,
+            ch.window_s,
+            event_fields={"allowed": list(ch.allowed)},
+        )
         payload = _challenge_payload(unit_id)
         if start_error is not None:
             payload["error"] = start_error
@@ -3130,6 +4886,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         return templates.TemplateResponse(
             request=request,
             name="challenge.html",
+            status_code=503 if payload["state"] == "unreadable" else 200,
             context={
                 "title": f"Unit {unit.id} · Live find",
                 "back_href": f"/unit/{unit.id}",
@@ -3140,12 +4897,98 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             },
         )
 
+    @app.get("/api/solos/{solo_id}")
+    def solo_get(solo_id: str):
+        """Return one audited solo's leak-free state, legs, and call result."""
+        solo = _audited_solo_by_id(solo_id)
+        if solo is None:
+            raise HTTPException(status_code=404, detail=f"solo {solo_id!r} not found")
+        payload = _solo_payload(solo)
+        if payload["state"] == "unreadable":
+            return JSONResponse(status_code=503, content=payload)
+        return payload
+
+    @app.post("/api/solos/{solo_id}/start")
+    def solo_start(solo_id: str):
+        """Start or restart an audited solo after standing down running receivers."""
+        solo = _audited_solo_by_id(solo_id)
+        if solo is None:
+            raise HTTPException(status_code=404, detail=f"solo {solo_id!r} not found")
+        try:
+            attempt_order = _stand_down_for_solo()
+        except SoloSendBusyError as exc:
+            err = str(exc)
+            payload = _solo_payload(solo)
+            payload["error"] = err
+            payload["reason"] = err
+            return JSONResponse(status_code=409, content=payload)
+        except SoloStandDownError as exc:
+            err = f"the solo could not stand down a running receiver: {exc}"
+            _set_attempt_start_error(SOLO_KIND, solo.id, err)
+            payload = _solo_payload(solo)
+            payload["error"] = err
+            return JSONResponse(status_code=503, content=payload)
+        _, start_error = _start_attempt(
+            SOLO_KIND,
+            solo.id,
+            solo.window_s,
+            extra={"boot_id": app.state.boot_id, "attempt_order": attempt_order},
+        )
+        payload = _solo_payload(solo)
+        if start_error is not None:
+            payload["error"] = start_error
+            return JSONResponse(status_code=500, content=payload)
+        return payload
+
+    @app.get("/unit/{unit_id}/solo", response_class=HTMLResponse)
+    def unit_solo_view(request: Request, unit_id: int):
+        """Interactive Tier C solo screen for an audited unit solo."""
+        unit = get_unit(unit_id)
+        solo = _audited_solo_for_unit(unit_id)
+        if unit is None or solo is None:
+            raise HTTPException(status_code=404, detail=f"unit {unit_id} has no solo")
+        payload = _solo_payload(solo)
+        return templates.TemplateResponse(
+            request=request,
+            name="solo.html",
+            status_code=503 if payload["state"] == "unreadable" else 200,
+            context={
+                "title": f"Unit {unit.id} · Solo",
+                "back_href": f"/unit/{unit.id}",
+                "back_label": f"Unit {unit.id}",
+                "solo": payload,
+                "back_self": f"/unit/{unit.id}/solo",
+            },
+        )
+
+    @app.get("/capstone", response_class=HTMLResponse)
+    def capstone_view(request: Request):
+        """Interactive Tier C multi-band capstone solo screen."""
+        solo = _audited_capstone()
+        if solo is None:
+            raise HTTPException(status_code=404, detail="capstone solo not available")
+        payload = _solo_payload(solo)
+        return templates.TemplateResponse(
+            request=request,
+            name="solo.html",
+            status_code=503 if payload["state"] == "unreadable" else 200,
+            context={
+                "title": "Capstone · Solo",
+                "back_href": "/",
+                "back_label": "Home",
+                "solo": payload,
+                "back_self": "/capstone",
+            },
+        )
+
     @app.get("/operate")
-    def operate_home():
+    def operate_home(back: str | None = None):
         """The rack opens on the instrument last used, or the waterfall the first time."""
         last = app.state.progress.get_place(RACK_PLACE)
         key = last if rack_instrument(last or "") else DEFAULT_INSTRUMENT
-        return RedirectResponse(f"/operate/{key}", status_code=303)
+        back_href, _ = _safe_back(back)
+        query = f"?back={back_href}" if back_href != "/" else ""
+        return RedirectResponse(f"/operate/{key}{query}", status_code=303)
 
     @app.post("/api/rack/place")
     def rack_place(payload: dict = Body(default={})):
@@ -3182,26 +5025,32 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             freq_hz = getattr(receiver, "freq_hz", None)
         if freq_hz is None and len(inst.fixed_hz) == 1:
             freq_hz = inst.fixed_hz[0]
+        out_of_band, band_note = decoder_band_note(inst, freq_hz)
         back_href, back_label = _safe_back(back)
+        back_query = f"?back={back_href}" if back_href != "/" else ""
         return templates.TemplateResponse(
             request=request,
             name="operate.html",
             context={"title": "Operator mode", "back_href": back_href, "back_label": back_label,
+                     "back_query": back_query,
                      "instruments": INSTRUMENTS, "inst": inst, "freq_hz": freq_hz,
+                     "out_of_band": out_of_band, "band_note": band_note,
                      # The pager shows framing only wherever it is tuned; its dial says so.
                      "text_withheld": inst.key == "pager",
-                     "lora_send_permit": lora_send_permit if inst.key == "lora" else None,
+                     "lora_send_permit": lora_send_permits["rack"] if inst.key == "lora" else None,
                      "safety_notice": notice_for(instrument=inst)},
         )
 
     @app.post("/api/{api}/tune")
     def decoder_tune(request: Request, api: str, payload: dict = Body(default={})):
-        """Point a single-channel decoder at another frequency inside its band.
+        """Point a single-channel decoder anywhere inside the RTL-SDR's 24-1766 MHz range.
 
-        Refused (400) with the reason outside the decoder's band, and (503) with no radio to
-        drive, changing nothing either way — like /api/tune. Otherwise the running child stops
-        and the panel's next poll restarts it on the new frequency. The pager's text rule stays
-        the decoder's own: wherever it is tuned it shows framing only.
+        Refused (400) with the reason outside the tuner's hardware range, and (503) with no radio
+        to drive, changing nothing either way — like /api/tune. Inside the hardware range but
+        outside the decoder's usual band, the tune succeeds and returns a short note saying so.
+        Otherwise the running child stops and the panel's next poll restarts it on the new
+        frequency. The pager's text rule stays the decoder's own: wherever it is tuned it shows
+        framing only.
         """
         inst = tunable(api)
         if inst is None:
@@ -3227,8 +5076,18 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             log_event(app.state.events_path, "decoder_tune_blocked",
                       {"instrument": inst.key, "reason": str(exc)})
             return JSONResponse(status_code=409, content={"tuned": False, "reason": str(exc)})
-        log_event(app.state.events_path, "decoder_tune", {"instrument": inst.key, "freq_hz": hz})
-        return {"tuned": True, "instrument": inst.key, "freq_hz": hz}
+        out_of_band, note = decoder_band_note(inst, hz)
+        event = {"instrument": inst.key, "freq_hz": hz}
+        if out_of_band:
+            event["out_of_band"] = True
+        log_event(app.state.events_path, "decoder_tune", event)
+        return {
+            "tuned": True,
+            "instrument": inst.key,
+            "freq_hz": hz,
+            "out_of_band": out_of_band,
+            "note": note,
+        }
 
     return app
 

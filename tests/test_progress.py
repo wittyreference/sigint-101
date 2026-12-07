@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from sigint101.progress import PredictionAlreadyCommitted, Progress
+from sigint101.progress import CHECK_RETRY, PREDICTION_AFTER_REVEAL, Progress
 
 
 def test_open_and_complete(tmp_path):
@@ -67,15 +67,166 @@ def test_a_blank_prediction_is_refused(tmp_path, blank):
     prog.close()
 
 
-def test_a_second_prediction_is_refused_and_the_first_stands(tmp_path):
-    # A committed prediction is the learner's word before the reveal; once the explain has shown
-    # the answer, letting them overwrite it would turn the score into a copy of the reveal.
+def test_prediction_four_case_classification_keeps_fresh_readers_honest(tmp_path):
+    # Case 1: fresh pre-reveal call writes `prediction`; fresh readers return it.
     prog = Progress(tmp_path / "progress.db")
-    prog.record_prediction(1, "first guess", correct=False)
-    with pytest.raises(PredictionAlreadyCommitted):
-        prog.record_prediction(1, "second guess", correct=True)
+    prog.record_stage(1, "predict", 3)
+    res1 = prog.record_prediction(1, "first guess", correct=False, predict_position=3)
+    assert res1 == {"after_reveal": False, "revised": False, "recovered": False}
     assert prog.get_prediction(1) == "first guess"
     assert prog.get_correct(1) is False
+    assert prog.get(1)["prediction"] == "first guess"
+    assert prog.get_latest_prediction(1) == {
+        "choice": "first guess",
+        "correct": False,
+        "after_reveal": False,
+        "revised": False,
+        "has_fresh": True,
+        "fresh_choice": "first guess",
+    }
+
+    # Case 2a: repeating the same choice before reveal (interrupted redirect / failed log_event)
+    # recovers idempotently without writing a `prediction_after_reveal` row.
+    res2a = prog.record_prediction(1, "first guess", correct=False, predict_position=3)
+    assert res2a == {"after_reveal": False, "revised": False, "recovered": True}
+    assert prog.get_latest_prediction(1)["revised"] is False
+    late_rows = prog._conn.execute(
+        "SELECT 1 FROM responses WHERE lesson_id=1 AND kind=?",
+        (PREDICTION_AFTER_REVEAL,),
+    ).fetchall()
+    assert late_rows == []
+
+    # Case 2b: a different choice before reveal preserves fresh `prediction` and writes late row.
+    res2b = prog.record_prediction(1, "second guess", correct=True, predict_position=3)
+    assert res2b == {"after_reveal": False, "revised": True, "recovered": False}
+    assert prog.get_prediction(1) == "first guess"
+    assert prog.get_correct(1) is False
+    assert prog.get(1)["prediction"] == "first guess"
+    assert prog.get_latest_prediction(1) == {
+        "choice": "second guess",
+        "correct": True,
+        "after_reveal": True,
+        "revised": True,
+        "has_fresh": True,
+        "fresh_choice": "first guess",
+    }
+
+    # Case 4 (after fresh + reveal): advancing past predict then updating leaves fresh untouched.
+    prog.record_stage(1, "explain", 5)
+    res4a = prog.record_prediction(1, "third guess", correct=True, predict_position=3)
+    assert res4a == {"after_reveal": True, "revised": True, "recovered": False}
+    assert prog.get_prediction(1) == "first guess"
+    assert prog.get_correct(1) is False
+    assert prog.get_latest_prediction(1)["choice"] == "third guess"
+
+    # Case 3: first call after stages.furthest > predict_position never writes fresh `prediction`.
+    prog.record_stage(2, "observe", 4)
+    res3 = prog.record_prediction(2, "late guess", correct=True, predict_position=3)
+    assert res3 == {"after_reveal": True, "revised": False, "recovered": False}
+    assert prog.get_prediction(2) is None
+    assert prog.get_correct(2) is None
+    assert prog.get(2)["prediction"] is None
+    assert prog.get_latest_prediction(2) == {
+        "choice": "late guess",
+        "correct": True,
+        "after_reveal": True,
+        "revised": False,
+        "has_fresh": False,
+        "fresh_choice": None,
+    }
+
+    # Case 4 (repeat of a first late call): still after_reveal=True, revised=True, fresh stays None.
+    res4b = prog.record_prediction(2, "late guess", correct=True, predict_position=3)
+    assert res4b == {"after_reveal": True, "revised": True, "recovered": False}
+    assert prog.get_prediction(2) is None
+    assert prog.get_correct(2) is None
+
+    # Exposure via `exposure_unverified=True` (client reveal mark / failed save) forces Case 3.
+    res_mark = prog.record_prediction(
+        3, "seen guess", correct=True, predict_position=3, exposure_unverified=True
+    )
+    assert res_mark == {"after_reveal": True, "revised": False, "recovered": False}
+    assert prog.get_prediction(3) is None
+    assert prog.get_latest_prediction(3)["choice"] == "seen guess"
+
+    # Exposure via an existing `check` row forces Case 3 even without a `stages` row.
+    prog.record_check(4, "hd", correct=True)
+    res_check = prog.record_prediction(4, "after check", correct=True, predict_position=3)
+    assert res_check == {"after_reveal": True, "revised": False, "recovered": False}
+    assert prog.get_prediction(4) is None
+    prog.close()
+
+
+def test_response_readers_keep_check_first_only_and_detect_any_response(tmp_path):
+    prog = Progress(tmp_path / "progress.db")
+    assert prog.has_any_response(10) is False
+    assert prog.get_latest_prediction(10) is None
+    assert prog.get_latest_check(10) is None
+
+    # A late prediction alone counts as a saved response (for recall-gate detection).
+    prog.record_prediction(10, "late", correct=True, exposure_unverified=True)
+    assert prog.get_prediction(10) is None
+    assert prog.has_any_response(10) is True
+
+    # Transactional check write advances stages.furthest in the same transaction.
+    prog.record_check(11, "power", correct=False, stage="check", stage_position=6)
+    assert prog.has_any_response(11) is True
+    assert prog.get_check(11) == {"choice": "power", "correct": False}
+    assert prog.get_latest_check(11) == {"choice": "power", "correct": False, "retry": False}
+    assert prog.get_stage(11) == {"stage": "check", "furthest": 6}
+
+    # A check_retry row leaves get_check() first-only while get_latest_check() sees it.
+    prog._conn.execute(
+        "INSERT INTO responses(lesson_id, kind, body, updated, correct) "
+        "VALUES(11, ?, 'hd', 1.0, 1)",
+        (CHECK_RETRY,),
+    )
+    prog._conn.commit()
+    assert prog.get_check(11) == {"choice": "power", "correct": False}
+    assert prog.get_latest_check(11) == {"choice": "hd", "correct": True, "retry": True}
+    prog.close()
+
+
+def test_record_check_preserves_first_answer_and_upserts_check_retry(tmp_path):
+    prog = Progress(tmp_path / "progress.db")
+    first = prog.record_check(3, "power", correct=False, stage="check", stage_position=6)
+    assert first == {"retry": False}
+    assert prog.get_check(3) == {"choice": "power", "correct": False}
+    assert prog.get_latest_check(3) == {"choice": "power", "correct": False, "retry": False}
+    assert prog.get_stage(3) == {"stage": "check", "furthest": 6}
+
+    # A second answer leaves `check` untouched and stores `check_retry`.
+    second = prog.record_check(3, "hd", correct=True, stage="check", stage_position=6)
+    assert second == {"retry": True}
+    assert prog.get_check(3) == {"choice": "power", "correct": False}
+    assert prog.get_latest_check(3) == {"choice": "hd", "correct": True, "retry": True}
+
+    # A third answer updates `check_retry` in place; `check` still holds the first answer.
+    third = prog.record_check(3, "two", correct=False, stage="check", stage_position=6)
+    assert third == {"retry": True}
+    assert prog.get_check(3) == {"choice": "power", "correct": False}
+    assert prog.get_latest_check(3) == {"choice": "two", "correct": False, "retry": True}
+    assert prog.get_stage(3) == {"stage": "check", "furthest": 6}
+
+    rows = {
+        r["kind"]: (r["body"], bool(r["correct"]))
+        for r in prog._conn.execute(
+            "SELECT kind, body, correct FROM responses WHERE lesson_id=3"
+        ).fetchall()
+    }
+    assert rows == {"check": ("power", False), CHECK_RETRY: ("two", False)}
+    prog.close()
+
+
+def test_record_prediction_fails_closed_when_stages_table_is_unreadable(tmp_path):
+    import sqlite3
+
+    prog = Progress(tmp_path / "progress.db")
+    prog._conn.execute("DROP TABLE stages")
+    prog._conn.commit()
+    with pytest.raises(sqlite3.Error):
+        prog.record_prediction(1, "guess", correct=True, predict_position=3)
+    assert prog.get_prediction(1) is None
     prog.close()
 
 
@@ -409,4 +560,77 @@ def test_record_recall_writes_only_retrieval_and_not_due_writes_nothing(tmp_path
     assert _dump_tables(db, other_tables) == before_others
     row = prog.get_retrieval([1])[1]
     assert (row["box"], row["seen"], row["correct"], row["last_choice"]) == (2, 1, 1, "beta")
+    prog.close()
+
+
+def test_progress_init_closes_connection_on_lock_or_migration_failure(tmp_path, monkeypatch):
+    """C104 (2): Progress.__init__ closes self._conn and re-raises if BEGIN IMMEDIATE or a
+    migration step raises."""
+    import sqlite3
+
+    from sigint101 import progress as progress_mod
+
+    db = tmp_path / "locked.db"
+    Progress(db).close()
+
+    real_connect = sqlite3.connect
+    opened: list[sqlite3.Connection] = []
+
+    def short_timeout_connect(*args, **kwargs):
+        kwargs.setdefault("timeout", 0.05)
+        conn = real_connect(*args, **kwargs)
+        opened.append(conn)
+        return conn
+
+    blocker = real_connect(str(db), isolation_level=None)
+    try:
+        blocker.execute("BEGIN IMMEDIATE")
+        monkeypatch.setattr(progress_mod.sqlite3, "connect", short_timeout_connect)
+
+        failed = Progress.__new__(Progress)
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            failed.__init__(db)
+
+        assert len(opened) == 1
+        assert failed.closed is True
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            failed._conn.execute("SELECT 1")
+
+        # Also verify a migration failure inside the BEGIN IMMEDIATE block closes the connection.
+        blocker.execute("ROLLBACK")
+        opened.clear()
+
+        def bad_migration(_conn):
+            raise sqlite3.OperationalError("simulated migration failure")
+
+        monkeypatch.setattr(progress_mod, "_add_correct_column", bad_migration)
+        failed_mig = Progress.__new__(Progress)
+        with pytest.raises(sqlite3.OperationalError, match="simulated migration failure"):
+            failed_mig.__init__(db)
+
+        assert len(opened) == 1
+        assert failed_mig.closed is True
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            failed_mig._conn.execute("SELECT 1")
+    finally:
+        try:
+            if blocker.in_transaction:
+                blocker.execute("ROLLBACK")
+        finally:
+            blocker.close()
+        for conn in opened:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+
+def test_completed_lesson_counts_as_reveal_exposed_for_prediction(tmp_path):
+    prog = Progress(tmp_path / "progress.db")
+    prog.mark_completed(1)
+    outcome = prog.record_prediction(1, "c", correct=True, predict_position=3)
+    assert outcome == {"after_reveal": True, "revised": False, "recovered": False}
+    assert prog.get_prediction(1) is None
+    assert prog.get_latest_prediction(1)["choice"] == "c"
+    assert prog.get_latest_prediction(1)["after_reveal"] is True
     prog.close()

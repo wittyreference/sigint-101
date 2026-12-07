@@ -29,13 +29,9 @@ from .receiver_lifecycle import SupervisedReceiver, launch_consumer
 # channels at 929.0125 MHz plus n x 25 kHz, so 929.6125 is one (929.6000 sat between two).
 DEFAULT_POCSAG_HZ = 929_612_500
 
-# The text rule: a page's words are withheld on every frequency. A page carried by a paging company
-# is not "readily accessible to the general public" (18 USC 2510(16)(D)), so decoding its words is
-# interception (2511(1)(a)); only tone-only pages are excluded from "electronic communication"
-# (2510(12)(B)). Carriers do not page on 929-932 MHz alone: 47 CFR 22.531 lists paging channels on
-# VHF too (152.24, 152.84, 158.10 and 158.70 MHz), and 22.561 one-way or two-way channels at 152
-# and 454 MHz. Nothing in a page says who carried it, so wherever it is tuned the console shows the
-# framing only, and nothing here turns the words back on.
+# Framing-only policy: a page's words are dropped at parse time on every frequency, before storage,
+# logging or serving. Wherever the decoder is tuned, the console keeps only cap code, function,
+# kind, baud and message length, and nothing here turns the words back on.
 
 # multimon-ng expects 16-bit signed mono at 22050 Hz on its raw input; rtl_fm is told to match.
 POCSAG_SAMPLE_RATE = 22050

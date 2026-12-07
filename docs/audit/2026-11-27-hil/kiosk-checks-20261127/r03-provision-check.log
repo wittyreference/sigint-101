@@ -1,0 +1,64 @@
+
+==> Preflight
+  ok     Debian bookworm on aarch64, user <user>
+  ok     check mode: nothing will be changed
+
+==> Node.js (only the JS panel tests need Node.js 20.11+ (21.2+ on the 21 line))
+  would  need Node.js 20.11+ (21.2+ on the 21 line) (node is not on PATH; only the JS panel tests need it)
+
+==> Boot to the desktop with autologin (the course opens full-screen on top of it)
+  ok     boots to graphical.target; the desktop logs in as <user>
+
+==> Device access for <user> (dialout: Flipper and serial; plugdev: the RTL-SDR)
+  ok     <user> is in dialout and plugdev
+
+==> Apt packages
+  ok     runtime: all 13 present
+  ok     build: all 9 present
+
+==> Course checkout at ~/sigint-101 (public HTTPS, no keys)
+  ok     origin is https://github.com/wittyreference/sigint-101.git
+  ok     main @ 71ff5d6, up to date
+
+==> Python venv (bootstrap.sh installs requirements.txt, meshtastic included)
+  ok     ~/sigint-101/.venv satisfies requirements.txt
+
+==> Decoders built from pinned source
+  ok     dump1090-fa: /usr/local/bin/dump1090-fa (built before provisioning, no pin stamp; left as is)
+  ok     acarsdec: /usr/local/bin/acarsdec (built before provisioning, no pin stamp; left as is)
+  ok     redsea: /usr/local/bin/redsea (built before provisioning, no pin stamp; left as is)
+  ok     rtl_ais: /usr/local/bin/rtl_ais (built before provisioning, no pin stamp; left as is)
+
+==> Optional decoders (dsd-fme M27, satdump M24, sstv M25)
+  ok     dsd-fme: /usr/local/bin/dsd-fme
+  skip   satdump: not installed; its lesson shows an honest 503 (--with-optional builds it)
+  skip   sstv: not installed; its lesson shows an honest 503 (--with-optional builds it)
+
+==> tcpdump capture rights (the Flock detector runs it as <user>, not root)
+  ok     /usr/bin/tcpdump has cap_net_raw,cap_net_admin+eip
+  ok     /etc/apt/apt.conf.d/80-sigint101-tcpdump-caps
+
+==> Monitor mode for the RTL8821CU adapter at boot (Flock, M18)
+  skip   not enabled: the adapter needs a powered USB hub (--with-flock-adapter turns it on)
+
+==> A system font for the hammer and sickle (U+262D; the bundled fonts don't carry it)
+  ok     U+262D renders from DejaVu Sans Mono (also: DejaVu Sans;DejaVu Sans Mono;FreeSans;FreeSerif)
+
+==> Boot service, the course on the desktop and persistent journal (deploy/install.sh)
+  ok     server unit, course launcher, desktop entries, linger and journal match the checkout
+
+==> Meshtastic LoRa defaults (M11 LoRa, M28 Meshtastic)
+  ok     meshtasticd LoRa region US, modem preset LONG_FAST (use preset: True)
+  would  set local meshtasticd LoRa defaults to US / LONG_TURBO
+
+==> Stock Recon pieces the course relies on (reported, never changed)
+  ok     vcgencmd (power/throttle provenance)
+  ok     RTL2832U radio on the USB bus
+
+==> Hand-over hygiene (reported, never changed)
+  ok     no global git identity
+[unit configuration counts removed]
+[unit configuration counts removed]
+[unit configuration counts removed]
+
+check: 2 change(s) pending, 3 warning(s); nothing was changed

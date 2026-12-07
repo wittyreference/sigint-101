@@ -1,6 +1,7 @@
-# ABOUTME: Tests the M9 "The Carrier That Vanishes" OOK lesson pack loads as a valid six-stage
-# ABOUTME: intro — id 9, every stage non-empty, string key+label choices, tuned to the 433.92 band.
+# ABOUTME: Tests the M9 "The Carrier That Vanishes" OOK lesson pack loads as a valid intro.
+# ABOUTME: Covers its final check, non-empty teaching stages, choices, and 433.92 MHz tune.
 
+import re
 from pathlib import Path
 
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
@@ -16,9 +17,10 @@ def test_m9_pack_is_a_valid_intro_lesson():
     assert lesson.slug == "on-off-keying"
 
 
-def test_m9_has_all_six_intro_stages_non_empty():
+def test_m9_has_all_intro_stages_and_a_final_check():
     lesson = load_lesson_file(PACK)
-    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain")
+    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain",
+                                  "check")
     for stage in REQUIRED_STAGES["intro"]:
         assert lesson.stages[stage].strip(), f"stage {stage!r} must carry real teaching text"
 
@@ -62,3 +64,25 @@ def test_m9_predict_choices_are_well_formed_string_key_label():
         label = choice.get("label")
         assert isinstance(key, str) and key, f"choice {choice!r} needs a non-empty string key"
         assert isinstance(label, str) and label, f"choice {choice!r} needs a non-empty string label"
+
+
+# The console renders no Markdown: stage text reaches the page as plain text, so a word wrapped in
+# asterisks for emphasis shows the learner the asterisks themselves.
+EMPHASIS = re.compile(r"\*[^\s*][^*]*?\*")
+
+
+def _stage_texts(lesson):
+    """Each stage's learner text in walk order; the check stage gives its prompt, chips and whys."""
+    texts = [(stage, lesson.stages[stage]) for stage in lesson.stage_order
+             if stage in lesson.stages]
+    if lesson.check:
+        texts.append(("check", lesson.check["prompt"]))
+        texts += [("check", choice[field]) for choice in lesson.check["choices"]
+                  for field in ("label", "why")]
+    return texts
+
+
+def test_m9_wraps_no_word_in_asterisks():
+    marked = [f"{stage}: {match.group()}" for stage, text in _stage_texts(load_lesson_file(PACK))
+              for match in EMPHASIS.finditer(text)]
+    assert not marked, f"M9 shows Markdown emphasis as literal asterisks: {marked}"

@@ -18,16 +18,19 @@ from datetime import datetime
 from pathlib import Path
 from sqlite3 import Error as SqliteError
 from threading import Lock
+from uuid import uuid4
 
 from .childproc import ChildWatch, RunGuard, command_line, spawn
 from .decode import Decode, parse_decode_line
 from .events import log_event
 from .hardware import RTL_433
-from .operate import instrument, validate_decoder_hz
+from .operate import instrument, validate_band_hz
 from .receiver_lifecycle import (
     DIAGNOSTIC_WAIT_S,
+    OwnedRun,
     SupervisedReceiver,
     daemon,
+    register_owned_run,
 )
 from .spectrum import TuneError
 
@@ -57,6 +60,25 @@ class ReplayUnavailable(RuntimeError):
     """A replay could not acquire or retain its offline decoder."""
 
 
+class ReplayBusy(ReplayUnavailable):
+    """Another replay is running or acquiring the arbiter."""
+
+
+@dataclass(frozen=True)
+class LaunchedReplay:
+    """Immutable identity and validated clip metadata for one spawned ReplayDecoder run."""
+
+    run_id: str
+    recording: str
+    digest: str
+    recording_identity: str
+
+
+def canonical_pair_identity(pair_identity: dict) -> str:
+    """Serialize a Recording.pair_identity dict into a stable compact JSON string."""
+    return json.dumps(pair_identity, sort_keys=True, separators=(",", ":"))
+
+
 @dataclass(frozen=True)
 class Recording:
     """Validated index metadata and the file identities checked again at use."""
@@ -79,6 +101,15 @@ class Recording:
     @property
     def input(self) -> str:
         return f"recordings/{self.stem}{_DATA}"
+
+    @property
+    def pair_identity(self) -> dict:
+        """Directory, metadata, and IQ file identities checked by open_data()."""
+        return {
+            "root": list(self._root_id),
+            "meta": list(self._meta_id),
+            "data": list(self._data_id),
+        }
 
 
 def _identity(info):
@@ -178,7 +209,7 @@ def _validate_meta(meta):
     freq = segment.get("core:frequency")
     _check(_integer(freq), "core:frequency", "must be integral Hz")
     try:
-        freq = validate_decoder_hz(instrument("ism"), freq)
+        freq = validate_band_hz(instrument("ism"), freq)
     except (TuneError, OverflowError) as exc:
         raise RecordingRefused("core:frequency must be inside the ISM band.") from exc
     captured = _string(segment, "core:datetime")
@@ -211,6 +242,12 @@ def _valid_stem(stem):
     _check(isinstance(stem, str) and _STEM.fullmatch(stem), "recording stem",
            "must be 1–63 lowercase ASCII letters, digits or hyphens, "
            "starting with a letter or digit")
+
+
+def valid_stem(stem: str) -> str:
+    """Validate and return a SigMF recording stem."""
+    _valid_stem(stem)
+    return stem
 
 
 def _load(root, directory, stem):
@@ -328,6 +365,7 @@ def replay_command(recording: Recording) -> list[str]:
 class _Playback:
     recording: Recording
     digest: str
+    run_id: str = field(default_factory=lambda: uuid4().hex)
     reads: deque[Decode] = field(default_factory=lambda: deque(maxlen=_MAX_READS))
     items: int = 0
     command: str | None = None
@@ -389,14 +427,49 @@ class ReplayDecoder(SupervisedReceiver):
 
         return launch, (playback,)
 
-    def start_replay(self, recording: Recording) -> None:
+    def preflight_replay(
+        self, recording: Recording, *, allow_run_id: str | None = None,
+    ) -> None:
+        """Read-only admission check before stopping any receiver or standing down live ISM."""
+        if not self._which(RTL_433):
+            raise ReplayUnavailable(
+                "rtl_433 is not installed, so SIGINT 101 cannot replay the recording"
+            )
+        if reason := self.release_failure(pending=True):
+            raise ReplayUnavailable(reason)
+        if blocked := self.watch.blocked():
+            raise ReplayUnavailable(blocked)
+        with self._life:
+            if self._closing:
+                raise ReplayUnavailable("receiver start was cancelled")
+            if self._starting.locked():
+                raise ReplayBusy("a replay is already starting")
+            if self.running:
+                active_run_id = self._run.args[0].run_id if self._run is not None else None
+                if allow_run_id is None or active_run_id != allow_run_id:
+                    raise ReplayBusy("a replay is already running")
+        digest_of(recording)
+
+    def stop_run_id(self, expected_run_id: str | None) -> str | None:
+        """Stop the active replay only if its immutable playback run_id matches."""
+        if not expected_run_id:
+            return None
+        with self._life:
+            run = self._run
+            if run is None or run.args[0].run_id != expected_run_id:
+                return None
+        # Release _life before calling shared stop_owned_run so the supervisor can take _life
+        # to observe cancellation, reap, and signal physical without waiting on the outer lock.
+        return self.stop_owned_run(run)
+
+    def start_replay(self, recording: Recording) -> OwnedRun:
         if not self._starting.acquire(blocking=False):
-            raise ReplayUnavailable("a replay is already starting")
+            raise ReplayBusy("a replay is already starting")
         try:
             if reason := self.release_failure(pending=True):
                 raise ReplayUnavailable(reason)
             if self.running:
-                raise ReplayUnavailable("a replay is already running")
+                raise ReplayBusy("a replay is already running")
             self._recording = recording
             with self._life:
                 control = self._control
@@ -409,7 +482,22 @@ class ReplayDecoder(SupervisedReceiver):
                     self._start_error = (recording, str(exc)) if control == self._control else None
                 raise
             self._start_error = None
-            daemon(self._expire, intent.run, name="sigint101-replay-cap")
+            run = intent.run
+            playback = run.args[0]
+            daemon(self._expire, run, name="sigint101-replay-cap")
+            launched = LaunchedReplay(
+                run_id=playback.run_id,
+                recording=recording.stem,
+                digest=playback.digest,
+                recording_identity=canonical_pair_identity(recording.pair_identity),
+            )
+            handle = OwnedRun(
+                name="replay",
+                run_id=run,
+                stop=lambda r=run: self.stop_owned_run(r),
+                result=launched,
+            )
+            return register_owned_run(handle)
         finally:
             self._recording = None
             self._starting.release()
@@ -517,7 +605,7 @@ class ReplayDecoder(SupervisedReceiver):
             with self._runs:
                 self.error = str(exc)
 
-    def snapshot(self) -> dict:
+    def snapshot(self, *, consume_error: bool = True, include_run_id: bool = False) -> dict:
         """Read the current replay without starting a child or touching an SDR."""
         with self._life, self._runs:
             run = self._run
@@ -528,11 +616,17 @@ class ReplayDecoder(SupervisedReceiver):
                 recording, reason = self._start_error
                 playback = None
                 state = "error"
-            if run and run.unreported_death and reason and reason == self.watch.reason:
+            if (
+                consume_error
+                and run
+                and run.unreported_death
+                and reason
+                and reason == self.watch.reason
+            ):
                 # A poll has shown this diagnostic. The watch still owns its timed back-off.
                 run.unreported_death = False
                 self.error = None
-            return {
+            out = {
                 "mode": "replay", "replay": True, "instrument": "ism", "state": state,
                 "recording": recording.stem if recording else None,
                 "digest": playback.digest if playback else None,
@@ -543,3 +637,6 @@ class ReplayDecoder(SupervisedReceiver):
                 "decodes": [row.as_dict() for row in playback.reads] if playback else [],
                 "reason": reason, "retry_in": self.watch.retry_in(),
             }
+            if include_run_id:
+                out["run_id"] = playback.run_id if playback else None
+            return out

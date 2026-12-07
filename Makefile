@@ -1,8 +1,10 @@
-.PHONY: test lint coverage selftest selftest-serial run bootstrap render-check
+.PHONY: test test-fast lint coverage selftest selftest-serial run bootstrap render-check
 bootstrap:
 	./bootstrap.sh
 test:
 	.venv/bin/pytest -q
+test-fast:
+	PYTEST_XDIST_AUTO_NUM_WORKERS=2 .venv/bin/pytest -n auto -m "not slow" -q
 lint:
 	.venv/bin/ruff check .
 coverage:

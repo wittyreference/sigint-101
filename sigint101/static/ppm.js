@@ -38,6 +38,7 @@
       result.textContent = "measuring… (~8s)";
       result.className = "ppm__result";
       detail.textContent = "capturing the pilot at " + (hz / 1e6).toFixed(1) + " MHz";
+      detail.scrollTop = 0;
       fetch("/api/ppm/measure?hz=" + hz, { method: "POST" })
         .then(function (r) { return r.json(); })
         .then(function (body) {
@@ -45,11 +46,13 @@
           result.textContent = v.text;
           result.className = "ppm__result ppm__result--" + v.kind;
           detail.textContent = v.detail;
+          detail.scrollTop = 0;
         })
         .catch(function () {
           result.textContent = "measure failed";
           result.className = "ppm__result ppm__result--na";
           detail.textContent = "lost contact with the console";
+          detail.scrollTop = 0;
         })
         .then(function () { btn.disabled = false; });
     });
@@ -71,6 +74,6 @@
       ? " · resolution " + r.resolution_ppm.toFixed(1) + " ppm" : "";
     return { text: sign + r.ppm + " ppm", kind: "ok",
              detail: "pilot " + (r.pilot_ratio_db === undefined ? "?" : r.pilot_ratio_db) +
-                     " dB" + res + " · pilot held to ±2 Hz (±105 ppm) by rule" };
+                     " dB" + res + "\npilot held to ±2 Hz (±105 ppm) by rule" };
   }
 })();

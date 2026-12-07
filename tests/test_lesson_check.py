@@ -11,8 +11,8 @@ from fastapi.testclient import TestClient
 from sigint101.app import create_app
 from sigint101.events import read_events
 from sigint101.hardware import RadioProbe
-from sigint101.lessons import LessonError, RevealLockedError, load_lessons, parse_lesson
-from sigint101.progress import CheckAlreadyAnswered, Progress
+from sigint101.lessons import LessonError, load_lessons, parse_lesson
+from sigint101.progress import Progress
 from tests.test_templates import APP_CSS, THEMES, _contrast, _theme_tokens
 
 PACK_DIR = Path(__file__).resolve().parent.parent / "lesson_packs"
@@ -85,13 +85,15 @@ def test_the_check_parses_onto_the_lesson():
                                    "why": "WHY_HD digital sidebands flank it."}
 
 
-def test_the_check_rides_the_sealed_reveal_only():
+def test_the_check_rides_the_reveal_before_and_after_prediction():
     lesson = parse_lesson(_pack())
-    with pytest.raises(RevealLockedError):
-        lesson.reveal(prediction_committed=False)
+    unpredicted = lesson.reveal(prediction_committed=False)
+    assert unpredicted["predicted"] is False
+    assert unpredicted["check"]["answer"] == "hd"
+    assert unpredicted["stages"] == {"observe": "OBSERVE_marker", "explain": "EXPLAIN_marker"}
     revealed = lesson.reveal(prediction_committed=True)
+    assert revealed["predicted"] is True
     assert revealed["check"]["answer"] == "hd"
-    assert revealed["stages"] == {"observe": "OBSERVE_marker", "explain": "EXPLAIN_marker"}
 
 
 @pytest.mark.parametrize("check, complaint", [
@@ -138,13 +140,15 @@ def test_a_check_answer_is_stored_with_whether_it_was_right(tmp_path):
     prog.close()
 
 
-def test_a_check_answer_stands_once_given(tmp_path):
-    # The feedback shows the key, so a second answer would only copy it.
+def test_a_check_retry_is_recorded_separately_and_first_answer_stands(tmp_path):
     prog = Progress(tmp_path / "progress.db")
-    prog.record_check(3, "power", correct=False)
-    with pytest.raises(CheckAlreadyAnswered):
-        prog.record_check(3, "hd", correct=True)
+    assert prog.record_check(3, "power", correct=False) == {"retry": False}
+    assert prog.record_check(3, "hd", correct=True) == {"retry": True}
     assert prog.get_check(3) == {"choice": "power", "correct": False}
+    assert prog.get_latest_check(3) == {"choice": "hd", "correct": True, "retry": True}
+    assert prog.record_check(3, "two", correct=False) == {"retry": True}
+    assert prog.get_check(3) == {"choice": "power", "correct": False}
+    assert prog.get_latest_check(3) == {"choice": "two", "correct": False, "retry": True}
     prog.close()
 
 
@@ -192,18 +196,31 @@ def _panel(html, stage):
     return html[start:html.index("</section>", start)]
 
 
-def test_the_check_is_refused_before_a_prediction(tmp_path):
+def test_the_check_succeeds_before_a_prediction_and_marks_exposure(tmp_path):
     with _client(tmp_path, _pack()) as client:
         resp = _answer(client, "hd")
-        assert resp.status_code == 400
-        assert "predict" in resp.json()["reason"]
-        assert client.app.state.progress.get_check(3) is None
+        assert resp.status_code == 303
+        assert resp.headers["location"] == "/lesson/3"
+        prog = client.app.state.progress
+        assert prog.get_check(3) == {"choice": "hd", "correct": True}
+        assert prog.get_stage(3) == {"stage": "check", "furthest": 6}
+        events = [e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "check"]
+        assert events[-1]["payload"] == {
+            "lesson": 3, "correct": True, "predicted_first": False, "retry": False,
+        }
+        # Predicting after answering the check records late, never fresh.
+        pred = client.post("/api/predict?lesson_id=3", data={"prediction": "c"},
+                           follow_redirects=False)
+        assert pred.status_code == 303
+        assert prog.get_prediction(3) is None
+        assert prog.get_latest_prediction(3)["choice"] == "c"
+        assert prog.get_latest_prediction(3)["after_reveal"] is True
 
 
-def test_the_check_prompt_stays_sealed_until_a_prediction(tmp_path):
+def test_the_check_prompt_is_reachable_before_a_prediction(tmp_path):
     with _client(tmp_path, _pack()) as client:
         html = client.get("/lesson/3").text
-    assert CHECK["prompt"] not in html
+    assert CHECK["prompt"] in html
     assert "WHY_HD" not in html
 
 
@@ -213,7 +230,7 @@ def test_six_and_seven_stage_lessons_share_the_same_progress_rail(tmp_path, with
         html = client.get("/lesson/3").text
     rail = html.split('<div class="rail">', 1)[1].split("</div>", 1)[0]
     assert rail.count('<li class="rail-pip ') == steps
-    assert '<span class="rail__gate">Locked until you predict</span>' in rail
+    assert '<span class="rail__gate">Predict first &mdash; it sticks</span>' in rail
 
 
 def test_answering_the_check_scores_it_and_reopens_on_the_feedback(tmp_path):
@@ -225,7 +242,9 @@ def test_answering_the_check_scores_it_and_reopens_on_the_feedback(tmp_path):
         assert client.app.state.progress.get_check(3) == {"choice": "power", "correct": False}
         assert client.app.state.progress.get_stage(3)["stage"] == "check"
         events = [e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "check"]
-        assert events[-1]["payload"] == {"lesson": 3, "correct": False}
+        assert events[-1]["payload"] == {
+            "lesson": 3, "correct": False, "predicted_first": True, "retry": False,
+        }
 
 
 @pytest.mark.parametrize("choice", ["", "wide"])
@@ -236,13 +255,95 @@ def test_a_check_answer_must_be_one_of_its_chips(tmp_path, choice):
         assert client.app.state.progress.get_check(3) is None
 
 
-def test_a_second_check_answer_is_refused(tmp_path):
+def test_a_second_check_answer_shows_new_feedback_while_preserving_first_answer(tmp_path):
     with _client(tmp_path, _pack()) as client:
         _predict(client)
-        _answer(client, "power")
-        resp = _answer(client, "hd")
-        assert resp.status_code == 409
-        assert client.app.state.progress.get_check(3)["choice"] == "power"
+        first = _answer(client, "power")
+        assert first.status_code == 303
+        second = _answer(client, "hd")
+        assert second.status_code == 303
+        assert second.headers["location"] == "/lesson/3"
+        prog = client.app.state.progress
+        assert prog.get_check(3) == {"choice": "power", "correct": False}
+        assert prog.get_latest_check(3) == {"choice": "hd", "correct": True, "retry": True}
+
+        html = client.get("/lesson/3").text
+        check = _panel(html, "check")
+        assert "Right" in check and "WHY_HD" in check
+        assert "WHY_POWER" not in check
+        assert "First answer stays on record." in check
+        assert "Try another" in check
+        assert "data-complete" in check
+        assert 'data-committed-choice="hd"' in check
+        assert " disabled" not in check
+
+        # A third answer lets the learner read the other distractor's why too.
+        third = _answer(client, "two")
+        assert third.status_code == 303
+        assert prog.get_check(3) == {"choice": "power", "correct": False}
+        assert prog.get_latest_check(3) == {"choice": "two", "correct": False, "retry": True}
+        html3 = client.get("/lesson/3").text
+        check3 = _panel(html3, "check")
+        assert "Missed" in check3 and "WHY_TWO" in check3 and "WHY_HD" in check3
+        assert "First answer stays on record." in check3
+        assert "Try another" in check3
+
+        events = [e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "check"]
+        assert [e["payload"] for e in events] == [
+            {"lesson": 3, "correct": False, "predicted_first": True, "retry": False},
+            {"lesson": 3, "correct": True, "predicted_first": True, "retry": True},
+            {"lesson": 3, "correct": False, "predicted_first": True, "retry": True},
+        ]
+
+
+def test_check_retry_leaves_recall_scoring_and_retrieval_unchanged(tmp_path):
+    pack_dir = tmp_path / "packs"
+    pack_dir.mkdir(parents=True)
+    for data in (
+        _pack(id=1, slug="lesson-one", title="Lesson One"),
+        _pack(id=6, slug="lesson-six", title="Lesson Six", check=None),
+    ):
+        (pack_dir / f"{data['id']:02d}-pack.yaml").write_text(
+            yaml.safe_dump(data), encoding="utf-8"
+        )
+    now = [1_700_000_000.0]
+    probe = RadioProbe(False, "lsusb", "no RTL2832U on USB bus")
+    app = create_app(
+        pack_dir=pack_dir, data_dir=tmp_path, probe=lambda: probe, clock=lambda: now[0]
+    )
+    with TestClient(app) as client:
+        _predict(client, lesson_id=1)
+        assert _answer(client, "power", lesson_id=1).status_code == 303
+        assert client.post("/api/complete?lesson_id=1").status_code == 200
+        prog = client.app.state.progress
+        assert prog.get_retrieval([1])[1]["box"] == 1
+        assert prog.get_retrieval([1])[1]["seen"] == 0
+
+        # One day later, answer lesson 1's recall card on lesson 6 -> advances to box 2.
+        now[0] += 86400
+        recall_resp = client.post(
+            "/api/recall?lesson_id=6&source=1&card=1",
+            data={"choice": "hd"},
+            follow_redirects=False,
+        )
+        assert recall_resp.status_code == 303
+        before_retrieval = dict(prog.get_retrieval([1])[1])
+        assert before_retrieval["box"] == 2
+        assert before_retrieval["seen"] == 1
+        assert before_retrieval["correct"] == 1
+
+        # Retrying lesson 1's own check leaves its first check and recall row untouched.
+        assert _answer(client, "hd", lesson_id=1).status_code == 303
+        assert _answer(client, "two", lesson_id=1).status_code == 303
+        assert prog.get_check(1) == {"choice": "power", "correct": False}
+        assert prog.get_latest_check(1) == {"choice": "two", "correct": False, "retry": True}
+        assert prog.get_retrieval([1])[1] == before_retrieval
+
+        events = read_events(tmp_path / "events.jsonl")
+        recall_events = [e for e in events if e["kind"] == "recall"]
+        check_events = [e for e in events if e["kind"] == "check"]
+        assert len(recall_events) == 1
+        assert [e["payload"]["retry"] for e in check_events] == [False, True, True]
 
 
 def test_a_lesson_without_a_check_has_no_check_to_answer(tmp_path):
@@ -253,21 +354,38 @@ def test_a_lesson_without_a_check_has_no_check_to_answer(tmp_path):
         assert stage.status_code == 400
 
 
-def test_before_the_answer_the_check_offers_chips_and_commit_but_no_complete(tmp_path):
+def test_before_the_answer_the_check_offers_chips_commit_and_complete(tmp_path):
     with _client(tmp_path, _pack()) as client:
-        _predict(client)
         html = client.get("/lesson/3").text
     check = _panel(html, "check")
     assert CHECK["prompt"] in check
     assert 'action="/api/check?lesson_id=3"' in check
     assert check.count('name="choice"') == 3
     assert "Commit answer" in check
-    assert "data-complete" not in html
+    assert "data-complete" in check
+    assert "Complete lesson" in check
     # The whys are the feedback: none reaches the page before the answer.
     assert "WHY_" not in html
     # The explain is no longer the last stage, so it steps on to the check.
     explain = _panel(html, "explain")
     assert 'data-nav="next"' in explain
+
+
+def test_walk_skipping_both_predict_and_check_completes_cleanly(tmp_path):
+    with _client(tmp_path, _pack()) as client:
+        assert client.get("/lesson/3").status_code == 200
+        for stage in ("demo", "try", "predict", "observe", "explain", "check"):
+            resp = client.post("/api/stage?lesson_id=3", data={"stage": stage})
+            assert resp.status_code == 200
+            assert resp.json()["recorded"] is True
+        done = client.post("/api/complete?lesson_id=3")
+        assert done.status_code == 200
+        assert done.json() == {"completed": True, "lesson": 3}
+        prog = client.app.state.progress
+        assert prog.get(3)["completed"] == 1
+        assert prog.get_prediction(3) is None
+        assert prog.get_check(3) is None
+        assert prog.get_retrieval([3]) == {}
 
 
 def test_a_wrong_answer_shows_missed_marks_the_right_chip_both_whys_and_complete(tmp_path):
@@ -283,6 +401,10 @@ def test_a_wrong_answer_shows_missed_marks_the_right_chip_both_whys_and_complete
     assert "verdict--miss" in check
     assert "data-complete" in check
     assert "Commit answer" not in check
+    assert "Try another" in check
+    assert "First answer stays on record." in check
+    assert 'data-committed-choice="power"' in check
+    assert " disabled" not in check
     assert 'data-stage="check" hidden' not in html      # it reopens on the check
     # On a miss, the right chip carries its own mark and outline; the chosen wrong chip does not.
     chips = re.findall(r'<label class="predict-chip[^"]*">.*?</label>', check, re.S)
@@ -306,6 +428,10 @@ def test_a_right_answer_shows_right_and_its_why_once(tmp_path):
     assert check.count("WHY_HD") == 1
     assert "verdict--hit" in check
     assert "data-complete" in check
+    assert "Try another" in check
+    assert "First answer stays on record." in check
+    assert 'data-committed-choice="hd"' in check
+    assert " disabled" not in check
 
 
 def test_a_lesson_without_a_check_still_completes_from_the_explain(tmp_path):
@@ -316,7 +442,37 @@ def test_a_lesson_without_a_check_still_completes_from_the_explain(tmp_path):
     assert "data-complete" in _panel(html, "explain")
 
 
-# --- the shipped Unit 1 checks ------------------------------------------------------------------
+def test_a_saved_check_answer_the_pack_no_longer_offers_still_renders_the_lesson(tmp_path):
+    lesson = load_lessons(PACK_DIR)[1]
+    retired_key = "retired-chip"
+    assert retired_key not in {choice["key"] for choice in lesson.check["choices"]}
+
+    prog = Progress(tmp_path / "progress.db")
+    prog.record_check(1, retired_key, correct=False)
+    prog.close()
+
+    probe = RadioProbe(False, "lsusb", "no RTL2832U on USB bus")
+    app = create_app(pack_dir=PACK_DIR, data_dir=tmp_path, probe=lambda: probe)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        resp = client.get("/lesson/1")
+
+    assert resp.status_code == 200
+    check = _panel(resp.text, "check")
+    assert check.count('name="choice"') == len(lesson.check["choices"])
+    for choice in lesson.check["choices"]:
+        assert f'value="{choice["key"]}"' in check
+        assert choice["label"] in check
+    assert not re.search(r"<input\b[^>]*\bchecked\b", check)
+    assert "predict-chip--answer" not in check
+    assert "predict-chip__mark" not in check
+    assert "data-committed-choice" not in check
+    assert "check__result" not in check
+    assert "verdict__why" not in check
+    assert retired_key not in check
+    assert "Commit answer" in check
+
+
+# --- the shipped lesson checks ------------------------------------------------------------------
 
 UNIT_1 = (1, 2, 3, 4)
 
@@ -333,6 +489,18 @@ def test_the_unit_1_check_keys_are_spread_across_chip_positions():
         check = lessons[i].check
         spots.append([c["key"] for c in check["choices"]].index(check["answer"]))
     assert max(spots.count(spot) for spot in set(spots)) <= 2, spots
+
+
+@pytest.mark.parametrize("lesson_id", range(6, 13))
+def test_m5_to_m12_ship_a_three_choice_check(lesson_id):
+    # Loading the shipped packs applies the same validation that runs when the console starts.
+    check = load_lessons(PACK_DIR)[lesson_id].check
+    assert check is not None, f"M{lesson_id} needs a post-lesson check"
+    assert check["prompt"]
+    assert len(check["choices"]) == 3
+    keys = {choice["key"] for choice in check["choices"]}
+    assert len(keys) == 3
+    assert check["answer"] in keys
 
 
 # --- the result tag reads in every theme --------------------------------------------------------

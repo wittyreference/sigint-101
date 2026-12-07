@@ -24,6 +24,8 @@ from tests.test_replay import DIGEST, LINE, _pair, _until
 from tests.test_stamps import _hear, _ism
 from tests.test_updater_validation import _make_managed_generation
 
+pytestmark = pytest.mark.slow
+
 START, STOP, STATE = (f"/api/replay/ism{suffix}" for suffix in ("/start", "/stop", ""))
 INDEX = "/api/replay/recordings"
 KEYS = {"mode", "replay", "instrument", "state", "recording", "digest", "frequency_hz",

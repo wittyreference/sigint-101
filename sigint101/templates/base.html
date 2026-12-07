@@ -21,9 +21,9 @@
     {# ---- Persistent status bar: Back is always here, on every screen but home (Exit there) ---- #}
     <header class="statusbar">
       {% if exit_to_desktop %}
-      {# Home's Back slot closes the course window after a second tap. #}
+      {# Home's Back slot closes the course window. The script adds a second-tap confirmation. #}
       <form class="statusbar__exit" method="post" action="/api/kiosk/exit">
-        <button class="btn-back btn-exit" type="button" aria-label="Exit SIGINT 101 to the desktop">
+        <button class="btn-back btn-exit" type="submit" aria-label="Exit SIGINT 101 to the desktop">
           <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4v16h6M14 8l4 4-4 4M18 12H8"/></svg>
           <span class="btn-back__label btn-exit__label">
             <span data-exit-idle>Exit<br>SIGINT 101</span>
@@ -73,7 +73,7 @@
       </div>
     </header>
 
-    {% set pn = power_notice|default({'visible': false, 'failed': false, 'headline': '', 'detail': ''}) %}
+    {% set pn = power_notice|default({'visible': false, 'failed': false, 'headline': '', 'detail': '', 'stale': ''}) %}
     {% set pn_state = power_notice_state|default({'active': false}) %}
     <div class="power-notice{% if pn.failed %} power-notice--failed{% endif %}"
          role="alert"
@@ -88,6 +88,7 @@
       <div class="power-notice__text">
         <div class="power-notice__headline" data-power-headline>{{ pn.headline }}</div>
         <div class="power-notice__detail" data-power-detail>{{ pn.detail }}</div>
+        <div class="power-notice__stale" data-power-stale{% if not pn.stale %} hidden{% endif %}>{{ pn.stale|default('') }}</div>
       </div>
     </div>
 
@@ -137,13 +138,13 @@
         armed.hidden = true;
       }
 
-      form.querySelector(".btn-exit").addEventListener("click", function () {
+      form.addEventListener("submit", function (event) {
         clearTimeout(timer);
         if (performance.now() < deadline) {
           disarm();
-          form.requestSubmit();
           return;
         }
+        event.preventDefault();
         deadline = performance.now() + 3000;
         idle.hidden = true;
         armed.hidden = false;

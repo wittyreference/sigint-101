@@ -2,6 +2,7 @@
 # ABOUTME: Verifies markup, honest wording, zero radio touches, and byte-identical progress.db.
 
 import re
+from dataclasses import replace
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -16,6 +17,7 @@ from sigint101.events import log_event
 from sigint101.hardware import RadioProbe
 from sigint101.lessons import LessonError, load_lessons
 from sigint101.progress import Progress
+from sigint101.units import teaching_position
 
 EXPECTED_CAPTION = "Where each lesson tunes. A pin never means a signal on the air now."
 FORBIDDEN_ROW_RE = re.compile(r"\b(live|heard|receiving|on air|active|detected)\b", re.IGNORECASE)
@@ -217,7 +219,7 @@ def test_bands_page_markup_honest_wording_and_replay_mark(tmp_path):
     m24_html = m24_match.group(1)
     assert "logbook-mark--replay" in m24_html
     assert "REPLAY ONLY" in m24_html
-    assert "No APT recording ships on this kit yet" in m24_html
+    assert "Recorded NOAA-19 APT image, 18 Jun 2021" in m24_html
 
     # F2: M26's pin line says the course tunes 162.0 MHz between the two AIS channels.
     m26_text = dict(parser.rows)["/lesson/26"]
@@ -228,6 +230,72 @@ def test_bands_page_markup_honest_wording_and_replay_mark(tmp_path):
 
     # Overview contains no <a> or <button>.
     assert parser.overview_interactive == []
+
+
+def test_bands_rows_show_tile_numbers(tmp_path):
+    with TestClient(_make_app(tmp_path, [])) as client:
+        response = client.get("/bands")
+    assert response.status_code == 200
+
+    rows = re.findall(r'<a class="bandmap__row(?:\s[^"]*)?"([^>]*)>(.*?)</a>', response.text, re.S)
+    assert rows
+    wrong_labels = []
+    for attrs, body in rows:
+        lesson_id = re.search(r'\bdata-lesson-id="(\d+)"', attrs)
+        line = re.search(r'<span class="bandmap__line1">([^<]+)</span>', body)
+        assert lesson_id and line, (attrs, body)
+        expected = f"L{teaching_position(int(lesson_id[1]))} ·"
+        label = unescape(line[1]).strip()
+        if not label.startswith(expected):
+            wrong_labels.append((lesson_id[1], expected, label))
+    assert wrong_labels == []
+
+
+def test_bands_headings_name_the_plain_service(tmp_path):
+    names = {
+        "88-108 MHz": "FM broadcast radio",
+        "117.975-137 MHz": "Aircraft radio",
+        "137-138 MHz": "Weather and other satellites",
+        "144-148 MHz": "Amateur (ham) radio",
+        "AIS 1 (161.9625-161.9875 MHz) and AIS 2 (162.0125-162.0375 MHz)": "Ship tracking",
+        "420-450 MHz": "Radar and ham radio (also used by short-range devices)",
+        "450-454 MHz": "Two-way radio",
+        "929-930 MHz": "Paging",
+        "960-1164 MHz": "Aircraft navigation and tracking",
+    }
+    app = _make_app(tmp_path, [])
+    with TestClient(app) as client:
+        # Give one of the default FM rows a tune outside every named allocation.
+        lessons = dict(app.state.lessons)
+        lessons[1] = replace(lessons[1], tune={"center_hz": 300_000_000})
+        app.state.band_map = bandmap_mod.build_map(lessons)
+        response = client.get("/bands")
+    assert response.status_code == 200
+
+    headings = re.findall(r'<h2 class="bandmap__heading">([^<]+)</h2>', response.text)
+    allocations = bandmap_mod.ALLOCATIONS
+    assert {allocation.heading for allocation in allocations} == names.keys()
+    expected = [f"{a.heading} · {names[a.heading]} · {a.service}" for a in allocations]
+    assert sorted(map(unescape, headings)) == sorted(expected + ["300 MHz", "Not on this dial"])
+    assert {a.heading: getattr(a, "plain_name", None) for a in allocations} == names
+    [fallback] = [group.allocation for group in app.state.band_map.groups
+                  if group.allocation.heading == "300 MHz"]
+    assert not getattr(fallback, "plain_name", None)
+
+
+def test_bands_shows_m27_under_the_two_way_radio_heading(tmp_path):
+    with TestClient(_make_app(tmp_path, [])) as client:
+        response = client.get("/bands")
+    assert response.status_code == 200
+
+    groups = re.findall(
+        r'<section class="bandmap__group">\s*<h2 class="bandmap__heading">([^<]+)</h2>'
+        r"(.*?)</section>",
+        response.text,
+        re.S,
+    )
+    [heading] = [unescape(heading) for heading, body in groups if 'href="/lesson/27"' in body]
+    assert heading.startswith("450-454 MHz · Two-way radio · LAND MOBILE (non-Federal, primary")
 
 
 def test_bands_touches_no_radio_and_leaves_data_dir_byte_identical(tmp_path):

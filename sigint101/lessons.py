@@ -30,27 +30,25 @@ REQUIRED_STAGES = {
     "consolidation": ("predict", "operate", "observe", "explain"),
 }
 
-# The predict stage is the commit point of the teaching loop. Everything the console would
-# otherwise reveal — the later stages, the tiered hints, the quiz, the captured waterfall
-# artifact — stays sealed until the learner has written a prediction down. Both pack shapes
-# place predict partway through the walk, so the seal is "every stage after predict" rather
-# than a fixed list, which is why it is derived from each lesson's own order below.
+# The predict stage is the commit point of the teaching loop. Every stage renders on load so
+# stepping ahead is never blocked, and entering any stage past predict records reveal exposure
+# so only pre-reveal calls count as fresh. Both pack shapes place predict partway through the
+# walk, so post-predict stages are derived from each lesson's own order below.
 COMMIT_STAGE = "predict"
 
 # The post-lesson check: an optional, scored stage a pack adds with a `check:` block. It walks
-# after explain, so it is past the predict gate and sealed with the rest of the reveal. It poses one
-# new situation on the lesson's concept (near transfer), never the predict re-asked; unlike the
-# predict, which is a guess before the teaching, the check is scored, because it measures whether
-# the teaching landed.
+# after explain, so answering it also marks post-predict exposure. It poses one new situation
+# on the lesson's concept (near transfer), never the predict re-asked; unlike the predict,
+# which is a guess before the teaching, the check is scored, because it measures whether the
+# teaching landed.
 CHECK_STAGE = "check"
 
 # The allowed bucket keys on an optional `sort:` card deck (M5's 12-card law sort).
 SORT_ANSWERS = ("legal", "illegal", "depends")
 
-# The longest a sort card's why may run. Its feedback ("Missed Depends: <why> <cite>") must stay
-# on two lines at 800x480, because the card has less than one line of slack. Measured on the
-# console, a why past about 94 characters wraps to a third line even beside the shortest cite.
-SORT_WHY_MAX_CHARS = 90
+# Outer bound on a sort card's why; the browser check judges each card's full feedback
+# (verdict, answer label, why and its own cite) against the 800x480 viewport.
+SORT_WHY_MAX_CHARS = 78
 
 # What a predict asks about, which sets how the explain names its answer. An instrument predict
 # asks what the radio will show or do, so the reveal reads "What the radio does"; a knowledge
@@ -106,22 +104,14 @@ HARDWARE_BADGES = {
     "orbic-rayhunter": "Orbic",
     "lora": "2nd node",
     "flipper": "Flipper",
+    # The kit's telescopic dipole is used by lessons 6 and 7.
+    "dipole": "Dipole",
 }
 KNOWN_HARDWARE = (*BUILT_IN_HARDWARE, *HARDWARE_BADGES)
 
 
 class LessonError(ValueError):
     """Raised when a lesson pack is missing required fields or is malformed."""
-
-
-class RevealLockedError(RuntimeError):
-    """Raised when post-predict content is requested before a prediction is committed.
-
-    The console must commit the learner's prediction before it asks a lesson for the
-    reveal. This is the code-level backstop for the predict -> operate/observe -> explain
-    gate: a caller that forgets the order fails loudly here instead of quietly handing the
-    learner the answer they were about to guess.
-    """
 
 
 @dataclass(frozen=True)
@@ -167,7 +157,7 @@ class Lesson:
             "card": card["key"],
             "choice": choice,
             "answer": card["answer"],
-            "correct": choice == card["answer"],
+            "correct": sort_choice_is_correct(card["answer"], choice),
             "why": card["why"],
             "cite": card["cite"],
         }
@@ -380,32 +370,24 @@ class Lesson:
 
     @property
     def sealed_stages(self) -> tuple:
-        """The stages that sit past the predict gate, withheld until a commit.
+        """The post-predict stages in this lesson's order: stepping into them marks reveal exposure.
 
-        Intro and consolidation packs place predict at different points in the walk, so
-        the sealed set is read off this lesson's own order rather than hard-coded — the
-        one definition that stays correct as pack shapes are added.
+        Intro and consolidation packs place predict at different points in the walk, so the
+        post-predict set is read off this lesson's own order rather than hard-coded — the one
+        definition that stays correct as pack shapes are added.
         """
         order = self.stage_order
         return order[order.index(COMMIT_STAGE) + 1:]
 
-    def reveal(self, *, prediction_committed: bool) -> dict:
-        """Hand back everything sealed behind the predict gate — only once committed.
+    def reveal(self, *, prediction_committed: bool = False) -> dict:
+        """Hand back the post-predict material for this lesson, noting whether a call was made.
 
-        Commit-before-reveal is the rule the whole console is built to keep: the
-        explanation, the stages after predict, the tiered hints, the quiz and the captured
-        artifact (the waterfall a learner produces) stay out of reach until a prediction is
-        written down. This refuses rather than returning an empty view, mirroring how the
-        console declines to complete a lesson whose prediction was never made, so a
-        mis-ordered caller breaks loudly instead of spoiling the answer. The raw `stages`
-        map still holds the full curriculum; this method is the gate the console routes the
-        reveal through, for both the four-stage and six-stage pack shapes.
+        The console nudges the learner to predict first and never blocks stepping ahead;
+        `predicted` records whether a prediction was committed so callers can render the
+        appropriate call summary or nudge.
         """
-        if not prediction_committed:
-            raise RevealLockedError(
-                f"lesson {self.id}: the reveal stays sealed until a prediction is committed"
-            )
         return {
+            "predicted": bool(prediction_committed),
             "stages": {stage: self.stages[stage] for stage in self.sealed_stages
                        if stage != CHECK_STAGE},
             "hints": list(self.hints),
@@ -415,6 +397,10 @@ class Lesson:
             "verdict": self.verdict,
             "check": self.check,
         }
+
+
+def sort_choice_is_correct(answer: str | list[str], choice: str) -> bool:
+    return choice == answer if isinstance(answer, str) else choice in answer
 
 
 def _require(data: dict, key: str, ctx: str):
@@ -609,11 +595,10 @@ def _parse_check(data: dict, ctx: str) -> dict | None:
 def _parse_sort(data: dict, ctx: str) -> list | None:
     """Validate an optional `sort:` card deck (key, text, answer, why, cite).
 
-    Mirrors `_parse_check`: a malformed card fails at load rather than mid-lesson. Each card's
-    answer must be legal, illegal, or depends, and its why and cite stay single-line, with the why
-    capped at SORT_WHY_MAX_CHARS, so feedback fits on the 800x480 screen. A long cite still eats
-    into that room; the card render check is the guard for the pair. Returns None when a pack
-    declares no sort deck.
+    Each card's answer is a bucket key or a non-empty list of distinct bucket keys, leaving at
+    least one incorrect bucket. The why and cite stay single-line, with the why capped at
+    SORT_WHY_MAX_CHARS. The browser checks that the feedback fits at 800x480. Returns None when a
+    pack declares no sort deck.
     """
     raw = data.get("sort")
     if raw in (None, []):
@@ -625,7 +610,7 @@ def _parse_sort(data: dict, ctx: str) -> list | None:
     for card in raw:
         card = card if isinstance(card, dict) else {}
         fields = {}
-        for field in ("key", "text", "answer", "why", "cite"):
+        for field in ("key", "text", "why", "cite"):
             value = card.get(field)
             if isinstance(value, bool):
                 raise LessonError(
@@ -637,12 +622,25 @@ def _parse_sort(data: dict, ctx: str) -> list | None:
         if fields["key"] in seen_keys:
             raise LessonError(f"{ctx}: duplicate sort card key '{fields['key']}'")
         seen_keys.add(fields["key"])
-        if fields["answer"] not in SORT_ANSWERS:
+        raw_answer = card.get("answer")
+        values = raw_answer if isinstance(raw_answer, list) else [raw_answer]
+        if any(isinstance(value, bool) for value in values):
+            raise LessonError(f"{ctx}: sort card answer is a YAML boolean — quote it in the pack")
+        answers = [str(value).strip() for value in values]
+        if not answers or any(answer not in SORT_ANSWERS for answer in answers):
             allowed = ", ".join(SORT_ANSWERS)
             raise LessonError(
-                f"{ctx}: sort card '{fields['key']}' answer '{fields['answer']}' must be one of "
-                f"{allowed}"
+                f"{ctx}: sort card '{fields['key']}' answer must name one or more of {allowed}, "
+                f"got {raw_answer!r}"
             )
+        if len(answers) != len(set(answers)):
+            raise LessonError(f"{ctx}: sort card '{fields['key']}' answer has duplicate buckets")
+        if len(answers) == len(SORT_ANSWERS):
+            raise LessonError(
+                f"{ctx}: sort card '{fields['key']}' answer must leave "
+                "at least one bucket incorrect"
+            )
+        fields["answer"] = answers if isinstance(raw_answer, list) else answers[0]
         for line_field in ("why", "cite"):
             if "\n" in fields[line_field]:
                 raise LessonError(
@@ -651,7 +649,7 @@ def _parse_sort(data: dict, ctx: str) -> list | None:
         if len(fields["why"]) > SORT_WHY_MAX_CHARS:
             raise LessonError(
                 f"{ctx}: sort card '{fields['key']}' 'why' is {len(fields['why'])} characters; "
-                f"keep it to {SORT_WHY_MAX_CHARS} so its feedback fits two lines at 800x480"
+                f"keep it to {SORT_WHY_MAX_CHARS} so its feedback fits at 800x480"
             )
         cards.append(fields)
     return cards

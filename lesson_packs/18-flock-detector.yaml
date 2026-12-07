@@ -11,15 +11,15 @@ concept: >-
   radio that leaks a fingerprint — its MAC OUI plus the order of Information Elements in the 802.11
   probe requests it sends in the clear. A WiFi radio in monitor mode overhears those management frames and
   matches the shape, strictly receive-only. Recognition is tiered: a bare OUI is a weak hint, OUI
-  plus the exact IE fingerprint a strong hit. And the first law still holds — no alert never means
-  no camera.
+  plus the exact IE fingerprint a strong hit. And the first law still holds — no alert does not
+  prove there is no camera.
 requires_tx: false
 hardware: [wifi-monitor]
 panels: [flock]
 
 stages:
   frame: >-
-    Last lesson, comrade, you learned the first law: a quiet detector never proves absence. Tonight
+    Last lesson you learned the first law: a quiet detector never proves absence. Tonight
     you earn the other half of that bargain — you build the detector itself, and learn exactly what
     it can and cannot see. The Flock camera on the pole ships its plates home over cellular, but it
     also carries a WiFi radio, and that radio, like every WiFi radio, announces itself as it probes
@@ -30,7 +30,7 @@ stages:
     Watch — hands off. A WiFi radio in monitor mode hears 802.11 probes: OUI, Information Element
     order and hunted network, all matched against a Flock camera's shape.
   try: >-
-    Let it listen, comrade: probes come in bursts. On a flagged row, check the OUI maker and
+    Let it listen: probes come in bursts. On a flagged row, check the OUI maker and
     whether the whole fingerprint or only the prefix matched.
   predict: >-
     A device trips your detector: a known Flock MAC prefix, but the IE fingerprint doesn't match.
@@ -39,13 +39,13 @@ stages:
     Many devices share one maker prefix; the fingerprint is finer. Which half of the match carries
     the weight, and what does a half-match honestly earn?
   explain: >-
-    A weak hint, comrade, not a camera. Recognition comes in tiers: a bare OUI says only that a
+    A weak hint, not a camera. Recognition comes in tiers: a bare OUI says only that a
     maker Flock also buys from built the radio — a family name, nothing to stand behind. The
     strong hit adds the exact order of Information Elements in a probe request, with a "Flock-"
     network name as a bonus. A half-match is a lead to watch, not a verdict. Your radio sees only
     the signatures it was taught, on 2.4 gigahertz, when a device probes; a camera powered down,
-    on another channel, or on firmware that reorders its elements is invisible. Carry this out the
-    door: no alert never means no camera — awareness, real but narrow; a reading, never a
+    on another channel, or on firmware that reorders its elements is invisible.
+    Takeaway: no alert does not prove there is no camera — awareness, real but narrow; a reading, never a
     guarantee.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text.

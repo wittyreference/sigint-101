@@ -3,6 +3,7 @@
 
 {% macro reception_badge() %}<span class="logbook-mark logbook-mark--stamp">STAMP</span>{% endmacro %}
 {% macro replay_mark() %}<span class="logbook-mark logbook-mark--replay">REPLAY</span>{% endmacro %}
+{% macro practice_mark() %}<span class="logbook-mark logbook-mark--practice">PRACTICE</span>{% endmacro %}
 {% macro mhz(hz) -%}{{ ("%d.%06d"|format(hz // 1000000, hz % 1000000)).rstrip("0").rstrip(".") }}{%- endmacro %}
 
 {# Every process-backed panel's head carries a command strip between its title and badge: the exact
@@ -24,13 +25,16 @@
 {% macro safety_notice(text) %}{% if text %}<p class="safety-notice" role="note" data-safety-notice><span class="safety-notice__tag" aria-hidden="true">[!]</span> {{ text }}</p>{% endif %}{% endmacro %}
 
 {# A waterfall canvas with optional tap-to-tune, kept empty until a real sweep arrives.
-   Lessons with no radio use a plain text stage instead. #}
-{% macro waterfall(tune_band=none, interactive=true) %}
+   Lessons with no radio use a plain text stage instead. In a lesson (head_command=true) the
+   sweep's command strip rides the waterfall's top edge out of flow; the rack draws its own
+   command strip under the panel instead (head_command=false). #}
+{% macro waterfall(tune_band=none, interactive=true, head_command=false) %}
                 <div class="waterfall-wrap">
                   <canvas class="waterfall" width="760" height="200"{% if interactive %} data-tune{% endif %}
                           {% if tune_band %}data-tune-low="{{ tune_band.low_hz }}" data-tune-high="{{ tune_band.high_hz }}"{% if tune_band.bin_hz %} data-tune-bin="{{ tune_band.bin_hz }}"{% endif %}{% endif %}
                           aria-label="Spectrogram waterfall"></canvas>
                   <span class="badge badge--sample">CHECKING</span>
+                  {% if head_command %}{{ sweep_command_strip() }}{% endif %}
                   {# Restart sweep: hidden until waterfall.js reads STALLED from the console, the only
                      state it shows in. A press stops the stalled rtl_power (/api/spectrum/restart). #}
                   <button class="btn waterfall__restart" type="button" data-wf-restart hidden>Restart sweep</button>
@@ -115,13 +119,11 @@
 {% endmacro %}
 
 {# The sweep's command strip: /api/spectrum carries the live rtl_power line as `command`;
-   waterfall.js fills this hook with DecoderPanel.showCommand. Empty and hidden until it does, so it
-   takes no room. It has the instrument's full width, so it shows the whole line and takes no tap
-   (the panel beside it is the waterfall, where a tap tunes). #}
-{% macro sweep_command_strip() %}
-              <div class="cmdstrip cmdstrip--sweep" data-command hidden
-                   aria-label="The command the waterfall is running"><code data-command-text></code></div>
-{% endmacro %}
+   waterfall.js fills this hook with DecoderPanel.showCommand. Empty and hidden until it does, and
+   laid over the waterfall's top edge out of page flow so it takes no height. A tap on the button
+   opens the whole line over the waterfall without tuning; a second tap closes it. #}
+{% macro sweep_command_strip() %}<button class="cmdstrip cmdstrip--sweep" type="button" data-command hidden aria-expanded="false"
+                                         aria-label="The command the waterfall is running; tap to show it whole"><code data-command-text></code></button>{% endmacro %}
 
 {# ---- Decode instrument (M10): rtl_433 reads the ISM band and lists what each sensor said. FSK's
    two tones do not resolve on a 125 kHz-bin waterfall, so the honest instrument here is the
@@ -164,6 +166,32 @@
                 <ul class="decoder__list" data-lora-list></ul>
                 <div class="decoder__empty" data-lora-empty>Checking receiver…</div>
               </div>
+{% endmacro %}
+
+{% macro lora_send(permit, notice, lesson_prev=none) %}
+    <div class="lora-send" data-lora-send-permit="{{ permit }}">
+      {{ safety_notice(notice) }}
+      <div class="lora-send__action">
+        {% if lesson_prev is not none %}{{ lesson_prev }}{% endif %}
+        <label class="lora-send__destination">
+          <span>To</span>
+          <input type="text" list="lora-nodes" placeholder="Broadcast" autocomplete="off"
+                 title="Choose or type a node ID. Leave blank to broadcast."
+                 spellcheck="false" data-lora-destination>
+        </label>
+        <datalist id="lora-nodes" data-lora-nodes></datalist>
+        <button class="tune-btn btn--primary" type="button" data-lora-send>Send</button>
+        <div class="lora-send__readout">
+          <div data-lora-radio>Radio settings not reported</div>
+          <div class="lora-send__outcome" data-lora-outcome role="status" hidden></div>
+          <div data-lora-no-repeat hidden>A non-forwarding node looks the same.</div>
+          <div data-lora-repeat hidden>A neighbour may repeat on the public channel.</div>
+        </div>
+        {% if lesson_prev is not none %}
+        <button class="btn btn--secondary tune__next" type="button" data-nav="next" aria-label="Next step">Next</button>
+        {% endif %}
+      </div>
+    </div>
 {% endmacro %}
 
 {# ---- RDS instrument (M12): the data riding the FM station's 57 kHz subcarrier, which the
@@ -325,6 +353,23 @@
                   <figcaption class="gallery__cap" data-apt-cap></figcaption>
                 </figure>
                 <div class="decoder__empty" data-apt-empty>Checking receiver…</div>
+              </div>
+{% endmacro %}
+
+{# ---- Recorded NOAA-19 APT image (M24): NOAA retired APT in August 2025, so lesson 24 shows a
+   labelled public-domain recording (NOAA-19, 18 June 2021, decoded with WXtoImg) instead of
+   polling /api/apt. No data-apt-panel attribute, so apt.js returns early and starts no pass. ---- #}
+{% macro apt_recording() %}
+              <div class="decoder gallery gallery--recording" data-apt-recording-panel aria-label="Recorded NOAA-19 APT weather image">
+                <div class="decoder__head">
+                  <span class="decoder__title">NOAA APT &middot; RECORDING</span>
+                  {{ replay_mark() }}
+                </div>
+                <figure class="gallery__frame">
+                  <img class="gallery__img" src="/static/apt/noaa19-apt-2021-06-18.jpg"
+                       alt="Recorded NOAA-19 APT weather image from 18 June 2021">
+                  <figcaption class="gallery__cap">RECORDING &middot; NOAA-19 &middot; 18 Jun 2021 01:14 UTC &middot; public domain (NOAA)</figcaption>
+                </figure>
               </div>
 {% endmacro %}
 

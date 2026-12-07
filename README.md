@@ -4,10 +4,10 @@ A touch-screen, learn-by-doing course that takes a complete beginner to competen
 signals-intelligence fundamentals, running on a SpecFive Nomad 2 Recon paired with a Flipper Zero.
 
 The console *is* the curriculum: each lesson drives the device's real radios — read the spectrum,
-tell modulations apart, build an antenna, decode real signals, and learn the law and ethics of
-listening — then transmit once you're ready.
+tell modulations apart, build an antenna, and decode real signals — then transmit once you're
+ready.
 
-Status: in active development (see STATUS.md).
+Status: in active development (see STATUS.md). See [Legal notice](LEGAL-NOTICE.md).
 
 ## Setup
 
@@ -42,9 +42,9 @@ sudo reboot
 ```
 
 `deploy/provision.sh` installs the radio tools, builds the pinned decoders, runs `bootstrap.sh`
-and makes the course open full-screen at boot. From there, the quick start,
-[docs/quickstart.md](docs/quickstart.md), covers using the course, setting it up for your site,
-and updating it.
+and makes the course open full-screen at boot. If the LoRa region is unset, it warns you to use
+`--configure-lora` for bench setup. The [quick start](docs/quickstart.md) covers using the course,
+setting up the radio and updating the kiosk.
 
 ## Layout
 - `sigint101/` — FastAPI console, lesson engine, hardware probe

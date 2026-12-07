@@ -1,15 +1,25 @@
-# ABOUTME: Reads receptions and routes rack send reports from the local meshtasticd API.
+# ABOUTME: Reads receptions and routes send reports from the local meshtasticd API.
 # ABOUTME: Keeps radio settings and routing outcomes tied to the current local interface.
 
 from __future__ import annotations
 
 import math
+import re
 import threading
 from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from .safety import ANTENNA_NOTICE, LoRaQueueFull, connect_lora, require_rack_send, send_lora_text
+from .receiver_lifecycle import bind_receiver_run
+from .safety import (
+    ANTENNA_NOTICE,
+    LoRaControlRefused,
+    LoRaDestinationRefused,
+    LoRaQueueFull,
+    connect_lora,
+    require_lora_send,
+    send_lora_text,
+)
 
 # meshtasticd's default TCP API. The Nomad's own LoRa radio (a MeshAdv sx1262) is driven by the
 # meshtasticd service; the console uses its API and does not claim an SDR device.
@@ -36,6 +46,26 @@ class LoRaTxDisabled(RuntimeError):
 
 def local_node_num(interface):
     return getattr(getattr(interface, "myInfo", None), "my_node_num", None) or None
+
+
+def _typed_destination(requested):
+    """Validate destinations that can be resolved without the radio's node list."""
+    if requested == "^all":
+        return requested
+    if isinstance(requested, str):
+        label = requested.strip()
+        if label and not label.lower().startswith(("!", "0x")):
+            return None  # A listed name needs the live node list.
+        if re.fullmatch(r"(?:!|0x)[0-9a-fA-F]{8}", requested):
+            requested = int(requested.removeprefix("!"), 16)
+    return _destination_number(requested)
+
+
+def _destination_number(node_num):
+    # The broadcast number is reserved. Require the explicit broadcast choice for it.
+    if type(node_num) is int and 0 < node_num < 0xFFFFFFFF:
+        return node_num
+    raise LoRaDestinationRefused("Leave To blank for broadcast, or enter a node ID like !1234abcd.")
 
 
 def radio_settings(interface) -> dict:
@@ -176,6 +206,7 @@ class LoRaListener:
         self._operating = False
         self._lock = threading.Lock()
         self._interface = None
+        self._run = None
         self._subscribed = False
         self._lost = False
         self._sends = deque(maxlen=SEND_HISTORY)
@@ -213,9 +244,14 @@ class LoRaListener:
         with self._operation():
             self._start()
 
-    def _start(self):
+    def start_run(self, run_ref) -> bool:
+        """Connect to meshtasticd and bind `run_ref` iff this call opened a fresh connection."""
+        with self._operation():
+            return self._start(run_ref=run_ref)
+
+    def _start(self, *, run_ref=None) -> bool:
         if self.running:
-            return
+            return False
         if self._interface is not None:
             self._stop()
         try:
@@ -231,6 +267,8 @@ class LoRaListener:
         with self._lock:
             self._lost = False
             self._interface = iface
+            self._run = run_ref
+        return True
 
     def _on_lost(self, interface=None) -> None:
         """pubsub callback when meshtastic gives up on the daemon; the next poll reconnects."""
@@ -243,14 +281,15 @@ class LoRaListener:
         with self._lock:
             if interface is None or interface is not self._interface:
                 return
+            run_ref = self._run
             decoded = packet.get("decoded") if isinstance(packet, dict) else None
             handled, outcome = False, None
             if isinstance(decoded, dict) and decoded.get("portnum") == "ROUTING_APP":
-                handled, outcome = self._route_outcome(interface, packet, decoded)
+                handled, outcome = self._route_outcome(interface, packet, decoded, run_ref)
             parsed = None if handled else self._buffer_reception(packet)
         if outcome is not None:
             self._report("transmission_outcome", outcome)
-        self._heard(parsed)
+        self._heard(parsed, run_ref)
 
     def _buffer_reception(self, packet):
         parsed = parse_lora_packet(packet)
@@ -258,43 +297,52 @@ class LoRaListener:
             self._packets.append(parsed)
         return parsed
 
-    def _heard(self, parsed):
+    def _heard(self, parsed, run_ref=None):
         if parsed is not None and self.on_reception is not None:
-            self.on_reception(parsed.as_dict())
+            with bind_receiver_run(run_ref):
+                self.on_reception(parsed.as_dict())
 
-    def _route_outcome(self, interface, packet, decoded):
+    def _route_outcome(self, interface, packet, decoded, run_ref=None):
         """Resolve a matched reply, or defer classification until the current send has an ID."""
         routing, packet_id = decoded.get("routing"), decoded.get("requestId")
         sender = packet.get("from")
         if (not isinstance(routing, dict) or not isinstance(packet_id, int)
                 or not isinstance(sender, int) or not sender):
             return False, None
-        reason = routing.get("errorReason", "NONE")
-        local = local_node_num(interface)
-        if reason == "NONE":
-            if local is None or sender != local:
-                return False, None
-            status = "repeated"
-        elif reason == "MAX_RETRANSMIT" and sender == local:
-            status = "no-repeat"
-        else:
-            status = "error"
         notice = {"packet_id": packet_id, "sender_node_num": sender,
-                  "status": status, "reason": reason}
+                  "reason": routing.get("errorReason", "NONE")}
         for owner, record in reversed(self._sends):
             if owner is interface and record["packet_id"] == packet_id:
-                return True, self._settle(record, notice)
+                return self._settle(record, notice, local_node_num(interface))
         if self._early is not None:
-            self._early.append((notice, packet))
+            self._early.append((notice, packet, run_ref))
             return True, None
         return False, None
 
     @staticmethod
-    def _settle(record, outcome):
-        if record["status"] != "handed":
-            return None
-        record.update(status=outcome["status"], reason=outcome["reason"])
-        return {**outcome, "text": record["text"]}
+    def _settle(record, notice, local):
+        reason = notice["reason"]
+        sender = notice["sender_node_num"]
+        dest = record["destination"]
+        if dest != "^all" and sender not in (local, dest):
+            return False, None
+        if reason == "NONE":
+            if sender == dest:
+                status = "acknowledged"
+            elif sender == local:
+                status = "repeated" if dest == "^all" else "relayed"
+            else:
+                return False, None
+        elif reason == "MAX_RETRANSMIT" and sender == local:
+            status = "no-repeat" if dest == "^all" else "no-ack"
+        else:
+            status = "error"
+        previous = record["status"]
+        if previous != "handed" and not (previous == "relayed" and status != "relayed"):
+            return True, None
+        record.update(status=status, reason=reason)
+        return True, {**notice, "status": status, "text": record["text"],
+                      "surface": record["surface"], "destination": dest}
 
     def _report(self, kind, payload):
         if self.on_transmission is not None:
@@ -302,12 +350,16 @@ class LoRaListener:
 
     def send_state(self) -> dict:
         with self._lock:
-            return {"radio": radio_settings(self._interface if self.running else None),
+            interface = self._interface if self.running else None
+            return {"radio": radio_settings(interface),
+                    "nodes": sorted(getattr(interface, "nodes", None) or {}),
                     "sends": [dict(row) for _, row in self._sends]}
 
-    def send(self, text: str) -> dict:
+    def send(self, text: str, *, destination="^all") -> dict:
         """Hand one text to the current connection and keep its terminal report when it arrives."""
-        require_rack_send()
+        surface = require_lora_send()
+        requested = destination
+        destination = _typed_destination(requested)
         from meshtastic.mesh_interface import MeshInterface
 
         with self._operation():
@@ -316,13 +368,18 @@ class LoRaListener:
             settings = radio_settings(iface)
             if settings["tx_enabled"] is False:
                 raise LoRaTxDisabled("The radio reports that transmit is disabled.")
+            if destination is None:
+                nodes = getattr(iface, "nodes", None) or {}
+                destination = _destination_number((nodes.get(requested) or {}).get("num"))
             with self._lock:
                 self._early = []
             record = {"packet_id": None, "text": text, "status": "handed", "reason": None,
-                      "channel": 0, "destination": "^all", "want_ack": True,
-                      "notice": ANTENNA_NOTICE, "radio": settings}
+                      "channel": 0, "destination": destination, "want_ack": True,
+                      "notice": ANTENNA_NOTICE, "radio": settings, "surface": surface}
             try:
-                record.update(send_lora_text(iface, text))
+                record.update(send_lora_text(iface, text, destination=destination))
+            except LoRaControlRefused:
+                raise
             except LoRaQueueFull as exc:
                 raise LoRaUnavailable(str(exc)) from exc
             except (OSError, RuntimeError, MeshInterface.MeshInterfaceError) as exc:
@@ -345,20 +402,63 @@ class LoRaListener:
             early, self._early = self._early, None
             if record is not None:
                 self._sends.append((interface, record))
-            receptions = []
-            outcome = None
-            for notice, packet in early or ():
+            receptions, outcomes = [], []
+            local = local_node_num(interface)
+            for notice, packet, run_ref in early or ():
                 if record is not None and notice["packet_id"] == record["packet_id"]:
-                    settled = self._settle(record, notice)
-                    outcome = settled or outcome
-                else:
-                    receptions.append(self._buffer_reception(packet))
+                    handled, outcome = self._settle(record, notice, local)
+                    if outcome is not None:
+                        outcomes.append(outcome)
+                    if handled:
+                        continue
+                receptions.append((self._buffer_reception(packet), run_ref))
             result = dict(record) if record is not None else None
-        if outcome is not None:
+        for outcome in outcomes:
             self._report("transmission_outcome", outcome)
-        for parsed in receptions:
-            self._heard(parsed)
+        for parsed, run_ref in receptions:
+            self._heard(parsed, run_ref)
         return result
+
+    def has_pending_send(self) -> bool:
+        """True while a send operation is in flight or a handed send awaits its radio report."""
+        with self._life:
+            operating = self._operating
+        with self._lock:
+            if self._early is not None:
+                return True
+            iface = self._interface
+            if iface is not None and self.running:
+                if any(
+                    owner is iface and row.get("status") == "handed"
+                    for owner, row in self._sends
+                ):
+                    return True
+        return operating
+
+    def stop_if_idle(self) -> bool:
+        """Disconnect only when no send is in flight or awaiting its report; else return False."""
+        with self._life:
+            if self._operating:
+                return False
+            self._operating = True
+        try:
+            with self._lock:
+                iface = self._interface
+                if self._early is not None or (
+                    iface is not None
+                    and self.running
+                    and any(
+                        owner is iface and row.get("status") == "handed"
+                        for owner, row in self._sends
+                    )
+                ):
+                    return False
+            self._stop()
+            return True
+        finally:
+            with self._life:
+                self._operating = False
+                self._life.notify_all()
 
     def stop(self) -> None:
         """Disconnect from meshtasticd and stop buffering."""
@@ -367,7 +467,7 @@ class LoRaListener:
 
     def _stop(self):
         with self._lock:
-            iface, self._interface = self._interface, None
+            iface, self._interface, self._run = self._interface, None, None
         if self._subscribed:
             from pubsub import pub
             for listener, topic in ((self._on_receive, "meshtastic.receive"),

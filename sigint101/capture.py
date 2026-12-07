@@ -17,9 +17,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from . import childproc
-from .capture_store import CaptureStorageError, CaptureStore
+from .capture_store import CaptureNotFound, CaptureStorageError, CaptureStore
 from .hardware import DeviceSelectionError, parse_rtlsdr_inventory, rtlsdr_radio_for_run
-from .operate import command_gain, instrument, validate_decoder_hz
+from .operate import command_gain, instrument, validate_band_hz
 from .receiver_lifecycle import SupervisedReceiver
 from .spectrum import TuneError, validate_gain
 
@@ -34,7 +34,7 @@ _FOUND = re.compile(r"Found (\d+) device\(s\):")
 _USING = re.compile(r"Using device (\d+):.*")
 _USB_FAILURE = re.compile(r"usb.*(?:error|fail)|rtlsdr_read_async.*(?:returned with|error)|"
                           r"short write, samples lost|error during transfer", re.I)
-_TUNER_FAILURE = re.compile(r"failed to (?:set|reset|allocate)|pll not locked|"
+_TUNER_FAILURE = re.compile(r"failed to (?:set|reset|allocate)|"
                             r"buffer.*(?:error|failed)|tuner.*(?:error|failed)", re.I)
 
 
@@ -79,7 +79,7 @@ def _validate_tune(tune):
             or (tune["gain"] is not None and not isinstance(tune["gain"], str))):
         raise CaptureUnavailable("Confirm the Waterfall frequency and gain", status=400)
     try:
-        validate_decoder_hz(instrument("ism"), tune["hz"])
+        validate_band_hz(instrument("ism"), tune["hz"])
         gain = validate_gain(tune["gain"])
     except (TuneError, OverflowError) as exc:
         raise CaptureUnavailable(str(exc), status=400) from exc
@@ -278,6 +278,19 @@ class Capture(SupervisedReceiver):
             if self._ticket and self._ticket.busy and self._ticket.commit_admitted:
                 return  # Commit won after confirmed reap. The report owns publication.
         self._control_capture(super().stop)
+
+    def delete(self, clip_id):
+        """Remove a saved clip and clear its last-saved status when it matches."""
+        try:
+            receipt = self.store.delete(clip_id)
+        except CaptureNotFound as exc:
+            raise CaptureUnavailable(str(exc), status=404) from exc
+        except CaptureStorageError as exc:
+            raise CaptureUnavailable(str(exc), status=503 if exc.busy else 409) from exc
+        with self._life:
+            if self._last_saved and self._last_saved.get("id") == receipt["id"]:
+                self._last_saved = None
+        return receipt
 
     def shutdown(self):
         self._control_capture(super().shutdown)

@@ -30,7 +30,7 @@ def test_m28_reads_the_mesh_off_the_reused_lora_panel():
     assert lesson.uses_lora is True
     assert lesson.panels == ["lora"]
     assert lesson.needs_hardware is True
-    assert lesson.requires_tx is False
+    assert lesson.requires_tx is True
     assert lesson.tune is None
 
 
@@ -98,3 +98,97 @@ def test_no_lesson_tells_a_second_node_to_use_longfast():
         assert not re.search(r"\blong[\s_-]?fast\b", ask, re.I), (
             f"{path.name} try still points a second node to LongFast: {ask!r}"
         )
+
+
+TX_ENABLE_CMD = "~/sigint-101/.venv/bin/meshtastic --host 127.0.0.1 --set lora.tx_enabled true"
+_TX_ENABLE_CMD_RE = re.compile(
+    r"(?:^|\s)" + re.escape(TX_ENABLE_CMD) + r"(?:\s|$)"
+)
+_SHIPS_TX_OFF_RE = re.compile(
+    r"\b(?:ships?|starts?|arrives?|comes?)\b[^.?!]*\b(?:transmit|tx)\b[^.?!]*\b(?:off|disabled)\b"
+    r"|\b(?:transmit|tx)\b[^.?!]*\b(?:off|disabled)\b[^.?!]*"
+    r"\b(?:ships?|out of the box|by default)\b",
+    re.I,
+)
+_COURSE_NEVER_ENABLES_RE = re.compile(
+    r"\bcourse\b[^.?!]*\b(?:never|does\s+not|doesn't|won't|will\s+not)\b[^.?!]*"
+    r"\b(?:turns?|switch(?:es)?|enables?)\b[^.?!]*\b(?:on|transmit|tx|it)\b",
+    re.I,
+)
+_ANTENNA_FIRST_RE = re.compile(
+    r"\bantenna\b[^.?!]*\b(?:first|before|always\s+on)\b"
+    r"|\b(?:fit|attach|connect)\b[^.?!]*\bantenna\b[^.?!]*\b(?:first|before)\b",
+    re.I,
+)
+_EIGHT_DBM_CEILING_RE = re.compile(
+    r"\b(?:at\s+or\s+below|caps?[^.?!]*\bat|ceiling\s+of|up\s+to|no\s+more\s+than)\s+8\s*dBm\b"
+    r"|\b8\s*dBm\b[^.?!]*\b(?:ceiling|cap|limit|max(?:imum)?)\b",
+    re.I,
+)
+_BAND_915_RE = re.compile(r"\b(?:915\s*MHz|902\s*[-–—]\s*928\s*MHz)\b", re.I)
+_LOCKOUT_RE = re.compile(
+    r"\byou\s+(?:may|must|can)\s+not\b|\byou\s+cannot\b|\bforbidden\b"
+    r"|\brefuses?\s+to\s+let\b|\bblocks?\s+you\b",
+    re.I,
+)
+
+
+def _check_m28_tx_enable_guidance(text: str) -> list[str]:
+    issues: list[str] = []
+    if not _SHIPS_TX_OFF_RE.search(text):
+        issues.append("missing statement that the box ships with transmit off")
+    if not _COURSE_NEVER_ENABLES_RE.search(text):
+        issues.append("missing statement that the course never turns transmit on for you")
+    if not _ANTENNA_FIRST_RE.search(text):
+        issues.append("missing antenna-first warning before enabling transmit")
+    if not _TX_ENABLE_CMD_RE.search(text):
+        issues.append(
+            f"missing exact transmit-enable command without attached punctuation: {TX_ENABLE_CMD}"
+        )
+    if not _EIGHT_DBM_CEILING_RE.search(text):
+        issues.append("missing 8 dBm transmit power ceiling")
+    if not _BAND_915_RE.search(text):
+        issues.append("missing 915 MHz (902-928 MHz) band in stock setup")
+    if _LOCKOUT_RE.search(text):
+        issues.append("uses refusal/lockout phrasing instead of warning and disclaiming")
+    return issues
+
+
+def test_m28_tx_enable_guidance_probe_rejects_defects_and_accepts_rewordings():
+    good_a = (
+        "The box ships with transmit off, and the course never turns it on for you. "
+        "At the bench, provisioning keeps power at or below 8 dBm on the 915 MHz band. "
+        f"Fit the antenna first and run {TX_ENABLE_CMD}"
+    )
+    good_b = (
+        "Transmit starts disabled out of the box, and this course does not enable transmit for "
+        f"you. Attach the antenna before running {TX_ENABLE_CMD} in Terminal. "
+        "Bench setup holds an 8 dBm ceiling on 902-928 MHz."
+    )
+    assert _check_m28_tx_enable_guidance(good_a) == []
+    assert _check_m28_tx_enable_guidance(good_b) == []
+
+    trailing_period = good_a + "."
+    assert any("exact transmit-enable command" in i
+               for i in _check_m28_tx_enable_guidance(trailing_period))
+
+    trailing_comma = good_a + ","
+    assert any("exact transmit-enable command" in i
+               for i in _check_m28_tx_enable_guidance(trailing_comma))
+
+    wrong_cmd = good_a.replace("--host 127.0.0.1 ", "")
+    assert any("exact transmit-enable command" in i
+               for i in _check_m28_tx_enable_guidance(wrong_cmd))
+
+    missing_off = good_a.replace("The box ships with transmit off", "The radio is ready")
+    assert any("ships with transmit off" in i for i in _check_m28_tx_enable_guidance(missing_off))
+
+    lockout = good_a + "\nYou cannot transmit from this lesson."
+    assert any("lockout" in i for i in _check_m28_tx_enable_guidance(lockout))
+
+
+def test_m28_frame_or_try_explains_how_to_enable_transmit_with_bench_defaults():
+    lesson = load_lesson_file(PACK)
+    text = "\n".join((lesson.stages["frame"], lesson.stages["try"]))
+    issues = _check_m28_tx_enable_guidance(text)
+    assert issues == [], f"28-meshtastic.yaml frame/try guidance issues: {issues}"

@@ -4,12 +4,13 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
 from sigint101.lessons import (
     DEFAULT_TYPE,
     REQUIRED_STAGES,
+    SORT_WHY_MAX_CHARS,
     LessonError,
-    RevealLockedError,
     load_lessons,
     parse_lesson,
 )
@@ -104,7 +105,7 @@ def test_an_unknown_type_is_refused():
 # --- commit-before-reveal gate ------------------------------------------------
 
 
-def test_consolidation_reveal_is_sealed_until_a_prediction_is_committed():
+def test_consolidation_reveal_is_available_before_and_after_prediction():
     lesson = parse_lesson(
         _consolidation(
             hints=["listen wide first", "watch the noise floor", "it is near 100 MHz"],
@@ -112,30 +113,33 @@ def test_consolidation_reveal_is_sealed_until_a_prediction_is_committed():
             artifact="waterfall.png",
         )
     )
-    # Nothing past predict is available before the learner commits a guess.
-    with pytest.raises(RevealLockedError):
-        lesson.reveal(prediction_committed=False)
-    # Once committed, the sealed material unlocks: later stages, hints, quiz, artifact.
+    # Post-predict material is never blocked; `predicted` records whether a call was made.
+    unpredicted = lesson.reveal(prediction_committed=False)
+    assert unpredicted["predicted"] is False
+    assert unpredicted["stages"] == {"operate": "o", "observe": "b", "explain": "e"}
+    assert "predict" not in unpredicted["stages"]
+    assert unpredicted["hints"] == [
+        "listen wide first", "watch the noise floor", "it is near 100 MHz",
+    ]
+    assert unpredicted["quiz"] == [{"q": "what band?", "a": "FM broadcast"}]
+    assert unpredicted["artifact"] == "waterfall.png"
+
     revealed = lesson.reveal(prediction_committed=True)
+    assert revealed["predicted"] is True
     assert revealed["stages"] == {"operate": "o", "observe": "b", "explain": "e"}
-    assert "predict" not in revealed["stages"]
-    assert revealed["hints"] == ["listen wide first", "watch the noise floor", "it is near 100 MHz"]
-    assert revealed["quiz"] == [{"q": "what band?", "a": "FM broadcast"}]
-    assert revealed["artifact"] == "waterfall.png"
 
 
-def test_intro_reveal_is_sealed_until_a_prediction_is_committed():
+def test_intro_reveal_is_available_before_and_after_prediction():
     lesson = parse_lesson(
         _intro(hints=["start at the top of the dial"], quiz=[{"q": "?", "a": "!"}])
     )
-    with pytest.raises(RevealLockedError):
-        lesson.reveal(prediction_committed=False)
-    revealed = lesson.reveal(prediction_committed=True)
-    # Intro puts predict after frame/demo/try, so only observe and explain are sealed.
-    assert revealed["stages"] == {"observe": "b", "explain": "e"}
-    assert "frame" not in revealed["stages"]
-    assert "try" not in revealed["stages"]
-    assert revealed["hints"] == ["start at the top of the dial"]
+    unpredicted = lesson.reveal(prediction_committed=False)
+    assert unpredicted["predicted"] is False
+    assert unpredicted["stages"] == {"observe": "b", "explain": "e"}
+    assert "frame" not in unpredicted["stages"]
+    assert "try" not in unpredicted["stages"]
+    assert unpredicted["hints"] == ["start at the top of the dial"]
+    assert lesson.reveal(prediction_committed=True)["predicted"] is True
 
 
 def test_sealed_stages_are_everything_past_predict_for_each_type():
@@ -601,11 +605,14 @@ def test_an_unknown_predict_kind_is_refused():
         parse_lesson(_consolidation(predict_kind="trivia"))
 
 
-def test_the_answer_rides_the_sealed_reveal():
+def test_the_answer_rides_the_reveal_with_predicted_flag():
     lesson = parse_lesson(_intro(choices=_CHIPS, answer=["same"], verdict="Same width."))
-    with pytest.raises(RevealLockedError):
-        lesson.reveal(prediction_committed=False)
+    unpredicted = lesson.reveal(prediction_committed=False)
+    assert unpredicted["predicted"] is False
+    assert unpredicted["answer"] == ["same"]
+    assert unpredicted["verdict"] == "Same width."
     revealed = lesson.reveal(prediction_committed=True)
+    assert revealed["predicted"] is True
     assert revealed["answer"] == ["same"]
     assert revealed["verdict"] == "Same width."
 
@@ -618,6 +625,7 @@ def test_the_answer_rides_the_sealed_reveal():
     (["lora"], ["2nd node"]),                       # the LoRa radio is built in; the peer is not
     (["flipper"], ["Flipper"]),
     (["rtl-sdr", "flipper"], ["Flipper"]),
+    (["rtl-sdr", "dipole"], ["Dipole"]),            # the kit's telescopic dipole (lessons 6 and 7)
 ])
 def test_a_lesson_badges_the_hardware_it_needs_beyond_the_built_in_radio(hardware, badges):
     assert parse_lesson(_consolidation(hardware=hardware)).hardware_badges == badges
@@ -658,9 +666,23 @@ def test_a_valid_sort_block_parses_onto_the_lesson_and_scores_feedback():
     assert fb["cite"] == _SORT_CARD["cite"]
 
 
+def test_a_sort_card_accepts_two_distinct_buckets():
+    card = {**_SORT_CARD, "answer": ["legal", "depends"]}
+    assert parse_lesson(_intro(sort=[card])).sort == [card]
+
+
 @pytest.mark.parametrize("bad_sort, complaint", [
     ("not-a-list", "list"),
     ([{**_SORT_CARD, "answer": "maybe"}], "answer"),
+    pytest.param([{**_SORT_CARD, "answer": ["legal", "maybe"]}], "answer", id="unknown-bucket"),
+    pytest.param([{**_SORT_CARD, "answer": []}], "answer", id="empty-answers"),
+    pytest.param([{**_SORT_CARD, "answer": yaml.safe_load("[legal, yes]")}],
+                 "YAML boolean", id="boolean-bucket"),
+    pytest.param([{**_SORT_CARD, "answer": ["legal", ["depends"]]}], "answer", id="nested-answers"),
+    pytest.param([{**_SORT_CARD, "answer": ["legal", "legal"]}],
+                 "answer.*duplicate", id="duplicate-bucket"),
+    pytest.param([{**_SORT_CARD, "answer": ["legal", "illegal", "depends"]}],
+                 "answer.*at least one bucket incorrect", id="all-buckets"),
     ([{**_SORT_CARD, "why": ""}], "why"),
     ([{**_SORT_CARD, "why": "line one\nline two"}], "one line"),
     ([{**_SORT_CARD, "cite": ""}], "cite"),
@@ -675,15 +697,20 @@ def test_a_malformed_sort_block_is_refused(bad_sort, complaint):
         parse_lesson(_intro(sort=bad_sort))
 
 
-# Measured at 800x480: with the widest tag ("Missed Depends:") and the pack's shortest cite, a why
-# past about 94 characters wraps the feedback to a third line, and the card has under one line of
-# slack. YAML folds a long why into one line with no newline, so the cap is on length.
-_WHY_AT_CAP = ("Twenty-word why that still fits two feedback lines on the card, "
-               "measured at the 800x480 screen.")[:90]
+# The cap keeps the why brief. The browser checks the rendered feedback with the tag and cite.
+# YAML can fold a long why into one line with no newline, so the loader also checks its length.
+_WHY_AT_CAP = (
+    "Feedback shares the fixed card with the verdict tag, answer label and citation, so the "
+    "on-screen explanation must remain readable without pushing the buttons past the edge."
+)[:SORT_WHY_MAX_CHARS]
+
+
+def test_sort_why_cap_is_78():
+    assert SORT_WHY_MAX_CHARS == 78
 
 
 def test_a_sort_why_at_the_length_cap_still_loads():
-    assert len(_WHY_AT_CAP) == 90
+    assert len(_WHY_AT_CAP) == SORT_WHY_MAX_CHARS
     lesson = parse_lesson(_intro(sort=[{**_SORT_CARD, "why": _WHY_AT_CAP}]))
     assert lesson.sort[0]["why"] == _WHY_AT_CAP
 
@@ -691,9 +718,27 @@ def test_a_sort_why_at_the_length_cap_still_loads():
 @pytest.mark.parametrize("why", [
     _WHY_AT_CAP + "s",
     "A why that YAML folded from several pack lines into a single line with no newline at all, "
-    "so it runs on past the card's two feedback lines and off the 800x480 screen entirely.",
+    "so checking for literal newlines alone could never catch this overlong feedback.",
 ])
-def test_a_sort_why_longer_than_two_feedback_lines_is_refused(why):
+def test_a_sort_why_over_the_length_cap_is_refused(why):
     assert "\n" not in why
     with pytest.raises(LessonError, match=r"'why' is \d+ characters"):
         parse_lesson(_intro(sort=[{**_SORT_CARD, "why": why}]))
+
+
+def test_a_78_character_sort_why_loads():
+    why = "Keep the reason brief so the answer and its citation fit on the feedback card."
+    assert len(why) == 78 and "\n" not in why
+    lesson = parse_lesson(_intro(sort=[{**_SORT_CARD, "why": why}]))
+    assert lesson.sort[0]["why"] == why
+
+
+def test_a_79_character_sort_why_is_refused():
+    why = "Keep the reasons brief so the answer and its citation fit on the feedback card."
+    assert len(why) == 79 and "\n" not in why
+    try:
+        parse_lesson(_intro(sort=[{**_SORT_CARD, "why": why}]))
+    except LessonError as exc:
+        assert "'why' is 79 characters" in str(exc)
+    else:
+        raise AssertionError("a 79-character sort why loaded without LessonError")

@@ -16,12 +16,13 @@ def test_m8_pack_is_a_valid_intro_lesson():
     assert lesson.title == "Two Shapes: AM vs FM"
 
 
-def test_m8_has_all_six_intro_stages_non_empty():
+def test_m8_has_all_intro_stages_and_a_final_check():
     # An intro lesson teaches from a blank slate, so the console walks all six stages in order
     # (frame -> demo -> try -> predict -> observe -> explain); any one of them blank would strand
     # a beginner mid-lesson, which is the failure the loader exists to catch at load.
     lesson = load_lesson_file(PACK)
-    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain")
+    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain",
+                                  "check")
     for stage in REQUIRED_STAGES["intro"]:
         assert lesson.stages[stage].strip(), f"stage {stage!r} must carry real teaching text"
 

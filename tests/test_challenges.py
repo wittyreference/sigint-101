@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -795,10 +796,10 @@ def test_credit_challenges_idempotent_across_double_calls_backfills_and_conflict
         def racing_qual(attempt, st):
             prog._conn.execute(
                 "INSERT INTO challenge_passes("
-                "unit_id, started_at, passed_at, instrument, provenance, digest"
-                ") VALUES(?, ?, ?, ?, ?, ?)",
+                "unit_id, started_at, passed_at, instrument, provenance, digest, attempt_id"
+                ") VALUES(?, ?, ?, ?, ?, ?, ?)",
                 (attempt["unit_id"], attempt["started_at"], st["first_ts"],
-                 st["instrument"], "{}", st["digest"]),
+                 st["instrument"], "{}", st["digest"], attempt["attempt_id"]),
             )
             return True
 
@@ -906,3 +907,183 @@ def test_start_log_failure_undoes_attempt_so_clock_step_restart_never_credits_ol
         assert recovered.json()["started_at"] == 1600.0
         assert recovered.json()["error"] is None
         assert client.get("/api/challenges/9").json()["error"] is None
+
+
+def test_unreadable_attempt_refresh_keeps_verified_find(tmp_path, monkeypatch):
+    now = [1000.0]
+    _patch_log_clock(monkeypatch, now)
+    with _challenge_client(tmp_path, now) as client:
+        assert client.post("/api/challenges/4/start").status_code == 200
+        now[0] = 1010.0
+        _hear(client)
+
+        # A refresh must work without a previous browser poll of the earned pass.
+        client.app.state.progress.close()
+        unreadable = client.get("/api/challenges/4")
+        assert unreadable.status_code == 503
+        body = unreadable.json()
+        assert body["state"] == "unreadable"
+        assert body["started_at"] is None and body["remaining_s"] == 0
+        assert body["passes"] == 1
+        assert body["latest_pass"]["instrument"] == "ism"
+
+        page = client.get("/unit/4/challenge")
+        assert page.status_code == 503
+        assert "UNREADABLE" in page.text
+        assert "Found before: ISM" in page.text
+        assert client.get("/api/challenges/9").json()["latest_pass"] is None
+
+
+@pytest.mark.parametrize("read_history", [False, True], ids=["attempt", "history"])
+@pytest.mark.parametrize("quarantine", [False, True], ids=["closed", "quarantined"])
+def test_verified_pass_deletion_clears_history_before_outage(
+    tmp_path, monkeypatch, read_history, quarantine,
+):
+    now = [1000.0]
+    _patch_log_clock(monkeypatch, now)
+    with _challenge_client(tmp_path, now) as client:
+        for unit_id in (4, 9):
+            assert client.post(f"/api/challenges/{unit_id}/start").status_code == 200
+        now[0] = 1010.0
+        _hear_lora(client)
+        for unit_id in (4, 9):
+            assert client.get(f"/api/challenges/{unit_id}").json()["passes"] == 1
+
+        progress = client.app.state.progress
+        with closing(sqlite3.connect(progress.db_path)) as other, other:
+            other.execute("DELETE FROM challenge_passes WHERE unit_id=?", (4,))
+
+        if read_history:
+            progress.challenge_history(4)
+        else:
+            assert client.get("/api/challenges/4").json()["passes"] == 0
+
+        if quarantine:
+            with progress._lock:
+                progress._quarantine_unlocked("fixture rollback refused")
+        else:
+            progress.close()
+
+        missing = client.get("/api/challenges/4")
+        assert missing.status_code == 503
+        assert missing.json()["state"] == "unreadable"
+        assert missing.json()["passes"] is None
+        assert missing.json()["latest_pass"] is None
+        page = client.get("/unit/4/challenge")
+        assert page.status_code == 503
+        assert "Found before" not in page.text
+
+        other_unit = client.get("/api/challenges/9")
+        assert other_unit.status_code == 503
+        assert other_unit.json()["passes"] == 1
+        assert other_unit.json()["latest_pass"]["instrument"] == "lora"
+
+
+@pytest.mark.parametrize("read_history", [False, True], ids=["attempt", "history"])
+def test_live_find_history_survives_mutation_of_returned_data(tmp_path, monkeypatch, read_history):
+    now = [1000.0]
+    _patch_log_clock(monkeypatch, now)
+    with _challenge_client(tmp_path, now) as client:
+        assert client.post("/api/challenges/4/start").status_code == 200
+        now[0] = 1010.0
+        _hear(client)
+
+        progress = client.app.state.progress
+        if read_history:
+            saved = progress.challenge_history(4)
+            saved["passes"] = 9
+        else:
+            saved = progress.challenge(4)
+        saved["latest_pass"]["provenance"]["radio"]["index"] = 9
+
+        progress.close()
+        retained = progress.challenge_history(4)
+        assert retained["passes"] == 1
+        assert retained["latest_pass"]["provenance"]["radio"]["index"] == 0
+
+
+def test_same_rounded_start_needs_new_reception_even_after_reopen(tmp_path, monkeypatch):
+    now = [1000.0]
+    _patch_log_clock(monkeypatch, now)
+    with _challenge_client(tmp_path, now) as client:
+        path = "/api/challenges/4"
+        assert client.post(path + "/start").json()["state"] == "active"
+        now[0] = 1010.0
+        _hear(client)
+        assert client.get(path).json()["state"] == "passed"
+
+        now[0] = 1000.0001
+        restarted = client.post(path + "/start").json()
+        assert restarted["started_at"] == 1000.0
+        assert restarted["state"] == "active"
+        assert restarted["passes"] == 1
+        assert restarted["latest_pass"]["passed_at"] == 1010.0
+
+    with _challenge_client(tmp_path, now) as client:
+        still_hunting = client.get(path).json()
+        assert still_hunting["state"] == "active"
+        assert still_hunting["passes"] == 1
+        assert still_hunting["latest_pass"]["passed_at"] == 1010.0
+
+        now[0] = 1020.0
+        _hear(client)
+        earned_again = client.get(path).json()
+        assert earned_again["state"] == "passed"
+        assert earned_again["passes"] == 2
+        assert earned_again["latest_pass"]["passed_at"] == 1020.0
+
+
+def test_start_challenge_hook_logs_attempt_id_so_backfill_credits_only_post_start_reception(
+    tmp_path, monkeypatch
+):
+    """C104 (1): start_challenge monkeypatch hook logs the issued attempt_id so startup backfill
+    finds the start position and credits only receptions logged after that start."""
+    now = [2000.0]
+    _patch_log_clock(monkeypatch, now)
+    hook_calls: list[tuple[int, float, int]] = []
+
+    with _challenge_client(tmp_path, now) as client:
+        # Reception logged at ts=2000 BEFORE Start.
+        _hear(client)
+        now[0] = 1500.0
+
+        real_start = client.app.state.progress.start_challenge
+
+        def wrapped_start(unit_id: int, started_at: float, window_s: int) -> bool:
+            hook_calls.append((unit_id, started_at, window_s))
+            return real_start(unit_id, started_at, window_s)
+
+        monkeypatch.setattr(client.app.state.progress, "start_challenge", wrapped_start)
+        res = client.post("/api/challenges/4/start")
+        assert res.status_code == 200
+        assert hook_calls == [(4, 1500.0, 900)]
+
+        staged = client.app.state.progress.challenge(4)["attempt"]
+        assert staged is not None and staged["attempt_id"]
+        start_events = [
+            e for e in events.read_events(tmp_path / "events.jsonl")
+            if e["kind"] == "challenge_start"
+        ]
+        assert len(start_events) == 1
+        assert start_events[0]["payload"].get("attempt_id") == staged["attempt_id"]
+
+    # Startup backfill with only the pre-Start reception (ts=2000, inside [1500, 2400]) must NOT
+    # credit the attempt because that reception was logged before challenge_start.
+    with _challenge_client(tmp_path, now) as client:
+        after_pre_only = client.get("/api/challenges/4").json()
+        assert after_pre_only["state"] == "active"
+        assert after_pre_only["passes"] == 0
+        assert after_pre_only["latest_pass"] is None
+
+    # A reception logged AFTER challenge_start IS credited by startup backfill.
+    events.log_event(
+        tmp_path / "events.jsonl",
+        "reception",
+        _event("ism", ts=1510.0, item=RX)["payload"],
+        clock=lambda: 1510.0,
+    )
+    with _challenge_client(tmp_path, now) as client:
+        after_post = client.get("/api/challenges/4").json()
+        assert after_post["state"] == "passed"
+        assert after_post["passes"] == 1
+        assert after_post["latest_pass"]["passed_at"] == 1510.0

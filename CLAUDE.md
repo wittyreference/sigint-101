@@ -45,10 +45,11 @@ capable instrument, not a locked toy.
 
 - **Enable the full hardware:** transmit, LoRa/Meshtastic, active scanning, every band the radios
   reach. No call-sign gate, no fail-closed questionnaire, no "you can't use LoRa" wall.
-- **Teach law and ethics as knowledge, never as a functional lockout.** Surface legal facts where
-  relevant; the exam trainer is an on-ramp to licensed operation, not a lock.
+- **No legal content in the course.** Legal responsibility lives only in `LEGAL-NOTICE.md`; the
+  course teaches radio craft and ships the official Technician exam question pool as study material,
+  not a lockout.
 - **The one retained guard** is a **non-blocking antenna-before-TX hardware-protection warning**
-  (so the LoRa PA is never keyed into an open jack). It protects the gift, not an ethics gate.
+  (so the LoRa PA is never keyed into an open jack). It protects the gift, not a usage gate.
 
 ## RF & teaching invariants (never violate)
 
@@ -94,7 +95,7 @@ capable instrument, not a locked toy.
   merge or push.
 - **Stack:** FastAPI + Jinja2 + polling JS + offline CSS + SQLite progress + append-only JSONL
   events, on a Pi 4 / Bookworm / aarch64 board (Chromium `--kiosk`).
-- **Hand-over:** 2026-11-08.
+- **Hand-over:** 2026-12-09.
 
 ## Corrections
 

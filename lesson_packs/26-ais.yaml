@@ -6,11 +6,12 @@ slug: ais
 title: "The Sea Talks"
 type: consolidation
 concept: >-
-  In Lesson 13 the sky talked; here the sea does. Big ships broadcast who they are, where they sit
+  In "The Sky Talks" the sky talked; here the sea does. Big ships broadcast who they are, where they sit
   and which way they are steaming — in the clear, on marine VHF around 162 MHz, to anyone with a
   receiver. AIS rides two channels at once, 161.975 and 162.025 MHz, as 9600-bps GMSK bursts. The
   receiver demodulates them into AIVDM sentences; the console sorts the sentences into a roster, one
-  row per vessel, keyed by the ship's MMSI — the sea's twin of the ADS-B radar, keyed by ICAO hex.
+  row per vessel, keyed by the ship's MMSI — the sea's twin of the ADS-B radar, keyed by the
+  aircraft address.
 requires_tx: false
 hardware: [rtl-sdr]
 panels: [ais]
@@ -20,20 +21,20 @@ stages:
     A ship's position and its name ride in two different AIS messages. What stitches them into one
     vessel? Lock it in.
   operate: >-
-    Tune to marine VHF around 162 MHz. Read a row, comrade: the nine-digit MMSI, position, course;
-    the name arrives in the slower static message. Inland, empty is honest.
+    Tune to marine VHF around 162 MHz. Read a row: the nine-digit MMSI, position, course; the name
+    arrives in the slower static message. Inland, empty is honest.
   observe: >-
     Position arrived in one burst, name in another, yet both land on one row. What did the console
     match to link them — and did the sky's radar do anything different?
   explain: >-
-    The MMSI, comrade. AIS — the Automatic Identification System, ITU recommendation M.1371 —
+    The MMSI. AIS — the Automatic Identification System, ITU recommendation M.1371 —
     splits a ship's story across message types. A position report (types 1, 2 and 3) carries the
     MMSI, position, course and speed; a static-and-voyage report (type 5) carries the same MMSI
     plus name, call sign, dimensions and destination, long enough to arrive as two AIVDM sentences
     the console rejoins. Every message opens with that nine-digit Maritime Mobile Service Identity,
     so the roster keys on it. Nothing is cracked: safety at sea means everyone hears everyone,
-    AIVDM is a published format, and ship-tracking websites run on exactly this. Carry this out the
-    door: same instrument, new water; an empty inland sea means no ships, not a broken decoder.
+    AIVDM is a published format, and ship-tracking websites run on exactly this.
+    Takeaway: same instrument, new water; an empty inland sea means no ships, not a broken decoder.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text.
 choices:

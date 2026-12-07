@@ -21,14 +21,26 @@ from .exam import LEITNER_BOXES, ExamStore, Pool
 from .lessons import CHECK_STAGE, SORT_ANSWERS, Lesson
 from .migrations import EXAM_SCHEMA_VERSION, PROGRESS_SCHEMA_VERSION
 from .operate import INSTRUMENTS
-from .progress import CHECK, PREDICTION, Progress
+from .progress import (
+    CHECK,
+    CHECK_RETRY,
+    PREDICTION,
+    PREDICTION_AFTER_REVEAL,
+    STAGE_LAYOUT_PLACE_PREFIX,
+    Progress,
+    is_retired_answer,
+    is_retired_lesson,
+    is_retired_stage,
+    stage_layout_migration,
+    stage_layout_place_key,
+)
 from .snapshot import GENERATION_MARKER_FILENAME
 from .units import unit_for_lesson
 
 RELEASE_MANIFEST_FILENAME = "release.json"
 
 # Shipped lesson IDs required by default when validating a full course pack directory.
-SHIPPED_REQUIRED_LESSONS: frozenset[int] = frozenset(range(1, 30)) | {39}
+SHIPPED_REQUIRED_LESSONS: frozenset[int] = (frozenset(range(1, 30)) - {5}) | {39}
 
 REQUIRED_TEMPLATES: tuple[str, ...] = (
     "base.html",
@@ -36,7 +48,6 @@ REQUIRED_TEMPLATES: tuple[str, ...] = (
     "unit.html",
     "console.html",
     "operate.html",
-    "law.html",
     "logbook.html",
     "exam.html",
     "exam_sim.html",
@@ -832,8 +843,15 @@ def validate_saved_state(
     exam_pool: Pool | None,
     progress: Progress,
     exam_store: ExamStore,
+    retired_out: list[dict] | None = None,
 ) -> list[str]:
-    """Verify every persisted reference in progress.db and exam.db against the loaded course."""
+    """Verify every persisted reference in progress.db and exam.db against the loaded course.
+
+    Saved answers named in `RETIRED_ANSWER_KEYS` that the loaded lesson pack no longer offers are
+    recorded in `retired_out` (when given) instead of failing readiness. Saved stages named in an
+    active `STAGE_LAYOUT_MIGRATIONS` transition on an unmigrated store are accepted within their
+    source layout's index range without modifying the store.
+    """
     errors: list[str] = []
     known_instruments = {inst.key for inst in INSTRUMENTS}
 
@@ -842,20 +860,45 @@ def validate_saved_state(
         for row in p_conn.execute("SELECT lesson_id FROM progress ORDER BY lesson_id"):
             lid = row["lesson_id"]
             if lid not in lessons:
-                errors.append(f"progress references unknown lesson_id {lid}")
+                if is_retired_lesson(lessons, lid):
+                    if retired_out is not None:
+                        retired_out.append({"lesson_id": lid, "kind": "progress"})
+                else:
+                    errors.append(f"progress references unknown lesson_id {lid}")
 
+        layout_prefix = f"{STAGE_LAYOUT_PLACE_PREFIX}:"
+        layout_places = {
+            row["name"]: row["value"]
+            for row in p_conn.execute(
+                "SELECT name, value FROM places WHERE substr(name, 1, ?) = ?",
+                (len(layout_prefix), layout_prefix),
+            )
+        }
         for row in p_conn.execute(
             "SELECT lesson_id, stage, furthest FROM stages ORDER BY lesson_id"
         ):
             lid, stage, furthest = row["lesson_id"], row["stage"], row["furthest"]
             lesson = lessons.get(lid)
             if lesson is None:
-                errors.append(f"stages references unknown lesson_id {lid}")
+                if is_retired_lesson(lessons, lid):
+                    if retired_out is not None:
+                        retired_out.append({"lesson_id": lid, "kind": "stages"})
+                else:
+                    errors.append(f"stages references unknown lesson_id {lid}")
                 continue
             order = lesson.stage_order
+            max_index = len(order)
             if stage not in order:
-                errors.append(f"stages for lesson {lid} references unknown stage {stage!r}")
-            if not isinstance(furthest, int) or furthest < 0 or furthest >= len(order):
+                spec = stage_layout_migration(lesson)
+                if (
+                    is_retired_stage(lesson, stage)
+                    and spec is not None
+                    and layout_places.get(stage_layout_place_key(lid)) != spec["target_layout"]
+                ):
+                    max_index = len(spec["from_order"])
+                else:
+                    errors.append(f"stages for lesson {lid} references unknown stage {stage!r}")
+            if not isinstance(furthest, int) or furthest < 0 or furthest >= max_index:
                 errors.append(
                     f"stages for lesson {lid} has out-of-range furthest index {furthest!r}"
                 )
@@ -866,26 +909,42 @@ def validate_saved_state(
             lid, kind, body = row["lesson_id"], row["kind"], row["body"]
             lesson = lessons.get(lid)
             if lesson is None:
-                errors.append(f"responses ({kind}) references unknown lesson_id {lid}")
+                if is_retired_lesson(lessons, lid):
+                    if retired_out is not None:
+                        retired_out.append({"lesson_id": lid, "kind": kind, "key": body})
+                else:
+                    errors.append(f"responses ({kind}) references unknown lesson_id {lid}")
                 continue
-            if kind == PREDICTION:
+            if kind in (PREDICTION, PREDICTION_AFTER_REVEAL):
                 if not str(body or "").strip():
-                    errors.append(f"responses prediction for lesson {lid} is blank")
+                    errors.append(f"responses {kind} for lesson {lid} is blank")
                 elif lesson.choices:
                     valid_keys = {c["key"] for c in lesson.choices}
                     if body not in valid_keys:
-                        errors.append(
-                            f"responses prediction for lesson {lid} has unknown choice {body!r}"
-                        )
-            elif kind == CHECK:
+                        if is_retired_answer(lesson, kind, body):
+                            if retired_out is not None:
+                                retired_out.append(
+                                    {"lesson_id": lid, "kind": kind, "key": body}
+                                )
+                        else:
+                            errors.append(
+                                f"responses {kind} for lesson {lid} has unknown choice {body!r}"
+                            )
+            elif kind in (CHECK, CHECK_RETRY):
                 if not lesson.check or CHECK_STAGE not in lesson.stage_order:
-                    errors.append(f"responses check for lesson {lid}, but lesson has no check")
+                    errors.append(f"responses {kind} for lesson {lid}, but lesson has no check")
                 else:
                     valid_check = {c["key"] for c in lesson.check["choices"]}
                     if body not in valid_check:
-                        errors.append(
-                            f"responses check for lesson {lid} has unknown choice {body!r}"
-                        )
+                        if is_retired_answer(lesson, kind, body):
+                            if retired_out is not None:
+                                retired_out.append(
+                                    {"lesson_id": lid, "kind": kind, "key": body}
+                                )
+                        else:
+                            errors.append(
+                                f"responses {kind} for lesson {lid} has unknown choice {body!r}"
+                            )
             else:
                 errors.append(f"responses for lesson {lid} has unknown kind {kind!r}")
 
@@ -895,7 +954,13 @@ def validate_saved_state(
             lid, card_key, choice = row["lesson_id"], row["card_key"], row["choice"]
             lesson = lessons.get(lid)
             if lesson is None:
-                errors.append(f"sort_answers references unknown lesson_id {lid}")
+                if is_retired_lesson(lessons, lid):
+                    if retired_out is not None:
+                        retired_out.append(
+                            {"lesson_id": lid, "kind": "sort_answers", "key": card_key}
+                        )
+                else:
+                    errors.append(f"sort_answers references unknown lesson_id {lid}")
                 continue
             if not lesson.sort:
                 errors.append(f"sort_answers for lesson {lid}, but lesson has no sort deck")
@@ -909,6 +974,15 @@ def validate_saved_state(
                 errors.append(
                     f"sort_answers for lesson {lid} card {card_key!r} has invalid choice {choice!r}"
                 )
+
+        for row in p_conn.execute("SELECT lesson_id FROM retrieval ORDER BY lesson_id"):
+            lid = row["lesson_id"]
+            if lid not in lessons:
+                if is_retired_lesson(lessons, lid):
+                    if retired_out is not None:
+                        retired_out.append({"lesson_id": lid, "kind": "retrieval"})
+                else:
+                    errors.append(f"retrieval references unknown lesson_id {lid}")
 
         for row in p_conn.execute("SELECT name, value FROM places ORDER BY name"):
             name, value = row["name"], row["value"]

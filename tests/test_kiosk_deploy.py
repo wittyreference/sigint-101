@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.slow
+
 REPO = Path(__file__).resolve().parent.parent
 LAUNCHER = REPO / "deploy" / "kiosk" / "start-kiosk.sh"
 INSTALL = REPO / "deploy" / "install.sh"
@@ -1173,6 +1175,57 @@ def test_install_never_kills_a_watchdog_on_an_unreviewed_launcher(box):
         _end(old)
 
 
+@pytest.mark.parametrize("child_kind", ["fork", "unreviewed-exec"])
+def test_install_leaves_the_old_watchdog_when_a_child_inherits_its_lock(box, child_kind):
+    """Hold a child across the rescan after TERM. It has not taken the lock itself."""
+    _quiet_desktop(box)
+    box.start_session()
+    _installed_launcher(box)
+    ready, release, child_pid = (box.log.parent / name for name in ("ready", "release", "child"))
+    os.mkfifo(release)
+    child_body = f'printf "%s\\n" "$BASHPID" > "{child_pid}"; read -r -t 60 -u 8'
+    start_child = (
+        f'({child_body}) &\n' if child_kind == "fork"
+        else f'BORROWED=1 {shutil.which("bash")} "$0" watch &\n'
+    )
+    launcher = _old_install(
+        box,
+        '#!/bin/bash\n'
+        f'borrowed_wait() {{ {child_body}; }}\n'
+        'if [ "${BORROWED:-}" = 1 ]; then borrowed_wait 9>&-; exit; fi\n'
+        f'exec 9>"{_lock(box)}"; flock -n 9 || exit 1\n'
+        "trap '' TERM\n"
+        f'exec 8<> "{release}"\n'
+        f'printf ready > "{ready}"\n'
+        'read -r -t 60 -u 8 || exit 2\n'
+        + start_child + 'wait\n',
+    )
+    _python_hook(
+        box, _LAUNCHER_ROOT_OWNED +
+        '_inner = _signal.pidfd_send_signal\n'
+        'def _release_after_term(fd, sig, *rest):\n'
+        '    answer = _inner(fd, sig, *rest)\n'
+        '    if sig == _signal.SIGTERM:\n'
+        f'        with open({str(release)!r}, "w") as fifo:\n'
+        '            fifo.write("go\\n")\n'
+        '    return answer\n'
+        '_signal.pidfd_send_signal = _release_after_term\n',
+    )
+    old = _watchdog(box, launcher)
+    try:
+        assert _wait_for(ready.exists), "the old watchdog did not take the lock"
+        result = box.run(_install(box), timeout=40)
+        assert child_pid.exists(), "the watchdog did not fork after TERM"
+        assert "already started the new course watchdog" not in result.stdout, (
+            f"reported a handover to a {child_kind} child: {result.stdout}, {result.stderr}"
+        )
+        _term_only(box, result, old, "unreviewed launcher")
+        assert not _lock_is_free(box), "the old watchdog should still hold its lock"
+    finally:
+        _end(old)
+        _kill_all(_pids(child_pid))
+
+
 def test_install_never_kills_a_reviewed_launcher_from_a_file_its_user_can_rewrite(box):
     """The digest matches, but the kiosk user owns the file and could have rewritten it in place
     after bash loaded it: the bytes on disk would then not be the ones running. TERM only."""
@@ -1354,93 +1407,83 @@ def test_only_the_whole_kiosk_profile_flag_marks_the_kiosk_browser(tmp_path, hom
         _end(proc)
 
 
-def test_a_second_install_that_finds_the_new_watchdog_already_started_says_so_quietly(box):
-    """Two installs at once: both stop the old watchdog, one starts the new one, and the other
-    then finds the lock held by it. That is the hand-over done, not a stuck lock: no WARN, no
-    second watchdog, and no 20 s wait. Staged here by an old watchdog that, on TERM, starts its
-    successor (a watchdog by every check) before it exits."""
+@pytest.mark.parametrize(
+    "when", ["after-term", "after-discovery", "empty-first-scan", "legacy-after-empty-scan"],
+)
+def test_install_checks_the_replacement_watchdogs_admission(box, when):
+    """Confirm an admitted replacement, and leave an unconfirmed legacy launcher alone."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    _quiet_desktop(box)
     box.alive.touch()
-    _quiet_desktop(box)
     box.start_session()
     _installed_launcher(box)
-    pids = box.log.parent / "watchdog-pids"
-    real_sleep = shutil.which("sleep")
-    # The successor inherits the locked fd 9, so the lock is never free in between, as when the
-    # other install's new watchdog took it first.
-    _old_install(box,
-                 "#!/bin/bash\n"
-                 'if [ -z "${SUCCESSOR:-}" ]; then\n'
-                 f'  exec 9>"{_lock(box)}"; flock -n 9 || exit 1\n'
-                 "fi\n"
-                 f"echo $$ >> {pids}\n"
-                 f"trap 'SUCCESSOR=1 {shutil.which('bash')} \"$0\" watch & exit 0' TERM\n"
-                 f"while :; do {real_sleep} 0.2; done\n")
-    old = _watchdog(box, _checkout_launcher(box))
+    _, sleep_pids = _sleep_stub(box, 30)
+    request = box.log.parent / "replacing"
+    ready = box.log.parent / "replacement-ready"
+    _python_hook(
+        box, _LAUNCHER_ROOT_OWNED +
+        'import atexit, time\n'
+        'def _replace():\n'
+        f'    open({str(request)!r}, "w").close()\n'
+        '    deadline = time.monotonic() + 10\n'
+        f'    while not os.path.exists({str(ready)!r}) and time.monotonic() < deadline:\n'
+        '        time.sleep(0.02)\n'
+        'if sys.argv[1] == "FIND":\n'
+        f'    if not os.path.exists({str(request)!r}):\n'
+        f'        if {when!r} == "after-discovery":\n'
+        '            atexit.register(_replace)\n'
+        f'        elif {when!r} in ("empty-first-scan", "legacy-after-empty-scan"):\n'
+        '            _replace()\n'
+        '            sys.exit(0)\n'
+        f'if sys.argv[1] == "TERM" and {when!r} == "after-term":\n'
+        '    atexit.register(_replace)\n',
+    )
+
+    old = _stubborn_watchdog(box, stubborn=False, usr1="exec 9>&-")
+    successor = None
     try:
-        assert _wait_for(lambda: len(_pids(pids)) == 1)
-        start = time.time()
-        result = box.run(_install(box), timeout=40)
-        took = time.time() - start
-        assert result.returncode == 0, result.stderr
-        assert "WARN" not in result.stderr, result.stderr
-        assert any("already started the new course watchdog" in ln
-                   for ln in result.stdout.splitlines()), result.stdout
+        assert _wait_for((box.log.parent / "stubborn").exists), "old watchdog did not start"
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            install = pool.submit(box.run, _install(box), timeout=40)
+            try:
+                assert _wait_for(request.exists), f"installer did not reach {when}"
+                if when == "after-discovery":
+                    old.send_signal(signal.SIGUSR1)  # release its lock, but remain alive
+                elif when != "after-term":
+                    old.terminate()
+                if when != "after-discovery":
+                    assert old.wait(timeout=10) == -signal.SIGTERM
+                assert _wait_for(lambda: _lock_is_free(box)), "old watchdog kept the lock"
+                # Replace its script by rename. The old shell still has its original file open.
+                launcher = _checkout_launcher(box)
+                incoming = launcher.with_suffix(".incoming")
+                source = DEPLOYED_LAUNCHER if when == "legacy-after-empty-scan" else LAUNCHER
+                incoming.write_bytes(source.read_bytes())
+                incoming.replace(launcher)
+                successor = _watchdog(box, launcher)
+                assert _wait_for(lambda: _pids(sleep_pids)), "replacement never entered watch_loop"
+                assert successor.poll() is None and not _lock_is_free(box)
+            finally:
+                ready.touch()
+            result = install.result(timeout=40)
+
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        if when == "legacy-after-empty-scan":
+            assert "already started the new course watchdog" not in result.stdout, result.stdout
+            assert "WARN a replacement watchdog could not be confirmed" in result.stderr
+        else:
+            assert "WARN" not in result.stderr, result.stderr
+            assert "already started the new course watchdog" in result.stdout, result.stdout
         assert box.calls("setsid") == []
-        old.wait(timeout=10)
-        [_, successor] = _pids(pids)
-        assert _alive(successor) and not _lock_is_free(box)
-        assert took < 10, took
+        assert _sent(box) == ([signal.SIGTERM] if when == "after-term" else [])
+        assert (old.poll() is None) == (when == "after-discovery")
+        assert successor.poll() is None and not _lock_is_free(box)
     finally:
         _end(old)
-        _kill_all(_pids(pids))
-
-
-def test_a_replacement_that_appears_right_after_discovery_is_no_reason_to_warn(box):
-    """The other install can start the new watchdog between this one finding the old watchdog
-    and looking at the lock's other holders. That holder is then a watchdog by every check, not
-    under the old one: the hand-over is done, so no WARN and no signal. Staged by having the
-    discovery scan itself make the old watchdog start a detached successor that keeps the lock."""
-    _quiet_desktop(box)
-    box.start_session()
-    _installed_launcher(box)
-    pids, once = box.log.parent / "watchdog-pids", box.log.parent / "successor-asked"
-    _python_hook(box,
-                 "import atexit, os, time\n"
-                 f"def _start_successor(pids={str(pids)!r}, once={str(once)!r}):\n"
-                 "    if os.path.exists(once):\n"
-                 "        return\n"
-                 "    open(once, 'w').close()\n"
-                 "    first = int(open(pids).read().split()[0])\n"
-                 "    os.kill(first, _signal.SIGUSR1)\n"
-                 "    end = time.time() + 5\n"
-                 "    while len(open(pids).read().split()) < 2 and time.time() < end:\n"
-                 "        time.sleep(0.05)\n"
-                 "if sys.argv[1] == 'FIND':\n"
-                 "    atexit.register(_start_successor)\n")
-    real_sleep = shutil.which("sleep")
-    _old_install(box,
-                 "#!/bin/bash\n"
-                 'if [ -z "${SUCCESSOR:-}" ]; then\n'
-                 f'  exec 9>"{_lock(box)}"; flock -n 9 || exit 1\n'
-                 "fi\n"
-                 f"echo $$ >> {pids}\n"
-                 # Detached (its parent subshell exits at once), with the locked fd 9.
-                 f"trap '( SUCCESSOR=1 {shutil.which('bash')} \"$0\" watch & )' USR1\n"
-                 f"while :; do {real_sleep} 0.2; done\n")
-    old = _watchdog(box, _checkout_launcher(box))
-    try:
-        assert _wait_for(lambda: len(_pids(pids)) == 1)
-        result = box.run(_install(box), timeout=40)
-        assert result.returncode == 0, result.stderr
-        assert len(_pids(pids)) == 2, "the successor never started"
-        assert "WARN" not in result.stderr, result.stderr
-        assert any("already started the new course watchdog" in ln
-                   for ln in result.stdout.splitlines()), result.stdout
-        assert _sent(box) == [] and box.calls("setsid") == []
-        assert old.poll() is None
-    finally:
-        _end(old)
-        _kill_all(_pids(pids))
+        if successor is not None:
+            _end(successor)
+        _kill_all(_pids(sleep_pids))
 
 
 def test_the_lock_wait_keeps_to_its_deadline_however_slow_the_scans(box):
@@ -1450,7 +1493,8 @@ def test_the_lock_wait_keeps_to_its_deadline_however_slow_the_scans(box):
     _quiet_desktop(box)
     box.start_session()
     _installed_launcher(box)
-    _python_hook(box, "import time\nif sys.argv[1] == 'FIND':\n    time.sleep(1)\n")
+    _python_hook(box, "import time\nif sys.argv[1] in ('FIND', 'REPLACEMENT'):\n"
+                      "    time.sleep(1)\n")
     old = _stubborn_watchdog(box)  # ignores TERM; unreviewed, so TERM only after the wait
     try:
         assert _wait_for(lambda: (box.log.parent / "stubborn").exists())
@@ -1525,7 +1569,7 @@ def _held_lock(box):
 def test_the_lock_wait_keeps_its_deadline_when_every_step_of_a_scan_is_slow(box):
     """Each step of a lock-holder scan held up for 0.78 s (finding the holders, reading their
     fdinfo, the identity check): a two-second wait must still end at two seconds, not 2.6."""
-    _python_hook(box, "import time\nif sys.argv[1] in ('FIND', 'HOLDERS'):\n"
+    _python_hook(box, "import time\nif sys.argv[1] in ('FIND', 'HOLDERS', 'REPLACEMENT'):\n"
                       "    time.sleep(0.78)\n")
     _slow(box, "find", 0.78)
     _slow(box, "grep", 0.78)
@@ -1544,7 +1588,7 @@ def test_the_lock_wait_keeps_its_deadline_when_every_step_of_a_scan_is_slow(box)
 def test_the_lock_wait_cuts_off_a_scan_that_hangs_past_its_deadline(box):
     """The scan's one time limit is what keeps the deadline: a holder scan that hangs for 20 s
     must not hold up a two-second wait."""
-    _python_hook(box, "import time\nif sys.argv[1] in ('FIND', 'HOLDERS'):\n"
+    _python_hook(box, "import time\nif sys.argv[1] in ('FIND', 'HOLDERS', 'REPLACEMENT'):\n"
                       "    time.sleep(20)\n")
     held = _held_lock(box)
     try:
@@ -1561,7 +1605,7 @@ def test_the_lock_wait_cuts_off_a_scan_that_hangs_past_its_deadline(box):
 def test_the_lock_wait_takes_no_scan_result_that_came_after_its_deadline(box):
     """A scan that answers "a new watchdog" only as the deadline passes is not a hand-over: the
     time ran out first, so the wait reports that (1), not the replacement (2)."""
-    _python_hook(box, "import time\nif sys.argv[1] == 'FIND':\n"
+    _python_hook(box, "import time\nif sys.argv[1] in ('FIND', 'REPLACEMENT'):\n"
                       "    print('999:1', flush=True)\n"
                       "    time.sleep(5)\n"
                       "    sys.exit(0)\n")
@@ -1572,59 +1616,6 @@ def test_the_lock_wait_takes_no_scan_result_that_came_after_its_deadline(box):
     finally:
         held.close()
     assert run.stdout.strip() == "rc=1", (run.stdout, run.stderr)
-
-
-def test_an_empty_first_scan_with_the_lock_held_looks_again_before_it_warns(box):
-    """The old watchdog can exit during the first scan while a new one (another install's, or
-    autostart's) takes the lock. That first scan finds nothing; a second look finds the new
-    watchdog, which is the hand-over done: no "no watchdog" WARN and no signal."""
-    _quiet_desktop(box)
-    box.start_session()
-    _installed_launcher(box)
-    pids, once = box.log.parent / "watchdog-pids", box.log.parent / "first-find"
-    # The first scan: the old watchdog hands its locked fd to a detached successor and exits,
-    # and the scan, having seen it go, finds nothing.
-    _python_hook(box,
-                 "import os, time\n"
-                 "def _running(pid):\n"
-                 "    try:\n"
-                 "        return open(f'/proc/{pid}/stat').read().rpartition(') ')[2][0] != 'Z'\n"
-                 "    except OSError:\n"
-                 "        return False\n"
-                 f"if sys.argv[1] == 'FIND' and not os.path.exists({str(once)!r}):\n"
-                 f"    open({str(once)!r}, 'w').close()\n"
-                 f"    first = int(open({str(pids)!r}).read().split()[0])\n"
-                 "    os.kill(first, _signal.SIGUSR1)\n"
-                 "    end = time.time() + 5\n"
-                 f"    while time.time() < end and (len(open({str(pids)!r}).read().split()) < 2\n"
-                 "                                 or _running(first)):\n"
-                 "        time.sleep(0.05)\n"
-                 "    sys.exit(0)\n")
-    real_sleep = shutil.which("sleep")
-    _old_install(box,
-                 "#!/bin/bash\n"
-                 'if [ -z "${SUCCESSOR:-}" ]; then\n'
-                 f'  exec 9>"{_lock(box)}"; flock -n 9 || exit 1\n'
-                 "fi\n"
-                 f"echo $$ >> {pids}\n"
-                 f"trap '( SUCCESSOR=1 {shutil.which('bash')} \"$0\" watch & ); exit 0' USR1\n"
-                 f"while :; do {real_sleep} 0.2; done\n")
-    old = _watchdog(box, _checkout_launcher(box))
-    try:
-        assert _wait_for(lambda: len(_pids(pids)) == 1)
-        result = box.run(_install(box))
-        assert result.returncode == 0, result.stderr
-        assert once.exists(), "the first scan was not the staged one"
-        old.wait(timeout=10)  # the old watchdog is gone
-        [_, successor] = _pids(pids)
-        assert "WARN" not in result.stderr, result.stderr
-        assert any("already started the new course watchdog" in ln
-                   for ln in result.stdout.splitlines()), result.stdout
-        assert _sent(box) == [] and box.calls("setsid") == []
-        assert _alive(successor) and not _lock_is_free(box)
-    finally:
-        _end(old)
-        _kill_all(_pids(pids))
 
 
 def _install_lock(box):

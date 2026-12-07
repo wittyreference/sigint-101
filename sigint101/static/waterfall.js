@@ -20,7 +20,8 @@
       colour: colour, formatMHz: formatMHz, formatDb: formatDb,
       gainMeterGeometry: gainMeterGeometry, parseTuneBand: parseTuneBand,
       rowBounds: rowBounds, binColour: binColour, parseRamp: parseRamp, rampColour: rampColour,
-      tapToHz: tapToHz, bandRequest: bandRequest, formatTuneMHz: formatTuneMHz,
+      tapToHz: tapToHz, strongestStations: strongestStations, stationLabel: stationLabel,
+      bandRequest: bandRequest, formatTuneMHz: formatTuneMHz,
       makeTuner: makeTuner, nextGain: nextGain, formatGain: formatGain, tuneRequest: tuneRequest,
       makeGainStepper: makeGainStepper, meterReading: meterReading,
       meterLabelTops: meterLabelTops, sweepBadge: sweepBadge, meterState: meterState,
@@ -71,6 +72,80 @@
 
   function formatTuneMHz(hz) {
     return (hz / 1e6).toFixed(3);
+  }
+
+  // Up to three strongest measured peaks across the rows on the newest row's span (same freq_low,
+  // freq_step and bin count). Each bin's level is the mean of its measured values across those
+  // rows — null bins never count and never become stations. The floor is the mean of those rows'
+  // floor_db. A station is a strict local maximum at least 6 dB over the floor; any weaker peak
+  // within 200 kHz of a stronger one is dropped.
+  function strongestStations(rows) {
+    if (!rows || !rows.length) return [];
+    var newest = rows[rows.length - 1];
+    if (!newest || !Array.isArray(newest.dbm) || !newest.dbm.length) return [];
+    var low = newest.freq_low;
+    var step = newest.freq_step;
+    var bins = newest.dbm.length;
+    if (!Number.isFinite(low) || !Number.isFinite(step) || step <= 0) return [];
+
+    var matching = [];
+    for (var r = 0; r < rows.length; r++) {
+      var row = rows[r];
+      if (!row || !Array.isArray(row.dbm)) continue;
+      if (row.freq_low !== low || row.freq_step !== step || row.dbm.length !== bins) continue;
+      if (!Number.isFinite(row.floor_db)) continue;
+      matching.push(row);
+    }
+    if (!matching.length) return [];
+
+    var floorSum = 0;
+    for (var m = 0; m < matching.length; m++) floorSum += matching[m].floor_db;
+    var floor = floorSum / matching.length;
+
+    var means = new Array(bins);
+    for (var i = 0; i < bins; i++) {
+      var sum = 0;
+      var count = 0;
+      for (var k = 0; k < matching.length; k++) {
+        var v = matching[k].dbm[i];
+        if (typeof v === "number" && Number.isFinite(v)) {
+          sum += v;
+          count += 1;
+        }
+      }
+      means[i] = count ? sum / count : null;
+    }
+
+    var candidates = [];
+    for (var j = 0; j < bins; j++) {
+      var level = means[j];
+      if (level === null) continue;
+      var overFloor = level - floor;
+      if (overFloor < 6) continue;
+      if (j > 0 && means[j - 1] !== null && level <= means[j - 1]) continue;
+      if (j < bins - 1 && means[j + 1] !== null && level <= means[j + 1]) continue;
+      candidates.push({ hz: low + j * step, db: level, overFloor: overFloor });
+    }
+
+    candidates.sort(function (a, b) { return b.db - a.db || a.hz - b.hz; });
+
+    var picked = [];
+    for (var c = 0; c < candidates.length && picked.length < 3; c++) {
+      var cand = candidates[c];
+      var tooClose = false;
+      for (var p = 0; p < picked.length; p++) {
+        if (Math.abs(cand.hz - picked[p].hz) < 200000) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (!tooClose) picked.push(cand);
+    }
+    return picked;
+  }
+
+  function stationLabel(station) {
+    return formatTuneMHz(station.hz) + " MHz \u00b7 +" + Math.round(station.overFloor) + " dB";
   }
 
   // Gathers taps on a control into one request to the console at a time. Taps add up steps, or set
@@ -484,6 +559,14 @@
     });
   }
 
+  function collapseCommand() {
+    if (!window.DecoderPanel || !window.DecoderPanel.collapseCommand) return;
+    panels.forEach(function (p) {
+      var instrument = p.canvas.closest(".instrument");
+      if (instrument) window.DecoderPanel.collapseCommand(instrument);
+    });
+  }
+
   // The reason the band is empty, as page text over the canvas (null hides it).
   function showReason(p, down) {
     if (!p.reason) return;
@@ -579,6 +662,17 @@
   var span = null;        // "low:high" of the span currently on screen
   var live = null;        // the span the server last confirmed: {low, high, binSize}, or null
   var lastRow = null;     // the newest painted row's own geometry: {low, high, bins}
+  var RECENT_ROWS = 10;   // short window of newest eligible rows for the station picker
+  var recentRows = [];    // newest eligible rows for the confirmed span, newest last
+  var pickerSpan = null;  // confirmed span key recentRows belongs to, or null when invalidated
+  var pollSeq = 0;        // polls sent so far
+  var tuneSeq = 0;        // pollSeq when POST /api/tune last confirmed; older polls are ignored
+
+  function liveSpanKey(s) {
+    if (!s) return null;
+    var center = typeof s.center === "number" ? s.center : "";
+    return s.low + ":" + s.high + ":" + (s.binSize || "") + ":" + center;
+  }
 
   // ---- Tuning: +/- on the tune strip and a tap on the waterfall retune the live sweep ----------
   // Every instrument stage has its own strip; they drive the one radio together, so one tuner
@@ -660,8 +754,10 @@
     },
     onResult: function (res) {
       if (res.ok) {
+        tuneSeq = pollSeq;
         live = { low: res.low, high: res.high, binSize: res.bin_size, center: res.center };
         tuneNote = null;
+        invalidateStations(true);
         renderDials();
       } else {
         tuneNote = "not tuned: " + (res.reason || "refused");
@@ -678,6 +774,81 @@
       });
     });
   });
+
+  // ---- Station sheet: dial tap lists up to three measured stations over the instrument ---------
+  var closeStationSheets = [];
+  var clearStationSheets = [];
+
+  function invalidateStations(dismiss) {
+    recentRows = [];
+    pickerSpan = null;
+    clearStationSheets.forEach(function (fn) { fn(dismiss); });
+  }
+
+  strips.forEach(function (s) {
+    var openBtn = s.el.querySelector("[data-stations-open]");
+    var instrument = s.el.closest(".instrument");
+    var sheet = instrument && instrument.querySelector("[data-stations-sheet]");
+    if (!openBtn || !sheet) return;
+    var list = sheet.querySelector("[data-stations-list]");
+    var empty = sheet.querySelector("[data-stations-empty]");
+    var cancel = sheet.querySelector("[data-stations-cancel]");
+
+    function closeSheet() {
+      sheet.hidden = true;
+      openBtn.setAttribute("aria-expanded", "false");
+    }
+
+    function clearSheet(dismiss) {
+      var hadChoices = !!(list && list.querySelector("button"));
+      if (list) {
+        list.innerHTML = "";
+        list.hidden = true;
+      }
+      if (empty) empty.hidden = false;
+      // Only close on stale invalidation when withdrawing rendered choices; an already-empty sheet
+      // stays open across repeated stale polls so the tune strip does not jump under the learner's
+      // hand. A confirmed retune always dismisses the sheet so the new waterfall is visible.
+      if (dismiss || hadChoices) closeSheet();
+    }
+
+    function openSheet() {
+      collapseCommand();
+      var stations = (live && pickerSpan === liveSpanKey(live))
+        ? strongestStations(recentRows) : [];
+      if (list) {
+        list.innerHTML = "";
+        stations.forEach(function (station) {
+          var rowBtn = document.createElement("button");
+          rowBtn.type = "button";
+          rowBtn.className = "btn stations__row";
+          rowBtn.textContent = stationLabel(station);
+          rowBtn.addEventListener("click", function () {
+            closeSheet();
+            if (!live) return;
+            tuneNote = null;
+            tuner.tapTo(station.hz);
+          });
+          list.appendChild(rowBtn);
+        });
+        list.hidden = !stations.length;
+      }
+      if (empty) empty.hidden = !!stations.length;
+      sheet.hidden = false;
+      openBtn.setAttribute("aria-expanded", "true");
+    }
+
+    openBtn.addEventListener("click", openSheet);
+    if (cancel) cancel.addEventListener("click", closeSheet);
+    closeStationSheets.push(closeSheet);
+    clearStationSheets.push(clearSheet);
+  });
+
+  if (closeStationSheets.length) {
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") closeStationSheets.forEach(function (fn) { fn(); });
+    });
+  }
 
   // ---- Gain: the M2 panel's -/+ really change the sweep's gain through /api/gain -------------
   var liveGain = null;      // the gain the server last reported: {gain} (null gain = AUTO), or null
@@ -737,11 +908,11 @@
   // answers: normally that poll reads "restarting" and hides it.
   var lastPoll = null;        // the last poll's {code, body}, or null after lost contact
   var restartPending = false;
-  var pollSeq = 0;            // polls sent so far
   var restartNoteSeq = 0;     // the polls sent when the refusal note went up
 
   function renderRestart() {
     var key = restartKey(lastPoll, restartPending);
+    if (key.shown) collapseCommand();
     panels.forEach(function (p) {
       if (!p.restart) return;
       p.restart.hidden = !key.shown;
@@ -768,7 +939,10 @@
     send: postRestart,
     onPending: function (pending) {
       restartPending = pending;
-      if (pending) renderRestart();
+      if (pending) {
+        collapseCommand();
+        renderRestart();
+      }
     },
     onResult: function (res) {
       var note = restartNote(res);
@@ -857,6 +1031,7 @@
     seen = [];
     total = 0;
     lastRow = null;
+    invalidateStations();
     panels.forEach(function (p) {
       p.floorDbm = null;
       p.ceilDbm = null;
@@ -886,6 +1061,48 @@
   if (appRoot && window.MutationObserver) {
     new MutationObserver(repaintForTheme).observe(appRoot,
       { attributes: true, attributeFilter: ["data-theme"] });
+  }
+
+  function rememberRow(row) {
+    for (var i = 0; i < recentRows.length; i++) {
+      if (row.ts !== undefined && recentRows[i].ts === row.ts) return;
+    }
+    recentRows.push(row);
+    if (recentRows.length > RECENT_ROWS) recentRows = recentRows.slice(-RECENT_ROWS);
+  }
+
+  // Keep the picker's window separate from waterfall paint/replay: any non-waiting stale state
+  // invalidates the window and open choices at once without clearing the painted history, while
+  // only stale: null responses admit rows. Recovery seeds from the newest certified row alone so
+  // retained passes or a later theme repaint never backfill pre-recovery rows.
+  function updateStations(rows, stale, spanKey) {
+    if (stale && stale !== "waiting") {
+      invalidateStations();
+      return;
+    }
+    if (stale !== null) return;
+    if (pickerSpan !== null && pickerSpan !== spanKey) {
+      invalidateStations();
+    }
+    if (!rows.length) return;
+    if (!recentRows.length) {
+      recentRows = [rows[rows.length - 1]];
+      pickerSpan = spanKey;
+      return;
+    }
+    var lastTs = recentRows[recentRows.length - 1].ts;
+    var idx = -1;
+    if (lastTs !== undefined) {
+      for (var i = rows.length - 1; i >= 0; i--) {
+        if (rows[i].ts === lastTs) { idx = i; break; }
+      }
+    }
+    if (idx === -1) {
+      recentRows = [rows[rows.length - 1]];
+    } else {
+      for (var j = idx + 1; j < rows.length; j++) rememberRow(rows[j]);
+    }
+    pickerSpan = spanKey;
   }
 
   // Timestamps of sweeps already painted. Trimmed rather than unbounded because the kiosk runs for
@@ -925,6 +1142,8 @@
       renderGain(null, null);
       resetView();
       panels.forEach(function (p) { clearGainMeter(p, "offline"); });
+    } else {
+      invalidateStations();
     }
     panels.forEach(function (p) { showReason(p, down); });
     say(down.badge, "na", reason);
@@ -939,6 +1158,9 @@
         return res.json().then(function (body) { return { code: res.status, body: body }; });
       })
       .then(function (result) {
+        if (seq <= tuneSeq) return;
+        var prevStale = lastPoll && lastPoll.code === 200 && lastPoll.body
+          ? lastPoll.body.stale : null;
         lastPoll = result;
         renderRestart();
         if (restartNoteText && seq > restartNoteSeq) {
@@ -948,6 +1170,9 @@
         if (result.code !== 200 || result.body.available === false) {
           showUnavailable(result.body);
           return;
+        }
+        if (result.body.stale === "restarting" && prevStale !== "restarting") {
+          collapseCommand();
         }
         showCommand(result.body.command);
         waiting = false;
@@ -980,6 +1205,7 @@
           lastRow = { low: row.freq_low, high: row.freq_high, bins: row.dbm.length };
           panels.forEach(function (p) { drawRow(p, row); });
         });
+        updateStations(rows, result.body.stale, liveSpanKey(live));
         panels.forEach(function (p) {
           if (p.meter) showMeter(p, meterState(p.reading, fresh, result.body.stale));
         });
@@ -989,6 +1215,7 @@
         say(badge.text, badge.kind, badge.title);
       })
       .catch(function () {
+        if (seq <= tuneSeq) return;
         lastPoll = null;
         renderRestart();
         showUnavailable({ reason: "Lost contact with the console." });

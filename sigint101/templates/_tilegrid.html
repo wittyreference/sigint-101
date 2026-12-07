@@ -1,12 +1,10 @@
-<!-- ABOUTME: Shared tile grid for the home (unit tiles) and unit (lesson tiles) screens.
+<!-- ABOUTME: Shared tile grid for the home (unit tiles, then the EXAM and OPS track tiles) and unit (lesson tiles) screens.
      ABOUTME: Each tile is a link carrying its own href, glyph, name, and lesson progress. -->
 
 {# Monochrome line glyphs so they tint from the theme (red in red-night). #}
 {% macro glyph(name) %}
   {% if name == 'waterfall' %}
     <svg class="tile__glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V11M8 20V5M13 20v-8M18 20V8"/></svg>
-  {% elif name == 'rules' %}
-    <svg class="tile__glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M6 20h12M5 8h14M5 8l-2.5 5a3 3 0 0 0 5 0zM19 8l-2.5 5a3 3 0 0 0 5 0z"/></svg>
   {% elif name == 'antenna' %}
     <svg class="tile__glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M12 7v14M8 21h8M7.5 9a6 6 0 0 1 9 0M9.5 11a3 3 0 0 1 5 0"/></svg>
   {% elif name == 'wave' %}
@@ -30,8 +28,10 @@
   {% endif %}
 {% endmacro %}
 
-{% if tiles %}
-  {% set FIND_MARKS = {'idle': 'READY', 'active': 'HUNTING', 'passed': 'FOUND', 'expired': 'TIME UP'} %}
+{% if tiles or track_tiles %}
+  {% set FIND_MARKS = {'idle': 'READY', 'active': 'HUNTING', 'passed': 'FOUND', 'expired': 'TIME UP', 'unreadable': 'UNREADABLE'} %}
+  {% set BENCH_MARKS = {'idle': 'READY', 'no_clip': 'NO CLIP', 'passed': 'PRACTICE', 'unreadable': 'UNREADABLE'} %}
+  {% set SOLO_MARKS = {'idle': 'READY', 'active': 'HUNTING', 'passed': 'PASSED', 'expired': 'TIME UP', 'unreadable': 'UNREADABLE'} %}
   <div class="tiles">
     {% for t in tiles %}
       {% if t.kind == 'find' %}
@@ -43,8 +43,34 @@
         {{ glyph(t.glyph) }}
         <div class="tile__name">{{ t.name }}</div>
         <div class="tile__meta tile__meta--find">
-          <span class="find-mark find-mark--{{ t.find_state }}" data-find-mark>{{ FIND_MARKS.get(t.find_state, 'READY') }}</span>
+          <span class="find-mark find-mark--{{ t.find_state }}" data-find-mark>{{ FIND_MARKS.get(t.find_state, 'UNREADABLE') }}</span>
           <span class="find-tile__clock" data-find-clock{% if t.find_state != 'active' %} hidden{% endif %}>{{ "%02d:%02d"|format(rem // 60, rem % 60) }}</span>
+        </div>
+      </a>
+      {% elif t.kind == 'bench' %}
+      <a class="tile tile--bench" href="{{ t.href }}" data-bench-tile data-unit-id="{{ t.unit_id }}">
+        <div class="tile__head">
+          <span class="tile__code">{{ t.code }}</span>
+        </div>
+        {{ glyph(t.glyph) }}
+        <div class="tile__name">{{ t.name }}</div>
+        <div class="tile__meta tile__meta--bench">
+          {% set clip_badge_hidden = t.clip_available or t.bench_mark in ('no_clip', 'unreadable') %}
+          <span class="bench-mark bench-mark--{{ t.bench_mark }}" data-bench-mark>{{ BENCH_MARKS.get(t.bench_mark, 'READY') }}</span>
+          <span class="bench-mark bench-mark--no_clip" data-bench-clip{% if clip_badge_hidden %} hidden{% endif %}>{{ '' if clip_badge_hidden else 'NO CLIP' }}</span>
+        </div>
+      </a>
+      {% elif t.kind == 'solo' %}
+      {% set rem = t.remaining_s|int %}
+      <a class="tile tile--solo" href="{{ t.href }}" data-solo-tile data-solo-id="{{ t.solo_id }}">
+        <div class="tile__head">
+          <span class="tile__code">{{ t.code }}</span>
+        </div>
+        {{ glyph(t.glyph) }}
+        <div class="tile__name">{{ t.name }}</div>
+        <div class="tile__meta tile__meta--solo">
+          <span class="solo-mark solo-mark--{{ t.solo_state }}" data-solo-mark>{{ SOLO_MARKS.get(t.solo_state, 'READY') }}</span>
+          <span class="solo-tile__clock" data-solo-clock{% if t.solo_state != 'active' %} hidden{% endif %}>{{ "%02d:%02d"|format(rem // 60, rem % 60) }}</span>
         </div>
       </a>
       {% else %}
@@ -71,6 +97,32 @@
       </a>
       {% endif %}
     {% endfor %}
+    {% if track_tiles %}
+      {# Home's two cross-cutting tracks, after the units: a unit tile's layout with the subtitle
+         where the progress bar goes. While the pool stands refused the EXAM tile stays a link, so
+         the reason is one tap away, and its subtitle says so in the refusal page's own words. #}
+      <a class="tile tile--track" href="/exam">
+        <div class="tile__head">
+          <span class="tile__code">EXAM</span>
+        </div>
+        <svg class="tile__glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 9-9 9-9-9z"/></svg>
+        <div class="tile__name">Licence exam</div>
+        <div class="tile__meta">
+          <span class="tile__sub">{% if exam_disabled %}Trainer disabled{% else %}Technician study{% endif %}</span>
+        </div>
+      </a>
+      {# Operator mode is the instruments without a lesson: the rack. #}
+      <a class="tile tile--track" href="/operate">
+        <div class="tile__head">
+          <span class="tile__code">OPS</span>
+        </div>
+        <svg class="tile__glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V11M8 20V5M13 20v-8M18 20V8M2 20h20"/></svg>
+        <div class="tile__name">Operator mode</div>
+        <div class="tile__meta">
+          <span class="tile__sub">The radios, no script</span>
+        </div>
+      </a>
+    {% endif %}
   </div>
 {% else %}
   <p class="empty-note">{{ empty_message|default('Nothing here yet.') }}</p>

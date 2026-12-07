@@ -12,7 +12,7 @@ lesson's place in that order.
 - **Competency matrix.** The audit tracks 12 field outcomes. Six are **never practised** (find and
   identify an unknown signal, antennas with feedback, record and log, mesh operations, troubleshoot
   from the internals, real tools). Four are practised only passively or partly, in the garden (a
-  pre-tuned panel fills while the learner watches). Legality is recall only. **Only one outcome,
+  pre-tuned panel fills while the learner watches). **Only one outcome,
   the licence exam, is assessed.** The rack and real-tool layers do not exist, so **0 of 12
   outcomes are practised in the rack and 1 of 12 with a real tool** (the Flipper's own Read RAW in
   M9).
@@ -24,12 +24,8 @@ lesson's place in that order.
 - **Assessment.** Predictions are never scored. In **23 of 28 lessons** the answer has already been
   given on an earlier screen: the concept banner on the frame stage, the frame, the demo, or a
   choice label. Observe captures nothing. Nothing is retrieved, spaced, or faded.
-- **Accuracy.** 13 statements are wrong, and 15 are imprecise. §5 has the sourced list. The
-  worst:
-  - **M15 says receiving pager traffic is legal.** In the US, decoding commercial-carrier pages is
-    itself interception under 18 USC 2511 / 2510(16)(D), and M15's live panel runs on 929.6 MHz.
-    So working the lesson as written is the offence. **This needs MC's call.**
-  - M5 implies that intercepting cellular is fine if you don't pass it on.
+- **Accuracy.** 11 technical statements are wrong, and 13 are imprecise. §5 has the sourced list.
+  The worst:
   - M4 says +179 kHz makes ADS-B planes "simply not be there". They don't vanish: Mode S tolerance
     is ±1 MHz.
   - M8 says an idle airband channel shows a carrier. Airband is push-to-talk.
@@ -43,7 +39,7 @@ lesson's place in that order.
 - **Recommendation before 11-08.**
   - Fix the 14 S0 fidelity items (§4). That means wiring real tune and gain, or using the
     copy-only rewrites in §8.
-  - Fix the 5 S0 fact items (§5a X1-X5), including MC's call on M15.
+  - Fix the S0 technical fact items (§5a X3-X5).
   - Neutralise the leaky choice labels, add an `answer:` key and a one-line verdict.
   - Show lesson codes in teaching order.
   - Ship the command strip.
@@ -54,13 +50,12 @@ lesson's place in that order.
 ## 1. Target competency map: what "can work this kit in the field" means
 
 A junior SIGINT or RF operator, whether a military collector/EW technician, a TSCM or RF-survey
-technician, or a skilled amateur, spends their day on six things:
+technician, or a skilled amateur, spends their day on five things:
 - checking out the receive chain;
 - searching a band;
 - characterising and identifying what they find;
 - collecting and decoding it with standard tools;
-- logging it so someone else can trust it;
-- staying inside their legal authority.
+- logging it so someone else can trust it.
 
 They also have to aim an antenna and debug a chain that is lying to them. The list below maps
 those duties onto this kit: Nomad 2 Recon (RTL2832U+R828D, SX1262 LoRa HAT, GPS, Pi WiFi), the
@@ -72,13 +67,12 @@ V3+dipole add-on kit, the Flipper, and the Orbic.
 | C2 | Find and identify an unknown | Search a band, measure centre/bandwidth/shape/duty/rate, name the modulation family and a plausible service | This is the core SIGINT skill. Every other outcome assumes the signal is already found |
 | C3 | Pick, build, aim an antenna (and plan the path) | Resonant length, polarisation, antenna type, coax/connectors, filters/LNA/bias-tee, line of sight, pass timing | The stock whip is deaf at 1090 and 2 m (STATUS). Antennas are the cheapest gain there is |
 | C4 | Decode the common services | Choose the tool and flags for ADS-B, AIS, APRS, ACARS, ISM, RDS, pager, DMR/P25, weather satellites, SSTV | Decoding is where the meaning is, and the tools are the same ones used outside the console |
-| C5 | Judge legality | Receive vs intercept vs divulge vs decrypt vs transmit, per band and per service (US) | The recipient is an ethical hacker. The line is knowledge they will act on unsupervised (D16) |
 | C6 | Record and log with provenance | IQ/SigMF capture, decode logs with time, place, radio, gain and ppm; write a short report | Without a record there is no evidence, no replay, and no honest badge (CLAUDE.md invariant) |
 | C7 | Counter-surveillance epistemics | Tiered confidence, corroborate, "no alert is not absence", save the capture | M17-M19 and the Orbic. Overclaiming here does real harm |
 | C8 | Mesh operations | Join or create a channel, manage keys and hop limit, send, range-test, read SNR | The Nomad *is* a Meshtastic node, and TX is enabled (D16) |
 | C9 | Flipper capture and analysis | Find the frequency, Read RAW, save, analyse the pulse train, RFID/NFC/IR/iButton | A paired field tool, and U10 is in progress |
 | C10 | Troubleshoot from the internals | Recognise overload, images, aliases, DC spike, ppm drift, a dead decoder | This is what separates "it's broken" from "I know which stage is lying" |
-| C11 | Licence path | Pass Technician, then know Part 97 well enough to transmit | It is the on-ramp to the TX half of the gift (D16) |
+| C11 | Technician exam | Study the official FCC Technician question pool | Self-study with the shipped 2026-2030 pool |
 | C12 | Operate the real tools outside the console | rtl_power/rtl_fm/rtl_433/dump1090/multimon-ng/satdump/SDR++/meshtastic CLI over SSH | Leaving the garden. The learner already lives in terminals (the private architecture plan, §Course architecture) |
 
 ## 2. Competency matrix: teach / practise / assess, and the layer each is practised at
@@ -93,17 +87,16 @@ built. A = there is a scored or checked outcome. Layer: G = garden (the lesson),
 | C2 | M1, M8-M12 (family shapes), M10 ("eye vs decoder") | **none.** Every lesson pre-tunes and pre-picks the decoder; tuning is display-only (`console.html:741-760`). The plan's Signal-ID lesson (amendment M18) was dropped | none | **NEVER PRACTISED** |
 | C3 | M6, M7; M24 names V-dipole/QFH | Legs can be moved, but there is **no feedback at 1090/915** (the instrument is stuck on 88-108, `spectrum.py:22-24`; M6/M7 have no `tune:`) | M6 predict (a good transfer item, unscored) | **NEVER PRACTISED with feedback**. Antenna types, coax, LNA/bias-tee and line of sight are never taught |
 | C4 | M10-M16, M24-M28 | The learner watches a pre-tuned decoder fill (G, passive). They never choose the frequency, decoder or flags. RDS is fixed at 96.0 (`rds.py:21`), DMR at 450.0 (`dmr.py:24`). dsd-fme, satdump and sstv are not installed (STATUS) | none | PASSIVE ONLY |
-| C5 | M5, M15, footnotes in M9/M10/M13/M14/M26, M17-M19 | M5 try is four scenarios sorted "in your head" (no input). M5 predict is one item with a leaky label | none (exam T1 covers Part 97, not ECPA/§605) | WEAK, and M5/M15 state the law wrongly (§5) |
 | C6 | M3 (provenance), M19 ("save the capture") | M3 baseline only. No IQ/SigMF, no reception log, no export | none | **NEVER PRACTISED** |
 | C7 | M17, M18, M19, M3, the honest-empty states | M18/M19 panels (G, passive). They depend on wlan1 monitor provisioning (STATUS "DEPLOYMENT FOLLOW-UP") and on the box joining the Orbic's WiFi, which no step teaches | leaky predicts (M17, M19) | Taught well; practised thinly |
 | C8 | M11, M28 | Reading received packets only, and it is a "mesh of one" (28:35, 28:42). The learner never sends, never sets a channel, key, hop limit or preset; no meshtastic CLI | none | **NEVER PRACTISED** |
 | C9 | M9 (Read RAW), M29 (flipper branch) | M9 Read RAW on the device (F: the Flipper is the real tool). M29 device_info mirror (G). Capture-to-console analysis is not wired (M30 parser exists) | none | PARTIAL |
 | C10 | M20-M23 (no-RF theory), M4, M7 | **none.** U6 is `hardware: []`. The console can't show an image, alias, DC spike or overload on demand | unscored predicts | **NEVER PRACTISED** |
-| C11 | M5 + exam trainer | Leitner study cards + the 35-question sim (409-question 2026-2030 pool) | **sim is scored, pass at 26** | **STRONGEST, and the only assessed outcome.** Not linked to any lesson; no TX path exists |
+| C11 | Exam trainer | Leitner study cards + the 35-question sim (409-question 2026-2030 pool) | **sim is scored, pass at 26** | **STRONGEST, and the only assessed outcome.** Not linked to any lesson; no TX path exists |
 | C12 | Tool names appear in copy (rtl_433, dump1090, multimon-ng, acarsdec, redsea, rtl_ais, DSD-FME, satdump, meshtasticd, tcpdump), but no argv is shown, and 04:24 cites a `make ppm-reference` target that does not exist | **none** | none | **NEVER PRACTISED** |
 
 **Layer count.**
-- Garden: 6 outcomes are practised at all (C1, C4, C5 weakly, C7, C9, C11).
+- Garden: 5 outcomes are practised at all (C1, C4, C7, C9, C11).
 - Rack: 0 (`/operate` is not built).
 - Real tool: 1 (C9, via the Flipper itself).
 
@@ -128,7 +121,6 @@ course teaches *about* the field tasks but never has the learner *do* one withou
 - the signal-ID workflow
 - recording, SigMF and replay
 - logging and report tradecraft
-- per-band legal detail (Joffe and WiFi payload, §15.121 cellular, state mobile-scanner laws)
 
 ## 3. Prerequisite graph
 
@@ -147,7 +139,7 @@ course teaches *about* the field tasks but never has the learner *do* one withou
 | stereo pilot | 04:22 (4) | 04:22 (4), misdescribed as an RF tone (§5) | false definition |
 | carrier | 08:24 (8) | 08:24 (8) | ok |
 | modulation, AM, FM | 08:18 (8) | 08 | ok |
-| **ISM band** | **05:28 (5)** | **never**, and misapplied to 433 MHz in the US (09:27) | undefined and wrong |
+| **ISM band** | **09:27 (9)** | **never**, and misapplied to 433 MHz in the US | undefined and wrong |
 | **bin / resolution** | **10:41, 10:48, 10:58 (10)** | **never** (23:36 "every pixel is an FFT number" is the closest, pos 22) | undefined |
 | demodulate | 10:29 (10) | never (inferable) | S3 |
 | phase | 12:9 (12), working definition "the timing of the wave" | 22:20-21 (21) | acceptable: defined in place, formalised later |
@@ -175,7 +167,7 @@ course teaches *about* the field tasks but never has the learner *do* one withou
 3. Overload: 07:31 and 07:51, then defined at pos 19 (M20:37).
 4. Sampling: 04:45-46, then defined at pos 21-22.
 5. Bin: 10:41/48/58, never defined.
-6. ISM band: 05:28 and 09:27, never defined.
+6. ISM band: 09:27, never defined.
 7. Subcarrier: 12:11 and 12:34, never defined (and the pilot at 04:22).
 8. AFSK: 14:12, never defined.
 9. GMSK: 26:11, never defined.
@@ -268,19 +260,17 @@ What the console can do (origin/main):
 
 ## 5. Factual accuracy (with sources)
 
-US law only (D4). Primary sources wherever they exist; the items marked "(secondary)" had none.
+Primary sources wherever they exist; the items marked "(secondary)" had none.
 LII = law.cornell.edu. Line numbers are re-checked against the packs.
 
-### 5a. Wrong: teaches something false (13 items, ranked by how badly they'd mislead an operator)
+### 5a. Wrong: teaches something false (11 technical items, ranked by how badly they'd mislead an operator)
 
 | # | pack:line | Claim | What's true | Source | Sev |
 |---|---|---|---|---|---|
-| X1 | **15:55-58** (and the live panel) | "Receiving radio is passive and legal almost everywhere; acting on, recording, or repeating … very often is not" | Display pages are "electronic communications" (only tone-only pages are excluded, 18 USC 2510(12)(B)). Anything carried by a common carrier is **not** "readily accessible to the general public" (2510(16)(D)), so 2511(2)(g)(i) does not apply. **Decoding the text is itself interception** (2511(1)(a); up to 5 years, 2511(4)(a)). 929-932 MHz commercial paging is CMRS, which is treated as a common carrier (47 USC 332(c)(1)). In 1997 SDNY charged Breaking News Network staff in what prosecutors called the first ECPA pager-interception case. §605 separately bars divulging or using the contents. **M15's panel runs live on 929.6 MHz (`pocsag.py:22`), so working the lesson as written is the offence.** | LII 18/2510, 18/2511, 47/332, 47/605; rcfp.org/news-service-operators-arrested-intercepting-pager-signals | **S0, needs MC** |
-| X2 | 05:24-26 | You "may not pass on or act on certain private communications … such as cellular" | Intercepting a cellular call is itself the offence: it is a "wire communication" (2510(1)) carried by a common carrier, 2511(1)(a). Scanners able to tune cellular are barred (47 USC 302a(d), 47 CFR 15.121) | LII 18/2510, 18/2511, 47/302a, cfr 47/15.121 | **S0** |
 | X3 | 04:48-52 | +179 kHz at 1090 MHz is "absolutely fatal … the planes simply wouldn't be there" | Mode S tolerance is 1090 ±1 MHz and the signal is about 2 MHz wide; dump1090 at 2 MS/s shrugs off 179 kHz. The ppm error bites on narrow channels: 27 kHz at 162 MHz (AIS), 74 kHz at 450 MHz (DMR). This sends a learner debugging ppm when the real ADS-B fault is the antenna (STATUS: the stock whip is deaf at 1090) | LII cfr 14/43 App. F; github.com/antirez/dump1090 | **S0** |
 | X4 | 08:22-24, 08:46-53 | A controller's channel shows "a single hard, bright line" before anyone talks; the carrier stays lit "in a gap between transmissions" | ATC is push-to-talk: there is no carrier between transmissions (except continuous ATIS/AWOS). Between words *within* one transmission, the AM carrier does stay | faa.gov AIM ch. 4 §1 (ATIS continuous) | **S0** |
 | X5 | 06:58 | "a quarter-wave in centimetres is 300 over the frequency in MHz, then quartered" | It is metres; the concept line, 06:10, has it right | arithmetic | **S0** |
-| X6 | 09:12, 09:25, 09:27; 10:12, 10:29 | 433.92 is "the little ISM band"; "garage remotes … half the 433 MHz band" | 433.05-434.79 is ISM only in ITU Region 1 (RR 5.138); it is not on the US list (47 CFR 18.301). US devices run under 15.231 inside the 70 cm ham band. US garage remotes are mostly 300-390 MHz (Security+ 2.0: 310/315/390); car fobs are mostly 315 MHz | LII cfr 47/18.301, 47/15.231; LiftMaster compatibility chart | S1 |
+| X6 | 09:12, 09:25, 09:27; 10:12, 10:29 | 433.92 is "the little ISM band"; "garage remotes … half the 433 MHz band" | 433.05-434.79 is ISM only in ITU Region 1 (RR 5.138); it is not on the US list (47 CFR 18.301). [legal text removed] US garage remotes are mostly 300-390 MHz (Security+ 2.0: 310/315/390); car fobs are mostly 315 MHz | LII cfr 47/18.301, [legal text removed]; LiftMaster compatibility chart | S1 |
 | X7 | 10:12, 10:33, 10:56 | "a weather sensor often reads FSK" on 433 | rtl_433 decodes Acurite and LaCrosse TX141 at 433.92 as OOK. US FSK sensors mostly sit on 915 MHz. **M10's try ("Find one FSK read") may be impossible in the US** (MC's own HIL saw only ASK) | github.com/merbanan/rtl_433 `src/devices/acurite.c`, `lacrosse_tx141x.c` | S1 |
 | X8 | 17:25-27; 18:10-12, 18:24-25 | The camera "phones home" over the radio whose WiFi fingerprint you catch | Flock uploads over **LTE**. The WiFi radio is separate (station-mode probes about every 125 ms); that is what flock-you fingerprints. The plan said the same (the private plan, line 241) | github.com/colonelpanichacks/flock-you README | S1 |
 | X9 | 19:21-23 | The phone-tower conversation "never touches the open air you can sweep" | LTE signalling *is* over the air. SIBs are unencrypted (EFF's own heuristics doc), and LTE-Cell-Scanner finds cells with an RTL dongle. The barrier is a 5-20 MHz carrier plus a full LTE stack | github.com/EFForg/rayhunter `doc/heuristics.md`; github.com/Evrytania/LTE-Cell-Scanner | S1 |
@@ -295,7 +285,6 @@ LII = law.cornell.edu. Line numbers are re-checked against the packs.
 |---|---|---|---|
 | 01:41-43 | "From one station to the next the stripe is the same width": US hybrid HD Radio stations occupy about 400 kHz (digital sidebands about 129-199 kHz each side), so some stripes *are* wider | Add a one-line HD Radio note | US 7305056 (patent; secondary); engineeringradio.us (secondary) |
 | 02:38-41 | "the radio starts adding hiss of its own": the R820T noise figure does not worsen at max gain. The top-end shrink is overload (8-bit ADC clipping, intermod, spurs) | "strong signals overload the radio and smear false copies" | rtl-sdr.com intermodulation measurements; R820T datasheet (ab9il.net) |
-| 05:28-29, 05:50-52 | Calls 915 MHz "short-range transmitting … no personal licence". 902-928 is ISM in Region 2 (18.301) but TX rights come from Part 15.247 (up to 1 W + 6 dBi), and LoRa is not short-range | "licence-free transmitting under FCC Part 15, inside set power limits" | LII cfr 47/15.247 |
 | 06:55-56 | "too long is every bit as deaf as too short": long elements resonate again at odd multiples of λ/4; for RX, SWR <5 costs about 2.5 dB | "the wrong length, long or short, costs you signal" | rtl-sdr.com/using-our-new-dipole-antenna-kit |
 | 11:54, 11:13, 11:56 | -20 dB is SF12. LongFast (SF11/250 kHz) floors at about -17.5 dB. "Coin cell" is false for an SX1262 at +22 dBm (about 118 mA) | "down to about minus seventeen on LongFast"; "a small battery" | Semtech SX1276 datasheet Table 13; meshtastic.org/docs/overview/radio-settings |
 | 11:58-60, 28:62-63 | "A node on a channel you are not on still carries your message": only if it shares the modem preset *and* the frequency slot, which is hashed from the primary channel name | "a node sharing your radio settings carries it onward, even on a channel it can't read" | meshtastic.org/docs/configuration/radio/lora |
@@ -307,7 +296,6 @@ LII = law.cornell.edu. Line numbers are re-checked against the packs.
 | 19:30-33, 19:44 | Line colours: low = yellow dots, medium = orange dashes, only high = solid red; white = paused | "yellow, orange, or solid red as warnings grow" | github.com/EFForg/rayhunter `doc/using-rayhunter.md`, `generic_framebuffer.rs` |
 | 24:15, 24:72-73 | "Meteor-M2 series": only Meteor-M N2-3 and N2-4 send LRPT, near 137.9 MHz (N2-3 is weak) | "Meteor-M N2-3 and N2-4, near 137.9 MHz" | space.oscar.wmo.int/satellites/view/meteor_m_n2_4 |
 | 26:59-60 | Type 5 "arrives in two fragments": over the air it is one 2-slot burst; the split is NMEA's 82-character limit | "the decoder hands it up as two AIVDM sentences" | navcen.uscg.gov/node/85; gpsd AIVDM |
-| 27 (explain) | No legal note | "Unencrypted public-safety voice is lawful to hear federally (2511(2)(g)(ii)(II)); decrypting it is not; some states restrict scanners in cars" | LII 18/2511 |
 
 ### 5c. Checked and correct
 
@@ -326,14 +314,12 @@ LII = law.cornell.edu. Line numbers are re-checked against the packs.
 | Meshtastic hop limit 3; LongFast key is public | meshtastic.org |
 | Rayhunter on Orbic, 192.168.1.1:8080; all three EFF quotes in 19:53-55 | rayhunter `doc/heuristics.md` |
 | US 2G gone (AT&T 1 Jan 2017; T-Mobile per its network-evolution page); a downgrade is still a real catcher trick; Android 12+ 2G toggle. A teaching gift: *any* 2G cell in the US is itself a red flag | t-mobile.com/support/coverage/t-mobile-network-evolution; source.android.com |
-| 2511(2)(g)(ii)(I)/(III)/(IV) make ADS-B, APRS, ACARS and AIS lawful to receive | LII 18/2511 |
 | rtl_433 `mod`/`freq1`/`freq2` with `-M level` (the console passes it, `decode.py:181`) | rtl_433 `r_api.c` |
 | R820T low-IF with I/Q formed in the RTL2832U; M21/M22's two-mixer picture is an acceptable beginner simplification | osmocom rtl-sdr source |
 
 Not resolved:
 - whether Meteor N2-3/N2-4 LRPT is live this week;
-- an official Flock spec sheet (the LTE claim rests on flock-you plus teardown and procurement sources);
-- how the Breaking News Network case ended.
+- an official Flock spec sheet (the LTE claim rests on flock-you plus teardown and procurement sources).
 
 ---
 
@@ -347,7 +333,6 @@ Not resolved:
 | M2 | narrower/same | demo 02:23-24 "opens, then stalls, … can even close" |
 | M3 | identical | frame 03:17-18 + concept banner |
 | M4 | bigger | the question itself, 04:36-37 "it scales with frequency" |
-| M5 | illegal | label "Illegal — transmitting needs a licence" + demo 05:26-27 |
 | M6 | longer | **not leaked**: a real transfer item (apply 300/f) |
 | M7 | no (and "depends" is defensible) | ambiguous key: the explain says "no — not on its own" and then gives the "it depends" case |
 | M8 | neither | not leaked, but observe 08:47 asks about the gap *between transmissions*, where the carrier does vanish |
@@ -355,7 +340,7 @@ Not resolved:
 | M10 | shift | frame 10:24 "shifts it between two frequencies" + concept |
 | M11 | decodes | demo 11:27-28 "often NEGATIVE … and yet the packet decoded" |
 | M12 | hidden | frame 12:26-27 "a waterfall … is blind to it" + concept |
-| M13 | open | frame 13:27-28 "No permit, no key, no secret" + the question's wording |
+| M13 | open | frame 13:27-28 [legal text removed] + the question's wording |
 | M14 | framed | concept 14:9-10 "inside it is a fully framed packet" |
 | M15 | readable | demo 15:34-35 "readable the instant it is demodulated" |
 | M16 | text | demo 16:35-36 "nothing you had to break" |
@@ -477,7 +462,6 @@ or confuses; S2 = polish; S3 = update track. Cost: S/M/L. "MC" = needs MC's inpu
 
 | Rank | ID | Sev | Cost | Fix | Notes |
 |---|---|---|---|---|---|
-| 1 | R1 | S0 | S + **MC** | Legal copy for M15 and M5 (rewrites below). **MC decides what M15's live panel does.** Options: (a) keep live text and state the law accurately, so the learner decides (D16 purist); (b) show cap code, rate and length live, with the text behind a tap (the amendment's R4 approach); (c) live framing plus a labelled *replay* of a lawful test transmission for the words. I recommend (b)+(c) | As written, the lesson walks the learner into a federal offence while calling it legal |
 | 2 | R2 | S0/S1 | S | The §5a fixes X3-X13: M4 ADS-B and pilot, M8 carrier, M6 units, M9/M10 433 "ISM" and FSK, M17/M18 Flock LTE, M19 "never touches the air", M12 PSK and PS, M11 CW carrier, M22 waterfall width, M24 "can catch it" | Copy only |
 | 3 | R3 | S0 | M | Real tuning: +/- and tap → `/api/tune` with the tap mapped to the live span, plus a gain stepper on `Sweeper.set_gain`. Add `tune:` for M6/M7 (e.g. 1089-1091 MHz) and M8 (airband, finer bins) | The technical cluster 3. It restores M1, M2, M6 and M7 as written and is the core of `/operate` v1. **If it slips, use the copy-only rewrites below** |
 | 4 | R4 | S0 | S | M4: remove the one-tap correction, the V3 switch and `make ppm-reference`. Teach the real flags instead (rewrite below) | Turns a dead promise into a bridge to the real tools (C12) |
@@ -505,7 +489,6 @@ or confuses; S2 = polish; S3 = update track. Cost: S/M/L. "MC" = needs MC's inpu
 | U5 | S1 | M | Fading: from U5 on, stop pre-tuning or stop naming the decoder; convert later packs to `consolidation` (cold predict) |
 | U6 | S2 | M | U6 hands-on, and M20 moves after M7 (§7) |
 | U7 | S1 | M | "Leave the garden" sequence + field card: each panel mapped to rtl_433, dump1090-fa, SDR++/GQRX (GQRX ships in SpecFive's optional software pack, ports survey line 79, if the recipient's Recon has it), satdump, multimon-ng, meshtastic CLI and qFlipper |
-| U8 | S2 | M | M5: the plan's 12-card sort + "show me the law" with cites (§705, 2511(2)(g), 2510(16), Joffe, 15.121, Part 97) |
 | U9 | S3 | L | Missing topics: line of sight in M13; Doppler and pass prediction in M24/M25; antenna types, coax, LNA/bias-tee; squelch; SSB/CW/HF via V3 direct sampling; AFSK/GMSK/MSK/PPM one-liners; DF (a fox hunt with Flipper RSSI); band plan; logging and report tradecraft |
 | U10 | S3 | M-L | Instrument gaps: Meteor LRPT in M24's panel (satdump); a tunable dsd-fme with a voice/encrypted flag; an audio path (rtl_fm → ALSA) for M8/M27; mesh send/config for C8 |
 
@@ -515,9 +498,9 @@ STATUS, learnings and CLAUDE.md have zero mentions of any of these. The 10-29 ro
 new tracks but not the drops. Each needs a disposition logged in MC's words.
 - **Plan U5 lessons that were replaced:**
   - M14 ISM sensor zoo → replaced by APRS; partly absorbed by M10.
-  - M15 WiFi/BLE survey with Joffe → replaced by POCSAG. The amendment had **explicitly moved
-    POCSAG to a recorded walkthrough with the text blurred, for §705/2510(16) reasons** (amendment
-    §1.3 R4, §5.1). The built M15 shows live pager text.
+  - M15 WiFi/BLE survey → replaced by POCSAG. The amendment had **moved
+    POCSAG to a recorded walkthrough with the text blurred** (amendment
+    §1.3 R4, §5.1). The built M15 initially showed live pager text.
   - M16 GPS → replaced by ACARS.
 - **Plan U6:**
   - M17's hands-on IQ (zero the Q, drop the sample rate) → built as no-RF text.
@@ -526,7 +509,7 @@ new tracks but not the drops. Each needs a disposition logged in MC's words.
   - R1 Meteor LRPT → built as live NOAA APT, which the amendment said "do not teach as live".
   - R2/R3/R4 became live M27/M26/M15.
 - **Other dropped items:** retrieval cards, challenge tiers A/B/C, badges, the "first 15 minutes"
-  band map, ppm auto-correct + chip, the M5 card sort and "show me the law".
+  band map, and ppm auto-correct + chip.
 
 ### 8d. Copy rewrites for the S0/S1 copy fixes (before → after; bodies kept short)
 
@@ -591,11 +574,6 @@ Where R3 (real tune and gain) lands, the M1/M2/M6/M7 originals mostly stand. Onl
   yet; the PPM RAW chip says so. The kit's V3, with its 1 ppm clock, would read near zero."
   (Add "`rtl_test -p`" if MC wants the clock method back.)
 
-**M5 demo, 05:24-26**
-- "you may not pass on or act on certain private communications you happen to catch, such as
-  cellular" → "you may not intercept phone calls or pager messages carried by a phone or paging
-  company at all, and you may not pass on a private message you happen to catch".
-
 **M6 explain, 06:58 (always)**
 - "a quarter-wave in centimetres is 300 over the frequency in MHz, then quartered" → "a quarter-wave
   in metres is 300 over the frequency in MHz, then quartered".
@@ -651,14 +629,6 @@ Where R3 (real tune and gain) lands, the M1/M2/M6/M7 originals mostly stand. Onl
 **M15 concept/frame, 15:9-10, 15:25-26**
 - "POCSAG, the protocol most of them use" → "POCSAG, or in the US often its cousin FLEX".
 - If FLEX stays, add `-a FLEX` to the decoder (`pocsag.py:28`).
-
-**M15 explain, 15:55-58 (always)**
-- Before: "Receiving radio is passive and legal almost everywhere; acting on, recording, or repeating
-  a message that was not meant for you very often is not…"
-- After: "In the US, pages carried by a paging company don't count as 'readily accessible to the
-  public' under the Wiretap Act, so even intercepting the words can be a federal offence. Only
-  tone-only pages are exempt. Study the cap code and the timing; the words are not yours."
-- Optional, MC's call (D16): show message text behind a tap rather than by default.
 
 **M16, 16:13-14, 16:25, 16:68**
 - "This closes the decode unit" → delete.
@@ -729,14 +699,13 @@ Where R3 (real tune and gain) lands, the M1/M2/M6/M7 originals mostly stand. Onl
 
 | Lesson | Before | After |
 |---|---|---|
-| M5 | "Legal — it's just one call" / "Illegal — transmitting needs a licence" / "Legal if you give your name first" | "Legal" / "Illegal" / "Legal if you identify" |
 | M17 | "Yes — a clean hour means none" / "No — silence proves nothing" / "Mostly — it's strong evidence" | "Yes" / "No" / "Mostly" |
 | M19 | "Yes — red proves a catcher" / "No — red means look closer" / "Nearly — it's near-proof" | "Yes" / "No" / "Nearly" |
 | M21 | "Yes — its mirror below the LO" / "No — only 100.1 lands there" / "Yes — a harmonic higher up" | "Yes, 99.9" / "No, only 100.1" / "Yes, 200.1" |
 | M22 | "1.2 MHz — half the rate" / "2.4 MHz — the full rate" / "Only 100 MHz itself" | "1.2 MHz" / "2.4 MHz" / "4.8 MHz" |
 | M27 | "Yes — always clear speech" / "IDs always, voice sometimes" / "No — nothing decodes" | "All of them" / "Some of them" / "None of them" |
 | M29 | "More radios / range" / "A bench: screen + storage" / "Nothing, just charging" | "More range" / "Screen + storage" / "Faster radios" |
-| M13 (question) | "must you break a code, or just decode an open standard?" | "To put it on your scope, what must you have?" (chips: "Nothing extra" / "A key" / "A licence") |
+| M13 (question) | "must you break a code, or just decode an open standard?" | "To put it on your scope, what must you have?" (chips: "Nothing extra" / "A key" / "Special hardware") |
 | M4 (question) | "that error is per MHz, so it scales with frequency. Up at 1090 MHz…" | "Up at 1090 MHz…" (cut the hint) |
 
 ---

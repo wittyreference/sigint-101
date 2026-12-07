@@ -27,11 +27,11 @@ stages:
     second, carrying a plane's identity, its altitude, its exact position over the ground. Tonight
     you build a radar.
   demo: >-
-    Watch — hands off. dump1090's radar puts you at centre: rings for distance, angle for bearing.
-    Separate identity, altitude and position messages join into one track. Empty? Quiet sky — it
-    never invents a plane.
+    Watch — hands off. A decoder program called dump1090 feeds this radar: you at centre,
+    rings for distance, angle for bearing. Each plane's messages join into one track.
+    Empty? Quiet sky — it never invents a plane.
   try: >-
-    Give it a minute, comrade: planes appear only when they broadcast. Read a contact — callsign,
+    Give it a minute: planes appear only when they broadcast. Read a contact — callsign,
     ring for distance, angle for bearing. Empty? Quiet sky or an antenna weak at 1090 MHz, shown
     plainly.
   predict: >-
@@ -45,17 +45,17 @@ stages:
     aircraft announce its identity and position in the clear on 1090 MHz, because air traffic is
     built on everyone hearing everyone. Decoding just demodulates pulses into bits and reads the
     fields a published international standard defines: a 24-bit aircraft address, callsign,
-    barometric altitude, latitude and longitude. dump1090 unpacks the bits; the console turns each
+    barometric altitude, latitude and longitude. The decoder unpacks the bits; the console turns each
     position into range and bearing from you, placing it on its ring. Listening is passive, as
-    ordinary as a phone flight tracker (18 USC 2511(2)(g)(ii)(IV) covers aeronautical systems).
-    Carry this out the door: in Unit 4 a signal's value was its shape; from here it is its content,
+    ordinary as a phone flight tracker.
+    Takeaway: in Unit 4 a signal's value was its shape; from here it is its content,
     read by a decoder, not a waterfall.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
 # (yes/no/on/off/true/false), so they load as plain strings without needing quotes.
 choices:
-  - {key: key, label: "A key"}
-  - {key: licence, label: "A licence"}
+  - {key: key, label: "A decryption key"}
+  - {key: query, label: "A radar query"}
   - {key: nothing, label: "Nothing extra"}
 
 # The predict asks what is true, not what the radio will show, so the reveal reads "In fact".
@@ -64,4 +64,4 @@ predict_kind: knowledge
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: [nothing]
 verdict: >-
-  Nothing extra: ADS-B is an open, published broadcast; decoding it needs no key and no licence.
+  Nothing extra: ADS-B is an open, published standard broadcast; decoding it needs no key or query.

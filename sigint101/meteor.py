@@ -51,6 +51,7 @@ FINISH_CAP_S = 600  # Measure the longest product processing time on the kiosk.
 RELEASE_GRACE_S = 3.0
 KILL_GRACE_S = 3.0
 FINISH_NICE = 10
+RECEIPT_WAIT_S = 3.0
 MAX_PUBLISHED_PASSES = 20
 MAX_QUIET_RUNS = 5
 UNIDENTIFIED_SATELLITE = "Meteor (unidentified)"
@@ -71,7 +72,9 @@ _CREATE_WAIT_S = 1.5
 _CREATE_RETRY_S = 0.05
 _DIR_FLAGS = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _PNG = b"\x89PNG\r\n\x1a\n"
-_GALLERY_INDEX = "gallery.json"
+_LEGACY_GALLERY_INDEX = "gallery.json"
+_GALLERY_COMMIT = "gallery.commit.json"
+_GALLERY_VERSION = 2
 _MAX_LINE = 1024
 _MAX_ENTRIES = 4096
 _MAX_DEPTH = 8
@@ -620,16 +623,16 @@ def _remove_dir_descriptor(parent_fd: int, name: str) -> None:
         os.rmdir(name, dir_fd=parent_fd)
 
 
-def _read_gallery_index(root_fd: int) -> tuple[int, list[str]] | None:
-    """Read committed gallery order from data/meteor/gallery.json without following links."""
-    raw = _read_regular_bytes(root_fd, (_GALLERY_INDEX,), max_bytes=_MAX_MANIFEST_BYTES)
+def _read_gallery_index(root_fd: int, name: str, version: int) -> tuple[int, list[str]] | None:
+    """Read a bounded gallery record without following links."""
+    raw = _read_regular_bytes(root_fd, (name,), max_bytes=_MAX_MANIFEST_BYTES)
     if not raw:
         return None
     try:
         data = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         return None
-    if not isinstance(data, dict) or data.get("version") != 1:
+    if not isinstance(data, dict) or data.get("version") != version:
         return None
     seq = data.get("seq")
     if type(seq) is not int or seq < 0:
@@ -646,17 +649,17 @@ def _read_gallery_index(root_fd: int) -> tuple[int, list[str]] | None:
     return seq, ordered
 
 
-def _write_gallery_index(root_fd: int, root_path: Path, *, seq: int, pass_ids: list[str],
-                         tmp_name: str, sync: bool) -> None:
-    """Atomically write and optionally fsync the committed gallery index."""
-    payload = {"version": 1, "seq": seq, "passes": pass_ids}
+def _write_gallery_commit(root_fd: int, root_path: Path, *, seq: int,
+                          pass_ids: list[str], tmp_name: str, sync: bool) -> None:
+    """Replace a gallery record after writing and optionally syncing its temporary file."""
+    payload = {"version": _GALLERY_VERSION, "seq": seq, "passes": pass_ids}
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
     fd = os.open(tmp_name, flags, 0o644, dir_fd=root_fd)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         json.dump(payload, handle, sort_keys=True)
     if sync:
         fsync_file(root_path / tmp_name)
-    os.rename(tmp_name, _GALLERY_INDEX, src_dir_fd=root_fd, dst_dir_fd=root_fd)
+    os.rename(tmp_name, _GALLERY_COMMIT, src_dir_fd=root_fd, dst_dir_fd=root_fd)
 
 
 def _public_pass_row(row: dict) -> dict:
@@ -808,6 +811,7 @@ class _Capture:
     ended_at: float | None = None
     ended_by: str | None = None
     interrupted: str | None = None
+    commit_started: bool = False
     reports: tuple[str, str] | None = None
     lock_ever: bool = False
     tail: deque = field(default_factory=lambda: deque(maxlen=3))
@@ -858,9 +862,10 @@ class MeteorDecoder(SupervisedReceiver):
         self._sync_assets = bool(sync_assets)
         self._runs = childproc.RunGuard()
         self._gallery_lock = threading.Lock()
+        self._receipt = threading.Condition()
+        self._receipt_active = False
         self._passes: list[dict] = []
         self._seq: int = 0
-        self._has_index: bool = False
         self._root_parent_synced: bool = False
         self._media_index: dict[str, tuple[str, str, int, str]] = {}
         self.watch = childproc.ChildWatch(SATDUMP, finite=True, clock=monotonic)
@@ -923,15 +928,19 @@ class MeteorDecoder(SupervisedReceiver):
             return
         loaded: list[dict] = []
         seq = 0
-        has_index = False
         try:
             with _directory(self.data_dir, private=False) as data_fd:
                 with _directory("meteor", data_fd, private=False) as root_fd:
-                    index = _read_gallery_index(root_fd)
+                    try:
+                        os.stat(_GALLERY_COMMIT, dir_fd=root_fd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        # An original gallery can still be read until its first commit.
+                        index = _read_gallery_index(root_fd, _LEGACY_GALLERY_INDEX, 1)
+                    else:
+                        index = _read_gallery_index(root_fd, _GALLERY_COMMIT, _GALLERY_VERSION)
                     if index is None:
                         return
                     seq, ordered_ids = index
-                    has_index = True
                     root_dev = os.fstat(root_fd).st_dev
                     for pass_id in ordered_ids:
                         try:
@@ -973,7 +982,6 @@ class MeteorDecoder(SupervisedReceiver):
         with self._gallery_lock:
             self._passes = loaded[:max(0, int(MAX_PUBLISHED_PASSES))]
             self._seq = max(seq, len(loaded))
-            self._has_index = has_index
             self._rebuild_media_index_unlocked()
 
     def read_media(self, rel_path: str) -> bytes | None:
@@ -1131,12 +1139,38 @@ class MeteorDecoder(SupervisedReceiver):
 
     def _publish_pass(self, run, capture: _Capture) -> bool:
         """Stage verified PNGs + manifest, sync in order when managed, commit, then emit."""
+        # A completed pass with pictures waits up to RECEIPT_WAIT_S (3 s) to enter publication.
+        # The earlier pass's pictures stay servable across its commit and entire receipt loop; if
+        # it is still publishing or reporting when the wait ends, the next pass is interrupted with
+        # no publication and no receipt credit, and a hook that never returns keeps the slot so
+        # later publishable passes time out until the console restarts.
+        with self._receipt:
+            if not self._receipt.wait_for(
+                lambda: not self._receipt_active or run.cancel.is_set() or self._closing,
+                timeout=RECEIPT_WAIT_S,
+            ):
+                with capture.control:
+                    # ended_by was already classified from SatDump's exit before publication.
+                    self._interrupt(run, capture, None,
+                                    "The previous Meteor receipt did not finish in time.")
+                return False
+            if run.cancel.is_set() or self._closing:
+                return False
+            self._receipt_active = True
+        try:
+            return self._commit_and_report(run, capture)
+        finally:
+            with self._receipt:
+                self._receipt_active = False
+                self._receipt.notify_all()
+
+    def _commit_and_report(self, run, capture: _Capture) -> bool:
         sink = getattr(self, "reception_sink", None)
         publication = sink.publication() if sink is not None else nullcontext(True)
         with publication as admitted:
             if not admitted:
                 return False
-            pass_row = self._commit_gallery_pass(capture)
+            pass_row = self._commit_gallery_pass(run, capture)
             if pass_row is None:
                 return False
             run.ready.set()
@@ -1159,8 +1193,8 @@ class MeteorDecoder(SupervisedReceiver):
                     )
             return True
 
-    def _commit_gallery_pass(self, capture: _Capture) -> dict | None:
-        """Decode and stage PNGs + manifest, sync durably, commit gallery.json, reconcile cap."""
+    def _commit_gallery_pass(self, run, capture: _Capture) -> dict | None:
+        """Stage verified PNGs and a manifest, commit the gallery, then reconcile its cap."""
         if (not _is_valid_timestamp(capture.started_at)
                 or not _is_valid_timestamp(capture.ended_at)):
             return None
@@ -1215,20 +1249,18 @@ class MeteorDecoder(SupervisedReceiver):
             )
 
         candidate_name = f".publish-{capture.id}"
-        index_tmp_name = f".gallery-{capture.id}.tmp"
+        commit_tmp_name = f".commit-{capture.id}.tmp"
         root_path = self.data_dir / "meteor"
         candidate_path = root_path / candidate_name
         renamed_pass = False
-        renamed_index = False
+        renamed_commit = False
         with self._gallery_lock:
             cap = max(0, int(MAX_PUBLISHED_PASSES))
             prev_pass_ids = [row["id"] for row in self._passes]
             next_pass_ids = ([capture.id] + prev_pass_ids)[:cap]
             if capture.id not in next_pass_ids:
                 return None
-            prev_seq = self._seq
-            next_seq = prev_seq + 1
-            had_index = self._has_index
+            next_seq = self._seq + 1
             try:
                 with _directory(self.data_dir, private=False) as data_fd:
                     with _directory("meteor", data_fd, create=True) as root_fd:
@@ -1260,6 +1292,16 @@ class MeteorDecoder(SupervisedReceiver):
                                     fsync_dir(self.data_dir)
                                     self._root_parent_synced = True
 
+                            # Admit the commit against Stop without holding the control lock
+                            # across filesystem work or a reception hook.
+                            with capture.control:
+                                cancelled = run.cancel.is_set() or self._closing
+                                if not cancelled:
+                                    capture.commit_started = True
+                            if cancelled:
+                                _remove_dir_descriptor(root_fd, candidate_name)
+                                return None
+
                             os.rename(
                                 candidate_name, capture.id,
                                 src_dir_fd=root_fd, dst_dir_fd=root_fd,
@@ -1269,47 +1311,49 @@ class MeteorDecoder(SupervisedReceiver):
                             if self._sync_assets:
                                 fsync_dir(root_path)
 
-                            _write_gallery_index(
+                            _write_gallery_commit(
                                 root_fd, root_path,
                                 seq=next_seq, pass_ids=next_pass_ids,
-                                tmp_name=index_tmp_name, sync=self._sync_assets,
+                                tmp_name=commit_tmp_name, sync=self._sync_assets,
                             )
-                            renamed_index = True
-
+                            renamed_commit = True
                             if self._sync_assets:
                                 fsync_dir(root_path)
                         except OSError as exc:
                             capture.publish_error = f"could not publish Meteor pass: {exc}"[:160]
-                            if renamed_index:
-                                rb_name = f".gallery-rb-{capture.id}.tmp"
+                            # Power loss between the commit rename and its directory sync, or
+                            # a failed rollback after that sync fails, can leave either view
+                            # on restart. Keep both sets of files until the record is settled.
+                            if renamed_commit:
                                 try:
-                                    if had_index:
-                                        _write_gallery_index(
-                                            root_fd, root_path,
-                                            seq=prev_seq, pass_ids=prev_pass_ids,
-                                            tmp_name=rb_name, sync=False,
+                                    if self._seq:
+                                        _write_gallery_commit(
+                                            root_fd, root_path, seq=self._seq,
+                                            pass_ids=prev_pass_ids, tmp_name=commit_tmp_name,
+                                            sync=self._sync_assets,
                                         )
                                     else:
-                                        os.unlink(_GALLERY_INDEX, dir_fd=root_fd)
+                                        os.unlink(_GALLERY_COMMIT, dir_fd=root_fd)
+                                    if self._sync_assets:
+                                        fsync_dir(root_path)
+                                    renamed_commit = False
+                                except OSError as rollback_error:
+                                    _log.warning("Meteor could not roll back the gallery: %s",
+                                                 rollback_error)
+                            try:
+                                os.unlink(commit_tmp_name, dir_fd=root_fd)
+                            except OSError:
+                                pass
+                            if not renamed_commit:
+                                cleanup_target = capture.id if renamed_pass else candidate_name
+                                try:
+                                    _remove_dir_descriptor(root_fd, cleanup_target)
                                 except OSError:
-                                    try:
-                                        os.unlink(rb_name, dir_fd=root_fd)
-                                    except OSError:
-                                        pass
-                            try:
-                                os.unlink(index_tmp_name, dir_fd=root_fd)
-                            except OSError:
-                                pass
-                            cleanup_target = capture.id if renamed_pass else candidate_name
-                            try:
-                                _remove_dir_descriptor(root_fd, cleanup_target)
-                            except OSError:
-                                pass
+                                    pass
                             return None
 
                         self._passes = ([pass_row] + self._passes)[:cap]
                         self._seq = next_seq
-                        self._has_index = True
                         self._rebuild_media_index_unlocked()
                         self._reconcile_gallery_overflow(root_fd, {r["id"] for r in self._passes})
                         return _public_pass_row(pass_row)
@@ -1482,19 +1526,24 @@ class MeteorDecoder(SupervisedReceiver):
         intent = self._cancel_intent()
         run = self._run
         if run and not run.ready.is_set():
-            self._fence(run)
             capture, = run.args
             with capture.control:
-                if self._closing:
-                    self._interrupt(run, capture, "shutdown", "Console shut down.")
-                else:
-                    self._interrupt(run, capture, "stopped", "SatDump was stopped.")
-            run.wake.set()
+                if not capture.commit_started and capture.result is None:
+                    if self._closing:
+                        self._interrupt(run, capture, "shutdown", "Console shut down.")
+                    else:
+                        self._interrupt(run, capture, "stopped", "SatDump was stopped.")
+            if run.cancel.is_set():
+                self._fence(run)
+                run.wake.set()
+        with self._receipt:
+            self._receipt.notify_all()
         return run, intent, self._request_retry(run)
 
     def _interrupt(self, run, capture, cause, reason):
         if capture.interrupted is None:
-            capture.ended_by = cause
+            if cause is not None and capture.ended_by is None:
+                capture.ended_by = cause
             capture.interrupted = reason
         run.cancel.set()
 
@@ -1605,12 +1654,16 @@ class MeteorDecoder(SupervisedReceiver):
                 capture.ended_by = ("handoff" if capture.term_sent else
                                     "timeout" if self._monotonic() >= capture.launched + CAPTURE_S
                                     else "self_exit")
-        if phase == "done":
-            published = self._publish_pass(run, capture)
-            if not published:
-                phase = "no_picture"
-                reason = capture.publish_error or "Meteor pass could not be published."
+        published = phase == "done" and self._publish_pass(run, capture)
         with capture.control:
+            if not published:
+                if self._closing and phase == "done":
+                    self._interrupt(run, capture, "shutdown", "Console shut down.")
+                if capture.interrupted is not None:
+                    phase, reason = "interrupted", capture.interrupted
+                elif phase == "done":
+                    phase = "no_picture"
+                    reason = capture.publish_error or "Meteor pass could not be published."
             capture.result = phase, reason
         if phase != "done":
             self._record_quiet_run(capture, phase, reason)

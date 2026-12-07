@@ -291,6 +291,7 @@ def test_meteor_finish_command_and_handoff_keep_launch_provenance(rig):
     assert decoder.snapshot()["ended_by"] == "self_exit"
 
 
+@pytest.mark.slow
 def test_meteor_finisher_cleanup_failure_only_refuses_meteor(rig):
     from sigint101.meteor import FINISH_CAP_S, MeteorUnavailable
 

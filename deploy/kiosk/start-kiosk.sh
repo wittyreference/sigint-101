@@ -2,6 +2,180 @@
 # ABOUTME: The course full-screen on the Pi desktop. `watch` (XDG autostart) reopens it after a crash,
 # ABOUTME: never after Exit; `open` (desktop icon, menu) clears Exit and opens it. install.sh wires both.
 set -u
+# >>> legacy-admission-gate >>>
+# Shared admission lock (~/.cache/sigint101/install.lock on fd 7) used by legacy desktop Open.
+# Stats the canonical updater selector first (so an enrolled kit never gets a new ~/.cache),
+# then opens or creates the validated lock, queues exclusively (bounded), and rechecks under lock.
+check_canonical_updater_selector() {
+  if [ ! -x /usr/bin/python3 ]; then
+    echo "sigint101-course: stopped: /usr/bin/python3 is missing to check enrollment state" >&2
+    return 1
+  fi
+  if ! /usr/bin/python3 -I -S -B - "$HOME" 7>&- 9>&- <<'PY'
+import os, stat, sys
+
+home_raw = sys.argv[1] if len(sys.argv) > 1 else ""
+if not home_raw:
+    print("HOME is unset", file=sys.stderr)
+    sys.exit(2)
+try:
+    home_real = os.path.realpath(home_raw)
+    cur_fd = os.open(home_real, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+except OSError as exc:
+    print(f"cannot open home directory: {exc}", file=sys.stderr)
+    sys.exit(2)
+euid = os.geteuid()
+try:
+    for part in (".local", "state", "sigint101-updater"):
+        try:
+            nxt = os.open(
+                part,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                dir_fd=cur_fd,
+            )
+        except FileNotFoundError:
+            sys.exit(0)
+        except OSError as exc:
+            print(f"cannot verify updater root ({part}): {exc}", file=sys.stderr)
+            sys.exit(2)
+        os.close(cur_fd)
+        cur_fd = nxt
+        st = os.fstat(cur_fd)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != euid:
+            print(f"untrusted updater path ({part})", file=sys.stderr)
+            sys.exit(2)
+        if part == "sigint101-updater" and (st.st_mode & 0o002):
+            print("untrusted updater root permissions", file=sys.stderr)
+            sys.exit(2)
+    try:
+        sel_st = os.stat("current.json", dir_fd=cur_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        sys.exit(0)
+    except OSError as exc:
+        print(f"cannot verify updater selector (current.json): {exc}", file=sys.stderr)
+        sys.exit(2)
+    if not stat.S_ISREG(sel_st.st_mode) or sel_st.st_uid != euid:
+        print("untrusted or nonregular updater selector (current.json)", file=sys.stderr)
+        sys.exit(2)
+    print("root is enrolled (current.json present)", file=sys.stderr)
+    sys.exit(1)
+finally:
+    os.close(cur_fd)
+PY
+  then
+    echo "sigint101-course: stopped: root is enrolled (or selector unreadable)" >&2
+    return 1
+  fi
+  return 0
+}
+
+acquire_legacy_open_gate() {
+  check_canonical_updater_selector || return 1
+  local lock_dir="$HOME/.cache/sigint101"
+  local lock_file="$lock_dir/install.lock"
+  local cache_dir="${lock_dir%/*}"
+  local lock_dir_p start_dir lock_dir_mode
+  local wait_s=15
+  if [ "${SIGINT101_TESTING:-}" = 1 ] && [[ "${SIGINT101_TEST_INSTALL_WAIT_S:-}" =~ ^[1-9][0-9]*$ ]]; then
+    wait_s="$SIGINT101_TEST_INSTALL_WAIT_S"
+  fi
+  if [ -L "$cache_dir" ] || { [ -e "$cache_dir" ] && [ ! -d "$cache_dir" ]; }; then
+    echo "sigint101-course: stopped: $cache_dir (~/.cache) cannot be a symlink or non-directory; replace it with a real directory" >&2
+    return 1
+  fi
+  mkdir -p "$cache_dir" 2>/dev/null || {
+    echo "sigint101-course: stopped: cannot create $cache_dir" >&2
+    return 1
+  }
+  mkdir -m 0700 "$lock_dir" 2>/dev/null || true
+  if [ -L "$cache_dir" ] || [ -L "$lock_dir" ] || [ ! -d "$lock_dir" ] || [ ! -O "$lock_dir" ]; then
+    echo "sigint101-course: stopped: $lock_dir is a symlink, not a directory, or not yours" >&2
+    return 1
+  fi
+  if ! command -v flock >/dev/null 2>&1; then
+    echo "sigint101-course: stopped: flock is missing" >&2
+    return 1
+  fi
+  lock_dir_p="$(cd -P -- "$HOME" 2>/dev/null && pwd -P)/.cache/sigint101" || {
+    echo "sigint101-course: stopped: cannot resolve HOME" >&2
+    return 1
+  }
+  start_dir="$PWD"
+  cd -P -- "$lock_dir" 2>/dev/null || {
+    echo "sigint101-course: stopped: cannot enter $lock_dir" >&2
+    return 1
+  }
+  if [ "$(pwd -P)" != "$lock_dir_p" ] || [ ! -O . ]; then
+    cd -- "$start_dir" 2>/dev/null || cd /
+    echo "sigint101-course: stopped: $lock_dir changed while checked" >&2
+    return 1
+  fi
+  chmod 00700 . 2>/dev/null || {
+    cd -- "$start_dir" 2>/dev/null || cd /
+    echo "sigint101-course: stopped: cannot set $lock_dir to 0700" >&2
+    return 1
+  }
+  lock_dir_mode="$(ls -ld . 2>/dev/null)" || {
+    cd -- "$start_dir" 2>/dev/null || cd /
+    echo "sigint101-course: stopped: cannot read mode of $lock_dir" >&2
+    return 1
+  }
+  case "${lock_dir_mode%% *}" in
+    drwx------ | drwx------.) ;;
+    *)
+      cd -- "$start_dir" 2>/dev/null || cd /
+      echo "sigint101-course: stopped: $lock_dir is not 0700 (${lock_dir_mode%% *})" >&2
+      return 1
+      ;;
+  esac
+  if [ -L ./install.lock ] || { [ -e ./install.lock ] && { [ ! -f ./install.lock ] ||
+    [ ! -O ./install.lock ]; }; }; then
+    cd -- "$start_dir" 2>/dev/null || cd /
+    echo "sigint101-course: stopped: $lock_file is a symlink, not a plain file, or not yours" >&2
+    return 1
+  fi
+  exec 7>>./install.lock || {
+    cd -- "$start_dir" 2>/dev/null || cd /
+    echo "sigint101-course: stopped: cannot open $lock_file" >&2
+    return 1
+  }
+  if [ "$(pwd -P)" != "$lock_dir_p" ] || [ ! /dev/fd/7 -ef "$lock_file" ]; then
+    exec 7>&-
+    cd -- "$start_dir" 2>/dev/null || cd /
+    echo "sigint101-course: stopped: $lock_dir was replaced while opening lock" >&2
+    return 1
+  fi
+  cd -- "$start_dir" 2>/dev/null || cd /
+  if ! flock -x -n 7; then
+    echo "sigint101-course: waiting for $lock_file (up to ${wait_s} s)" >&2
+    if ! flock -x -w "$wait_s" 7; then
+      exec 7>&-
+      echo "sigint101-course: install or maintenance in progress ($lock_file busy after ${wait_s} s); retry shortly" >&2
+      return 75
+    fi
+  fi
+  if ! check_canonical_updater_selector; then
+    exec 7>&-
+    return 1
+  fi
+  return 0
+}
+
+# Hold the admission gate briefly after launching Chromium until pgrep sees it (or the bound
+# passes), so a queued Open cannot double-launch and a queued Exit finds the browser to signal.
+wait_for_kiosk_start() {
+  local wait_s=5
+  if [ "${SIGINT101_TESTING:-}" = 1 ] && [[ "${SIGINT101_TEST_LAUNCH_WAIT_S:-}" =~ ^[1-9][0-9]*$ ]]; then
+    wait_s="$SIGINT101_TEST_LAUNCH_WAIT_S"
+  fi
+  local i max_polls=$((wait_s * 10))
+  for ((i = 0; i < max_polls; i++)); do
+    kiosk_alive 7>&- && return 0
+    sleep 0.1 7>&-
+  done
+  kiosk_alive 7>&- || true
+}
+# <<< legacy-admission-gate <<<
 COURSE_URL="http://127.0.0.1:8008"
 # A DEDICATED profile dir avoids the shared-profile "in use" lock, and is how the kiosk browser is
 # told apart from any Chromium the learner opens on the desktop (sigint101/kiosk.py keys on it too).
@@ -85,7 +259,7 @@ forget_window_placement() {
   local prefs="$PROFILE/Default/Preferences"
   [ -f "$prefs" ] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
-  python3 -I - "$prefs" 9>&- <<'PY' ||
+  python3 -I - "$prefs" 7>&- 9>&- <<'PY' ||
 import json
 import os
 import sys
@@ -137,14 +311,31 @@ launch() {
   chromium --kiosk --start-fullscreen --ozone-platform=wayland --user-data-dir="$PROFILE" \
     --app="$COURSE_URL" --window-position=0,0 --window-size="${size%x*},${size#*x}" \
     --noerrdialogs --disable-infobars --no-first-run --disable-session-crashed-bubble \
-    --disable-features=TranslateUI --disk-cache-size=1 --password-store=basic 9>&- &
+    --disable-features=TranslateUI --disk-cache-size=1 --password-store=basic 7>&- 9>&- &
+  # >>> legacy-admission-gate >>>
+  kiosk_launched=1
+  # <<< legacy-admission-gate <<<
 }
 
 # The desktop icon and the menu entry: the learner asked for the course back, so the exit is over.
 open_course() {
+  # >>> legacy-admission-gate >>>
+  local gate_rc=0
+  acquire_legacy_open_gate || gate_rc=$?
+  if [ "$gate_rc" -ne 0 ]; then
+    return "$gate_rc"
+  fi
+  local kiosk_launched=0
+  # <<< legacy-admission-gate <<<
   rm -f "$FLAG"
   wait_for_server
   kiosk_alive || launch
+  # >>> legacy-admission-gate >>>
+  if [ "$kiosk_launched" = 1 ]; then
+    wait_for_kiosk_start
+  fi
+  exec 7>&-
+  # <<< legacy-admission-gate <<<
 }
 
 # XDG autostart, once per desktop session. It must check, not wait: the /usr/bin/chromium wrapper

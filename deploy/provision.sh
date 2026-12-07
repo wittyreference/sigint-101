@@ -7,6 +7,7 @@
 #
 #   deploy/provision.sh                  provision (or re-run to update)
 #   deploy/provision.sh --check          report what would change; changes nothing
+#   deploy/provision.sh --configure-lora apply the bench LoRa defaults and power settings
 #   deploy/provision.sh --with-optional  also build dsd-fme, satdump and sstv (slow; see below)
 #   deploy/provision.sh --with-flock-adapter
 #                                        monitor mode at boot for the RTL8821CU Wi-Fi adapter;
@@ -15,6 +16,7 @@
 #
 # Nothing personal goes on the box: the course comes from the public repo over HTTPS, with no
 # keys, no git identity and no tailnet.
+# sigint101-provision-reexec-v1
 set -euo pipefail
 
 # Non-login SSH sessions leave the sbin directories off PATH; iw, getcap and setcap live there.
@@ -28,6 +30,7 @@ SRC_DIR="$HOME/.cache/sigint101-src"
 STAMP_DIR="/usr/local/share/sigint101/builds"
 PROVISION_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK=0
+CONFIGURE_LORA=0
 OPTIONAL=0
 FLOCK_ADAPTER=0
 
@@ -84,6 +87,12 @@ warn()  { printf '  WARN   %s\n' "$*"; WARNINGS=$((WARNINGS + 1)); }
 die()   { printf 'provision: %s\n' "$*" >&2; exit 1; }
 
 # apply "what" command... — in --check say what would happen; otherwise do it and say so.
+# Closes fd 7 on spawned commands so no child inherits the shared admission lock. Foreground
+# probes and build steps outside apply() (git, make, meson, systemctl --user) normally finish
+# before provision.sh exits, though a raw child that survives an interrupted provision.sh can keep
+# the flock held until that child exits. sudo closes non-stdio fds. The explicit handoffs are
+# the restart after a course fast-forward and step_kiosk's deploy/install.sh (which closes
+# fd 7 in its lasting watchdog).
 apply() {
   local what="$1"
   shift
@@ -91,8 +100,227 @@ apply() {
     would "$what"
     return 0
   fi
-  "$@"
+  "$@" 7>&-
   did "$what"
+}
+
+# Classify the canonical learner updater root (<realpath($HOME)>/.local/state/sigint101-updater)
+# without following symlinks, without blocking opens (safe on FIFOs), and ignoring env overrides.
+# Mode "selector" checks current.json; mode "power" checks current.json and control.json.
+# Exit codes: 0 = unenrolled, 1 = enrolled/managed marker present, 2 = untrusted/nonregular/error.
+classify_canonical_updater_root() {
+  local mode="${1:-selector}"
+  if [ ! -x /usr/bin/python3 ]; then
+    echo "provision: /usr/bin/python3 is missing to verify enrollment state" >&2
+    return 2
+  fi
+  /usr/bin/python3 -I -S -B - "$HOME" "$mode" 7>&- <<'PY'
+import os, stat, sys
+
+home_raw = sys.argv[1] if len(sys.argv) > 1 else ""
+mode = sys.argv[2] if len(sys.argv) > 2 else "selector"
+if not home_raw:
+    print("HOME is unset", file=sys.stderr)
+    sys.exit(2)
+try:
+    home_real = os.path.realpath(home_raw)
+    cur_fd = os.open(home_real, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+except OSError as exc:
+    print(f"cannot open home directory: {exc}", file=sys.stderr)
+    sys.exit(2)
+euid = os.geteuid()
+markers = ("current.json", "control.json") if mode == "power" else ("current.json",)
+try:
+    for part in (".local", "state", "sigint101-updater"):
+        try:
+            nxt = os.open(
+                part,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                dir_fd=cur_fd,
+            )
+        except FileNotFoundError:
+            sys.exit(0)
+        except OSError as exc:
+            print(f"cannot verify updater root ({part}): {exc}", file=sys.stderr)
+            sys.exit(2)
+        os.close(cur_fd)
+        cur_fd = nxt
+        st = os.fstat(cur_fd)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != euid:
+            print(f"untrusted updater path ({part})", file=sys.stderr)
+            sys.exit(2)
+        if part == "sigint101-updater" and (st.st_mode & 0o002):
+            print("untrusted updater root permissions", file=sys.stderr)
+            sys.exit(2)
+    found_marker = None
+    for marker in markers:
+        try:
+            st = os.stat(marker, dir_fd=cur_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            print(f"cannot verify updater marker ({marker}): {exc}", file=sys.stderr)
+            sys.exit(2)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != euid:
+            print(f"untrusted or nonregular updater marker ({marker})", file=sys.stderr)
+            sys.exit(2)
+        found_marker = marker
+    if found_marker is not None:
+        print(f"root is enrolled ({found_marker} present)", file=sys.stderr)
+        sys.exit(1)
+    sys.exit(0)
+finally:
+    os.close(cur_fd)
+PY
+}
+
+# Reviewed SHA-256 of deploy/install.sh at main 513f615 (Slice A, PR 197): the only merged
+# revision that supports the fd 7 lock handoff without the --handoff-version probe.
+SLICE_A_INSTALL_SHA256="2405e513a853757366b08b3a6510619e38e44e008e291f5c99bd6d307e6307d6"
+
+# Verify the on-disk deploy/install.sh is an executable plain file that either matches Slice A's
+# reviewed digest (513f615) or carries the anchored --handoff-version handler line and answers the
+# read-only probe with exactly "sigint101-install-handoff-v1\n" and exit 0 into a private temp
+# file, so provision.sh cannot deadlock waiting on its own held install.lock.
+# Documented residual: a file that carries the handler line but does not honour it can run for at
+# most the probe's bound with fd 7 closed; provision runs that same file at the handoff anyway.
+check_local_installer_handoff_support() {
+  local phase="${1:-early}"
+  local install="$COURSE_DIR/deploy/install.sh"
+  local handoff_ok=0
+  if [ ! -L "$install" ] && [ -f "$install" ] && [ -x "$install" ]; then
+    local actual_sha=""
+    actual_sha="$(sha256sum "$install" 7>&- 2>/dev/null | awk '{print $1}')" || actual_sha=""
+    if [ "$actual_sha" = "$SLICE_A_INSTALL_SHA256" ]; then
+      handoff_ok=1
+    elif grep -qxF 'if [ "${1:-}" = "--handoff-version" ] && [ "$#" -eq 1 ]; then' "$install" 2>/dev/null; then
+      local probe_wait=5
+      if [ "${SIGINT101_TESTING:-}" = 1 ] && [[ "${SIGINT101_TEST_PROBE_TIMEOUT_S:-}" =~ ^[1-9][0-9]*$ ]]; then
+        probe_wait="$SIGINT101_TEST_PROBE_TIMEOUT_S"
+      fi
+      if [ -x /usr/bin/python3 ] && /usr/bin/python3 -I -S -B - "$install" "$probe_wait" 7>&- <<'PY'
+import os, signal, subprocess, sys, tempfile
+
+install_path = sys.argv[1]
+timeout_s = float(sys.argv[2])
+expected = b"sigint101-install-handoff-v1\n"
+
+fd, tmp_path = tempfile.mkstemp(prefix="sigint101-handoff-")
+try:
+    os.unlink(tmp_path)
+    proc = subprocess.Popen(
+        [install_path, "--handoff-version"],
+        stdin=subprocess.DEVNULL,
+        stdout=fd,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        start_new_session=True,
+    )
+    try:
+        rc = proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            proc.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            pass
+        sys.exit(1)
+    if rc != 0:
+        sys.exit(1)
+    os.lseek(fd, 0, os.SEEK_SET)
+    data = os.read(fd, len(expected) + 16)
+    sys.exit(0 if data == expected else 1)
+finally:
+    os.close(fd)
+PY
+      then
+        handoff_ok=1
+      fi
+    fi
+  fi
+  if [ "$handoff_ok" != 1 ]; then
+    { exec 7>&-; } 2>/dev/null || true
+    if [ "$phase" = "final" ]; then
+      die "stopped: $install is missing or does not support the fd 7 lock handoff; update the checkout ($COURSE_DIR) first and re-run provision.sh"
+    fi
+    die "stopped: $install is missing or does not support the fd 7 lock handoff; update the checkout ($COURSE_DIR) first; nothing was changed"
+  fi
+}
+
+# Before any mutation on an existing checkout, verify its on-disk deploy/install.sh supports the
+# fd 7 lock handoff. Fresh kits (no checkout yet) proceed so step_apt can install git and clone.
+check_installer_handoff_support() {
+  local install="$COURSE_DIR/deploy/install.sh"
+  if [ ! -d "$COURSE_DIR/.git" ] && [ ! -e "$install" ] && [ ! -L "$install" ]; then
+    return 0
+  fi
+  check_local_installer_handoff_support early
+}
+
+# Shared legacy admission gate (~/.cache/sigint101/install.lock on fd 7) matching deploy/install.sh.
+# Taken before any mutating step in standalone provision.sh; once held, refuses if enrolled.
+acquire_legacy_admission_lock() {
+  local inherited="$1"
+  local lock_dir="$HOME/.cache/sigint101"
+  local lock_file="$lock_dir/install.lock"
+  local cache_dir="${lock_dir%/*}"
+  local wait_s=300
+  local lock_dir_p start_dir lock_dir_mode
+  if [ "${SIGINT101_TESTING:-}" = 1 ] && [[ "${SIGINT101_TEST_INSTALL_WAIT_S:-}" =~ ^[1-9][0-9]*$ ]]
+  then
+    wait_s="$SIGINT101_TEST_INSTALL_WAIT_S"
+  fi
+  if [ -L "$cache_dir" ] || { [ -e "$cache_dir" ] && [ ! -d "$cache_dir" ]; }; then
+    die "stopped: $cache_dir (~/.cache) cannot be a symlink or non-directory; replace it with a real directory; nothing was changed"
+  fi
+  mkdir -p "$cache_dir"
+  mkdir -m 0700 "$lock_dir" 2>/dev/null || true
+  if [ -L "$cache_dir" ] || [ -L "$lock_dir" ] || [ ! -d "$lock_dir" ] || [ ! -O "$lock_dir" ]; then
+    die "stopped: $lock_dir is a symlink, not a directory, or not yours; nothing was changed"
+  fi
+  if ! command -v flock >/dev/null 2>&1; then
+    die "stopped: flock (from util-linux) is missing; nothing was changed"
+  fi
+  lock_dir_p="$(cd -P -- "$HOME" 2>/dev/null && pwd -P)/.cache/sigint101" ||
+    die "stopped: cannot read where your home directory is; nothing was changed"
+  start_dir="$PWD"
+  cd -P -- "$lock_dir" 2>/dev/null || die "stopped: cannot enter $lock_dir; nothing was changed"
+  if [ "$(pwd -P)" != "$lock_dir_p" ] || [ ! -O . ]; then
+    die "stopped: $lock_dir changed while it was being checked; nothing was changed"
+  fi
+  chmod 00700 . 2>/dev/null || die "stopped: cannot set $lock_dir to 0700; nothing was changed"
+  lock_dir_mode="$(ls -ld . 2>/dev/null)" || die "stopped: cannot read mode of $lock_dir; nothing was changed"
+  case "${lock_dir_mode%% *}" in
+    drwx------ | drwx------.) ;;
+    *) die "stopped: $lock_dir is not 0700 (${lock_dir_mode%% *}); nothing was changed" ;;
+  esac
+  if [ -L ./install.lock ] || { [ -e ./install.lock ] && { [ ! -f ./install.lock ] ||
+    [ ! -O ./install.lock ]; }; }; then
+    die "stopped: $lock_file is a symlink, not a plain file, or not yours; nothing was changed"
+  fi
+  if [ "$inherited" != 1 ]; then
+    exec 7>>./install.lock
+  fi
+  if [ "$(pwd -P)" != "$lock_dir_p" ] || [ ! /dev/fd/7 -ef "$lock_file" ]; then
+    exec 7>&-
+    die "stopped: $lock_dir was replaced while the lock was being opened; nothing was changed"
+  fi
+  cd -- "$start_dir" 2>/dev/null || cd /
+  if ! flock -n 7; then
+    [ "$inherited" != 1 ] || die "stopped: cannot reuse the course update's admission lock"
+    echo "provision: another installer or provision run holds $lock_file; waiting (up to ${wait_s} s)" >&2
+    if ! flock -w "$wait_s" 7; then
+      exec 7>&-
+      die "stopped: $lock_file is still held after ${wait_s} s; nothing was changed"
+    fi
+  fi
+  if ! classify_canonical_updater_root selector; then
+    exec 7>&-
+    die "stopped: this kit is enrolled in the managed updater (or selector unreadable); nothing was changed"
+  fi
 }
 
 # put_file PATH MODE CONTENT — a root-owned config file, rewritten only when its content differs.
@@ -123,7 +351,6 @@ pkg_installed() {
 # --- Steps ------------------------------------------------------------------------------------
 step_preflight() {
   step "Preflight"
-  [ "$(id -u)" -ne 0 ] || die "run this as the panel's login user, not root (it uses sudo itself)"
   local codename="unknown" arch
   if [ -r /etc/os-release ]; then
     codename="$(. /etc/os-release && echo "${VERSION_CODENAME:-unknown}")"
@@ -265,11 +492,11 @@ step_course() {
       git clone --branch "$COURSE_BRANCH" "$COURSE_REPO" "$COURSE_DIR"
     return 0
   fi
-  local url branch head remote
+  local url branch head remote updated
   url="$(git -C "$COURSE_DIR" remote get-url origin 2>/dev/null)" || url="(none)"
   case "$url" in
     "$COURSE_REPO" | "$COURSE_REPO.git") ok "origin is $url" ;;
-    *) warn "origin is $url, not $COURSE_REPO" ;;
+    *) warn "origin is $url, not $COURSE_REPO; leaving the checkout alone"; return 0 ;;
   esac
   branch="$(git -C "$COURSE_DIR" rev-parse --abbrev-ref HEAD)"
   head="$(git -C "$COURSE_DIR" rev-parse HEAD)"
@@ -278,18 +505,41 @@ step_course() {
     return 0
   fi
   # --no-optional-locks: a status check must not rewrite the index, even under --check.
-  if [ -n "$(git --no-optional-locks -C "$COURSE_DIR" status --porcelain --untracked-files=no)" ]; then
+  local checkout_status status_rc=0
+  checkout_status="$(git --no-optional-locks -C "$COURSE_DIR" status --porcelain --untracked-files=no)" ||
+    status_rc=$?
+  if [ "$status_rc" -ne 0 ]; then
+    warn "checkout status could not be read (git status exited $status_rc); not updating it"
+    return 0
+  fi
+  if [ -n "$checkout_status" ]; then
     warn "checkout has local edits; not updating it"
     return 0
   fi
-  remote="$(git ls-remote "$COURSE_REPO" "refs/heads/$COURSE_BRANCH" 2>/dev/null | cut -f1)" || remote=""
+  remote="$(git ls-remote "$COURSE_REPO" "refs/heads/$COURSE_BRANCH" 7>&- 2>/dev/null | cut -f1)" || remote=""
   if [ -z "$remote" ]; then
     warn "cannot reach $COURSE_REPO; staying on ${head:0:7}"
   elif [ "$remote" = "$head" ]; then
     ok "$COURSE_BRANCH @ ${head:0:7}, up to date"
   else
-    apply "update $COURSE_BRANCH ${head:0:7} -> ${remote:0:7} (fast-forward only)" \
-      git -C "$COURSE_DIR" pull --ff-only origin "$COURSE_BRANCH"
+    local description="update $COURSE_BRANCH ${head:0:7} -> ${remote:0:7} (fast-forward only)"
+    if [ "$CHECK" = 1 ]; then
+      would "$description"
+      return 0
+    fi
+    git -C "$COURSE_DIR" pull --ff-only origin "$COURSE_BRANCH" 7>&- ||
+      die "course fast-forward failed; resolve the Git error and rerun provisioning"
+    updated="$(git -C "$COURSE_DIR" rev-parse HEAD)"
+    if [ "$head" = "$updated" ]; then
+      ok "$COURSE_BRANCH @ ${head:0:7}, unchanged (fast-forward only)"
+      return 0
+    fi
+    did "$description"
+    local provision="$COURSE_DIR/deploy/provision.sh"
+    # Older branches could try to acquire the lock again and wait on their own inherited fd 7.
+    grep -qxF '# sigint101-provision-reexec-v1' "$provision" 7>&- 2>/dev/null ||
+      die "updated provision.sh cannot take the admission lock handoff; use an up-to-date course branch"
+    SIGINT101_PROVISION_REEXEC=1 exec "$BASH" "$provision" "$@"
   fi
 }
 
@@ -500,11 +750,40 @@ DPkg::Post-Invoke { "if [ -x /usr/bin/tcpdump ] && [ -x /usr/sbin/setcap ]; then
 
 step_tcpdump_caps() {
   step "tcpdump capture rights (the Flock detector runs it as $USER, not root)"
-  local bin="/usr/bin/tcpdump" caps=""
-  if [ -x "$bin" ] && command -v getcap >/dev/null; then
+  local group="sigint101-capture" bin="/usr/bin/tcpdump" groups=""
+  local override_changed=0 out="" ov_owner="" ov_group="" ov_mode="" ov_path="" caps=""
+  # Keep /usr/bin/tcpdump executable only by root and the capture group (as Debian does for
+  # wireshark's capture helper). Set caps after any override change, since changing ownership
+  # clears file capabilities.
+  if getent group "$group" >/dev/null 2>&1; then
+    ok "group $group exists"
+  else
+    apply "create system group $group" sudo groupadd --system "$group"
+  fi
+  groups=" $(id -nG "$USER") "
+  if [[ "$groups" == *" $group "* ]]; then
+    ok "$USER is in $group"
+  else
+    apply "add $USER to $group (takes effect at the next login)" sudo usermod -aG "$group" "$USER"
+  fi
+  out="$(dpkg-statoverride --list "$bin" 2>/dev/null)" || out=""
+  if [ -z "$out" ]; then
+    apply "make $bin root:$group 0750 (dpkg-statoverride)" \
+      sudo dpkg-statoverride --update --add root "$group" 0750 "$bin"
+    override_changed=1
+  else
+    read -r ov_owner ov_group ov_mode ov_path <<< "$out" || true
+    if [[ "$out" != *$'\n'* ]] && [ "$ov_owner" = root ] && [ "$ov_group" = "$group" ] &&
+       [[ "$ov_mode" =~ ^[0-7]{1,5}$ ]] && (( 8#$ov_mode == 8#0750 )) && [ "$ov_path" = "$bin" ]; then
+      ok "$bin is root:$group 0750 (dpkg-statoverride)"
+    else
+      warn "$bin already has a dpkg-statoverride ($out); leaving it as is"
+    fi
+  fi
+  if [ "$override_changed" = 0 ] && [ -f "$bin" ] && command -v getcap >/dev/null; then
     caps="$(getcap "$bin" 2>/dev/null)" || caps=""
   fi
-  if [[ "$caps" == *"cap_net_admin,cap_net_raw=eip"* ]]; then
+  if [ "$override_changed" = 0 ] && [[ "$caps" == *"cap_net_admin,cap_net_raw=eip"* ]]; then
     ok "$bin has cap_net_raw,cap_net_admin+eip"
   else
     apply "setcap cap_net_raw,cap_net_admin+eip $bin" \
@@ -648,7 +927,17 @@ step_kiosk() {
     ok "server unit, course launcher, desktop entries, linger and journal match the checkout"
     return 0
   fi
-  apply "run deploy/install.sh (differs: ${stale[*]})" "$d/install.sh"
+  if [ "$CHECK" = 1 ]; then
+    would "run deploy/install.sh (differs: ${stale[*]})"
+    return 0
+  fi
+  # Final check right before handing locked fd 7 to deploy/install.sh: refuses a missing or
+  # incompatible installer cleanly with no wait on the parent's lock. Documented residual: a fresh
+  # --branch run onto a revision from before the fd 7 handoff refuses here after earlier steps have
+  # run; a re-run after updating the checkout completes it.
+  check_local_installer_handoff_support final
+  SIGINT101_INSTALL_LOCK_INHERITED=7 "$d/install.sh"
+  did "run deploy/install.sh (differs: ${stale[*]})"
 }
 
 ensure_power_user() {
@@ -661,21 +950,141 @@ ensure_power_user() {
 
 install_power_dropin() {
   local dst="$1" content="$2" tmp
-  tmp="$(mktemp)"
+  if command -v mktemp >/dev/null 2>&1; then
+    tmp="$(mktemp)"
+  elif [ -x /usr/bin/python3 ]; then
+    tmp="$(/usr/bin/python3 -I -S -B -c 'import os, tempfile; fd, p = tempfile.mkstemp(prefix="sigint101-power-"); os.close(fd); print(p)')"
+  else
+    die "mktemp is missing; cannot stage $dst"
+  fi
   printf '%s\n' "$content" > "$tmp"
   sudo install -D -m 0644 "$tmp" "$dst"
   rm -f "$tmp"
 }
 
-# Installs the non-root low-battery power watcher on legacy (non-managed) boxes. Never creates
-# or overwrites /etc/sigint101/power.conf, installs the unit under /usr/local/lib/systemd/system
-# so owner masks in /etc/systemd/system win, and respects any non-enabled owner unit state.
+power_conf_exists() {
+  local dst="$1" rc=0
+  sudo test -e "$dst" 7>&- || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    return 0
+  elif [ "$rc" -ne 1 ]; then
+    die "cannot check $dst (sudo test -e exited $rc)"
+  fi
+  rc=0
+  sudo test -L "$dst" 7>&- || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    return 0
+  elif [ "$rc" -ne 1 ]; then
+    die "cannot check $dst (sudo test -L exited $rc)"
+  fi
+  return 1
+}
+
+power_pending_exists() {
+  local marker="$1" rc=0
+  sudo test -e "$marker" 7>&- || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    return 0
+  elif [ "$rc" -ne 1 ]; then
+    die "cannot check $marker (sudo test -e exited $rc)"
+  fi
+  return 1
+}
+
+mark_power_restart_pending() {
+  local marker="$1"
+  sudo install -D -m 0644 /dev/null "$marker" 7>&-
+}
+
+clear_power_restart_pending() {
+  local marker="$1"
+  sudo rm -f "$marker" 7>&-
+}
+
+# Stages power.conf next to its target and publishes it without replacing an existing file.
+# Sets power_conf_published=1 when published, 0 when the target already existed.
+install_power_conf() {
+  local dst="$1" content="$2" tmp dir staged rc=0
+  power_conf_published=0
+  dir="$(dirname "$dst")"
+  staged="${dir}/.$(basename "$dst").tmp"
+  if command -v mktemp >/dev/null 2>&1; then
+    tmp="$(mktemp)" || return $?
+  elif [ -x /usr/bin/python3 ]; then
+    tmp="$(/usr/bin/python3 -I -S -B -c 'import os, tempfile; fd, p = tempfile.mkstemp(prefix="sigint101-power-"); os.close(fd); print(p)')" || return $?
+  else
+    die "mktemp is missing; cannot stage $dst"
+  fi
+  [ -n "$tmp" ] || return 1
+  if printf '%s\n' "$content" > "$tmp"; then
+    :
+  else
+    rc=$?
+    rm -f "$tmp"
+    return "$rc"
+  fi
+  # Replace any stale temporary file from an interrupted run before staging a fresh copy.
+  if sudo rm -f "$staged"; then
+    :
+  else
+    rc=$?
+    rm -f "$tmp"
+    return "$rc"
+  fi
+  if sudo install -D -m 0644 "$tmp" "$staged"; then
+    rm -f "$tmp"
+  else
+    rc=$?
+    rm -f "$tmp"
+    sudo rm -f "$staged" || true
+    return "$rc"
+  fi
+  if sudo ln "$staged" "$dst"; then
+    sudo rm -f "$staged" || warn "could not remove temporary file $staged"
+    power_conf_published=1
+    return 0
+  else
+    rc=$?
+    local same_rc=0
+    sudo test "$dst" -ef "$staged" || same_rc=$?
+    if [ "$same_rc" -eq 0 ]; then
+      sudo rm -f "$staged" || warn "could not remove temporary file $staged"
+      power_conf_published=1
+      return 0
+    fi
+    sudo rm -f "$staged" || true
+    if [ "$same_rc" -eq 1 ]; then
+      local exists_rc=0 link_rc=0
+      sudo test -e "$dst" || exists_rc=$?
+      if [ "$exists_rc" -eq 0 ]; then
+        return 0
+      fi
+      sudo test -L "$dst" || link_rc=$?
+      if [ "$link_rc" -eq 0 ]; then
+        return 0
+      fi
+    fi
+    return "$rc"
+  fi
+}
+
+# Installs the non-root low-battery power watcher on legacy (non-managed) boxes. Writes a default
+# /etc/sigint101/power.conf (9.9 V) only when none exists and never overwrites it, installs the
+# unit under /usr/local/lib/systemd/system so owner masks in /etc/systemd/system win, and respects
+# any non-enabled owner unit state.
 step_power() {
-  step "Low-battery power watcher (sigint101-power.service; ships disarmed)"
-  local updater_root="${SIGINT101_UPDATER_ROOT:-$HOME/.local/state/sigint101-updater}"
-  if [ -e "$updater_root/current.json" ] || [ -e "$updater_root/control.json" ]; then
+  step "Low-battery power watcher (sigint101-power.service; default 9.9 V)"
+  local power_cls=0
+  classify_canonical_updater_root power >/dev/null 2>&1 || power_cls=$?
+  if [ "$power_cls" -eq 1 ]; then
     warn "skip: managed box, the updater owns the watcher"
     return 0
+  elif [ "$power_cls" -ne 0 ]; then
+    if [ "$CHECK" = 1 ]; then
+      warn "skip: managed box, canonical updater root could not be verified"
+      return 0
+    fi
+    die "stopped: canonical updater root could not be verified in step_power"
   fi
 
   local d="$COURSE_DIR/deploy/system" p="$COURSE_DIR/sigint101"
@@ -716,6 +1125,64 @@ step_power() {
   # Use cmp -s against itself as an existence check so sysroot cmp stubs redirect it cleanly.
   if cmp -s "$unit_dst" "$unit_dst" 2>/dev/null; then
     unit_existed=1
+  fi
+
+  local power_pending="/var/lib/sigint101/power.restart-pending"
+  local power_restart_pending=0
+  if [ "$CHECK" = 1 ]; then
+    if cmp -s "$power_pending" "$power_pending" 2>/dev/null; then
+      power_restart_pending=1
+      changed=1
+    fi
+  elif power_pending_exists "$power_pending"; then
+    power_restart_pending=1
+    changed=1
+  fi
+
+  # Record first-start intent before installing any watcher file so a failed marker write stops
+  # the apply before the unit is on disk and the next apply is a first install again.
+  if [ "$CHECK" = 0 ] && [ "$unit_existed" = 0 ] && [ "$power_restart_pending" = 0 ]; then
+    mark_power_restart_pending "$power_pending"
+    power_restart_pending=1
+  fi
+
+  # Stage and publish power.conf before installing the unit file so an interrupted first apply
+  # never leaves the unit on disk while power.conf is still absent.
+  local power_conf_dst="/etc/sigint101/power.conf"
+  if [ "$CHECK" = 1 ]; then
+    if cmp -s "$power_conf_dst" "$power_conf_dst" 2>/dev/null; then
+      ok "$power_conf_dst"
+    else
+      changed=1
+      would "install power watcher threshold ($power_conf_dst, 9.9 V)"
+    fi
+  elif power_conf_exists "$power_conf_dst"; then
+    ok "$power_conf_dst"
+  else
+    local had_power_pending="$power_restart_pending"
+    if [ "$power_restart_pending" = 0 ]; then
+      mark_power_restart_pending "$power_pending"
+      power_restart_pending=1
+    fi
+    local power_conf_content power_conf_published=0 power_conf_rc=0
+    power_conf_content="$(printf '%s\n%s\n%s' \
+      '# Low-battery safe shutdown threshold, written by deploy/provision.sh because no power.conf existed.' \
+      '# 3.3 V per cell on the 3S pack. Comment the line out to disarm; provision never overwrites this file.' \
+      'SIGINT101_POWER_THRESHOLD_V=9.9')"
+    install_power_conf "$power_conf_dst" "$power_conf_content" 7>&- || power_conf_rc=$?
+    if [ "$power_conf_rc" -ne 0 ]; then
+      exit "$power_conf_rc"
+    elif [ "$power_conf_published" = 1 ]; then
+      changed=1
+      did "install power watcher threshold ($power_conf_dst, 9.9 V)"
+    else
+      if [ "$had_power_pending" = 0 ]; then
+        clear_power_restart_pending "$power_pending" ||
+          warn "could not remove pending restart marker $power_pending"
+        power_restart_pending=0
+      fi
+      ok "$power_conf_dst"
+    fi
   fi
 
   local pairs=(
@@ -804,8 +1271,14 @@ step_power() {
     if [ "$CHECK" = 1 ]; then
       would "enable and start sigint101-power.service"
     else
+      if [ "$power_restart_pending" = 0 ]; then
+        mark_power_restart_pending "$power_pending"
+        power_restart_pending=1
+      fi
       sudo systemctl daemon-reload || true
       if sudo systemctl enable --now sigint101-power.service; then
+        clear_power_restart_pending "$power_pending" ||
+          warn "could not remove pending restart marker $power_pending"
         did "enable and start sigint101-power.service"
       else
         warn "sigint101-power.service did not start; see systemctl status sigint101-power"
@@ -829,8 +1302,14 @@ step_power() {
       if [ "$CHECK" = 1 ]; then
         would "reload and restart sigint101-power.service"
       else
+        if [ "$power_restart_pending" = 0 ]; then
+          mark_power_restart_pending "$power_pending"
+          power_restart_pending=1
+        fi
         sudo systemctl daemon-reload || true
         if sudo systemctl restart sigint101-power.service; then
+          clear_power_restart_pending "$power_pending" ||
+            warn "could not remove pending restart marker $power_pending"
           did "reload and restart sigint101-power.service"
         else
           warn "sigint101-power.service did not start; see systemctl status sigint101-power"
@@ -1039,36 +1518,52 @@ step_meshtastic_defaults() {
   fi
   power_name="$power dBm"
   [ "$power" != 0 ] || power_name="radio default (0)"
-  ok "meshtasticd LoRa region $region_name, modem preset $preset_name (use preset: $use), configured tx_power $power_name"
+  ok "meshtasticd LoRa region $region_name, modem preset $preset_name (use preset: $use), configured tx_power $power_name, tx_enabled $enabled"
 
-  # Automatic power can exceed the ceiling. Otherwise preserve power unless explicitly requested.
-  local target_power="$power"
-  if [ -n "$requested" ]; then
-    target_power="$requested"
-  elif [ "$power" = 0 ] || (( power > ceiling )); then
-    target_power="$ceiling"
-  fi
-
-  # Region and preset are one-time defaults.
-  local changes=() target_profile="$region $preset $use"
-  local goal="tx_power $target_power dBm" action="tx_power to $target_power dBm"
-  if [ ! -d "$marker" ]; then
-    if [ "$target_profile" != "1 9 True" ]; then
-      changes=(--set lora.region US --set lora.modem_preset LONG_TURBO --set lora.use_preset true)
-      target_profile="1 9 True"
+  if [ "$CONFIGURE_LORA" = 0 ] && [ "$region" = 0 ]; then
+    if [ -d "$tx_pending" ]; then
+      # An interrupted region write can still commit after this readback.
+      warn "LoRa region is still UNSET; keeping TX restoration pending. Rerun after the region settles. If it stays UNSET, use --configure-lora at the bench."
+    else
+      warn "LoRa region is UNSET; use --configure-lora at the bench to set up the radio."
     fi
-    goal="US / LONG_TURBO with $goal"
-    action="defaults to US / LONG_TURBO"
-    [ "$power" = "$target_power" ] || action="defaults to $goal"
+    return 0
   fi
-  [ "$power" = "$target_power" ] || changes+=(--set lora.tx_power "$target_power")
+  if [ "$CONFIGURE_LORA" = 0 ] && [ ! -d "$tx_pending" ]; then
+    return 0
+  fi
+  local changes=() target_profile="$region $preset $use" target_power="$power"
+  local goal="" action="" first_region_write=0
+  if [ "$CONFIGURE_LORA" = 1 ]; then
+    # Automatic power can exceed the ceiling. Otherwise preserve power unless explicitly requested.
+    if [ -n "$requested" ]; then
+      target_power="$requested"
+    elif [ "$power" = 0 ] || (( power > ceiling )); then
+      target_power="$ceiling"
+    fi
+
+    # Region and preset are one-time defaults.
+    goal="tx_power $target_power dBm"
+    action="tx_power to $target_power dBm"
+    if [ ! -d "$marker" ]; then
+      if [ "$target_profile" != "1 9 True" ]; then
+        changes=(--set lora.region US --set lora.modem_preset LONG_TURBO --set lora.use_preset true)
+        target_profile="1 9 True"
+        [ "$region" != 0 ] || first_region_write=1
+      fi
+      goal="US / LONG_TURBO with $goal"
+      action="defaults to US / LONG_TURBO"
+      [ "$power" = "$target_power" ] || action="defaults to $goal"
+    fi
+    [ "$power" = "$target_power" ] || changes+=(--set lora.tx_power "$target_power")
+  fi
 
   # On the first region write the firmware enables TX even if it was off. Keep the
   # original off state across a failed restoration or a restart between the writes.
   local target_enabled="$enabled" restore_tx=0
   [ ! -d "$tx_pending" ] || target_enabled=False
   if [ "$target_enabled" = False ] &&
-     { [ "$enabled" = True ] || { [ "$region" = 0 ] && [ ! -d "$marker" ]; }; }; then
+     { [ "$enabled" = True ] || [ "$first_region_write" = 1 ]; }; then
     restore_tx=1
   fi
   if [ "$CHECK" = 1 ]; then
@@ -1079,11 +1574,13 @@ step_meshtastic_defaults() {
       else
         would "turn transmit back off (firmware may briefly enable transmit when setting the region)"
       fi
+    elif [ -d "$tx_pending" ]; then
+      would "clear pending LoRa transmit restoration (transmit is already off)"
     fi
     return 0
   fi
 
-  if [ "$restore_tx" = 1 ]; then
+  if [ "$first_region_write" = 1 ] && [ "$restore_tx" = 1 ]; then
     mkdir -p "$tx_pending"
   fi
   if [ "${#changes[@]}" -ne 0 ]; then
@@ -1099,7 +1596,8 @@ step_meshtastic_defaults() {
       case "$settings" in
         [1-9]*" False") break ;;
         [1-9]*" True")
-          if (( (remaining = deadline - SECONDS) > 0 )); then
+          if (( (remaining = deadline - SECONDS) > 0 )) &&
+             { [ "$CONFIGURE_LORA" = 1 ] || [ "$attempted_restore" = 0 ]; }; then
             attempted_restore=1
             timeout -k 1 "$remaining" "${cli[@]}" --set lora.tx_enabled false >/dev/null 2>&1 || true
           fi ;;
@@ -1108,6 +1606,12 @@ step_meshtastic_defaults() {
         sleep 1
       fi
     done
+    case "$settings" in
+      "0 "*" False")
+        die "LoRa region is still UNSET and transmit is off on readback. TX restoration pending. Retry --configure-lora at the bench if the region stays UNSET." ;;
+      "0 "*" True")
+        die "LoRa region is still UNSET and transmit is on. TX restoration pending. Retry --configure-lora at the bench if the region stays UNSET." ;;
+    esac
     [[ "$settings" == [1-9]*" False" ]] ||
       die "could not confirm lora.tx_enabled False on meshtasticd. TX restoration pending. $restore_hint"
     [ "$attempted_restore" = 0 ] || did "restore local meshtasticd LoRa tx_enabled to false"
@@ -1121,7 +1625,15 @@ step_meshtastic_defaults() {
     die "could not confirm lora.tx_enabled $target_enabled on meshtasticd. Check the node before use."
   fi
 
-  [ ! -d "$tx_pending" ] || rm -d -- "$tx_pending"
+  if [ -d "$tx_pending" ]; then
+    # A readback of the committed region and preset can finish an interrupted setup.
+    if [ "$CONFIGURE_LORA" = 0 ] && [[ "$settings" == "1 9 True "* ]]; then
+      mkdir -p "$marker"
+    fi
+    rm -d -- "$tx_pending"
+    [ "$restore_tx" = 1 ] || did "clear pending LoRa transmit restoration (transmit is off)"
+  fi
+  [ "$CONFIGURE_LORA" = 1 ] || return 0
   if [ "$settings" != "$target_profile $target_power $target_enabled" ]; then
     warn "could not confirm $goal on meshtasticd (retry on the next run)"
     return 0
@@ -1185,26 +1697,34 @@ step_handover_report() {
 
 usage() {
   cat <<'U'
-usage: provision.sh [--check] [--with-optional] [--with-flock-adapter] [--branch NAME]
+usage: provision.sh [--check] [--configure-lora] [--with-optional] [--with-flock-adapter] [--branch NAME]
   --check               report what would change; change nothing
+  --configure-lora      apply bench LoRa defaults and power settings (preview with --check)
   --with-optional       also build dsd-fme, satdump and sstv (hours on a Pi 4)
   --with-flock-adapter  monitor mode at boot for the RTL8821CU adapter (needs a powered USB hub)
   --branch NAME         follow a course branch other than main
 
+  Apply restarts provision.sh after a guarded checkout update.
+
+  With --configure-lora:
   SIGINT101_MESHTASTIC_TX_POWER_DBM      request an exact power at or below the ceiling
-  SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM  use the module's conducted power from its own FCC grant
+  SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM  use the module's documented conducted power
 
   The default ceiling is 8 dBm for the 500 kHz Long Turbo setup (Ebyte E22-900M22S,
-  FCC ID 2ALPH-E22900M22S, 0.0076 W conducted). With no exact request, only automatic
-  power (0) and values above the ceiling are changed. Both variables take nonzero
-  whole numbers from -9 to 22 dBm, the SX1262 range.
+  0.0076 W conducted). With no exact request, only automatic power (0) and values
+  above the ceiling are changed. Both variables take nonzero whole numbers from -9
+  to 22 dBm, the SX1262 range.
 U
 }
 
 main() {
+  local original_args=("$@")
+  local reexec="${SIGINT101_PROVISION_REEXEC:-0}"
+  unset SIGINT101_PROVISION_REEXEC
   while [ $# -gt 0 ]; do
     case "$1" in
       --check) CHECK=1 ;;
+      --configure-lora) CONFIGURE_LORA=1 ;;
       --with-optional) OPTIONAL=1 ;;
       --with-flock-adapter) FLOCK_ADAPTER=1 ;;
       --branch)
@@ -1220,12 +1740,38 @@ main() {
 
   local mesh_ceiling="${SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM-$MESH_TX_POWER_CEILING_DBM}"
   local mesh_target="${SIGINT101_MESHTASTIC_TX_POWER_DBM-}"
-  validate_mesh_tx_power SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM "$mesh_ceiling"
-  if [ "${SIGINT101_MESHTASTIC_TX_POWER_DBM+x}" = x ]; then
-    validate_mesh_tx_power SIGINT101_MESHTASTIC_TX_POWER_DBM "$mesh_target"
-    if (( mesh_target > mesh_ceiling )); then
-      die "requested Meshtastic tx_power $mesh_target dBm exceeds the $mesh_ceiling dBm ceiling"
+  if [ "$CONFIGURE_LORA" = 1 ]; then
+    validate_mesh_tx_power SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM "$mesh_ceiling"
+    if [ "${SIGINT101_MESHTASTIC_TX_POWER_DBM+x}" = x ]; then
+      validate_mesh_tx_power SIGINT101_MESHTASTIC_TX_POWER_DBM "$mesh_target"
+      if (( mesh_target > mesh_ceiling )); then
+        die "requested Meshtastic tx_power $mesh_target dBm exceeds the $mesh_ceiling dBm ceiling"
+      fi
     fi
+  fi
+
+  [ "$(id -u)" -ne 0 ] || die "run this as the panel's login user, not root (it uses sudo itself)"
+  if [ "$CHECK" != 1 ]; then
+    acquire_legacy_admission_lock "$reexec"
+    check_installer_handoff_support
+  fi
+
+  # Update an existing checkout before running any recipes. A bare kit may need apt for Git.
+  local fresh=0
+  if [ ! -d "$COURSE_DIR/.git" ]; then
+    fresh=1
+  elif [ "$reexec" = 1 ]; then
+    CHANGES=1
+  else
+    step_course "${original_args[@]}"
+  fi
+  if [ "$CONFIGURE_LORA" = 0 ]; then
+    local power_var
+    for power_var in SIGINT101_MESHTASTIC_TX_POWER_DBM SIGINT101_MESHTASTIC_TX_POWER_MAX_DBM; do
+      if [[ -v "$power_var" ]]; then
+        warn "$power_var is ignored without --configure-lora."
+      fi
+    done
   fi
 
   step_preflight
@@ -1233,7 +1779,9 @@ main() {
   step_desktop_autologin
   step_user_groups
   step_apt
-  step_course
+  if [ "$fresh" = 1 ]; then
+    step_course
+  fi
   step_venv
   step_builds
   step_optional_builds

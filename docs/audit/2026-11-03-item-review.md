@@ -1,6 +1,6 @@
 # SIGINT 101: review of the predict items and a lesson-QA method
 
-**Bottom line.** Of MC's 0-for-4, three misses trace to flawed items: L1, L2 and L3 are BROKEN. L4 is sound. Across all 29 predicts, 5 are BROKEN (L1, L2, L3, L7, L8), 12 are MINOR and 12 are OK.
+**Bottom line.** Of MC's 0-for-4, three misses trace to flawed items: L1, L2 and L3 are BROKEN. L4 is sound. Across the 27 technical predicts, 5 are BROKEN (L1, L2, L3, L7, L8), 11 are MINOR and 11 are OK.
 
 "Do we teach badly?" cannot be answered today, because the course has no post-instruction check. Nothing records whether an explain worked.
 
@@ -69,7 +69,7 @@ For scale: answering at random, the chance of 0/4 on these items is 8/81, about 
    - The result is a tally that reads "0/4 = I failed", for an activity whose success measure is learning *after* the reveal.
 3. **Difficulty is bimodal: traps early, giveaways later.**
    - **Unreachable or trap items:** L1 needs the FCC allocation fact; L3 needs the auto-scale behaviour; L7 and L8 need distinctions not yet shown.
-   - **Giveaways:** in L5, L10, L11, L14, L20 and L25 the frame or demo states the key, so these work as comprehension checks, not predictions. L26 is near that: its demo and try strongly cue the shared ID.
+   - **Giveaways:** in L10, L11, L14, L20 and L25 the frame or demo states the key, so these work as comprehension checks, not predictions. L26 is near that: its demo and try strongly cue the shared ID.
    - **Neither delivers the "plausible guess, then honest surprise" the pretesting literature relies on.**
    - **Hypothesis to test, not a finding.** Three counterintuitive keys in a row can train test-wiseness: "pick the non-obvious chip" (Millman, Bishop & Ebel 1965). That would explain "smaller" on the sound L4.
 4. **Keys that cover two chips, and binary stems on three chips.**
@@ -170,7 +170,6 @@ Failed criteria use the codes from §1.1: S, K, D, T, R− (unreachable), R+ (gi
 | L2 | Turn It Up | same / narrower (MC: wider) | **BROKEN** | S, K, T, H | The try already sends the learner to maximum, so this is a report, not a prediction. The 2-of-3 key leaves only the extrapolation of the learner's own low→middle widening as "wrong". "About the same" has no dB tolerance. The explain asserts the result. |
 | L3 | Know Your Instrument | identical (MC: obvious) | **BROKEN** | S, K, T, H | Two stacked hypotheticals with no stated comparison. "Identical" is absolute, while a slowly deafening front end lowers the floor reading and "slowly" invites "a little". No FM-band picture is ever quiet. Nothing can be observed in-lesson. |
 | L4 | The Number on the Dial | bigger (MC: smaller) | OK | — | The try gives "164 Hz per MHz", so the key follows by arithmetic. "About the same" is the real misconception. The verdict gives numbers. Why MC picked "smaller" is unknown: ask MC. Content check to make: does pilot-timed ppm equal the RF tuning error on this board (shared vs separate tuner crystal)? |
-| L5 | The One Rule | illegal | MINOR | R+ | The demo states that ham transmitting needs a licence, and the try lists this exact case. It's a comprehension check, not a prediction. "Legal if you identify" is a good lure. |
 | L6 | Antennas Are Tuning Forks | longer | OK | — | The formula is shown but inverse reasoning is still needed. "Same length" is a real misconception, and there is one key. |
 | L7 | Build, Aim & Clean Up | no / depends | **BROKEN** | K, R, T | The demo says FM overload "blinds the whole radio", which supports "Yes". The key accepts two chips, and the verdict's "only if FM is overloading" makes all three defensible on an unstated condition. |
 | L8 | Two Shapes: AM vs FM | neither | **BROKEN** | K, T, H, R− | The try says an airband column is "lit only while someone talks". One-second rows can't resolve word gaps, so what the learner sees points to "AM". The key rests on words-vs-overs (push-to-talk), first taught in the explain. |
@@ -178,9 +177,8 @@ Failed criteria use the codes from §1.1: S, K, D, T, R− (unreachable), R+ (gi
 | L10 | The Carrier That Shifts | shift | MINOR | R+, D | The demo names "frequency-shift" and the stem rules out "Blinks off", leaving a two-chip item whose key is the acronym. |
 | L11 | Below the Noise Floor | decodes | MINOR | R+, K | The demo states the answer. −12 dB decodes on LongFast (SF11, limit ≈ −17.5 dB) but not on short-range presets, so add "on LongFast". The verdict should say why "garbled" can't happen: the CRC drops a corrupted packet. |
 | L12 | The Hidden Text | nothing | MINOR | S (premise) | "The carrier's phase" is wrong: RDS is BPSK on a 57 kHz subcarrier that frequency-modulates the carrier. The explain's own "a PSK signal still shows up as energy" makes "A faint smear" arguable. Ask "a mark of its own on the waterfall?" instead. |
-| L13 | The Sky Talks | nothing | OK | — | Both lures (key, licence) are real beginner beliefs. Single key, and the verdict cites the statute. |
+| L13 | The Sky Talks | nothing | OK | — | Both lures reflect common beginner beliefs about ADS-B framing. Single key. |
 | L14 | The Return Address | framed | MINOR | S, D, R+ | A binary stem over three chips. The frame and demo already list callsign, path and position. "Scrambled" is ruled out by "None of it is hidden". |
-| L15 | Not Meant for You | law | OK | — | "Encryption" is exactly the hacker's lure. The key was taught in L5, and the observe step ties to the "withheld" column. Strong item. |
 | L16 | What the Aircraft Says | text | MINOR | S, K | A binary stem. The live log is full of handshakes and terse codes, so "Only raw numbers" can match what the learner sees, and the verdict hedges "mostly". Ask "Is it encrypted?" instead. |
 | L17 | Who's Watching | proves-nothing | OK | — | "Prove" makes "No" the single key. "Mostly" is a tempting Bayesian lure, and the verdict teaches the rule. |
 | L18 | The Camera's Fingerprint | weak-hint | OK | — | Reachable from the try's prefix-vs-fingerprint prompt, and the verdict explains the tiers. |
@@ -196,7 +194,7 @@ Failed criteria use the codes from §1.1: S, K, D, T, R− (unreachable), R+ (gi
 | L28 | A Message That Hops | relayed | MINOR | D, K | "Dies at your range" and "Only nodes you hear" are the same idea. Relaying depends on the middle node's role (CLIENT_MUTE doesn't rebroadcast), so say "a default node". |
 | L29 | Meet the Flipper | a-bench | OK | — | "More range" is a plausible USB-power belief. The key is defensible and the verdict teaches the field/bench split. |
 
-**Totals:** BROKEN 5 (L1, L2, L3, L7, L8) · MINOR 12 · OK 12.
+**Totals:** BROKEN 5 (L1, L2, L3, L7, L8) · MINOR 11 · OK 11.
 
 ---
 

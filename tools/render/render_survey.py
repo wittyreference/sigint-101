@@ -71,8 +71,8 @@ def fetch_shim(payload: dict) -> str:
 """
 
 
-def _render_unsealed_m39_html(shim: str) -> str:
-    """Render the real unsealed /lesson/39 HTML in an isolated temp app — zero console writes."""
+def _render_m39_fallback_html(shim: str) -> str:
+    """Render /lesson/39 with its observe stage in an isolated temp app — zero console writes."""
     from fastapi.testclient import TestClient
 
     from sigint101.app import create_app
@@ -97,9 +97,9 @@ function measureSurvey(expectedTheme) {
   const app = document.querySelector('.app');
   const back = document.querySelector('.btn-back');
   const panels = [...document.querySelectorAll('.stage-panel')];
-  const operate = document.querySelector('.stage-panel[data-stage="operate"]');
+  const observe = document.querySelector('.stage-panel[data-stage="observe"]');
   const explain = document.querySelector('.stage-panel[data-stage="explain"]');
-  if (!app || !back || !operate || !explain) return null;
+  if (!app || !back || !observe || !explain) return null;
 
   function inViewport(r) {
     return r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 &&
@@ -114,12 +114,12 @@ function measureSurvey(expectedTheme) {
     return true;
   }
 
-  panels.forEach(p => { p.hidden = (p !== operate); });
-  const list = operate.querySelector('[data-survey-list]');
-  const badge = operate.querySelector('[data-survey-badge]');
+  panels.forEach(p => { p.hidden = (p !== observe); });
+  const list = observe.querySelector('[data-survey-list]');
+  const badge = observe.querySelector('[data-survey-badge]');
   const items = list ? [...list.querySelectorAll('li')] : [];
   const listRect = list ? list.getBoundingClientRect() : null;
-  const buttons = [...operate.querySelectorAll('.tune button')];
+  const buttons = [...observe.querySelectorAll('.tune button')];
   const docW = document.documentElement.scrollWidth;
   const docH = document.documentElement.scrollHeight;
   const listScrolls = !!list && list.scrollHeight > list.clientHeight &&
@@ -189,19 +189,24 @@ def main(console):
         browser.call("Page.addScriptToEvaluateOnNewDocument", {"source": shim})
         lesson_url = f"{console}/lesson/39"
         load_page(browser, lesson_url)
-        # Never POST /api/predict into the running console (F1): if L39 is sealed on the target,
-        # render the unsealed HTML once from an isolated temp app and write it into the page.
-        unsealed_html = None
-        if browser.ev("!!document.querySelector('.stage-panel[data-stage=\"operate\"]')") is False:
-            unsealed_html = _render_unsealed_m39_html(shim)
+        # Never POST /api/predict into the running console (F1): if L39's observe stage holds no
+        # census list on the target, render the full lesson once from an isolated temp app and
+        # write it in.
+        fallback_html = None
+        probe = (
+            "!!document.querySelector("
+            "'.stage-panel[data-stage=\"observe\"] [data-survey-list]')"
+        )
+        if browser.ev(probe) is False:
+            fallback_html = _render_m39_fallback_html(shim)
 
         failed = False
         for theme in THEMES:
             browser.ev(f"localStorage.setItem('sigint101.theme', {json.dumps(theme)})")
             load_page(browser, lesson_url)
-            if unsealed_html is not None:
+            if fallback_html is not None:
                 browser.ev(
-                    f"document.open(); document.write({json.dumps(unsealed_html)}); "
+                    f"document.open(); document.write({json.dumps(fallback_html)}); "
                     "document.close();"
                 )
                 browser.call("Runtime.evaluate", {"expression": "document.fonts.ready",

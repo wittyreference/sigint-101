@@ -1,0 +1,73 @@
+21:57:37
+BEFORE
+ERROR file:tcp_interface.py _writeBytes line:137 Socket send error, reconnecting: [Errno 32] Broken pipe
+ERROR file:stream_interface.py __reader line:221 Error while handling message from radio [Errno 32] Broken pipe
+Traceback (most recent call last):
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/stream_interface.py", line 219, in __reader
+    self._handleFromRadio(self._rxBuf[HEADER_LEN:])
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/mesh_interface.py", line 1368, in _handleFromRadio
+    self._handleConfigComplete()
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/mesh_interface.py", line 1294, in _handleConfigComplete
+    self._connected()  # Tell everyone else we are ready to go
+    ^^^^^^^^^^^^^^^^^
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/mesh_interface.py", line 1190, in _connected
+    self._startHeartbeat()
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/mesh_interface.py", line 1181, in _startHeartbeat
+    callback()  # run our periodic callback now, it will make another timer if necessary
+    ^^^^^^^^^^
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/mesh_interface.py", line 1179, in callback
+    self.sendHeartbeat()
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/mesh_interface.py", line 1168, in sendHeartbeat
+    self._sendToRadio(p)
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/mesh_interface.py", line 1243, in _sendToRadio
+    self._sendToRadioImpl(toRadio)
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/stream_interface.py", line 137, in _sendToRadioImpl
+    self._writeBytes(header + b)
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/tcp_interface.py", line 135, in _writeBytes
+    self.socket.sendall(b)
+BrokenPipeError: [Errno 32] Broken pipe
+Connected to radio
+lora.tx_power: 30
+lora.modem_preset: 9
+lora.tx_enabled: False
+Completed getting preferences
+21:57:38
+SET
+Connected to radio
+Set lora.tx_power to 8
+Writing modified preferences to device
+Writing lora configuration to device
+21:57:59
+AFTER
+ERROR file:tcp_interface.py _writeBytes line:137 Socket send error, reconnecting: [Errno 32] Broken pipe
+ERROR file:stream_interface.py __reader line:221 Error while handling message from radio [Errno 32] Broken pipe
+Traceback (most recent call last):
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/stream_interface.py", line 219, in __reader
+    self._handleFromRadio(self._rxBuf[HEADER_LEN:])
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/mesh_interface.py", line 1368, in _handleFromRadio
+    self._handleConfigComplete()
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/mesh_interface.py", line 1294, in _handleConfigComplete
+    self._connected()  # Tell everyone else we are ready to go
+    ^^^^^^^^^^^^^^^^^
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/mesh_interface.py", line 1190, in _connected
+    self._startHeartbeat()
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/mesh_interface.py", line 1181, in _startHeartbeat
+    callback()  # run our periodic callback now, it will make another timer if necessary
+    ^^^^^^^^^^
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/mesh_interface.py", line 1179, in callback
+    self.sendHeartbeat()
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/mesh_interface.py", line 1168, in sendHeartbeat
+    self._sendToRadio(p)
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/mesh_interface.py", line 1243, in _sendToRadio
+    self._sendToRadioImpl(toRadio)
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/stream_interface.py", line 137, in _sendToRadioImpl
+    self._writeBytes(header + b)
+  File "~/sigint-101/.venv/lib/python3.11/site-packages/meshtastic/tcp_interface.py", line 135, in _writeBytes
+    self.socket.sendall(b)
+BrokenPipeError: [Errno 32] Broken pipe
+Connected to radio
+lora.tx_power: 8
+lora.modem_preset: 9
+Completed getting preferences
+NRestarts=0
+ActiveEnterTimestamp=Wed 2026-11-11 03:50:41 UTC

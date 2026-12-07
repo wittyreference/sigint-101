@@ -1,0 +1,663 @@
+# ABOUTME: Integration tests for retired answer keys across managed updates and public starts.
+# ABOUTME: Exercise real v1 progress stores with lesson packs copied in both key sets.
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+import time
+from contextlib import closing
+from operator import itemgetter
+from pathlib import Path
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+from sigint101 import storage
+from sigint101.app import PACK_DIR, create_app
+from sigint101.events import log_event, read_events
+from sigint101.exam import POOL_PATH, ExamStore
+from sigint101.hardware import RadioProbe
+from sigint101.lessons import load_lessons
+from sigint101.migrations import migrate_store_copy, reviewed_signatures
+from sigint101.progress import Progress
+from sigint101.snapshot import GENERATION_MARKER_FILENAME
+from sigint101.storage import schema_signature
+from sigint101.trial import TRIAL_READY_PATH, create_trial_app
+from sigint101.validation import SHIPPED_REQUIRED_LESSONS
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+C2_ANSWERS = (
+    (1, "prediction", "wider", False),
+    (1, "check", "power", False),
+    (1, "check_retry", "hd", True),
+)
+C3_ANSWERS = ((4, "check", "dial", False),)
+RETIRED_ANSWERS = C2_ANSWERS + C3_ANSWERS
+_answer_id = itemgetter("lesson_id", "kind")
+
+
+def _absent():
+    return RadioProbe(present=False, known=True, method="stub", detail="no radio attached")
+
+
+def _remap_choices(section, mapping):
+    for choice in section["choices"]:
+        key = choice["key"]
+        choice["key"] = mapping.get(key, key)
+    answer = section["answer"]
+    if isinstance(answer, list):
+        section["answer"] = [mapping.get(key, key) for key in answer]
+    else:
+        section["answer"] = mapping.get(answer, answer)
+
+
+def _copy_packs(tmp_path, *, old_keys=False):
+    pack_dir = tmp_path / "packs"
+    shutil.copytree(PACK_DIR, pack_dir)
+    for name, changes in (
+        ("01-see-the-invisible.yaml", {
+            "predict": {"wider": "higher", "narrower": "lower"},
+            "check": {"power": "gap", "hd": "moved", "two": "weaker"},
+        }),
+        ("04-ppm-error.yaml", {"check": {"dial": "five", "clock": "twenty", "station": "one"}}),
+    ):
+        path = pack_dir / name
+        pack = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for section, mapping in changes.items():
+            if old_keys:
+                mapping = {new: old for old, new in mapping.items()}
+            _remap_choices(pack if section == "predict" else pack[section], mapping)
+        path.write_text(yaml.safe_dump(pack, sort_keys=False), encoding="utf-8")
+    return pack_dir
+
+
+@pytest.fixture
+def generation(tmp_path):
+    gen = tmp_path / "gen1"
+    gen.mkdir()
+    for store in ("progress", "exam"):
+        migrate_store_copy(
+            tmp_path / f"missing_{store}.db",
+            gen / f"{store}.db",
+            store=store,
+            allow_missing_source=True,
+            scratch_dir=tmp_path / f"scratch_{store}",
+        )
+    (gen / GENERATION_MARKER_FILENAME).write_text(
+        json.dumps({"generation_id": gen.name}) + "\n", encoding="utf-8"
+    )
+    return gen
+
+
+@pytest.fixture
+def pack_dir(tmp_path):
+    return _copy_packs(tmp_path)
+
+
+def _seed_answers(progress, answers):
+    for lesson_id, kind, key, correct in answers:
+        if kind == "prediction":
+            progress.record_prediction(lesson_id, key, correct=correct, clock=time.time)
+        else:
+            progress.record_check(lesson_id, key, correct=correct, clock=time.time)
+
+
+def _rows(db, table):
+    with closing(sqlite3.connect(db)) as conn:
+        conn.row_factory = sqlite3.Row
+        return [dict(row) for row in conn.execute(f"SELECT * FROM {table} ORDER BY 1, 2")]
+
+
+def _readiness(pack_dir, generation, *, required_lesson_ids=None):
+    trial = create_trial_app(
+        pack_dir=pack_dir,
+        data_dir=generation,
+        pool_path=POOL_PATH,
+        release_root=REPO_ROOT,
+        require_release_manifest=False,
+        required_lesson_ids=required_lesson_ids,
+        probe=_absent,
+    )
+    with TestClient(trial) as client:
+        return client.get(TRIAL_READY_PATH)
+
+
+def _public_app(pack_dir, generation):
+    return create_app(
+        pack_dir=pack_dir, data_dir=generation, probe=_absent, list_devices=lambda: [], managed=True
+    )
+
+
+@pytest.mark.parametrize("answers", [C2_ANSWERS, C3_ANSWERS], ids=["c2-lesson-1", "c3-lesson-4"])
+def test_readiness_reports_retired_answers_without_writing(pack_dir, generation, answers):
+    db = generation / "progress.db"
+    with closing(Progress(db, managed=True)) as progress:
+        _seed_answers(progress, answers)
+    before = _rows(db, "responses")
+
+    response = _readiness(pack_dir, generation)
+
+    body = response.json()
+    assert response.status_code == 200, body.get("errors", body)
+    assert body["ready"] is True
+    expected = [{"lesson_id": lid, "kind": kind, "key": key} for lid, kind, key, _ in answers]
+    assert sorted(body["retired"], key=_answer_id) == sorted(expected, key=_answer_id)
+    assert _rows(db, "responses") == before
+
+
+def test_public_start_archives_only_retired_answers_in_v1_store(pack_dir, generation):
+    db = generation / "progress.db"
+    lessons = load_lessons(pack_dir)
+    order = lessons[1].stage_order
+    with closing(Progress(db, managed=True)) as progress:
+        _seed_answers(progress, RETIRED_ANSWERS)
+        progress.record_stage(1, "observe", order.index("observe"), clock=time.time)
+        progress.record_prediction(
+            1, "same", correct=False, predict_position=order.index("predict"), clock=time.time
+        )
+        progress.record_prediction(2, lessons[2].answer[0], correct=True, clock=time.time)
+
+    retired_keys = {key for _, _, key, _ in RETIRED_ANSWERS}
+    before = _rows(db, "responses")
+    retired = [row for row in before if row["body"] in retired_keys]
+    kept = [row for row in before if row["body"] not in retired_keys]
+    kept_ids = {_answer_id(row) for row in kept}
+    tables = {table: _rows(db, table) for table in ("stages", "progress", "sort_answers")}
+
+    app = _public_app(pack_dir, generation)
+    started = time.time()
+    with TestClient(app):
+        ready_at = time.time()
+        after = _rows(db, "responses")
+        assert not [row for row in after if row["body"] in retired_keys]
+        progress = app.state.progress
+        assert progress.get_prediction(1) is None
+        assert progress.get_correct(1) is None
+        assert progress.get_check(1) is None
+        assert progress.get_latest_check(1) is None
+        assert progress.get_check(4) is None
+        assert [row for row in after if _answer_id(row) in kept_ids] == kept
+        assert {table: _rows(db, table) for table in tables} == tables
+
+        archived = sorted(progress.retired_answers(), key=_answer_id)
+        fields = ("lesson_id", "kind", "body", "updated", "correct")
+        assert [{field: row[field] for field in fields} for row in archived] == retired
+        assert all(started <= row["archived"] <= ready_at for row in archived)
+
+    with closing(Progress(db, managed=True)), closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert schema_signature(conn) == reviewed_signatures("progress")["v1"]
+
+
+def test_public_start_renders_retired_checks_unanswered_when_archive_fails(
+    pack_dir, generation, monkeypatch
+):
+    db = generation / "progress.db"
+    with closing(Progress(db, managed=True)) as progress:
+        _seed_answers(progress, ((1, "check", "power", False), (4, "check", "dial", False)))
+    before = _rows(db, "responses")
+
+    archive_attempted = False
+
+    def disk_full(self, lessons, *, now=None):
+        nonlocal archive_attempted
+        archive_attempted = True
+        # A failed move rolls back, leaving both retired checks in responses.
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(Progress, "archive_retired_answers", disk_full)
+    with TestClient(_public_app(pack_dir, generation), raise_server_exceptions=False) as client:
+        pages = {lesson_id: client.get(f"/lesson/{lesson_id}") for lesson_id in (1, 4)}
+
+    assert archive_attempted
+    assert _rows(db, "responses") == before
+    assert {lesson_id: page.status_code for lesson_id, page in pages.items()} == {1: 200, 4: 200}
+    for lesson_id, page in pages.items():
+        check = page.text.partition('<section class="stage-panel" data-stage="check"')[2]
+        check = check.partition("</section>")[0]
+        assert f'action="/api/check?lesson_id={lesson_id}"' in check
+        assert 'name="choice"' in check
+        assert "Commit answer" in check
+        assert "checked" not in check
+        assert "data-committed-choice" not in check
+        assert "check__result" not in check
+
+
+def test_archive_survives_restart_and_later_readiness(pack_dir, generation):
+    db = generation / "progress.db"
+    with closing(Progress(db, managed=True)) as progress:
+        _seed_answers(progress, RETIRED_ANSWERS)
+
+    app = _public_app(pack_dir, generation)
+    with TestClient(app):
+        archived = sorted(app.state.progress.retired_answers(), key=_answer_id)
+        assert len(archived) == len(RETIRED_ANSWERS)
+
+    app = _public_app(pack_dir, generation)
+    with TestClient(app):
+        assert sorted(app.state.progress.retired_answers(), key=_answer_id) == archived
+
+    response = _readiness(pack_dir, generation)
+    body = response.json()
+    assert response.status_code == 200, body
+    assert body["ready"] is True
+    assert body["retired"] == []
+    with closing(Progress(db, managed=True)) as progress:
+        assert sorted(progress.retired_answers(), key=_answer_id) == archived
+
+
+def test_guard_unknown_key_still_blocks_readiness_and_stays_current(pack_dir, generation):
+    db = generation / "progress.db"
+    with closing(Progress(db, managed=True)) as progress:
+        progress.record_check(1, "bogus-chip", correct=False, clock=time.time)
+    before = _rows(db, "responses")
+
+    response = _readiness(pack_dir, generation)
+    body = response.json()
+    assert response.status_code == 503, body
+    assert body["ready"] is False
+    assert any("unknown choice 'bogus-chip'" in error for error in body["errors"])
+
+    with TestClient(_public_app(pack_dir, generation)):
+        assert _rows(db, "responses") == before
+
+
+M5_TABLES = ("progress", "stages", "responses", "sort_answers", "retrieval")
+OLD_CALLS = ((13, "13-adsb.yaml", "licence", "signal"), (15, "15-pocsag.yaml", "law", "console"))
+KIOSK = {"Accept": "text/html"}
+
+
+def _store_snapshot(generation):
+    return {p.relative_to(generation): p.read_bytes() if p.is_file() else None
+            for p in generation.rglob("*")}
+
+
+def _write(db, sql, *args):
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute(sql, args)
+
+
+def _b_packs(pack_dir, *, keep_offered=None):
+    """The real shipped pack shape with only B's deletion and technical prediction changes."""
+    (pack_dir / "05-the-rules.yaml").unlink(missing_ok=True)
+    for lid, filename, old_key, current in OLD_CALLS:
+        path = pack_dir / filename
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if lid == 13:
+            data["stages"]["predict"] = "Why can the receiver decode this burst?"
+            data["verdict"] = "The messages follow a published format."
+            data["choices"] = [
+                {"key": current, "label": "Published format"},
+                {"key": "key", "label": "Decryption key"},
+                {"key": "strength", "label": "Signal strength alone"},
+            ]
+            data["answer"] = [current]
+        choices = {c["key"] for c in data["choices"]}
+        assert current in choices and old_key not in choices
+        if keep_offered == lid:
+            alternate = next(c for c in data["choices"] if c["key"] != current)
+            alternate.update(key=old_key, label="Previously offered chip")
+        path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    return pack_dir
+
+
+@pytest.fixture
+def m5_store(generation):
+    """The sole M5 sort seed, representing an existing completed or partial v1 store."""
+    db = generation / "progress.db"
+    epoch = time.time() - 60 * 86400
+
+    def original_time(offset):
+        return lambda: epoch + offset
+
+    with closing(Progress(db, managed=True)) as progress:
+        progress.ensure_store_id()
+        progress.mark_opened(1, clock=original_time(92.5))
+        progress.record_place("__stage_layout__:39", "intro", clock=original_time(93.5))
+        progress.record_stage(39, "observe", 4, clock=original_time(94.5))
+        progress.record_prediction(1, "wider", correct=True, clock=original_time(95.5))
+        progress.archive_retired_answers(load_lessons(PACK_DIR), now=epoch + 96.5)
+    with closing(ExamStore(generation / "exam.db", managed=True)) as exam:
+        exam.record("T1A01", True, clock=original_time(97.5))
+        exam.start_sim(["T1A01", "T1B01"], clock=original_time(98.5))
+        assert exam.record_sim_answer("T1A01", "A")
+        exam.skip_sim_question("T1B01")
+
+    def seed(*, partial=False):
+        with closing(Progress(db, managed=True)) as progress:
+            progress.mark_opened(5, clock=original_time(100.25))
+            progress.record_stage(5, "try", 2, clock=original_time(101.25))
+            if not partial:
+                progress.record_prediction(5, "illegal", correct=True, clock=original_time(105.25))
+                progress.record_stage(5, "check", 6, clock=original_time(106.25))
+                progress.record_prediction(5, "legal", correct=False, predict_position=3,
+                                           clock=original_time(107.25))
+                progress.record_check(5, "tell", correct=False, clock=original_time(108.25))
+                progress.record_check(5, "keep", correct=True, clock=original_time(109.25))
+                progress.mark_completed(5, clock=original_time(110.25))
+        historical_sort = [("aircraft-am", "depends", 1, epoch + 102.25)]
+        if not partial:
+            historical_sort.extend((("adsb-ais", "legal", 1, epoch + 103.25),
+                                    ("ham-tx-unlicensed", "legal", 0, epoch + 104.25)))
+            _write(db, "INSERT INTO retrieval VALUES (5, 2, ?, 3, 2, 'keep')", epoch + 111.25)
+        for row in historical_sort:
+            _write(db, "INSERT INTO sort_answers VALUES (5, ?, ?, ?, ?)", *row)
+        return {table: [r for r in _rows(db, table) if r["lesson_id"] == 5]
+                for table in M5_TABLES}
+
+    log_event(generation / "events.jsonl", "lesson_opened", {"lesson": 1},
+              clock=original_time(112.25))
+    return seed
+
+
+@pytest.mark.parametrize("partial", [False, True], ids=["complete", "partial"])
+def test_b_trial_reports_every_retired_m5_row_read_only(pack_dir, generation, m5_store, partial):
+    historical = m5_store(partial=partial)
+    packs = _b_packs(pack_dir)
+    before = _store_snapshot(generation)
+
+    # First isolate saved-state compatibility from the live required-pack inventory. The default
+    # policy is then checked against the very same populated pair.
+    response = _readiness(packs, generation,
+                          required_lesson_ids=SHIPPED_REQUIRED_LESSONS - {5})
+
+    assert _store_snapshot(generation) == before, "trial mutated the v1 pair or journal"
+    body = response.json()
+    assert response.status_code == 200 and body["ready"], body["errors"]
+    expected = {
+        "progress": len(historical["progress"]), "stages": len(historical["stages"]),
+        "sort_answers": len(historical["sort_answers"]), "retrieval": len(historical["retrieval"]),
+        **{row["kind"]: 1 for row in historical["responses"]},
+    }
+    assert all(row["lesson_id"] == 5 for row in body["retired"])
+    counts = {kind: sum(row["kind"] == kind for row in body["retired"]) for kind in expected}
+    assert counts == expected and len(body["retired"]) == sum(expected.values()), body["retired"]
+    default = _readiness(packs, generation)
+    assert default.status_code == 200 and default.json()["retired"] == body["retired"]
+    assert _store_snapshot(generation) == before
+
+
+def test_b_historical_m5_check_does_not_enter_the_live_recall_queue(generation, m5_store):
+    m5_store()
+    db = generation / "progress.db"
+    seen = time.time() - 86400 * 3
+    with closing(Progress(db, managed=True)) as progress:
+        progress.mark_completed(1, clock=lambda: seen - 2)
+        progress.record_check(1, "moved", correct=True, clock=lambda: seen - 1)
+    _write(db, "INSERT INTO retrieval VALUES (1, 1, ?, 0, 0, NULL)", seen)
+
+    with TestClient(_public_app(PACK_DIR, generation), headers=KIOSK) as client:
+        page = client.get("/lesson/6")
+        assert page.status_code == 200 and 'data-stage="recall"' in page.text
+        assert "FROM LESSON 1" in page.text
+        assert "CARD 1 OF 1" in page.text, "retired M5 is still queued beside the live recall card"
+
+
+def _m5_rows_in_archive(db):
+    # v1 archives live in places. Compare complete source rows, independent of archive names,
+    # timestamps of the move, or whether the payload groups rows together.
+    def records(node):
+        if isinstance(node, list):
+            for child in node:
+                yield from records(child)
+        elif isinstance(node, dict):
+            yield node
+            for child in node.values():
+                yield from records(child)
+
+    for place in _rows(db, "places"):
+        try:
+            value = json.loads(place["value"])
+        except (ValueError, TypeError):
+            continue
+        yield from records(value)
+
+
+def _assert_m5_archived(db, historical):
+    active = {table: [r for r in _rows(db, table) if r["lesson_id"] == 5]
+              for table in M5_TABLES}
+    assert not any(active.values()), f"public startup left active M5 rows: {active}"
+    archive = list(_m5_rows_in_archive(db))
+    for table, rows in historical.items():
+        for row in rows:
+            assert sum(all(item.get(key) == value for key, value in row.items())
+                       for item in archive) == 1, (table, row, archive)
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+        assert schema_signature(conn) == reviewed_signatures("progress")["v1"]
+
+
+def _disk_fault(generation, monkeypatch, *, table, when, blocked_save=None):
+    """Trigger a real SQLITE_FULL on the writable connection, after a row mutation."""
+    db = generation / "progress.db"
+    open_store = storage.open_managed_sqlite
+    faults, connections = [], []
+
+    def open_full(path, **kwargs):
+        conn = open_store(path, **kwargs)
+        if Path(path) != db or kwargs.get("read_only"):
+            return conn
+        limit = conn.execute("PRAGMA max_page_count").fetchone()[0]
+        used = conn.execute("PRAGMA page_count").fetchone()[0]
+        page = conn.execute("PRAGMA page_size").fetchone()[0]
+        conn.execute(f"PRAGMA max_page_count={used}")
+        conn.create_function("d425_full", 1, faults.append)
+        fault = f"""INSERT INTO places(name, value)
+                    VALUES ('test-d425-disk-full', zeroblob({(used + 1) * page}));"""
+        conn.execute(f"""
+            CREATE TEMP TRIGGER d425_archive_full AFTER DELETE ON main.{table}
+            WHEN {when} BEGIN
+                SELECT d425_full((SELECT count(*) FROM places));
+                {fault}
+            END
+        """)
+        if blocked_save is not None:
+            lid, key = blocked_save
+            for action in ("INSERT", "UPDATE"):
+                conn.execute(f"""
+                    CREATE TEMP TRIGGER d425_save_full_{action} AFTER {action} ON main.responses
+                    WHEN NEW.lesson_id = {lid} AND NEW.body = '{key}' BEGIN
+                        SELECT d425_full(-1);
+                        {fault}
+                    END
+                """)
+        connections.append((conn, limit))
+        return conn
+
+    monkeypatch.setattr(storage, "open_managed_sqlite", open_full)
+
+    def restore_space():
+        [(conn, limit)] = connections
+        assert not conn.in_transaction, "archive left a live transaction after SQLITE_FULL"
+        conn.execute("DROP TRIGGER d425_archive_full")
+        conn.execute(f"PRAGMA max_page_count={limit}")
+        monkeypatch.setattr(storage, "open_managed_sqlite", open_store)
+
+    return faults, restore_space
+
+
+@pytest.mark.parametrize("mode", ["complete", "partial", "full-disk"])
+def test_b_public_start_archives_m5_once(pack_dir, generation, m5_store, mode, monkeypatch):
+    historical = m5_store(partial=mode == "partial")
+    packs = _b_packs(pack_dir)
+    db = generation / "progress.db"
+    original = {table: _rows(db, table) for table in M5_TABLES}
+    kept = {table: [row for row in rows if row["lesson_id"] != 5]
+            for table, rows in original.items()}
+    places = _rows(db, "places")
+    side = {name: (generation / name).read_bytes() for name in ("exam.db", "events.jsonl")}
+    if mode == "full-disk":
+        faults, _ = _disk_fault(generation, monkeypatch, table="responses",
+                                when="OLD.lesson_id = 5")
+        with TestClient(_public_app(packs, generation), headers=KIOSK) as client:
+            assert client.get("/lesson/1").status_code == 200
+            assert original == {table: _rows(db, table) for table in M5_TABLES}
+            assert _rows(db, "places") == places, "partial archive survived SQLITE_FULL"
+            assert len(faults) == 1 and faults[0] > len(places), (
+                "startup must hit one SQLITE_FULL while archiving the populated M5 store",
+                faults,
+            )
+        monkeypatch.undo()  # Restore space before opening a new public console.
+
+    with TestClient(_public_app(packs, generation)):
+        _assert_m5_archived(db, historical)
+        assert {table: _rows(db, table) for table in M5_TABLES} == kept
+        first = _rows(db, "places")
+        assert all(row in first for row in places), "prior archive or A07 marker was overwritten"
+    with TestClient(_public_app(packs, generation)):
+        assert _rows(db, "places") == first
+        _assert_m5_archived(db, historical)
+        assert {table: _rows(db, table) for table in M5_TABLES} == kept
+    assert {name: (generation / name).read_bytes() for name in side} == side
+    assert not any(generation.glob("*-journal"))
+
+
+def _seed_prediction(db, lesson, key, kind, *, at):
+    if kind == "prediction_after_reveal":
+        _write(db, "INSERT INTO stages VALUES (?, 'explain', ?, ?)", lesson.id,
+               lesson.stage_order.index("explain"), at - 1)
+    _write(db, "INSERT INTO responses VALUES (?, ?, ?, ?, 0)", lesson.id, kind, key, at)
+
+
+@pytest.mark.parametrize("kind", ["prediction", "prediction_after_reveal"], ids=["fresh", "late"])
+@pytest.mark.parametrize("lid,filename,key,current", OLD_CALLS, ids=["m13", "m15"])
+def test_b_retires_named_calls_only_when_no_longer_offered(
+    pack_dir, generation, kind, lid, filename, key, current
+):
+    keep_lid, _, keep_key, _ = next(case for case in OLD_CALLS if case[0] != lid)
+    packs = _b_packs(pack_dir, keep_offered=keep_lid)
+    lessons = load_lessons(packs)
+    db = generation / "progress.db"
+    at = time.time() - 86400
+    _seed_prediction(db, lessons[lid], key, kind, at=at)
+    _seed_prediction(db, lessons[keep_lid], keep_key, kind, at=at + 1)
+    obsolete, = (r for r in _rows(db, "responses") if r["lesson_id"] == lid)
+    kept, = (r for r in _rows(db, "responses") if r["lesson_id"] == keep_lid)
+    stages = _rows(db, "stages")
+    before = _store_snapshot(generation)
+
+    trial = _readiness(packs, generation)
+    assert _store_snapshot(generation) == before
+    # Check the public write separately from the trial's required-pack inventory.
+    with TestClient(_public_app(packs, generation)) as client:
+        assert _rows(db, "responses") == [kept], "startup kept an obsolete prediction active"
+        [archived] = client.app.state.progress.retired_answers()
+        assert {key: archived[key] for key in obsolete} == obsolete
+        assert _rows(db, "stages") == stages
+        saved = client.post(f"/api/predict?lesson_id={lid}", data={"prediction": current},
+                            follow_redirects=False)
+        assert saved.status_code == 303 and saved.headers["location"] == f"/lesson/{lid}"
+        [call] = [row for row in _rows(db, "responses") if row["lesson_id"] == lid]
+        assert (call["kind"], call["body"], call["correct"]) == (kind, current, 1)
+        assert client.app.state.progress.retired_answers() == [archived]
+    assert trial.status_code == 200, trial.json()["errors"]
+    assert trial.json()["retired"] == [{"lesson_id": lid, "kind": kind, "key": key}]
+
+
+@pytest.mark.parametrize("lid,filename,key,current", OLD_CALLS, ids=["m13", "m15"])
+@pytest.mark.parametrize("space", ["restored", "still-full"])
+def test_b_late_prediction_preserves_old_row_after_startup_disk_full(
+    pack_dir, generation, monkeypatch, caplog, lid, filename, key, current, space
+):
+    packs = _b_packs(pack_dir)
+    lesson = load_lessons(packs)[lid]
+    assert key not in {choice["key"] for choice in lesson.choices}
+    assert lesson.is_correct(current)
+    db = generation / "progress.db"
+    at = time.time() - 86400
+    _seed_prediction(db, lesson, key, "prediction_after_reveal", at=at)
+    # Base A already archives this unrelated row. It reaches the same real disk fault on red
+    # without teaching the app that the M13/M15 key is retired through a monkeypatch.
+    with closing(Progress(db, managed=True)) as progress:
+        progress.ensure_store_id()
+        progress.record_place("__stage_layout__:39", "intro", clock=lambda: at - 3)
+        progress.record_prediction(1, "wider", correct=False, clock=lambda: at - 2)
+    before = _rows(db, "responses")
+    places = _rows(db, "places")
+    stages = _rows(db, "stages")
+    original, = (row for row in before if row["lesson_id"] == lid)
+    faults, restore_space = _disk_fault(
+        generation, monkeypatch, table="responses",
+        when=f"OLD.lesson_id IN (1, {lid})",
+        blocked_save=(lid, current) if space == "still-full" else None,
+    )
+    with TestClient(_public_app(packs, generation), headers=KIOSK) as client:
+        assert len(faults) == 1 and faults[0] > len(places)
+        assert any("database or disk is full" in message for message in caplog.messages)
+        assert _rows(db, "responses") == before
+        assert _rows(db, "places") == places and _rows(db, "stages") == stages
+        page = client.get(f"/lesson/{lid}")
+        assert page.status_code == 200
+        assert _rows(db, "responses") == before and _rows(db, "places") == places
+        predict = page.text.split(f'action="/api/predict?lesson_id={lid}"', 1)
+        assert len(predict) == 2, "the technical predict form must still open"
+
+        if space == "restored":
+            restore_space()
+            # At the upsert itself the old row must already be in the v1 retired archive.
+            # Read the same transaction so an archive written afterwards cannot satisfy the test.
+            conn = client.app.state.progress._conn
+            archive_at_save = []
+            conn.create_function("d425_see_archive", 1, archive_at_save.append)
+            for action in ("INSERT", "UPDATE"):
+                conn.execute(f"""
+                    CREATE TEMP TRIGGER d425_inspect_{action} BEFORE {action} ON main.responses
+                    WHEN NEW.lesson_id={lid} AND NEW.body='{current}' BEGIN
+                        SELECT d425_see_archive(value) FROM places
+                        WHERE name GLOB '__retired_answer__:{lid}:*';
+                    END
+                """)
+        result = client.post(f"/api/predict?lesson_id={lid}", data={"prediction": current},
+                             follow_redirects=False)
+        rows = [row for row in _rows(db, "responses") if row["lesson_id"] == lid]
+        if space == "restored":
+            assert result.status_code == 303 and result.headers["location"] == f"/lesson/{lid}"
+            archived = [json.loads(value) for value in archive_at_save]
+            found = [{k: row[k] for k in original} for row in archived]
+            assert found and all(row == original for row in found), (
+                "first /api/predict upsert replaced the old late row before archiving its "
+                "original key, timestamp and correctness", original, rows,
+            )
+            assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [
+                ("prediction_after_reveal", current, 1)
+            ]
+            event, = (e for e in read_events(generation / "events.jsonl")
+                      if e["kind"] == "prediction")
+            assert event["payload"]["after_reveal"] is True
+            assert event["payload"]["revised"] is False
+        else:
+            assert result.status_code == 503 and "reading in unscored mode" in result.text
+            assert rows == [original], "full-disk fallback overwrote the saved late row"
+            assert _rows(db, "places") == places
+            assert 'data-nav="next"' in result.text, "full-disk fallback must still let us resume"
+            retired_in_fallback = f'data-committed-choice="{key}"' in result.text
+            assert not retired_in_fallback, "full-disk fallback echoed the obsolete call"
+
+        assert f'data-committed-choice="{key}"' not in page.text, (
+            "GET after the failed archive still treats the obsolete key as a committed call"
+        )
+        assert "data-committed-choice" not in predict[1].split("</form>", 1)[0]
+        assert f'value="{key}"' not in page.text
+
+
+def test_guard_packs_still_offering_old_keys_move_nothing(tmp_path, generation):
+    pack_dir = _copy_packs(tmp_path, old_keys=True)
+    db = generation / "progress.db"
+    with closing(Progress(db, managed=True)) as progress:
+        _seed_answers(progress, RETIRED_ANSWERS)
+    before = _rows(db, "responses")
+
+    response = _readiness(pack_dir, generation)
+    body = response.json()
+    assert response.status_code == 200, body
+    assert body["ready"] is True
+    # The baseline trial does not include this field yet; the red tests require it explicitly.
+    assert body.get("retired", []) == []
+
+    with TestClient(_public_app(pack_dir, generation)):
+        assert _rows(db, "responses") == before

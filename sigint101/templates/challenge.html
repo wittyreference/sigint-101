@@ -1,22 +1,52 @@
-<!-- ABOUTME: Tier B live-find challenge screen for a receiving unit, fitting 800x480 without scroll.
-     ABOUTME: Shows prompt, state mark + countdown + Start key, direct rack links, and pass evidence. -->
+<!-- ABOUTME: Shared Tier B live-find and Tier A bench challenge screen, fitting 800x480 without scroll.
+     ABOUTME: Renders either the live countdown + rack links or the recorded replay decode + 3 answer chips. -->
 {% extends "base.html" %}
+{% import "_panels.html" as panels %}
 
-{% block title %}Unit {{ unit.id }} &middot; Live find{% endblock %}
+{% block title %}Unit {{ unit.id }} &middot; {{ "Bench (replay)" if mode == "bench" else "Live find" }}{% endblock %}
 
 {% block content %}
-{% set MARKS = {'idle': 'READY', 'active': 'HUNTING', 'passed': 'FOUND', 'expired': 'TIME UP'} %}
-{% set START_LABELS = {'idle': 'Start', 'active': 'Restart', 'passed': 'Try again', 'expired': 'Start again'} %}
+{% if mode == "bench" %}
+{% set BENCH_MARKS = {'idle': 'READY', 'replaying': 'REPLAYING', 'no_clip': 'NO CLIP', 'passed': 'PRACTICE', 'unreadable': 'UNREADABLE'} %}
+<section class="find-screen find-screen--bench" data-bench-screen data-unit-id="{{ unit.id }}" data-display-field="{{ bench.display_field }}" data-match-model="{{ bench_match_model }}">
+  <div class="bench-head">
+    <p class="find-screen__prompt bench-head__prompt" data-bench-prompt>{{ bench.prompt }}</p>
+    {% set clip_badge_hidden = bench.clip_available or bench_mark in ('no_clip', 'unreadable') %}
+    <span class="bench-head__marks">
+      <span class="bench-mark bench-mark--{{ bench_mark }}" data-bench-mark>{{ BENCH_MARKS.get(bench_mark, 'READY') }}</span>
+      <span class="bench-mark bench-mark--no_clip" data-bench-clip{% if clip_badge_hidden %} hidden{% endif %}>{{ '' if clip_badge_hidden else 'NO CLIP' }}</span>
+    </span>
+  </div>
+
+  <button class="btn btn--primary bench-screen__run" type="button" data-bench-run{% if not bench.clip_available or bench.state == 'unreadable' %} disabled{% endif %}>Run clip</button>
+
+  <div class="bench-replay__list" aria-label="Decoded replay rows">
+    <template data-replay-mark>{{ panels.replay_mark() }}</template>
+    <ul class="decoder__list bench-replay__rows" data-bench-list></ul>
+    <p class="bench-replay__empty" data-bench-empty>{{ "Bench recording is missing." if not bench.clip_available else "Run the clip to decode a sensor burst." }}</p>
+  </div>
+
+  <div class="bench-choices" role="group" aria-label="Answer choices">
+    {% for choice in bench.choices %}
+      <button class="btn bench-choice" type="button" data-bench-choice="{{ choice.id }}" disabled>{{ choice.label }}</button>
+    {% endfor %}
+  </div>
+
+  <p class="find-screen__evidence bench-screen__evidence" data-bench-evidence role="status">{{ bench.evidence }}</p>
+</section>
+{% else %}
+{% set MARKS = {'idle': 'READY', 'active': 'HUNTING', 'passed': 'FOUND', 'expired': 'TIME UP', 'unreadable': 'UNREADABLE'} %}
+{% set START_LABELS = {'idle': 'Start', 'active': 'Restart', 'passed': 'Try again', 'expired': 'Start again', 'unreadable': 'Unavailable'} %}
 {% set rem = challenge.remaining_s|int %}
 <section class="find-screen" data-find-screen data-unit-id="{{ unit.id }}">
   <p class="find-screen__prompt" data-find-prompt>{{ challenge.prompt }}</p>
 
   <div class="find-screen__row">
     <div class="find-screen__status">
-      <span class="find-mark find-mark--{{ challenge.state }}" data-find-mark>{{ MARKS.get(challenge.state, 'READY') }}</span>
+      <span class="find-mark find-mark--{{ challenge.state }}" data-find-mark>{{ MARKS.get(challenge.state, 'UNREADABLE') }}</span>
       <span class="find-screen__clock" data-find-clock>{{ "%02d:%02d"|format(rem // 60, rem % 60) }}</span>
     </div>
-    <button class="btn btn--primary find-screen__start" type="button" data-find-start>{{ START_LABELS.get(challenge.state, 'Start') }}</button>
+    <button class="btn btn--primary find-screen__start" type="button" data-find-start{% if challenge.state == 'unreadable' %} disabled{% endif %}>{{ START_LABELS.get(challenge.state, 'Start') }}</button>
   </div>
 
   <div class="find-screen__links" aria-label="Allowed rack instruments">
@@ -27,8 +57,12 @@
 
   <p class="find-screen__evidence" data-find-evidence role="status">{{ evidence_text }}</p>
 </section>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
+{% if mode == "bench" %}
+<script src="/static/decode.js"></script>
+{% endif %}
 <script src="/static/find.js"></script>
 {% endblock %}

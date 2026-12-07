@@ -4,6 +4,53 @@ The running ledger of surprising discoveries. Capture inline the moment you lear
 non-obvious (doc-flywheel skill: Capture → Promote → Clear). Dated section headers, newest
 first; bold the finding, then the context.
 
+## 2026-11-30: Open a lock inside its pinned directory, then confirm the path still names it
+**Finding.** install.sh's lock lives in `~/.cache/sigint101`. Checking the lock and its own
+directory was not enough. A symlinked `~/.cache` let `mkdir -p` make the lock directory wherever
+it pointed. Between a `chmod` of the directory by path and the lock's open by path, the directory
+could be swapped for a 0775 one, and the lock then opened there. On a directory, GNU `chmod 0700`
+also keeps a setgid bit; `chmod 00700` clears it.
+**How to apply.** Check every path component you create under, from `~/.cache` down, before any
+`mkdir`. Then `cd -P` into the checked directory and work on `.`. Check the owner and `pwd -P`,
+run `chmod 00700 .`, read the mode back, and open the file by its relative name. After the open,
+require `/dev/fd/N -ef <path>`, or stop: a lock opened anywhere else is a different lock. Test
+the swap with a `chmod` stand-in that replaces the directory just before and just after the real
+`chmod`.
+
+## 2026-11-30: The provision test boxes run install.sh on a stub-only PATH, with `stat` stubbed
+**Finding.** `tests/test_provision.py` and `tests/test_legacy_provisioning.py` run the real
+install.sh with PATH set to the box's own `bin`. Every tool install.sh calls must be linked
+there: `flock`, `chmod` and `ls` were each added when install.sh started using them. Both boxes
+also stub `stat` to answer only the I2C group check, so a `stat -c %a` in install.sh read
+nothing there and refused a correct directory.
+**How to apply.** When install.sh gains a command, link it in both boxes, with a one-line reason
+beside it. Read a directory's mode with `ls -ld .` rather than `stat` (`ls` is linked in both).
+Run both files, not only `tests/test_kiosk_deploy.py`, before calling an install.sh change done.
+
+## 2026-11-30: A deadline test must wait for the waiter to be inside Condition.wait
+**Finding.** Two TuningGate deadline tests slept 50 ms "so the claim is waiting", then held the
+gate's condition past the claim's deadline. Under a loaded suite the claim had not reached
+`Condition.wait` yet. The test took the condition first, and the claim later found the gate
+idle and was admitted.
+**How to apply.** Wrap the condition's `wait` on that one instance: the wrapper sets an Event
+and records the timeout on its first call, then calls the real `wait`. The test waits for the
+Event, takes the condition, and holds it past `started + timeout`. Check that the test fails
+with the old gate code swapped back in, and run it 30 times beside a full suite.
+
+## 2026-11-30: In WSL, run the suite from a login shell
+**Finding.** After a merge the suite showed 117 failures with nothing wrong in the code. pytest
+had been started by `wsl.exe ... bash script.sh`, not a login shell, so node was not on PATH and
+every JS-backed test failed.
+**How to apply.** Start suites with `wsl.exe -d Ubuntu -- bash -lc "bash script.sh"`. When many
+JS-backed tests fail at once, check `command -v node` first.
+
+## 2026-11-30: A fixed reading region can overflow without resizing
+**Finding.** Filling the capstone's Result cards changed `scrollHeight` while the visible
+reading region kept its size, so the scroll cue stayed hidden. Chromium also used a 15 px gutter
+when the scroll frame's `scrollbar-color` overrode the 16 px WebKit track.
+**How to apply.** Refresh the cue after inserting asynchronous content. When a region uses a
+WebKit track, check its rendered width with the cue active and leave `scrollbar-color` at `auto`.
+
 ## 2026-11-28: Private capture directories inherit a parent's setgid bit
 **Finding.** A mkdir requesting 0700 under a setgid data directory is born 02700 on Linux.
 A strict private-mode check refused the capture store on its first open.
@@ -634,7 +681,7 @@ and red-night) measured the reading space. Under a live instrument the narration
 because the verdict box and the concept paragraph ride in the same scroll.
 **How to apply.**
 - Narration stays at 60 words or fewer and the explain at 120 or fewer.
-  `tests/test_lesson_reading_load.py` enforces both, with a named allowance for M5/M15's law.
+  `tests/test_lesson_reading_load.py` enforces both.
 - Put the one thing the learner must do in a narration's first ~30 words, where it shows without
   scrolling.
 
@@ -708,3 +755,9 @@ either. Each test leaned on something its host supplied.
   host lacking it.
 - Ask a tool for its machine-readable output by name (`--test-reporter=tap`) and read numbers
   from it. The default report is written for people and changes between versions.
+
+## 2026-11-30: Zero card overflow can hide a third feedback line
+**Finding.** At 800x480 the aviation sort feedback wrapped to three lines in every theme even
+though the card reported zero overflow. The verdict, answer label, why and cite share the line budget.
+**How to apply.** Check the rendered feedback's line count as well as card overflow, and tap every
+choice. On a multi-answer card, let the why name both buckets and count misses by membership.

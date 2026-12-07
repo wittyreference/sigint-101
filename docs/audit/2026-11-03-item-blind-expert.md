@@ -58,14 +58,6 @@ I answered from `items-blind.md` only. I did not open the keys or the lesson pac
    - **The SDR's own clock.** The common R828D product is the RTL-SDR Blog V4, which has a 1 ppm TCXO. On that dongle a learner should read about 0 to 2 ppm, not "the low hundreds". A +164 ppm reading would then point to non-TCXO hardware or to a fault in the measurement.
    - **The pilot as a reference.** The FCC tolerance of ±2 Hz on 19 kHz (47 CFR 73.322(a)(2)) works out to ±105 ppm. By rule alone, the pilot cannot certify a clock to better than about ±105 ppm. Real exciters are usually much tighter, but "held to within 2 Hz" oversells the pilot as a precision reference.
 
-## L5 The One Rule: transmitting on a ham repeater with no licence
-1. **Answer:** `illegal`.
-2. **Confidence:** high.
-3. **One correct answer?** Yes. Identifying does not substitute for a licence (47 CFR 97.5). The only edge cases are an unlicensed third party speaking under a licensed control operator, and the 97.403 emergency exception. Neither fits "yourself, no licence".
-4. **Clarity:** ok. Minor: the spelling is "licence" in a US course, where the usual spelling is "license".
-5. **Reachability:** yes, and it is a giveaway. The demo and the try screen state it almost verbatim.
-6. **Panel:** n/a.
-
 ## L6 Antennas Are Tuning Forks: leg length for 915 MHz
 1. **Answer:** `longer`. λ/4 ≈ 8.2 cm at 915 MHz against 6.9 cm at 1090 MHz, or about 7.8 cm and 6.5 cm after end-effect shortening.
 2. **Confidence:** high.
@@ -133,7 +125,7 @@ I answered from `items-blind.md` only. I did not open the keys or the lesson pac
 ## L13 The Sky Talks: what you need to put an airliner on the scope
 1. **Answer:** `nothing`.
 2. **Confidence:** high.
-3. **One correct answer?** Yes. ADS-B is unencrypted and receiving it needs no licence in the US. Strictly, a range-and-bearing scope also needs the receiver's own location configured, but that is not a key or a licence.
+3. **One correct answer?** Yes. ADS-B is an open, unencrypted broadcast. Strictly, a range-and-bearing scope also needs the receiver's own location configured, not a decryption key.
 4. **Clarity:** ok.
 5. **Reachability:** yes, and it is a giveaway: "an open broadcast".
 6. **Panel:** this depends on the 1090 antenna. Earlier lessons say the stock setup may be deaf, so an empty scope is likely.
@@ -141,18 +133,10 @@ I answered from `items-blind.md` only. I did not open the keys or the lesson pac
 ## L14 The Return Address: what is inside an APRS burst?
 1. **Answer:** `framed`.
 2. **Confidence:** high.
-3. **One correct answer?** Yes. It is an AX.25 frame with addresses, path, info field and a frame check sequence. `scrambled` is wrong because Part 97.113 bars obscuring meaning.
+3. **One correct answer?** Yes. It is an AX.25 frame with addresses, path, info field and a frame check sequence. `scrambled` is wrong because APRS transmits frames in the clear.
 4. **Clarity:** ok.
 5. **Reachability:** yes, and it is a giveaway: the frame and demo describe the frame contents.
 6. **Panel:** n/a.
-
-## L15 Not Meant for You: what stands between you and the pager text?
-1. **Answer:** `law`.
-2. **Confidence:** medium-high.
-3. **One correct answer?** Mostly. POCSAG has no native encryption, and 929 MHz paging transmitters are high-power simulcast, so `signal` is unlikely. `encryption` applies only to the rare network that layers proprietary encryption on top. Under ECPA (18 USC 2510(16) and 2511), display paging over a carrier is not "readily accessible", and 47 USC 605 bars divulging it.
-4. **Clarity:** minor issue. Literally, what stands between the learner and the words is the console's own withholding code. That code is motivated by the law, but the learner may answer "the panel".
-5. **Reachability:** yes. L5's demo said pager messages carried by a paging company may not be intercepted.
-6. **Panel:** shows "withheld" by design. Many US carriers use FLEX, so the log may be empty.
 
 ## L16 What the Aircraft Says: what is inside an ACARS burst?
 1. **Answer:** `text`.
@@ -250,7 +234,7 @@ I answered from `items-blind.md` only. I did not open the keys or the lesson pac
 1. **Answer:** `ids-voice-sometimes`.
 2. **Confidence:** medium.
 3. **One correct answer?** No.
-   - `always-voice` is defensible on an amateur DMR repeater. Part 97.113(a)(4) bars encryption, so every voice call is decodable, though some "calls" are data.
+   - `always-voice` is defensible on an unencrypted DMR repeater, where every voice call is sent in the clear, though some "calls" are data.
    - `nothing` is literally true on this console, which has no speaker. It is also true on a fully encrypted business or public-safety system.
    - Business DMR is a mix of clear, Basic Privacy and AES.
 4. **Clarity:** issue. "Give you clear speech" collides with the try screen's "this console has no speaker yet". The question also does not say whether the channel is ham or business.
@@ -283,7 +267,6 @@ I answered from `items-blind.md` only. I did not open the keys or the lesson pac
 | L2 | narrower | medium | n | issue | partly |
 | L3 | identical | medium | n | issue | partly |
 | L4 | bigger | high | y | ok | y |
-| L5 | illegal | high | y | ok | y |
 | L6 | longer | high | y | ok | y |
 | L7 | depends | medium | n | issue | partly |
 | L8 | neither | high | y | issue | partly |
@@ -293,7 +276,6 @@ I answered from `items-blind.md` only. I did not open the keys or the lesson pac
 | L12 | hidden | medium | n | issue | partly |
 | L13 | nothing | high | y | ok | y |
 | L14 | framed | high | y | ok | y |
-| L15 | law | medium-high | y | issue (minor) | y |
 | L16 | text | medium | n | issue | y |
 | L17 | proves-nothing (No) | high | y | ok | y |
 | L18 | weak-hint | medium-high | y | ok | partly |
@@ -309,7 +291,7 @@ I answered from `items-blind.md` only. I did not open the keys or the lesson pac
 | L28 | relayed | high | y | ok | y |
 | L29 | a-bench | high | y | issue | partly |
 
-Giveaways, where the demo or try screen states the answer outright: L5, L9, L10, L13, L14, L20, L25.
+Giveaways, where the demo or try screen states the answer outright: L9, L10, L13, L14, L20, L25.
 
 Screen fact-checks that do not depend on the key: L4 (1 ppm TCXO on the V4, ±2 Hz pilot ≈ ±105 ppm), L12 (wrong physics in the premise), L24 (no live APT since August 2025).
 
@@ -323,4 +305,4 @@ Screen fact-checks that do not depend on the key: L4 (1 ppm TCXO on the V4, ±2 
 - Flock OUI and fingerprint reliability: [simeononsecurity: Flock detection arms race](https://simeononsecurity.com/articles/flock-camera-detection-arms-race-2026/), [flock-you detection types](https://virtuallyscott.github.io/flock-you/detection-types)
 - NOAA POES decommissioning: [NOAA OSPO message, 2025-08-01](https://ospo.noaa.gov/data/messages/2025/08/MSG_20250801_1305.html), [NESDIS notice](https://www.nesdis.noaa.gov/news/suspension-of-poes-data-users-after-june-16-2025-and-decommissioning)
 - Rayhunter false positives: [Rayhunter heuristics docs](https://efforg.github.io/rayhunter/heuristics.html), [EFF: Rayhunter, what we have found so far](https://www.eff.org/deeplinks/2025/09/rayhunter-what-we-have-found-so-far)
-- From my own knowledge and not re-verified: ECPA 18 USC 2510/2511 on paging, 47 CFR 97.5, 97.113 and 97.403, RDS at 1187.5 bps with biphase coding, Friis, and R828D low-IF image rejection.
+- From my own knowledge and not re-verified: RDS at 1187.5 bps with biphase coding, Friis, and R828D low-IF image rejection.

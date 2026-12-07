@@ -7,11 +7,13 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import struct
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -21,9 +23,13 @@ import pytest
 from tests.render_routes import CHECKS, RENDER_CHECK_PAGES, RENDER_DIR
 from tools.render.check_specs import Check, discover_checks
 
+pytestmark = pytest.mark.slow
+
 REPO = Path(__file__).resolve().parent.parent
 CHECK = RENDER_DIR / "render_check.py"
 LIVE_CONSOLE_PORT = 8008   # the kiosk's own console (make run), which a check must never default to
+# Upper bound (never a sleep) for make render-check runs that execute every check under load.
+RENDER_MAKE_TIMEOUT_S = 60
 
 def render_tool(stem):
     return RENDER_DIR / f"render_{stem}.py"
@@ -48,6 +54,7 @@ EXPLAIN = 'data-stage="explain"'
 HOME = "querySelector('.tiles')"
 CARD = "exam-figure__open"
 OVERLAY = "exam-figure:target"
+FIGURE_ESCAPE = "openerFocused"
 DEMO_FIT = "})('demo')"
 PREDICT_FIT = "})('predict')"
 
@@ -57,7 +64,9 @@ HOME_OK = {"overflowY": "auto", "gridAutoRows": "auto", "tiles": 12, "tilesWithC
            "clipped": [], "scrollH": 900, "clientH": 400, "viewportH": 480}
 CARD_OK = {"theme": "dark", "commitBottom": 470, "openW": 200, "openH": 80, "docScroll": 480,
            "vh": 480}
-OVERLAY_OK = {"imgW": 700, "imgH": 400, "barBottom": 470, "barH": 40, "loaded": 1200}
+OVERLAY_OK = {"imgW": 700, "imgH": 400, "barBottom": 470, "barH": 40,
+              "closeBottom": 476, "closeH": 72, "closeFocused": True, "loaded": 1200}
+FIGURE_ESCAPE_OK = {"closed": True, "openerFocused": True}
 NEXT_FITS = {"name": "Next step", "left": 520, "top": 404, "right": 800, "bottom": 480,
              "clipped": False}
 CHOICE_FITS = {"name": "A Screen + storage", "left": 0, "top": 320, "right": 250,
@@ -445,16 +454,40 @@ def test_render_exits_when_devtools_disconnects(devtools, script, disconnect_at)
 
 
 FIGURE_CASES = {
-    "pass": ({CARD: CARD_OK, OVERLAY: OVERLAY_OK}, 0, "VERDICT: PASS"),
-    "commit-below-screen": ({CARD: {**CARD_OK, "commitBottom": 520}, OVERLAY: OVERLAY_OK}, 1,
-                            "VERDICT: FAIL"),
-    "card-scrolls": ({CARD: {**CARD_OK, "docScroll": 600}, OVERLAY: OVERLAY_OK}, 1,
-                     "VERDICT: FAIL"),
-    "image-not-loaded": ({CARD: CARD_OK, OVERLAY: {**OVERLAY_OK, "loaded": 0}}, 1,
-                         "VERDICT: FAIL"),
-    "overlay-not-open": ({CARD: CARD_OK, OVERLAY: {"err": "overlay not open"}}, 1,
-                         "VERDICT: FAIL"),
-    "overlay-threw": ({CARD: CARD_OK, OVERLAY: THROWS}, 1, "VERDICT: FAIL"),
+    "pass": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK, OVERLAY: OVERLAY_OK},
+             0, "VERDICT: PASS"),
+    "commit-below-screen": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK,
+                             CARD: {**CARD_OK, "commitBottom": 520}, OVERLAY: OVERLAY_OK},
+                            1, "VERDICT: FAIL"),
+    "card-scrolls": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK,
+                      CARD: {**CARD_OK, "docScroll": 600}, OVERLAY: OVERLAY_OK},
+                     1, "VERDICT: FAIL"),
+    "image-not-loaded": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                          OVERLAY: {**OVERLAY_OK, "loaded": 0}},
+                         1, "VERDICT: FAIL"),
+    "overlay-not-open": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                          OVERLAY: {"err": "overlay not open"}},
+                         1, "VERDICT: FAIL"),
+    "overlay-threw": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK, OVERLAY: THROWS},
+                      1, "VERDICT: FAIL"),
+    "close-too-short": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                         OVERLAY: {**OVERLAY_OK, "closeH": 63}},
+                        1, "VERDICT: FAIL"),
+    "close-too-tall": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                        OVERLAY: {**OVERLAY_OK, "closeH": 85}},
+                       1, "VERDICT: FAIL"),
+    "close-below-screen": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                            OVERLAY: {**OVERLAY_OK, "closeBottom": 484}},
+                           1, "VERDICT: FAIL"),
+    "close-not-focused": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                           OVERLAY: {**OVERLAY_OK, "closeFocused": False}},
+                          1, "VERDICT: FAIL"),
+    "escape-stays-open": ({FIGURE_ESCAPE: {**FIGURE_ESCAPE_OK, "closed": False},
+                           CARD: CARD_OK, OVERLAY: OVERLAY_OK},
+                          1, "VERDICT: FAIL"),
+    "escape-no-focus-return": ({FIGURE_ESCAPE: {**FIGURE_ESCAPE_OK, "openerFocused": False},
+                                CARD: CARD_OK, OVERLAY: OVERLAY_OK},
+                               1, "VERDICT: FAIL"),
 }
 
 
@@ -467,7 +500,8 @@ def test_render_figure_exits_0_only_on_pass(devtools, tmp_path, case):
 
 
 def test_render_figure_run_plainly_exits_1_on_fail(devtools, tmp_path):
-    port = devtools({CARD: CARD_OK, OVERLAY: {"err": "overlay not open"}})
+    port = devtools({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                     OVERLAY: {"err": "overlay not open"}})
     proc = run(render_tool("figure"), "http://127.0.0.1:1/exam", "dark", str(tmp_path / "fig"),
                port=port, fast=False)
     assert_ends(proc, 1, "VERDICT: FAIL")
@@ -477,14 +511,16 @@ def test_render_figure_errors_exit_non_zero(devtools, tmp_path, closed_port):
     out = str(tmp_path / "fig")
     # The card's expression threw: a page with no app on it (an error page, a wrong address).
     assert_no_pass(run(render_tool("figure"), "http://127.0.0.1:1/exam", "dark", out,
-                       port=devtools({CARD: THROWS, OVERLAY: OVERLAY_OK})))
+                       port=devtools({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: THROWS,
+                                      OVERLAY: OVERLAY_OK})))
     # No browser listening.
     assert_no_pass(run(render_tool("figure"), "http://127.0.0.1:1/exam", "dark", out,
                        port=closed_port))
     # The screenshots cannot be saved: their folder does not exist.
     assert_no_pass(run(render_tool("figure"), "http://127.0.0.1:1/exam", "dark",
                        str(tmp_path / "missing" / "fig"),
-                       port=devtools({CARD: CARD_OK, OVERLAY: OVERLAY_OK})))
+                       port=devtools({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                                      OVERLAY: OVERLAY_OK})))
     # No page address given.
     assert_no_pass(run(render_tool("figure"), port=closed_port))
 
@@ -510,7 +546,7 @@ def console_url():
 
 
 @pytest.fixture
-def render_make(tmp_path, console_url, devtools, strays):
+def render_make(tmp_path, console_url, devtools, strays, request):
     """Exercise the repo's Makefile and runner with stand-ins for the browser and checks."""
     screen = tmp_path / "tools" / "render"
     screen.mkdir(parents=True)
@@ -543,26 +579,30 @@ def render_make(tmp_path, console_url, devtools, strays):
     chromium = path / "chromium"
     chromium.write_text(
         f"#!{sys.executable}\n"
-        "import os, subprocess, sys, time\n"
-        "from pathlib import Path\n"
+        "import os, sys, time\n"
         "profile = next(arg.split('=', 1)[1] for arg in sys.argv[1:]\n"
         "               if arg.startswith('--user-data-dir='))\n"
         "if os.environ.get('CHROMIUM_EXITS'):\n"
         "    sys.exit(3)\n"
-        "Path(profile).mkdir()\n"
+        "os.mkdir(profile)\n"
         "if os.environ.get('CHROMIUM_FORKS'):\n"
-        "    Path(os.environ['CHROMIUM_FORKS'] + '.wrapper').write_text(str(os.getpid()))\n"
+        "    import subprocess\n"
+        "    with open(os.environ['CHROMIUM_FORKS'] + '.wrapper', 'w', encoding='utf-8') as f:\n"
+        "        f.write(str(os.getpid()))\n"
         f"    subprocess.Popen([sys.executable, {str(browser)!r}, profile,\n"
         "                      os.environ['CHROMIUM_FORKS']],\n"
         "                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
         "if os.environ.get('MARK_STOP'):\n"
-        "    import signal, urllib.request\n"
+        "    import signal, socket\n"
         "    def stopped(*_):\n"
-        "        urllib.request.urlopen('http://127.0.0.1:' + os.environ['FAKE_CDP_PORT']\n"
-        "                               + '/mark/chromium-stopped', timeout=5).close()\n"
+        "        with socket.create_connection(\n"
+        "                ('127.0.0.1', int(os.environ['FAKE_CDP_PORT'])), 5) as sock:\n"
+        "            sock.sendall(b'GET /mark/chromium-stopped HTTP/1.0\\r\\n\\r\\n')\n"
+        "            sock.recv(64)\n"
         "        os._exit(0)\n"
         "    signal.signal(signal.SIGTERM, stopped)\n"
-        "(Path(profile) / 'DevToolsActivePort').write_text(os.environ['FAKE_CDP_PORT'] + '\\n')\n"
+        "with open(os.path.join(profile, 'DevToolsActivePort'), 'w', encoding='utf-8') as f:\n"
+        "    f.write(os.environ['FAKE_CDP_PORT'] + '\\n')\n"
         "time.sleep(30)\n",
         encoding="utf-8",
     )
@@ -573,18 +613,21 @@ def render_make(tmp_path, console_url, devtools, strays):
         (screen / check.path.name).write_text(
             f"RENDER_CHECK = {declaration!r}\n"
             "import os, sys\n"
-            "from pathlib import Path\n"
-            "from urllib.request import urlopen\n"
-            "name = Path(__file__).name\n"
+            "name = os.path.basename(__file__)\n"
             "assert os.environ['CDP_PORT'] == os.environ['FAKE_CDP_PORT']\n"
             "if name == 'render_scroll.py':\n"
             "    assert sys.argv[2] == 'home'\n"
             "assert 'RENDER_URL' not in os.environ\n"
             "assert ('RENDER_FENCE' not in os.environ) == RENDER_CHECK['scratch']\n"
             "print('ran', name, *sys.argv[1:2], flush=True)\n"
-            "fake = 'http://127.0.0.1:' + os.environ['FAKE_CDP_PORT']\n"
-            "urlopen(f'{fake}/mark/{name}', timeout=10).close()\n"
+            "if os.environ.get('MARK_CHECKS'):\n"
+            "    import socket\n"
+            "    with socket.create_connection(\n"
+            "            ('127.0.0.1', int(os.environ['FAKE_CDP_PORT'])), 10) as sock:\n"
+            "        sock.sendall(f'GET /mark/{name} HTTP/1.0\\r\\n\\r\\n'.encode())\n"
+            "        sock.recv(64)\n"
             "if name == 'render_scroll.py' and os.environ.get('PROBE_CONSOLE'):\n"
+            "    from urllib.request import urlopen\n"
             "    with urlopen(sys.argv[1], timeout=10) as page:\n"
             "        print('console', page.status, b'SIGINT 101' in page.read(), flush=True)\n"
             "if name == os.environ.get('STALL_CHECK'):\n"
@@ -609,8 +652,8 @@ def render_make(tmp_path, console_url, devtools, strays):
                 env[name] = value
         return env
 
-    def run_make(*, has_chromium=True, fit_answers=None, timeout=15, blank_fails=False,
-                 errors=(), real=(), **overrides):
+    def run_make(*, has_chromium=True, fit_answers=None, timeout=RENDER_MAKE_TIMEOUT_S,
+                 blank_fails=False, errors=(), real=(), **overrides):
         """Run make render-check with these stand-ins; the scripts in `real` run for real."""
         if not has_chromium:
             chromium.unlink()
@@ -620,9 +663,29 @@ def render_make(tmp_path, console_url, devtools, strays):
             (screen / script.name).unlink()
             (screen / script.name).symlink_to(script)
         env = environment(fit_answers, overrides, blank_fails, errors)
-        return subprocess.run([make, "--no-print-directory", "-f", str(REPO / "Makefile"),
-                               "render-check"], cwd=tmp_path, env=env, capture_output=True,
-                              text=True, timeout=timeout)
+        cmd = [make, "--no-print-directory", "-f", str(REPO / "Makefile"), "render-check"]
+        started = time.monotonic()
+        proc = subprocess.Popen(cmd, cwd=tmp_path, env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, start_new_session=True)
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            elapsed = time.monotonic() - started
+            for sig, wait_s in ((signal.SIGTERM, 2.0), (signal.SIGKILL, 5.0)):
+                try:
+                    os.killpg(proc.pid, sig)
+                except ProcessLookupError:
+                    break
+                try:
+                    proc.wait(timeout=wait_s)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+            raise AssertionError(
+                f"render_make timed out in {request.node.name} after {elapsed:.2f}s "
+                f"(limit {timeout}s)"
+            ) from exc
+        return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
 
     def start(**overrides):
         """Start the runner itself, as make would, and hand back the process to signal."""
@@ -667,15 +730,14 @@ def test_a_fit_failure_on_lesson_39_fails_the_run(render_make):
     assert f"{proxy}/lesson/39" in loaded, loaded
 
 
-def test_the_lesson_39_fit_run_measures_its_predict_stage_only():
-    # L39 has no demo stage, and its stages past predict are sealed on a fresh console: its fit
-    # run measures predict, the one interactive stage the page shows before a commit.
+def test_the_lesson_39_fit_run_uses_the_default_demo_and_predict_stages():
+    # Both lessons use render_fit's default order: demo, then predict.
     fit = next(check for check in CHECKS if check.path == render_tool("fit"))
     entries = fit.invocations("http://127.0.0.1:9", Path("/out"))
     assert [entry[0] for entry in entries] == ["http://127.0.0.1:9/lesson/29",
                                                "http://127.0.0.1:9/lesson/39"]
     assert entries[0][2:] == ()
-    assert entries[1][2:] == ("predict",)
+    assert entries[1][2:] == ()
 
 
 def test_render_fit_measures_the_stages_it_is_given(devtools, tmp_path):
@@ -739,6 +801,19 @@ def test_make_render_check_fails_clearly_when_console_is_unreachable(render_make
     assert "ran " not in proc.stdout
 
 
+def test_render_make_timeout_reports_case_name_and_elapsed_time(render_make):
+    import inspect
+
+    default_timeout = inspect.signature(render_make).parameters["timeout"].default
+    assert default_timeout >= 60, f"full-check render_make bound too tight: {default_timeout}s"
+    with pytest.raises(AssertionError) as failed:
+        render_make(STALL_CHECK=CHECKS[0].path.name, timeout=1.0)
+    message = str(failed.value)
+    assert "test_render_make_timeout_reports_case_name_and_elapsed_time" in message, message
+    assert re.search(r"after \d+\.\d+s", message), message
+    assert "limit 1.0s" in message, message
+
+
 # --- C49: a check run starts nothing and writes nothing on the console it measures ---------------
 
 
@@ -774,7 +849,8 @@ def _load_render_check():
     return module
 
 
-def _capture_render_fixture(devtools, *, header=True):
+def _capture_render_fixture(devtools, *, header=True, confirm_height=76, confirm_width=82,
+                            law_height=72):
     reasons = set()
 
     def measure(url):
@@ -788,20 +864,65 @@ def _capture_render_fixture(devtools, *, header=True):
                     return json.loads(expr[len(prefix):-1])
             return None
 
+        def clicked_since_load(selector):
+            target = f"document.querySelector('{selector}').click()"
+            for method, params in reversed(calls):
+                if method == "Page.navigate":
+                    return False
+                if method == "Runtime.evaluate" and params.get("expression") == target:
+                    return True
+            return False
+
         theme = setting("localStorage", "sigint101.theme")
         result = {"theme": theme, "width": 800, "height": 480, "back": True, "entry": True}
         if url.endswith("/operate/waterfall"):
             return {**result, "header": header, "capture": None}
         state = setting("sessionStorage", "capture-fixture-state")
         reason = setting("sessionStorage", "capture-fixture-reason")
+        clips = json.loads(setting("sessionStorage", "capture-fixture-clips") or "[]")
         if reason:
             reasons.add((theme, reason))
-        label = {"idle": "Ready to record", "recording": "Recording…",
-                 "saving": "Saving…", "saved": "Capture saved"}.get(state, reason)
-        return {**result, "capture": {"state": label, "discard": state == "saving",
-                                      "record": True, "stop": True, "law": True, "status": True}}
+        refused = bool(clips) and clicked_since_load("[data-capture-start]")
+        confirming = bool(clips) and clicked_since_load("[data-capture-clips] li button")
+        if refused:
+            label = (
+                "Capture storage is full: 25 MB capture quota"
+                " Delete a saved clip to make room."
+            )
+        else:
+            label = {"idle": "Ready to record", "recording": "Recording…",
+                     "saving": "Saving…", "saved": "Capture saved"}.get(state, reason)
+        confirm = {
+            "inView": True,
+            "meta": True,
+            "prompt": True,
+            "deleteInView": True,
+            "deleteWidth": confirm_width,
+            "deleteHeight": confirm_height,
+            "keepInView": True,
+            "keepWidth": confirm_width,
+            "keepHeight": confirm_height,
+            "noOverlap": True,
+        } if confirming else None
+        return {**result, "capture": {
+            "state": label,
+            "discard": state == "saving",
+            "record": True,
+            "stop": True,
+            "law": True,
+            "lawHeight": law_height,
+            "status": True,
+            "noOverlap": True,
+            "clips": {
+                "count": len(clips),
+                "inView": True,
+                "oneLine": True,
+                "savedVisible": bool(clips) or state == "saved",
+            },
+            "confirm": confirm,
+        }}
 
-    port = devtools({"const law = pick('.capture__law')": measure})
+    port = devtools({"const status = pick('[data-capture-state]')": measure})
     return run(render_tool("capture"), TEST_CONSOLE, port=port), reasons
 
 
@@ -815,6 +936,14 @@ def test_capture_render_checks_full_storage_refusals_in_every_theme(devtools):
 
 def test_capture_render_fails_if_the_waterfall_header_does_not_fit(devtools):
     proc, _ = _capture_render_fixture(devtools, header=False)
+    assert _verdicts(proc) == [
+        f"VERDICT: FAIL - capture {theme}" for theme in ("dark", "sunlight", "red-night")
+    ]
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+
+
+def test_capture_render_fails_if_a_confirm_button_is_under_72_px(devtools):
+    proc, _ = _capture_render_fixture(devtools, confirm_height=71)
     assert _verdicts(proc) == [
         f"VERDICT: FAIL - capture {theme}" for theme in ("dark", "sunlight", "red-night")
     ]
@@ -858,7 +987,8 @@ def test_render_check_stops_the_whole_browser_before_removing_its_profile(render
 # The expression evaluator stays a manual tool and still has the same standalone fence checks.
 API_TOOLS = (*CHECKS, Check(
     render_tool("eval"), "eval", ("/operate/ism",), False, target="/operate/ism", args=("1",)))
-SHARED_MEASUREMENTS = {DEMO_FIT: DEMO_FITS, PREDICT_FIT: PREDICT_FITS, HOME: HOME_OK,
+SHARED_MEASUREMENTS = {FIGURE_ESCAPE: FIGURE_ESCAPE_OK, DEMO_FIT: DEMO_FITS,
+                       PREDICT_FIT: PREDICT_FITS, HOME: HOME_OK,
                        CARD: CARD_OK, OVERLAY: OVERLAY_OK}
 LAYOUT_TOOLS = [tool for tool in CHECKS if tool.name in {"fit", "scroll"}]
 TEST_CONSOLE = "http://127.0.0.1:9"
@@ -924,7 +1054,7 @@ def test_every_render_tool_leaves_its_page_on_about_blank_before_it_closes(devto
 def test_render_check_holds_its_own_api_block_across_every_check(render_make):
     # Between one tool's close and the next one's attach no tool's block exists. The runner's
     # own session blocks /api/* from before the first check until after the last.
-    proc = render_make()
+    proc = render_make(MARK_CHECKS="1")
     assert proc.returncode == 0, (proc.stdout, proc.stderr)
     calls = render_make.calls()
     methods = [method for method, _ in calls]
@@ -1175,6 +1305,58 @@ def test_replay_check_is_discovered_and_its_pages_are_walked():
     assert not replay.scratch
     assert set(replay.pages) == {"/operate/ism", "/lesson/10", "/logbook"}
     assert set(replay.pages) <= set(RENDER_CHECK_PAGES)
+
+
+def test_decoder_tune_check_is_discovered_and_walks_all_single_channel_decoders():
+    check = next((c for c in CHECKS if c.path == render_tool("decoder_tune")), None)
+    assert check is not None, "the decoder_tune check must be discovered"
+    assert not check.scratch
+    expected = {"/operate/ism", "/operate/aprs", "/operate/pager", "/operate/acars",
+                "/operate/rds", "/operate/dmr", "/operate/sstv"}
+    assert set(check.pages) == expected
+    assert expected <= set(RENDER_CHECK_PAGES)
+
+
+def test_decoder_tune_check_validates_pending_refusal_panel_height_and_non_hue_warning(monkeypatch):
+    import importlib.util
+
+    path = render_tool("decoder_tune")
+    monkeypatch.syspath_prepend(str(path.parent))
+    spec = importlib.util.spec_from_file_location("render_decoder_tune", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    base = {
+        "doc": [800, 480],
+        "back": True,
+        "buttons": True,
+        "replay": True,
+        "dialFits": True,
+        "captionFits": True,
+        "stepFits": True,
+        "logFits": True,
+        "panelHeight": mod.MIN_PANEL_HEIGHT,
+        "warnContrast": 6.0,
+        "captionFontWeight": 400,
+        "captionUnderlineStyle": "solid",
+        "captionUnderline": False,
+        "captionText": "the 2 m band",
+    }
+    assert mod._state_ok(base) is True
+    assert mod._state_ok({**base, "panelHeight": mod.MIN_PANEL_HEIGHT - 1}) is False
+    assert mod._state_ok({**base, "stepFits": False}) is False
+    warned = {
+        **base,
+        "captionFontWeight": 700,
+        "captionUnderline": True,
+        "captionUnderlineStyle": "dashed",
+        "captionText": "outside usual 144-148 MHz band",
+    }
+    assert mod._warn_distinct(base, warned) is True
+    assert mod._warn_distinct(base, base) is False
+    # MEASURE must exercise normal, warned, pending, and refused states.
+    for state in ("normal", "warned", "pending", "refused"):
+        assert state in mod.MEASURE
 
 
 def test_make_render_check_picks_up_a_dropped_script(render_make):
@@ -1701,21 +1883,44 @@ RACK_FITS = {"doc": [800, 480], "visible": True, "stripVisible": True, "target":
 THEMES = ("dark", "sunlight", "red-night")
 
 
-@pytest.mark.parametrize("defect", [None, "notice", "refusal"])
+@pytest.mark.parametrize("defect",
+                         [None, "notice", "refusal", "commit", "narration", "hidden send",
+                          "rack destination", "try destination"])
 def test_lora_render_checks_send_and_notice_in_all_themes(devtools, defect):
     answers = {
         f"measureLoRa({json.dumps(theme)}": {
             "theme": theme, "doc": [800, 480], "send": [76, 72],
             "visible": not (defect == "notice" and theme == "red-night"), "shapes": True,
             "refusalVisible": not (defect == "refusal" and theme == "red-night"),
+            "legalVisible": True,
+            "legalLink": True,
+            "destinationSend": not (defect == "rack destination" and theme == "red-night"),
         }
         for theme in THEMES
     }
+    for theme in THEMES:
+        answers[f"measurePredict({json.dumps(theme)}"] = {
+            "theme": theme, "doc": [800, 480], "sealed": True,
+            "fits": not (defect == "commit" and theme == "red-night"),
+        }
+        answers[f"measureTry({json.dumps(theme)}"] = {
+            "theme": theme, "doc": [800, 480], "send": [76, 72],
+            "visible": True, "refusalVisible": True, "shapes": True,
+            "narrationFits": not (defect == "narration" and theme == "red-night"),
+            "explicitSendOnly": not (defect == "hidden send" and theme == "red-night"),
+            "legalVisible": True,
+            "legalLink": True,
+            "destinationSend": not (defect == "try destination" and theme == "red-night"),
+        }
     proc = run(render_tool("lora"), "http://127.0.0.1:9", port=devtools(answers))
     assert proc.returncode == int(defect is not None), (proc.stdout, proc.stderr)
     assert _verdicts(proc) == [
-        f"VERDICT: {'FAIL' if defect and theme == 'red-night' else 'PASS'} - LoRa send {theme}"
+        f"VERDICT: {'FAIL' if defect in breakages and theme == 'red-night' else 'PASS'}"
+        f" - {label} {theme}"
         for theme in THEMES
+        for label, breakages in (("LoRa rack", {"notice", "refusal", "rack destination"}),
+                                 ("M28 Predict", {"commit"}),
+                                 ("M28 Try", {"narration", "hidden send", "try destination"}))
     ]
 
 
@@ -1772,186 +1977,6 @@ def test_rack_render_fails_if_the_later_theme_overflows_or_blocks_the_strip(devt
                                    "VERDICT: PASS - logbook red-night"]
 
 
-CARD_SORT_FITS = {
-    "doc": [800, 480],
-    "back": True,
-    "choicesFit": True,
-    "choiceHeights": [80, 80, 80],
-    "footerFit": True,
-    "feedbackFits": True,
-    "cardScrolls": False,
-    "worstDelta": 0,
-    "introFontPx": 18,
-    "deckSize": 12,
-    "cardsChecked": 12,
-    "missesChecked": 12,
-}
-LAW_FITS = {
-    "doc": [800, 480],
-    "back": True,
-    "scrolls": True,
-    "lastVisible": True,
-    "sections": 8,
-}
-
-
-def _card_sort_pages(*, sort_defect=None, law_defect=None):
-    pages = {}
-    for theme in THEMES:
-        sort = {**CARD_SORT_FITS, "theme": theme}
-        law = {**LAW_FITS, "theme": theme}
-        if theme == "red-night":
-            sort.update(sort_defect or {})
-            law.update(law_defect or {})
-        pages[f"measureCardSort({json.dumps(theme)})"] = sort
-        pages[f"measureLaw({json.dumps(theme)})"] = law
-    return pages
-
-
-def test_card_sort_render_checks_card_screen_and_law_in_all_three_themes(devtools):
-    port = devtools(_card_sort_pages())
-    proc = run(render_tool("card_sort"), "http://127.0.0.1:9", port=port)
-    assert proc.returncode == 0, (proc.stdout, proc.stderr)
-    assert _verdicts(proc) == [
-        "VERDICT: PASS - card-sort dark",
-        "VERDICT: PASS - law dark",
-        "VERDICT: PASS - card-sort sunlight",
-        "VERDICT: PASS - law sunlight",
-        "VERDICT: PASS - card-sort red-night",
-        "VERDICT: PASS - law red-night",
-    ]
-
-
-@pytest.mark.parametrize("defect", [
-    {"back": False},
-    {"doc": [801, 480]},
-    {"doc": [800, 481]},
-    {"choicesFit": False},
-    {"choiceHeights": [80, 71, 80]},
-    {"footerFit": False},
-    {"feedbackFits": False},
-    {"cardScrolls": True},
-    {"worstDelta": 1},
-    {"introFontPx": 14},
-    {"theme": "dark"},
-])
-def test_card_sort_render_fails_when_card_screen_overflows_or_shrinks_buttons(devtools, defect):
-    port = devtools(_card_sort_pages(sort_defect=defect))
-    proc = run(render_tool("card_sort"), "http://127.0.0.1:9", port=port)
-    assert proc.returncode == 1, (proc.stdout, proc.stderr)
-    assert _verdicts(proc)[-2:] == [
-        "VERDICT: FAIL - card-sort red-night",
-        "VERDICT: PASS - law red-night",
-    ]
-
-
-@pytest.mark.parametrize("defect", [
-    {"back": False},
-    {"doc": [800, 481]},
-    {"scrolls": False},
-    {"lastVisible": False},
-    {"sections": 0},
-    {"theme": "dark"},
-])
-def test_card_sort_render_fails_when_law_page_does_not_scroll_or_drops_back(devtools, defect):
-    port = devtools(_card_sort_pages(law_defect=defect))
-    proc = run(render_tool("card_sort"), "http://127.0.0.1:9", port=port)
-    assert proc.returncode == 1, (proc.stdout, proc.stderr)
-    assert _verdicts(proc)[-1] == "VERDICT: FAIL - law red-night"
-
-
-def test_card_sort_render_stubs_fetch_before_clicking_so_no_answers_post():
-    # F4: executing measureCardSort against a live console must never POST /api/sort writes into
-    # the learner's progress.db. Run the actual CARD_SORT JS under node with a click handler that
-    # calls window.fetch and assert zero fetches reach the server.
-    node = shutil.which("node")
-    assert node, "node is required to test the CARD_SORT browser snippet"
-    import ast
-    tree = ast.parse(render_tool("card_sort").read_text(encoding="utf-8"))
-    snippet = next(
-        node_.value.value
-        for node_ in tree.body
-        if isinstance(node_, ast.Assign)
-        and any(isinstance(t, ast.Name) and t.id == "CARD_SORT" for t in node_.targets)
-    )
-    harness = f"""
-const assert = require("node:assert/strict");
-let fetchCalls = 0;
-const origFetch = () => {{ fetchCalls += 1; return Promise.resolve({{ ok: true }}); }};
-const rect = (h = 80) => ({{
-  width: 100, height: h, left: 10, top: 10, right: 110, bottom: 10 + h,
-}});
-const makeEl = (h = 80) => ({{
-  hidden: false, disabled: false, scrollWidth: 100, clientWidth: 100,
-  scrollHeight: h, clientHeight: h,
-  getBoundingClientRect: () => rect(h),
-  click() {{}},
-}});
-const fb = makeEl(40);
-const card = makeEl(140);
-const prevBtn = Object.assign(makeEl(76), {{ disabled: true }});
-const nextBtn = Object.assign(makeEl(76), {{ disabled: true }});
-const choices = [0, 1, 2].map(() => {{
-  const el = makeEl(80);
-  el.click = () => {{ globalThis.window.fetch("/api/sort?lesson_id=5", {{ method: "POST" }}); }};
-  return el;
-}});
-const footBtns = [prevBtn, nextBtn];
-const deck = {{
-  textContent: JSON.stringify([{{ key: "one", text: "One card", answer: "legal" }}]),
-}};
-const text = {{ textContent: "One card" }};
-const panel = {{
-  hidden: false,
-  querySelectorAll(sel) {{
-    if (sel === "[data-sort-choice]") return choices;
-    if (sel.includes(".stage-foot")) return footBtns;
-    return [];
-  }},
-  querySelector(sel) {{
-    if (sel === ".sort-card") return card;
-    if (sel === "[data-sort-feedback]") return fb;
-    if (sel === "[data-sort-prev]") return prevBtn;
-    if (sel === "[data-sort-next]") return nextBtn;
-    if (sel === "[data-sort-intro]") return makeEl(22);
-    if (sel === "[data-sort-deck]") return deck;
-    if (sel === "[data-sort-text]") return text;
-    return null;
-  }},
-}};
-globalThis.window = {{ fetch: origFetch }};
-globalThis.fetch = origFetch;
-globalThis.innerWidth = 800;
-globalThis.innerHeight = 480;
-globalThis.getComputedStyle = () => ({{
-  overflowX: "visible", overflowY: "visible", fontSize: "18px",
-}});
-globalThis.document = {{
-  documentElement: {{ scrollWidth: 800, scrollHeight: 480 }},
-  querySelector(sel) {{
-    if (sel === ".app") return {{ dataset: {{ theme: "dark" }} }};
-    if (sel === ".btn-back") return makeEl(76);
-    if (sel.includes("data-sort-panel")) return panel;
-    return null;
-  }},
-  querySelectorAll(sel) {{
-    if (sel === ".stage-panel") return [panel];
-    return [];
-  }},
-}};
-{snippet}
-const result = measureCardSort("dark");
-assert.equal(result.cardsChecked, 1);
-assert.equal(fetchCalls, 0, "measureCardSort posted to fetch instead of stubbing it first");
-assert.equal(globalThis.window.fetch, origFetch, "window.fetch should be restored afterwards");
-"""
-    proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=15)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-
-
-# --- C60: the card-sort check walks the whole deck and measures every card's miss --------------
-
-
 def _page_snippet(script, name):
     """A tool's in-page JavaScript, the string constant `name` of `script`, as the page runs it."""
     import ast
@@ -1968,170 +1993,6 @@ def _run_page_snippet(harness):
     proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=15)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     return json.loads(proc.stdout.strip().splitlines()[-1])
-
-
-# A page with M5's card sort, as far as measureCardSort sees it: a deck of `size` cards, card
-# steps that may break, and one card whose miss feedback may push the card past its box.
-CARD_SORT_PAGE = """
-const SIZE = {size}, BREAKS_AFTER = {breaks}, DISABLES_AFTER = {disables}, MISS_ON = {miss_on};
-const deck = Array.from({{ length: SIZE }}, (_, i) => ({{
-  key: "card-" + i, text: "Situation number " + i,
-  answer: ["legal", "illegal", "depends"][i % 3],
-}}));
-let current = 0;
-let picked = null;
-const rect = (h, top = 10) => ({{
-  width: 100, height: h, left: 10, top, right: 110, bottom: top + h,
-}});
-const box = (h, top) => ({{
-  hidden: false, disabled: false, scrollWidth: 100, clientWidth: 100,
-  scrollHeight: h, clientHeight: h, getBoundingClientRect: () => rect(h, top),
-}});
-// Object.assign would copy a getter's value once; the page's state changes as the check taps.
-const extend = (base, more) => Object.defineProperties(base,
-                                                       Object.getOwnPropertyDescriptors(more));
-const missed = () => picked !== null && picked !== deck[current].answer;
-const classes = new Set();
-const fb = extend(box(40, 200), {{
-  hidden: true, classList: {{ contains: name => classes.has(name) }},
-}});
-const tag = {{
-  get textContent() {{ return picked === null ? "" : (missed() ? "Missed" : "Right"); }},
-}};
-const text = {{ get textContent() {{ return deck[current].text; }} }};
-const card = extend(box(140, 60), {{
-  get scrollHeight() {{ return MISS_ON === current && missed() ? 152 : 140; }},
-}});
-function show(choice) {{
-  picked = choice;
-  fb.hidden = false;
-  classes.clear();
-  classes.add(missed() ? "verdict--miss" : "verdict--hit");
-}}
-const choices = ["legal", "illegal", "depends"].map(key => extend(box(80, 300), {{
-  getAttribute: name => (name === "data-sort-choice" ? key : null),
-  click() {{ show(key); }},
-}}));
-const prevBtn = extend(box(76, 400), {{
-  get disabled() {{ return current <= 0; }},
-  click() {{ if (current > 0) {{ current -= 1; picked = null; fb.hidden = true; }} }},
-}});
-const nextBtn = extend(box(76, 400), {{
-  get disabled() {{
-    return current >= SIZE - 1 || (DISABLES_AFTER !== null && current >= DISABLES_AFTER);
-  }},
-  click() {{
-    if (BREAKS_AFTER !== null && current >= BREAKS_AFTER) return;
-    if (current < SIZE - 1) {{ current += 1; picked = null; fb.hidden = true; }}
-  }},
-}});
-const panel = {{
-  hidden: false,
-  querySelectorAll(sel) {{
-    if (sel === "[data-sort-choice]") return choices;
-    if (sel.includes(".stage-foot")) return [prevBtn, nextBtn];
-    return [];
-  }},
-  querySelector(sel) {{
-    if (sel === ".sort-card") return card;
-    if (sel === "[data-sort-feedback]") return fb;
-    if (sel === "[data-sort-tag]") return tag;
-    if (sel === "[data-sort-text]") return text;
-    if (sel === "[data-sort-deck]") return {{ textContent: JSON.stringify(deck) }};
-    if (sel === "[data-sort-prev]") return prevBtn;
-    if (sel === "[data-sort-next]") return nextBtn;
-    if (sel === "[data-sort-intro]") return box(22, 50);
-    return null;
-  }},
-}};
-globalThis.window = {{ fetch: () => Promise.resolve({{ ok: true }}) }};
-globalThis.innerWidth = 800;
-globalThis.innerHeight = 480;
-globalThis.getComputedStyle = () => ({{
-  overflowX: "visible", overflowY: "visible", fontSize: "18px",
-}});
-globalThis.document = {{
-  documentElement: {{ scrollWidth: 800, scrollHeight: 480 }},
-  querySelector(sel) {{
-    if (sel === ".app") return {{ dataset: {{ theme: "dark" }} }};
-    if (sel === ".btn-back") return box(76, 0);
-    if (sel.includes("data-sort-panel")) return panel;
-    return null;
-  }},
-  querySelectorAll(sel) {{ return sel === ".stage-panel" ? [panel] : []; }},
-}};
-{snippet}
-console.log(JSON.stringify(measureCardSort("dark")));
-"""
-
-
-def _card_sort_measure(size=12, *, breaks=None, disables=None, miss_on=None):
-    js = lambda value: "null" if value is None else json.dumps(value)  # noqa: E731
-    harness = CARD_SORT_PAGE.format(size=size, breaks=js(breaks), disables=js(disables),
-                                    miss_on=js(miss_on),
-                                    snippet=_page_snippet(render_tool("card_sort"), "CARD_SORT"))
-    return _run_page_snippet(harness)
-
-
-def _card_sort_verdicts(devtools, measured):
-    pages = _card_sort_pages()
-    for theme in THEMES:
-        pages[f"measureCardSort({json.dumps(theme)})"] = {**measured, "theme": theme}
-    proc = run(render_tool("card_sort"), "http://127.0.0.1:9", port=devtools(pages))
-    return proc, [line for line in _verdicts(proc) if "card-sort" in line]
-
-
-def test_card_sort_render_walks_every_card_and_sees_each_ones_miss(devtools):
-    measured = _card_sort_measure()
-    assert (measured["deckSize"], measured["cardsChecked"], measured["missesChecked"]) == \
-        (12, 12, 12), measured
-    proc, verdicts = _card_sort_verdicts(devtools, measured)
-    assert proc.returncode == 0, (proc.stdout, proc.stderr)
-    assert verdicts == [f"VERDICT: PASS - card-sort {theme}" for theme in THEMES]
-
-
-@pytest.mark.parametrize("page", [{"breaks": 0}, {"disables": 0}, {"breaks": 5}],
-                         ids=["next-card-does-nothing", "next-card-disabled", "stops-at-card-6"])
-def test_card_sort_render_fails_when_stepping_through_the_deck_breaks(devtools, page):
-    # "Next card" that stops working leaves the check on the cards it reached: it must fail, not
-    # pass on what it measured there.
-    measured = _card_sort_measure(**page)
-    assert measured["cardsChecked"] < measured["deckSize"] == 12, measured
-    proc, verdicts = _card_sort_verdicts(devtools, measured)
-    assert proc.returncode == 1, (proc.stdout, proc.stderr)
-    assert verdicts == [f"VERDICT: FAIL - card-sort {theme}" for theme in THEMES]
-
-
-def test_card_sort_render_fails_when_one_cards_miss_feedback_overflows(devtools):
-    # The "Missed" feedback is the longest text a card shows. On card 7 it overflows the card;
-    # its "Right" feedback fits.
-    measured = _card_sort_measure(miss_on=6)
-    assert measured["worstDelta"] == 12 and measured["cardScrolls"] is True, measured
-    proc, verdicts = _card_sort_verdicts(devtools, measured)
-    assert proc.returncode == 1, (proc.stdout, proc.stderr)
-    assert verdicts == [f"VERDICT: FAIL - card-sort {theme}" for theme in THEMES]
-
-
-@pytest.mark.parametrize("defect", [
-    {"cardsChecked": 1},
-    {"cardsChecked": 11},
-    {"missesChecked": 11},
-    {"deckSize": 0, "cardsChecked": 0, "missesChecked": 0},
-    {"deckSize": None},
-    {"cardsChecked": None},
-    {"missesChecked": None},
-], ids=["one-card", "eleven-cards", "a-miss-unseen", "empty-deck", "no-deck-size",
-        "no-card-count", "no-miss-count"])
-def test_card_sort_verdict_requires_the_whole_deck_and_every_miss(devtools, defect):
-    pages = _card_sort_pages(sort_defect={k: v for k, v in defect.items() if v is not None})
-    for key in [k for k, v in defect.items() if v is None]:
-        pages['measureCardSort("red-night")'].pop(key)
-    proc = run(render_tool("card_sort"), "http://127.0.0.1:9", port=devtools(pages))
-    assert proc.returncode == 1, (proc.stdout, proc.stderr)
-    assert _verdicts(proc)[-2:] == [
-        "VERDICT: FAIL - card-sort red-night",
-        "VERDICT: PASS - law red-night",
-    ]
 
 
 # --- C69: a fit run measures a predict stage with each chip chosen, too ---------------------------
@@ -2285,10 +2146,11 @@ def test_survey_render_fails_when_populated_panel_overflows_or_stays_empty(devto
 def test_survey_render_never_posts_predict_to_console_and_stubs_fetch():
     # F1: render_survey.py must never POST /api/predict into the console it runs against.
     # First prove the script blocks /api/predict at the network layer and never calls
-    # fetch('/api/predict') even when L39 is sealed on the target console.
+    # fetch('/api/predict') even when L39's observe stage lacks the census on the target console.
     import re
 
     seen_evals = []
+    observe_probes = []
     blocked_urls = []
 
     class RecordingDevTools(FakeDevTools):
@@ -2299,7 +2161,9 @@ def test_survey_render_never_posts_predict_to_console_and_stubs_fetch():
             if method == "Runtime.evaluate":
                 expr = msg.get("params", {}).get("expression", "")
                 seen_evals.append(expr)
-                if 'data-stage="operate"' in expr and "measureSurvey" not in expr:
+                if ('data-stage="observe"' in expr and "measureSurvey" not in expr
+                        and "document.write(" not in expr):
+                    observe_probes.append(expr)
                     return {"result": {"type": "boolean", "value": False}}
             return super()._result(msg)
 
@@ -2309,6 +2173,8 @@ def test_survey_render_never_posts_predict_to_console_and_stubs_fetch():
     finally:
         fake.close()
     assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert observe_probes, "render_survey.py did not probe the observe stage for a census"
+    assert any(expr.startswith("document.open(); document.write(") for expr in seen_evals)
     # The shared block (render_scroll.block_console_api) covers /api/predict with the whole API.
     assert "*/api/*" in blocked_urls, blocked_urls
     assert not any(
@@ -2354,6 +2220,12 @@ globalThis.window = {{ fetch: origFetch }};
 """
     node_proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=15)
     assert node_proc.returncode == 0, node_proc.stdout + node_proc.stderr
+
+
+def test_survey_render_selects_observe_and_not_operate():
+    source = render_tool("survey").read_text(encoding="utf-8").replace(r'\"', '"')
+    assert '.stage-panel[data-stage="observe"]' in source
+    assert 'data-stage="operate"' not in source
 
 
 LIVE_FIND_SCREEN_FITS = {
@@ -2959,6 +2831,423 @@ def test_closing_render_fails_on_overflow_split_hyphen_or_missing_complete(devto
     assert expected in _verdicts(proc)
 
 
+SOLO_TILE_FITS = {
+    "doc": [800, 480],
+    "overflowY": "auto",
+    "tilesWithClippedMeta": 0,
+    "distinctMarks": True,
+}
+SOLO_SCREEN_FITS = {
+    "doc": [800, 480],
+    "back": True,
+    "huntFits": True,
+    "huntKeyHeights": [76, 74],
+    "stepAFits": True,
+    "stepAHeights": [76, 76, 76],
+    "stepBFits": True,
+    "footSameRow": True,
+    "stepBChipHeights": [76, 76, 76],
+    "stepBFootHeights": [74, 74],
+    "stepBBottom": 472,
+    "resultFits": True,
+    "resultHeights": [74, 74],
+    "distinctResultParts": True,
+    "promptGlow": False,
+    "minFontPx": 18,
+}
+SOLO_HOME_FITS = {
+    "doc": [800, 480],
+    "overflowY": "auto",
+    "tilesWithClippedMeta": 0,
+    "distinctMarks": True,
+    "capstoneHref": "/capstone",
+    "trackTilesLastReachable": True,
+    "firstThreeRowsWhole": True,
+}
+SOLO_RACK_FITS = {
+    "doc": [800, 480],
+    "back": True,
+    "backHref": "/unit/4/solo",
+    "backLabel": "Solo",
+    "rdsPickHref": "/operate/rds?back=/unit/4/solo",
+    "titleUnclipped": True,
+}
+CAPSTONE_RACK_FITS = {
+    "doc": [800, 480],
+    "back": True,
+    "backHref": "/capstone",
+    "backLabel": "Capstone",
+    "rdsPickHref": "/operate/rds?back=/capstone",
+    "titleUnclipped": True,
+}
+
+
+def _solo_pages(
+    *,
+    tile_defect=None,
+    screen_defect=None,
+    home_defect=None,
+    capstone_defect=None,
+    rack_defect=None,
+    capstone_rack_defect=None,
+):
+    pages = {}
+    for theme in THEMES:
+        tile = {**SOLO_TILE_FITS, "theme": theme}
+        screen = {**SOLO_SCREEN_FITS, "theme": theme}
+        home = {**SOLO_HOME_FITS, "theme": theme}
+        capstone = {**SOLO_SCREEN_FITS, "theme": theme, "huntNotesFit": True,
+                    "huntCluePx": 20, "huntBottom": 471, "resultReadingFits": True,
+                    "resultLegsMatch": True, "resultSummaryFits": True, "resultScrollWorks": True}
+        rack = {**SOLO_RACK_FITS, "theme": theme}
+        cap_rack = {**CAPSTONE_RACK_FITS, "theme": theme}
+        if theme == "red-night":
+            tile.update(tile_defect or {})
+            screen.update(screen_defect or {})
+            home.update(home_defect or {})
+            capstone.update(capstone_defect or {})
+            rack.update(rack_defect or {})
+            cap_rack.update(capstone_rack_defect or {})
+        pages[f"measureSoloTile({json.dumps(theme)})"] = tile
+        pages[f"measureSoloScreen({json.dumps(theme)},"] = screen
+        pages[f"measureSoloHome({json.dumps(theme)})"] = home
+        pages[f"measureCapstoneScreen({json.dumps(theme)},"] = capstone
+        pages[f"measureSoloRack({json.dumps(theme)})"] = rack
+        pages[f"measureCapstoneRack({json.dumps(theme)})"] = cap_rack
+    return pages
+
+
+def test_solo_render_checks_tile_views_and_rack_in_all_three_themes(devtools):
+    port = devtools(_solo_pages())
+    proc = run(render_tool("solo"), "http://127.0.0.1:9", port=port, fast=False)
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert _verdicts(proc) == [
+        "VERDICT: PASS - solo tile u4 dark",
+        "VERDICT: PASS - solo screen u4 dark",
+        "VERDICT: PASS - solo tile u5 dark",
+        "VERDICT: PASS - solo screen u5 dark",
+        "VERDICT: PASS - solo tile u8 dark",
+        "VERDICT: PASS - solo screen u8 dark",
+        "VERDICT: PASS - solo tile u9 dark",
+        "VERDICT: PASS - solo screen u9 dark",
+        "VERDICT: PASS - solo home capstone dark",
+        "VERDICT: PASS - solo capstone leg0 dark",
+        "VERDICT: PASS - solo capstone leg1 dark",
+        "VERDICT: PASS - solo capstone leg2 dark",
+        "VERDICT: PASS - solo rack dark",
+        "VERDICT: PASS - solo capstone rack dark",
+        "VERDICT: PASS - solo tile u4 sunlight",
+        "VERDICT: PASS - solo screen u4 sunlight",
+        "VERDICT: PASS - solo tile u5 sunlight",
+        "VERDICT: PASS - solo screen u5 sunlight",
+        "VERDICT: PASS - solo tile u8 sunlight",
+        "VERDICT: PASS - solo screen u8 sunlight",
+        "VERDICT: PASS - solo tile u9 sunlight",
+        "VERDICT: PASS - solo screen u9 sunlight",
+        "VERDICT: PASS - solo home capstone sunlight",
+        "VERDICT: PASS - solo capstone leg0 sunlight",
+        "VERDICT: PASS - solo capstone leg1 sunlight",
+        "VERDICT: PASS - solo capstone leg2 sunlight",
+        "VERDICT: PASS - solo rack sunlight",
+        "VERDICT: PASS - solo capstone rack sunlight",
+        "VERDICT: PASS - solo tile u4 red-night",
+        "VERDICT: PASS - solo screen u4 red-night",
+        "VERDICT: PASS - solo tile u5 red-night",
+        "VERDICT: PASS - solo screen u5 red-night",
+        "VERDICT: PASS - solo tile u8 red-night",
+        "VERDICT: PASS - solo screen u8 red-night",
+        "VERDICT: PASS - solo tile u9 red-night",
+        "VERDICT: PASS - solo screen u9 red-night",
+        "VERDICT: PASS - solo home capstone red-night",
+        "VERDICT: PASS - solo capstone leg0 red-night",
+        "VERDICT: PASS - solo capstone leg1 red-night",
+        "VERDICT: PASS - solo capstone leg2 red-night",
+        "VERDICT: PASS - solo rack red-night",
+        "VERDICT: PASS - solo capstone rack red-night",
+    ]
+
+
+@pytest.mark.parametrize("kind, defect", [
+    ("tile", {"tilesWithClippedMeta": 1}),
+    ("tile", {"distinctMarks": False}),
+    ("screen", {"doc": [800, 481]}),
+    ("screen", {"minFontPx": 17}),
+    ("home", {"tilesWithClippedMeta": 1}),
+    ("home", {"trackTilesLastReachable": False}),
+    ("home", {"capstoneHref": "/wrong"}),
+    ("capstone", {"huntFits": False}),
+    pytest.param("capstone", {"huntNotesFit": False}, id="capstone-notes-clipped"),
+    pytest.param("capstone", {"huntCluePx": 19}, id="capstone-clues-too-small"),
+    pytest.param("capstone", {"huntBottom": 481}, id="capstone-hunt-bottom"),
+    pytest.param("capstone", {"resultReadingFits": False}, id="capstone-reading-overflow"),
+    pytest.param("capstone", {"resultLegsMatch": False}, id="capstone-result-incomplete"),
+    pytest.param("capstone", {"resultSummaryFits": False}, id="capstone-summary-overflow"),
+    pytest.param("capstone", {"resultScrollWorks": False}, id="capstone-scroll-conventions"),
+    ("rack", {"backHref": "/"}),
+    ("rack", {"rdsPickHref": "/operate/rds"}),
+    ("capstone_rack", {"backHref": "/"}),
+    ("capstone_rack", {"rdsPickHref": "/operate/rds"}),
+])
+def test_solo_render_fails_on_overflow_or_lost_back(devtools, kind, defect):
+    kwargs = {f"{kind}_defect": defect}
+    port = devtools(_solo_pages(**kwargs))
+    proc = run(render_tool("solo"), "http://127.0.0.1:9", port=port, fast=False)
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    expected = {
+        "tile": "VERDICT: FAIL - solo tile u4 red-night",
+        "screen": "VERDICT: FAIL - solo screen u4 red-night",
+        "home": "VERDICT: FAIL - solo home capstone red-night",
+        "capstone": "VERDICT: FAIL - solo capstone leg0 red-night",
+        "rack": "VERDICT: FAIL - solo rack red-night",
+        "capstone_rack": "VERDICT: FAIL - solo capstone rack red-night",
+    }[kind]
+    assert expected in _verdicts(proc)
+    # The defect is set in red-night only, so every other theme passes: the case fails on its key.
+    elsewhere = [v for v in _verdicts(proc)
+                 if v.startswith("VERDICT: FAIL") and not v.endswith(" red-night")]
+    assert not elsewhere, f"a view failed outside the red-night defect: {elsewhere}"
+
+
+def test_solo_home_render_fails_when_first_three_rows_overflow_at_load(devtools):
+    port = devtools(_solo_pages(home_defect={"firstThreeRowsWhole": False}))
+    proc = run(render_tool("solo"), "http://127.0.0.1:9", port=port, fast=False)
+    verdicts = _verdicts(proc)
+    home = [v for v in verdicts if " - solo home " in v]
+    assert proc.returncode == 1, (
+        f"firstThreeRowsWhole=False was not rejected: {home}", proc.stderr)
+    assert [v for v in verdicts if v.startswith("VERDICT: FAIL")] == [
+        "VERDICT: FAIL - solo home capstone red-night",
+    ]
+    for theme in ("dark", "sunlight"):
+        assert f"VERDICT: PASS - solo home capstone {theme}" in verdicts
+
+
+EXAM_SIM_CASES = [
+    (qid, state, theme)
+    for theme in THEMES
+    for qid, states in (("T2C06", ("no-skips", "with-skips")),
+                        ("T7B06", ("no-skips", "with-skips", "last-deferred")),
+                        ("T1F07", ("no-skips", "with-skips")),
+                        ("T2A06", ("no-skips", "with-skips")))
+    for state in states
+]
+EXAM_SIM_FITS = {
+    "doc": [800, 480], "viewport": [800, 480],
+    "choicesFitInBody": True, "bodyBottom": 384, "cdBottom": 378,
+    "headSingleRow": True, "footFits": True,
+    "choiceKeysVisible": True, "choiceTextVisible": True,
+    "bodyScrollTop": 0, "bodyScrollLeft": 0,
+}
+
+
+def _exam_sim_tool():
+    path = render_tool("exam_sim")
+    assert path.is_file(), "the scratch practice-exam render check has not been implemented"
+    return path
+
+
+def _exam_sim_verdicts(failing=None):
+    return sorted(f"VERDICT: {'FAIL' if case == failing else 'PASS'} - exam sim {' '.join(case)}"
+                  for case in EXAM_SIM_CASES)
+
+
+def _exam_sim_pages(*, failing=None, defect=None):
+    # Like the other theme fixtures, return the measurement only for the matching browser call.
+    # The three leading args identify a seeded card on /exam/sim, not on the declared GET-walk page.
+    def on_sim(measure):
+        return lambda url: measure if urlsplit(url).path == "/exam/sim" else {}
+
+    pages = {}
+    for qid, state, theme in EXAM_SIM_CASES:
+        measure = {**EXAM_SIM_FITS, "qid": qid, "state": state, "theme": theme, "path": "/exam/sim"}
+        if (qid, state, theme) == failing:
+            measure.update(defect)
+        args = ", ".join(map(json.dumps, (qid, state, theme)))
+        pages[f"measureExamSim({args}"] = on_sim(measure)
+    return pages
+
+
+def test_exam_sim_render_is_discovered_as_a_scratch_check():
+    path = _exam_sim_tool()
+    checks = {c.name: c for c in discover_checks(RENDER_DIR)}
+    assert checks.get("exam_sim") == Check(path, "exam_sim", ("/exam",), True, 136)
+    # GET /exam/sim can start a sim. The live render-page walk must stay read-only.
+    assert "/exam" in RENDER_CHECK_PAGES and "/exam/sim" not in RENDER_CHECK_PAGES
+
+
+def test_exam_sim_render_checks_exactly_the_27_seeded_cases(devtools):
+    path = _exam_sim_tool()
+    proc = run(path, port=devtools(_exam_sim_pages()), fast=False)
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert sorted(_verdicts(proc)) == _exam_sim_verdicts()
+
+
+@pytest.mark.parametrize("qid,state,defect", [
+    pytest.param("T2C06", "no-skips", {"choicesFitInBody": False}, id="choices-fit"),
+    pytest.param("T7B06", "with-skips", {"cdBottom": 511}, id="cd-below-body"),
+    pytest.param("T1F07", "no-skips", {"headSingleRow": False}, id="wrapped-header"),
+    pytest.param("T7B06", "last-deferred", {"footFits": False}, id="footer-clipped"),
+    pytest.param("T2C06", "with-skips", {"doc": [800, 481]}, id="document-overflow"),
+    pytest.param("T7B06", "last-deferred", {"choiceKeysVisible": False}, id="choice-key-hidden"),
+    pytest.param("T2A06", "with-skips", {"choiceTextVisible": False}, id="choice-text-clipped"),
+    pytest.param("T1F07", "with-skips", {"bodyScrollTop": 127}, id="reading-body-scrolled"),
+])
+def test_exam_sim_render_fails_only_the_red_night_case_with_a_defect(devtools, qid, state, defect):
+    path = _exam_sim_tool()
+    failing = (qid, state, "red-night")
+    proc = run(path, port=devtools(_exam_sim_pages(failing=failing, defect=defect)), fast=False)
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert sorted(_verdicts(proc)) == _exam_sim_verdicts(failing)
+
+
+def test_exam_sim_render_console_uses_no_radio_probe(tmp_path, monkeypatch):
+    path = _exam_sim_tool()
+    import runpy
+
+    import sigint101.app
+
+    class ProbeCaptured(Exception):
+        pass
+
+    def capture_probe(*_args, **kwargs):
+        probe = kwargs.get("probe")
+        assert callable(probe), "render_exam_sim._run_server must supply its own probe"
+        assert probe().present is False
+        raise ProbeCaptured  # No actual server is needed to inspect the app's hardware boundary.
+
+    monkeypatch.setattr(sigint101.app, "create_app", capture_probe)
+    monkeypatch.syspath_prepend(str(path.parent))
+    exam_sim = runpy.run_path(str(path))
+    with pytest.raises(ProbeCaptured):
+        exam_sim["_run_server"](tmp_path)
+
+
+def test_solo_render_console_uses_no_radio_probe(tmp_path, monkeypatch):
+    sys.path.insert(0, str(render_tool("solo").parent))
+    try:
+        import render_solo  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(render_tool("solo").parent))
+
+    captured: dict = {}
+
+    def fake_create_app(*args, **kwargs):
+        captured["kwargs"] = kwargs
+        return object()
+
+    class FakeServer:
+        def __init__(self, _config):
+            self.should_exit = False
+
+        def run(self):
+            return None
+
+    class FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+    monkeypatch.setattr(render_solo, "create_app", fake_create_app)
+    monkeypatch.setattr(render_solo.uvicorn, "Server", FakeServer)
+    monkeypatch.setattr(render_solo, "urlopen", lambda *_a, **_kw: FakeResp())
+
+    server, thread, _base, _solo = render_solo._run_server(tmp_path, lambda: 1_764_330_000.0)
+    render_solo._stop_server(server, thread)
+
+    probe_fn = captured["kwargs"].get("probe")
+    assert callable(probe_fn), "render_solo._run_server must pass a no-radio probe"
+    assert probe_fn().present is False
+
+
+def test_solo_render_fixture_uses_shipped_u4_solo_with_test_only_audit():
+    from sigint101.solos import SOLO_AUDITS, SOLOS, solo_is_audited
+
+    sys.path.insert(0, str(render_tool("solo").parent))
+    try:
+        import render_solo  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(render_tool("solo").parent))
+
+    solos, audits = render_solo._render_solo_fixture()
+    shipped = next((s for s in SOLOS if s.id == "u4-solo"), None)
+    assert shipped is not None
+    assert shipped in solos
+    assert solo_is_audited(shipped, audits) is True
+    assert all(record not in SOLO_AUDITS.values() for record in audits.values())
+
+
+def test_solo_render_fixture_includes_shipped_u5_solo_with_test_only_audit():
+    from sigint101.solos import SOLO_AUDITS, SOLOS, solo_is_audited
+
+    sys.path.insert(0, str(render_tool("solo").parent))
+    try:
+        import render_solo  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(render_tool("solo").parent))
+
+    solos, audits = render_solo._render_solo_fixture()
+    shipped = next((s for s in SOLOS if s.id == "u5-solo"), None)
+    assert shipped is not None
+    assert shipped in solos
+    assert solo_is_audited(shipped, audits) is True
+    assert all(record not in SOLO_AUDITS.values() for record in audits.values())
+
+
+def test_solo_render_fixture_includes_shipped_u8_solo_with_test_only_audit():
+    from sigint101.solos import SOLO_AUDITS, SOLOS, solo_is_audited
+
+    sys.path.insert(0, str(render_tool("solo").parent))
+    try:
+        import render_solo  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(render_tool("solo").parent))
+
+    solos, audits = render_solo._render_solo_fixture()
+    shipped = next((s for s in SOLOS if s.id == "u8-solo"), None)
+    assert shipped is not None
+    assert shipped in solos
+    assert solo_is_audited(shipped, audits) is True
+    assert "/unit/8" in render_solo.RENDER_CHECK["pages"]
+    assert "sstv" in render_solo._SAMPLE_EVIDENCE
+    assert all(record not in SOLO_AUDITS.values() for record in audits.values())
+
+
+def test_solo_render_fixture_includes_shipped_u9_solo_with_test_only_audit():
+    from sigint101.solos import SOLO_AUDITS, SOLOS, solo_is_audited
+
+    sys.path.insert(0, str(render_tool("solo").parent))
+    try:
+        import render_solo  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(render_tool("solo").parent))
+
+    solos, audits = render_solo._render_solo_fixture()
+    shipped = next((s for s in SOLOS if s.id == "u9-solo"), None)
+    assert shipped is not None
+    assert shipped in solos
+    assert solo_is_audited(shipped, audits) is True
+    assert all(record not in SOLO_AUDITS.values() for record in audits.values())
+
+
+def test_solo_render_fixture_includes_shipped_capstone_with_test_only_audit():
+    from sigint101.solos import SOLO_AUDITS, SOLOS, solo_is_audited
+
+    sys.path.insert(0, str(render_tool("solo").parent))
+    try:
+        import render_solo  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(render_tool("solo").parent))
+
+    solos, audits = render_solo._render_solo_fixture()
+    shipped = next((s for s in SOLOS if s.id == "capstone-4-9"), None)
+    assert shipped is not None
+    assert shipped in solos
+    assert solo_is_audited(shipped, audits) is True
+    assert all(record not in SOLO_AUDITS.values() for record in audits.values())
+
+
 def test_capture_check_is_discovered_and_covers_the_capture_screen():
     check, = [check for check in CHECKS if check.name == "capture"]
     assert check.pages == ("/capture", "/operate/waterfall")
@@ -3081,3 +3370,579 @@ def test_meteor_render_fails_on_layout_clip_font_or_filter_defects(devtools, def
     proc = run(render_tool("meteor"), "http://127.0.0.1:9", port=port)
     assert proc.returncode == 1, (proc.stdout, proc.stderr)
     assert _verdicts(proc)[-1] == "VERDICT: FAIL - meteor red-night"
+
+
+# --- Tier A bench C87 render check (Slice 3) --------------------------------------------------
+
+BENCH_TILE_OK = {
+    "doc": [800, 480],
+    "back": True,
+    "hasBenchTile": True,
+    "tileName": "Bench (replay)",
+    "markText": "NO CLIP",
+    "passedMissingFits": True,
+    "scrolls": True,
+    "tilesWithClippedMeta": 0,
+}
+
+BENCH_SCREEN_OK = {
+    "doc": [800, 480],
+    "back": True,
+    "reachedMissing": True,
+    "missingRunDisabled": True,
+    "missingChipsDisabled": True,
+    "reachedDecoded": True,
+    "firstEnableCaptured": True,
+    "listScrolls": True,
+    "scrolledIntoView": True,
+    "replayBadgePx": 18,
+    "replayMarkInView": True,
+    "decodedValueVisible": True,
+    "chipsEnabledAfterDecode": True,
+    "learnerScrollPreserved": True,
+    "runHeight": 76,
+    "minChipHeight": 74,
+    "controlsFit": True,
+    "reachedPassed": True,
+    "reachedWarning": True,
+    "practiceHollow": True,
+    "practiceBorderStyle": "dashed",
+    "practiceContrast": 8.5,
+    "evidenceFits": True,
+    "warningFits": True,
+}
+
+BENCH_LOGBOOK_OK = {
+    "doc": [800, 480],
+    "back": True,
+    "scrolls": True,
+    "hasPracticeRow": True,
+    "distinctMarks": True,
+    "practiceFontPx": 18,
+    "practiceContrast": 8.5,
+}
+
+
+def _bench_pages(*, defect_kind=None, defect=None):
+    pages = {}
+    for theme in THEMES:
+        tile = {**BENCH_TILE_OK, "theme": theme}
+        screen = {**BENCH_SCREEN_OK, "theme": theme}
+        book = {**BENCH_LOGBOOK_OK, "theme": theme}
+        if theme == "red-night" and defect:
+            if defect_kind == "tile":
+                tile.update(defect)
+            elif defect_kind == "screen":
+                screen.update(defect)
+            elif defect_kind == "logbook":
+                book.update(defect)
+        pages[f"measureBenchTile({json.dumps(theme)},"] = tile
+        pages[f"measureBenchScreen({json.dumps(theme)},"] = screen
+        pages[f"measureBenchLogbook({json.dumps(theme)},"] = book
+    return pages
+
+
+def test_bench_render_check_is_discovered_by_c87():
+    checks = {c.name: c for c in discover_checks(RENDER_DIR)}
+    assert "bench" in checks
+    bench_check = checks["bench"]
+    assert bench_check.pages == ("/unit/4", "/unit/4/bench", "/logbook")
+    assert bench_check.scratch is False
+    assert bench_check.order == 135
+    assert "/unit/4/bench" in RENDER_CHECK_PAGES
+
+
+def test_bench_render_checks_all_three_pages_in_all_three_themes_with_zero_api_calls(devtools):
+    api_hits: list[str] = []
+
+    class RecordingConsole(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.startswith("/api/"):
+                api_hits.append(f"GET {self.path}")
+                self.send_response(403)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"<html></html>")
+
+        def do_POST(self):
+            api_hits.append(f"POST {self.path}")
+            self.send_response(403)
+            self.end_headers()
+
+        def log_message(self, *_args):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), RecordingConsole)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        port = devtools(_bench_pages())
+        proc = run(render_tool("bench"), f"http://127.0.0.1:{srv.server_port}", port=port)
+        assert proc.returncode == 0, (proc.stdout, proc.stderr)
+        expected = [
+            f"VERDICT: PASS - bench {part} {theme}"
+            for theme in THEMES
+            for part in ("tile", "screen", "logbook")
+        ]
+        assert _verdicts(proc) == expected
+        assert api_hits == [], f"render_bench hit target console API: {api_hits}"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+@pytest.mark.parametrize(("defect_kind", "defect", "expected_fail"), [
+    ("tile", {"markText": "READY"}, "VERDICT: FAIL - bench tile red-night"),
+    ("tile", {"tilesWithClippedMeta": 1}, "VERDICT: FAIL - bench tile red-night"),
+    ("tile", {"passedMissingFits": False}, "VERDICT: FAIL - bench tile red-night"),
+    ("screen", {"reachedMissing": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"reachedDecoded": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"firstEnableCaptured": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"scrolledIntoView": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"replayMarkInView": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"decodedValueVisible": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"chipsEnabledAfterDecode": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"learnerScrollPreserved": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"controlsFit": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"reachedPassed": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"reachedWarning": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"practiceHollow": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("screen", {"warningFits": False}, "VERDICT: FAIL - bench screen red-night"),
+    ("logbook", {"distinctMarks": False}, "VERDICT: FAIL - bench logbook red-night"),
+    ("logbook", {"practiceContrast": 3.2}, "VERDICT: FAIL - bench logbook red-night"),
+])
+def test_bench_render_fails_on_tile_screen_or_logbook_defects(
+    devtools, defect_kind, defect, expected_fail,
+):
+    port = devtools(_bench_pages(defect_kind=defect_kind, defect=defect))
+    proc = run(render_tool("bench"), "http://127.0.0.1:9", port=port)
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert expected_fail in _verdicts(proc)
+
+
+def test_bench_missing_clip_fixture_is_deterministic_even_when_target_has_clip(tmp_path):
+    """Codex F6 + F4: populate a real target app with a valid u4-ism-bench clip, assert its
+    real /unit/4 tile differs (READY), and confirm missing_clip_unit_html still renders NO CLIP."""
+    import hashlib
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    from sigint101.app import create_app
+    from sigint101.hardware import RadioProbe
+
+    rec_dir = tmp_path / "populated_recordings"
+    rec_dir.mkdir(parents=True, exist_ok=True)
+    data = bytes((127, 129, 130, 126, 128, 127))
+    meta = {
+        "global": {
+            "core:version": "1.2.0",
+            "core:datatype": "cu8",
+            "core:sample_rate": 250000,
+            "core:hw": "RTL-SDR",
+            "core:license": "https://creativecommons.org/publicdomain/zero/1.0/",
+            "core:extensions": [{"name": "sigint101", "version": "1.0.0", "optional": False}],
+            "sigint101:source": "Render test clip",
+            "sigint101:instrument": "ism",
+            "core:sha512": hashlib.sha512(data).hexdigest(),
+        },
+        "captures": [{
+            "core:sample_start": 0,
+            "core:frequency": 433920000,
+            "core:datetime": "2026-11-28T00:00:00Z",
+        }],
+        "annotations": [],
+    }
+    (rec_dir / "u4-ism-bench.sigmf-meta").write_text(json.dumps(meta), encoding="utf-8")
+    (rec_dir / "u4-ism-bench.sigmf-data").write_bytes(data)
+
+    populated_app = create_app(
+        data_dir=tmp_path / "populated_data",
+        recordings_dir=rec_dir,
+        probe=lambda: RadioProbe(False, "lsusb", "test"),
+    )
+    with TestClient(populated_app) as client:
+        populated_html = client.get("/unit/4").text
+    assert "Bench (replay)" in populated_html
+    assert "bench-mark--idle" in populated_html
+    assert "READY" in populated_html
+    assert "bench-mark--no_clip\" data-bench-mark>NO CLIP" not in populated_html
+
+    render_bench = importlib.import_module("tools.render.render_bench")
+    isolated_html = render_bench.missing_clip_unit_html(tmp_path / "isolated")
+    assert "Bench (replay)" in isolated_html
+    assert "NO CLIP" in isolated_html
+    assert "bench-mark--no_clip" in isolated_html
+    assert isolated_html != populated_html
+
+
+def test_bench_render_stub_intercepts_all_bench_and_api_requests_locally():
+    """F4: run render_bench.STUB directly under node and confirm zero /api/* or write requests
+    ever reach originalFetch while local bench transitions work."""
+    import importlib
+    render_bench = importlib.import_module("tools.render.render_bench")
+    rows = render_bench.fixture_rows()
+    assert len(rows) >= 3, "fixture_rows must place >= 2 distractors above matching Acurite-Tower"
+    assert rows[-1]["model"] == "Acurite-Tower"
+    assert all(r["model"] != "Acurite-Tower" for r in rows[:-1])
+
+    stub_src = render_bench.STUB % (
+        json.dumps(rows),
+        json.dumps(render_bench.LONG_PASSED_EVIDENCE),
+        json.dumps(render_bench.SAVE_WARNING),
+    )
+    harness = f"""
+const assert = require("node:assert/strict");
+const leaked = [];
+const passthrough = [];
+globalThis.location = {{ href: "http://127.0.0.1:9/unit/4/bench" }};
+globalThis.window = {{
+  fetch: (addr, opts) => {{
+    const url = new URL(addr, globalThis.location.href);
+    const method = (opts && opts.method) || "GET";
+    if (url.pathname.startsWith("/api/") || method !== "GET") {{
+      leaked.push(method + " " + url.pathname);
+    }} else {{
+      passthrough.push(url.pathname);
+    }}
+    return Promise.resolve(new Response("ok", {{ status: 200 }}));
+  }},
+  setTimeout: (fn, delay, ...args) => globalThis.setTimeout(fn, delay, ...args),
+}};
+{stub_src};
+(async () => {{
+  const r0 = await window.fetch("/api/challenges/4/bench");
+  const b0 = await r0.json();
+  assert.equal(b0.clip_available, false);
+  assert.equal(b0.can_answer, false);
+
+  const r1 = await window.fetch("/api/challenges/4/bench/start", {{ method: "POST" }});
+  const b1 = await r1.json();
+  assert.equal(b1.can_answer, true);
+  assert.equal(b1.decodes.length, {len(rows)});
+
+  const r2 = await window.fetch("/api/challenges/4/bench/answer", {{ method: "POST" }});
+  const b2 = await r2.json();
+  assert.equal(b2.practice_badge, "PRACTICE");
+  assert.equal(b2.save_warning, {json.dumps(render_bench.SAVE_WARNING)});
+
+  const r3 = await window.fetch("/api/hardware");
+  assert.equal(r3.status, 503);
+
+  const r4 = await window.fetch("/unit/4", {{ method: "POST" }});
+  assert.equal(r4.status, 503);
+
+  await window.fetch("/static/app.css");
+  assert.deepEqual(leaked, []);
+  assert.deepEqual(passthrough, ["/static/app.css"]);
+  console.log(JSON.stringify({{ ok: true }}));
+}})().catch((err) => {{ console.error(err); process.exit(1); }});
+"""
+    res = _run_page_snippet(harness)
+    assert res == {"ok": True}
+
+
+def test_bench_render_stub_fails_when_app_enables_chips_before_scrolling():
+    """F1b: instrumenting the chips' disabled setter captures geometry at the exact first-enable
+    transition, so a build that enables first and scrolls immediately afterwards FAILS."""
+    import importlib
+    render_bench = importlib.import_module("tools.render.render_bench")
+    rows = render_bench.fixture_rows()
+    stub_src = render_bench.STUB % (
+        json.dumps(rows),
+        json.dumps(render_bench.LONG_PASSED_EVIDENCE),
+        json.dumps(render_bench.SAVE_WARNING),
+    )
+    harness = f"""
+const assert = require("node:assert/strict");
+function HTMLButtonElement() {{
+  this._disabled = true;
+}}
+Object.defineProperty(HTMLButtonElement.prototype, "disabled", {{
+  configurable: true,
+  enumerable: true,
+  get() {{ return this._disabled; }},
+  set(v) {{ this._disabled = Boolean(v); }},
+}});
+const BOX_TOP = 200, BOX_H = 94, ROW_H = 44;
+const listBox = {{
+  scrollTop: 0,
+  scrollHeight: 132,
+  clientHeight: BOX_H,
+  getBoundingClientRect: () => ({{ top: BOX_TOP, bottom: BOX_TOP + BOX_H, height: BOX_H }}),
+  querySelector(sel) {{
+    if (sel === '[data-bench-match="1"]') return matchRow;
+    return null;
+  }},
+}};
+const matchRow = {{
+  textContent: "REPLAY Acurite-Tower ASK id: 12345 · 16.0 °C · 42% RH 433.952 MHz",
+  getBoundingClientRect: () => ({{
+    top: BOX_TOP + 2 * ROW_H - listBox.scrollTop,
+    bottom: BOX_TOP + 3 * ROW_H - listBox.scrollTop,
+    height: ROW_H,
+  }}),
+  querySelector(sel) {{
+    if (sel === ".decoder__read") return {{
+      textContent: "id: 12345 · 16.0 °C · 42% RH",
+      getBoundingClientRect: () => ({{
+        top: BOX_TOP + 2 * ROW_H - listBox.scrollTop + 4,
+        bottom: BOX_TOP + 2 * ROW_H - listBox.scrollTop + 26,
+        height: 22,
+      }}),
+    }};
+    if (sel === ".logbook-mark--replay") return {{
+      textContent: "REPLAY",
+      getBoundingClientRect: () => ({{
+        top: BOX_TOP + 2 * ROW_H - listBox.scrollTop + 4,
+        bottom: BOX_TOP + 2 * ROW_H - listBox.scrollTop + 26,
+        height: 22,
+      }}),
+    }};
+    return null;
+  }},
+}};
+globalThis.HTMLButtonElement = HTMLButtonElement;
+globalThis.getComputedStyle = () => ({{ fontSize: "18px" }});
+globalThis.document = {{
+  querySelector(sel) {{
+    if (sel === ".bench-replay__list") return listBox;
+    return null;
+  }},
+}};
+globalThis.location = {{ href: "http://127.0.0.1:9/unit/4/bench" }};
+globalThis.window = {{
+  fetch: () => Promise.resolve(new Response("ok", {{ status: 200 }})),
+  setTimeout: (fn, d, ...a) => globalThis.setTimeout(fn, d, ...a),
+}};
+{stub_src};
+
+// Buggy build: enables chip BEFORE scrolling the matching row into view (even synchronously on
+// the very next line!).
+const chip = new HTMLButtonElement();
+chip.hasAttribute = (name) => name === "data-bench-choice";
+chip.disabled = false;
+listBox.scrollTop = 38;  // Too late: already enabled while row was offscreen!
+
+const captured = globalThis.window.__benchFirstEnable;
+console.log(JSON.stringify({{ captured }}));
+"""
+    out = _run_page_snippet(harness)
+    captured = out.get("captured")
+    assert captured is not None, "STUB did not install first-enable disabled-setter capture"
+    assert captured["scrollTop"] == 0
+    assert captured["valueInView"] is False
+    assert captured["replayInView"] is False
+    bad_metrics = {
+        **BENCH_SCREEN_OK,
+        "theme": "dark",
+        "firstEnableCaptured": True,
+        "scrolledIntoView": captured["scrollTop"] > 0,
+        "decodedValueVisible": captured["valueInView"],
+        "replayMarkInView": captured["replayInView"],
+        "chipsEnabledAfterDecode": captured["valueInView"] and captured["replayInView"],
+    }
+    assert render_bench._screen_ok(bad_metrics, "dark") is False
+
+
+# --- D-246: seven-pip rail with tuning note, predict/check rows, and observe labels -------------
+
+
+LESSON_SURFACES_UNCOMMITTED_FITS = {
+    "doc": [800, 480],
+    "pipCount": 7,
+    "railNoOverlap": True,
+    "predictFits": True,
+    "predictNoticeFits": True,
+    "predictWarnText": True,
+    "predictBottom": 477,
+    "checkFits": True,
+    "checkNoticeFits": True,
+    "checkBottom": 477,
+}
+
+LESSON_SURFACES_COMMITTED_FITS = {
+    "doc": [800, 480],
+    "committedPredictFits": True,
+    "committedPredictBottom": 477,
+    "observeCallFits": True,
+    "answeredCheckFits": True,
+    "answeredCheckBottom": 477,
+}
+
+
+LESSON_SURFACES_CHECK_RETRY_FITS = {
+    "doc": [800, 480],
+    "checkRetryFits": True,
+    "checkRetryBottom": 477,
+}
+
+
+def _lesson_surfaces_pages(
+    *, uncommitted_defect=None, late_defect=None, revised_defect=None, check_retry_defect=None
+):
+    pages = {}
+    for theme in THEMES:
+        uncomm = {**LESSON_SURFACES_UNCOMMITTED_FITS, "theme": theme}
+        late = {**LESSON_SURFACES_COMMITTED_FITS, "theme": theme}
+        revised = {**LESSON_SURFACES_COMMITTED_FITS, "theme": theme, "answeredCheckBottom": 0}
+        retry = {**LESSON_SURFACES_CHECK_RETRY_FITS, "theme": theme}
+        if theme == "red-night":
+            uncomm.update(uncommitted_defect or {})
+            late.update(late_defect or {})
+            revised.update(revised_defect or {})
+            retry.update(check_retry_defect or {})
+        pages[f"measureUncommittedSurfaces({json.dumps(theme)},"] = uncomm
+        pages[f'measureCommittedSurfaces({json.dumps(theme)}, "After reveal:")'] = late
+        pages[f'measureCommittedSurfaces({json.dumps(theme)}, "Revised call:")'] = revised
+        pages[f"measureCheckRetry({json.dumps(theme)})"] = retry
+    return pages
+
+
+def test_lesson_rail_and_fit_surfaces_pass_in_all_three_themes(devtools):
+    port = devtools(_lesson_surfaces_pages())
+    proc = run(render_tool("lesson_surfaces"), "http://127.0.0.1:9", port=port)
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert _verdicts(proc) == [
+        "VERDICT: PASS - lesson-surfaces-uncommitted dark",
+        "VERDICT: PASS - lesson-surfaces-late dark",
+        "VERDICT: PASS - lesson-surfaces-revised dark",
+        "VERDICT: PASS - lesson-surfaces-check-retry dark",
+        "VERDICT: PASS - lesson-surfaces-uncommitted sunlight",
+        "VERDICT: PASS - lesson-surfaces-late sunlight",
+        "VERDICT: PASS - lesson-surfaces-revised sunlight",
+        "VERDICT: PASS - lesson-surfaces-check-retry sunlight",
+        "VERDICT: PASS - lesson-surfaces-uncommitted red-night",
+        "VERDICT: PASS - lesson-surfaces-late red-night",
+        "VERDICT: PASS - lesson-surfaces-revised red-night",
+        "VERDICT: PASS - lesson-surfaces-check-retry red-night",
+    ]
+
+
+@pytest.mark.parametrize("kind, defect", [
+    ("uncommitted", {"railNoOverlap": False}),
+    ("uncommitted", {"predictBottom": 481}),
+    ("uncommitted", {"checkBottom": 481}),
+    ("uncommitted", {"predictNoticeFits": False}),
+    ("uncommitted", {"checkNoticeFits": False}),
+    ("uncommitted", {"predictWarnText": False}),
+    ("late", {"committedPredictFits": False}),
+    ("late", {"observeCallFits": False}),
+    ("late", {"answeredCheckFits": False}),
+    ("late", {"answeredCheckBottom": 481}),
+    ("revised", {"observeCallFits": False}),
+    ("check-retry", {"checkRetryFits": False}),
+    ("check-retry", {"checkRetryBottom": 481}),
+])
+def test_lesson_rail_and_fit_surfaces_fail_on_overflow_overlap_or_truncation(
+    devtools, kind, defect
+):
+    kwargs = {f"{kind.replace('-', '_')}_defect": defect}
+    port = devtools(_lesson_surfaces_pages(**kwargs))
+    proc = run(render_tool("lesson_surfaces"), "http://127.0.0.1:9", port=port)
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert f"VERDICT: FAIL - lesson-surfaces-{kind} red-night" in _verdicts(proc)
+
+
+@pytest.mark.parametrize("clipped_stage", ["predict", "check"])
+def test_lesson_surfaces_notice_pass_rechecks_chips(clipped_stage):
+    """Swapping in the longer unscored notice must fail noticeFits if any chip clips or overlaps."""
+    snippet = _page_snippet(render_tool("lesson_surfaces"), "MEASURE_UNCOMMITTED")
+    harness = f"""
+globalThis.innerWidth = 800;
+globalThis.innerHeight = 480;
+globalThis.Event = function Event(type, opts) {{
+  this.type = type;
+  Object.assign(this, opts || {{}});
+}};
+globalThis.getComputedStyle = el => ({{
+  visibility: "visible",
+  overflowX: "hidden",
+  overflowY: "hidden",
+}});
+function box(left, top, width, height, extra) {{
+  return Object.assign({{
+    scrollWidth: width, clientWidth: width, scrollHeight: height, clientHeight: height,
+    getBoundingClientRect: () => ({{
+      left, top, width, height, right: left + width, bottom: top + height,
+    }}),
+    getClientRects: () => [{{ left, top, width, height }}],
+  }}, extra || {{}});
+}}
+const noticeText = "Saved progress unavailable — reading in unscored mode";
+function makeActionPanel(stageName, radioVal, clipOnNotice) {{
+  const status = box(150, 405, 220, 72, {{ textContent: "Not locked in — Next skips your call" }});
+  const radio = {{ checked: false, value: radioVal, dispatchEvent() {{}} }};
+  const chips = [0, 1, 2].map(i => {{
+    const top = 160 + i * 74;
+    const base = box(16, top, 768, 68);
+    return Object.defineProperties(base, {{
+      scrollHeight: {{
+        get() {{ return clipOnNotice && i === 2 && status.textContent === noticeText ? 96 : 68; }},
+      }},
+    }});
+  }});
+  const btns = [
+    box(16, 405, 110, 72),
+    box(400, 405, 180, 72),
+    box(600, 405, 184, 72),
+  ];
+  return {{
+    hidden: false,
+    querySelector(sel) {{
+      if (sel.includes('input[type="radio"]')) return radio;
+      if (sel === '[data-choice-status]') return status;
+      return null;
+    }},
+    querySelectorAll(sel) {{
+      if (sel === '.predict-chip') return chips;
+      if (sel === '.predict__actions button') return btns;
+      return [];
+    }},
+  }};
+}}
+const predict = makeActionPanel("predict", "ptt", {json.dumps(clipped_stage == "predict")});
+const check = makeActionPanel("check", "thin", {json.dumps(clipped_stage == "check")});
+const pips = Array.from({{ length: 7 }}, (_, i) => box(10 + i * 28, 72, 24, 24));
+const steps = Object.assign(box(10, 70, 210, 32), {{
+  querySelectorAll: sel => sel === '.rail-pip' ? pips : [],
+}});
+const rail = box(0, 66, 800, 40);
+const gate = box(240, 72, 200, 24);
+const tuning = Object.assign(box(460, 72, 320, 24), {{ hidden: true }});
+const tuningHead = {{ textContent: "" }};
+const tuningWhy = {{ textContent: "" }};
+const app = {{ dataset: {{ theme: "dark" }} }};
+globalThis.document = {{
+  documentElement: {{ scrollWidth: 800, scrollHeight: 480 }},
+  querySelector(sel) {{
+    return ({{
+      '.app': app,
+      '.rail': rail,
+      '.rail__steps': steps,
+      '.rail__gate': gate,
+      '[data-lesson-tuning]': tuning,
+      '[data-lesson-tuning-head]': tuningHead,
+      '[data-lesson-tuning-why]': tuningWhy,
+      '.stage-panel[data-stage="predict"]': predict,
+      '.stage-panel[data-stage="check"]': check,
+    }}[sel] || null);
+  }},
+  querySelectorAll(sel) {{
+    return sel === '.stage-panel' ? [predict, check] : [];
+  }},
+}};
+{snippet}
+console.log(JSON.stringify(measureUncommittedSurfaces("dark", "Long reason", noticeText)));
+"""
+    measured = _run_page_snippet(harness)
+    assert measured["predictFits"] is True
+    assert measured["checkFits"] is True
+    if clipped_stage == "predict":
+        assert measured["predictNoticeFits"] is False
+        assert measured["checkNoticeFits"] is True
+    else:
+        assert measured["predictNoticeFits"] is True
+        assert measured["checkNoticeFits"] is False

@@ -1,0 +1,649 @@
+# ABOUTME: Render the real practice exam and full-curriculum Home at the kiosk's 800x480 size.
+# ABOUTME: Exercise each theme through a fenced browser and a per-worker no-radio scratch console.
+
+import json
+import random
+import shutil
+import socket
+import sqlite3
+import threading
+import time
+from itertools import combinations
+
+import pytest
+import uvicorn
+from fastapi.testclient import TestClient
+
+from sigint101.app import PACK_DIR, create_app
+from sigint101.exam import build_exam
+from sigint101.hardware import RadioProbe
+from sigint101.lora import LoRaListener
+from sigint101.safety import ANTENNA_NOTICE
+from sigint101.solos import SOLO_KIND, solo_is_audited
+from sigint101.units import UNITS
+from tools.render.render_check import connect, headless_chromium, leave_page, render_proxy
+
+pytestmark = pytest.mark.slow
+
+THEMES = {"dark": "#2ee66a", "sunlight": "#0b3d1f", "red-night": "#ff4b4b"}
+VIEW = [800, 480]
+SCREEN = [0, 0, *VIEW]
+EPS = 0.5  # Chromium rounds client dimensions to whole pixels, but rects keep fractions.
+EXAM_CASES = [
+    (qid, state)
+    for qid in ("T2C06", "T7B06", "T1F07", "T2A06")
+    for state in ("no-skips", "with-skips")
+] + [("T7B06", "last-deferred")]
+EXAM_STATES = {
+    "no-skips": (1, 0, 0, True),
+    "with-skips": (12, 10, 1, True),
+    "last-deferred": (1, 34, 1, False),
+}
+
+
+@pytest.fixture(scope="module")
+def console_browser(tmp_path_factory):
+    work = tmp_path_factory.mktemp("exam-home-fit")
+    chromium = shutil.which("chromium") or shutil.which("chromium-browser")
+    assert chromium, "Chromium is required for the real kiosk fit checks"
+    data = work / "data"
+    data.mkdir(mode=0o700)
+    now = [time.time()]
+
+    def no_lora(*_):
+        raise OSError("render test has no LoRa link")
+
+    app = create_app(pack_dir=PACK_DIR, data_dir=data, clock=lambda: now[0],
+                     probe=lambda: RadioProbe(False, "lsusb", "render test"),
+                     list_devices=lambda: (), lora_factory=lambda: LoRaListener(connect=no_lora))
+    app.state.render_clock = now
+    config = uvicorn.Config(app, host="127.0.0.1", log_level="error", ws="none")
+    server = uvicorn.Server(config)
+    alive, held = [], []
+    with pytest.MonkeyPatch.context() as patch, socket.create_server(("127.0.0.1", 0)) as sock:
+        for name in ("NO_PROXY", "no_proxy"):
+            patch.setenv(name, "127.0.0.1", prepend=",")
+        origin = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 15
+            while not server.started and thread.is_alive() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert server.started, "scratch console did not start"
+            with render_proxy(origin, alive) as fenced:
+                patch.setenv("RENDER_FENCE", fenced)
+                try:
+                    with headless_chromium(chromium, work / "profile", alive, held) as port:
+                        browser = connect(port, exit_check=False)
+                        try:
+                            browser.call("Page.enable")
+                            browser.call("Emulation.setDeviceMetricsOverride", {
+                                "width": 800, "height": 480,
+                                "deviceScaleFactor": 1, "mobile": False,
+                            })
+                            yield app, browser, fenced
+                        finally:
+                            left = leave_page(browser)
+                            if left == "kept":
+                                held.append(browser.s)
+                            assert left == "blank", f"scratch page did not leave for blank ({left})"
+                finally:
+                    for connection in held:
+                        connection.close()
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+            assert not thread.is_alive(), "scratch console thread did not stop"
+            assert not alive, f"scratch render processes did not stop: {alive}"
+
+
+def _eval(browser, expression, *, await_promise=False):
+    reply = browser.call("Runtime.evaluate", {
+        "expression": expression, "returnByValue": True, "awaitPromise": await_promise,
+    })
+    assert "exceptionDetails" not in reply, reply
+    return reply["result"].get("value")
+
+
+def _load(browser, url, theme):
+    # The next document reads the theme on startup. The token also rules out the previous
+    # document's readyState on same-URL navigations, without focusing or touching the new page.
+    token = json.dumps(str(time.monotonic_ns()))
+    script = browser.call("Page.addScriptToEvaluateOnNewDocument", {"source": (
+        f"localStorage.setItem('sigint101.theme', {json.dumps(theme)}); window.fitLoad = {token};"
+    )})
+    try:
+        nav = browser.call("Page.navigate", {"url": url})
+        assert not nav.get("errorText"), nav
+        deadline = time.monotonic() + 10
+        ready = f"window.fitLoad === {token} && document.readyState === 'complete'"
+        while not _eval(browser, ready):
+            assert time.monotonic() < deadline, f"page did not load: {url}"
+            time.sleep(0.02)
+        _eval(browser, "(async () => { await document.fonts.ready; return true; })()",
+              await_promise=True)
+    finally:
+        browser.call("Page.removeScriptToEvaluateOnNewDocument", script)
+
+
+GEOMETRY = r"""
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const edges = (r) => [r.left, r.top, r.right, r.bottom];
+const rect = (el) => el.getBoundingClientRect();
+const client = (el) => {
+  const {left, top} = rect(el);
+  const x = left + el.clientLeft, y = top + el.clientTop;
+  return [x, y, x + el.clientWidth, y + el.clientHeight];
+};
+const coords = (el) => [el.scrollLeft, el.scrollTop];
+const clean = (text) => text.trim().replace(/\s+/g, ' ');
+const words = (el) => clean(el.textContent);
+const visible = (el) => el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true});
+const middle = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
+const hit = (el, [x, y]) => el.contains(document.elementFromPoint(x, y));
+function unclipped(el, lines) {
+  for (let node = el; node; node = node.parentElement) {
+    const {overflowX, overflowY, display} = getComputedStyle(node);
+    if (display === 'inline' || (overflowX === 'visible' && overflowY === 'visible')) continue;
+    const [left, top, right, bottom] = client(node);
+    if (lines.some(r => (overflowX !== 'visible' && (r.left < left - 0.5 || r.right > right + 0.5))
+      || (overflowY !== 'visible' && (r.top < top - 0.5 || r.bottom > bottom + 0.5)))) return false;
+  }
+  return true;
+}
+function part(el) {
+  const style = getComputedStyle(el);
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const lines = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+  // Sample both ends of each text run as well as its center, catching clipping and
+  // covering elements that a plain element rectangle would miss.
+  const inkHit = unclipped(el, lines) && lines.every(r => {
+    const inset = Math.min(2, r.width / 4); // Stay off a shared edge after hit-test rounding.
+    const [x, y] = middle(r);
+    return [r.left + inset, x, r.right - inset].every(sample => hit(el, [sample, y]));
+  });
+  return {box: edges(rect(el)), text: words(el), lines: lines.map(edges),
+          visible: visible(el) && style.webkitTextFillColor !== 'rgba(0, 0, 0, 0)',
+          font: parseFloat(style.fontSize), inkHit};
+}
+function page() {
+  const app = $('.app'), doc = document.documentElement;
+  return {path: location.pathname + location.search + location.hash,
+          theme: [app.dataset.theme, doc.dataset.theme],
+          accent: getComputedStyle(app).getPropertyValue('--accent').trim(),
+          viewport: [innerWidth, innerHeight], doc: [doc.scrollWidth, doc.scrollHeight],
+          docScroll: [...coords(document.scrollingElement), scrollX, scrollY]};
+}
+function control(el) {
+  if (!el) return null;
+  return {...part(el), href: el.getAttribute('href'), action: el.getAttribute('formaction'),
+          disabled: el.matches(':disabled'), hit: hit(el, middle(rect(el))),
+          form: el.getAttribute('form'), method: el.getAttribute('type'),
+          noValidate: el.hasAttribute('formnovalidate')};
+}
+"""
+
+
+def _measure(browser, js):
+    return _eval(browser, f"(() => {{ {GEOMETRY}\n{js} }})()")
+
+
+def _inside(box, frame):
+    left, top, right, bottom = box
+    return (right > left and bottom > top and frame[0] - EPS <= left
+            and frame[1] - EPS <= top and right <= frame[2] + EPS and bottom <= frame[3] + EPS)
+
+
+def _overlap(a, b):
+    return (min(a[2], b[2]) - max(a[0], b[0]) > EPS
+            and min(a[3], b[3]) - max(a[1], b[1]) > EPS)
+
+
+def _part_fits(part, *frames):
+    return (part["visible"] and part["lines"] and part["inkHit"]
+            and all(_inside(box, frame) for frame in frames
+                    for box in [part["box"], *part["lines"]]))
+
+
+def _assert_page(snapshot, path, theme):
+    assert snapshot["path"] == path
+    assert snapshot["theme"] == [theme, theme] and snapshot["accent"] == THEMES[theme]
+    assert snapshot["viewport"] == snapshot["doc"] == VIEW
+    assert snapshot["docScroll"] == [0, 0, 0, 0]
+
+
+def _seed_exam(app, qid, state):
+    pool, store = app.state.exam_pool, app.state.exam_store
+    question = pool.get(qid)
+    position, answered, skipped, _ = EXAM_STATES[state]
+    # Move only the selected group's entry; the sheet still has one question per Element 2 group.
+    others = [q for q in build_exam(pool, rng=random.Random(306)) if q.group != question.group]
+    sheet = [q.id for q in others]
+    sheet.insert(position - 1, qid)
+    assert len(sheet) == 35
+    store.start_sim(sheet)
+    if state == "last-deferred":
+        store.skip_sim_question(qid)
+    for earlier in others[:answered]:
+        assert store.record_sim_answer(earlier.id, earlier.answer)
+    if state == "with-skips":
+        store.skip_sim_question(others[answered].id)
+    assert len(store.sim()["skipped"]) == skipped
+    return question
+
+
+EXAM_LOAD = r"""
+const body = $('.exam__body'), head = $('.exam-sim__head'), form = $('#exam-answer');
+return {...page(), body: client(body), scroll: coords(body),
+        unfocused: document.activeElement === document.body,
+        form: [form.getAttribute('action'), form.getAttribute('method')],
+        head: client(head), eyebrow: part($('.stage-panel__eyebrow', head)),
+        score: part($('.exam-sim__score', head)), prompt: part($('.exam__question')),
+        choices: $$('.exam-chip', form).map(chip => {
+          const radio = $('input', chip);
+          return {box: edges(rect(chip)), visible: visible(chip), tap: middle(rect(chip)),
+                  hit: hit(chip, middle(rect(chip))),
+                  radio: [radio.type, radio.name, radio.value, radio.disabled, radio.checked],
+                  key: part($('.predict-chip__key', chip)),
+                  label: part($('.predict-chip__label', chip))};
+        }),
+        back: control($('a.btn-back')), diagram: control($('.exam-figure__open')),
+        footer: $$('.exam__foot button').map(control), hint: part($('.exam__foot .predict__hint'))};
+"""
+
+
+def _assert_exam_controls(snap, question, can_skip):
+    back = snap["back"]
+    assert back and back["href"] == "/exam" and back["text"] == "Exam"
+    assert back["visible"] and back["hit"] and _inside(back["box"], SCREEN), back
+    if question.figure:
+        diagram = snap["diagram"]
+        assert diagram and diagram["href"] == f"#figure-{question.figure}"
+        assert diagram["text"] == f"Show diagram {question.figure}"
+        assert diagram["hit"] and _part_fits(diagram, SCREEN, snap["body"]), diagram
+    else:
+        assert snap["diagram"] is None
+    buttons = snap["footer"]
+    assert [button["text"] for button in buttons] == (
+        ["Skip", "Commit answer"] if can_skip else ["Commit answer"])
+    assert snap["hint"]["text"] == "Choose one answer" and _part_fits(snap["hint"], SCREEN)
+    for button in buttons:
+        assert button["hit"] and _part_fits(button, SCREEN), button
+        assert button["box"][3] - button["box"][1] >= 72, button
+        assert (button["form"], button["method"]) == ("exam-answer", "submit")
+    commit = buttons[-1]
+    assert commit["disabled"] and commit["action"] is None
+    if can_skip:
+        skip = buttons[0]
+        assert not skip["disabled"] and skip["noValidate"]
+        assert skip["action"] == f"/api/exam/sim/skip?question_id={question.id}"
+
+
+def _assert_exam_geometry(snap):
+    body, choices = snap["body"], snap["choices"]
+    outside = {c["key"]["text"]: c["box"] for c in choices if not _inside(c["box"], body)}
+    assert not outside, (f"choice rectangles outside reading body {body} at load "
+                         f"(left, top, right, bottom): {outside}")
+    assert not any(_overlap(a["box"], b["box"]) for a, b in combinations(choices, 2)), choices
+    for c in choices:
+        assert c["visible"] and c["hit"] and c["box"][3] - c["box"][1] >= 72, c
+        assert c["label"]["font"] >= 18, c
+        for piece in (c["key"], c["label"]):
+            assert _part_fits(piece, c["box"], body), (piece, c["box"], body)
+        assert not any(_overlap(c["key"]["box"], line) for line in c["label"]["lines"]), c
+    assert snap["prompt"]["font"] >= 18 and _part_fits(snap["prompt"], body), snap["prompt"]
+    eyebrow, score = snap["eyebrow"], snap["score"]
+    for part in (eyebrow, score):
+        assert len(part["lines"]) == 1 and _part_fits(part, snap["head"], body), part
+    assert eyebrow["box"][2] <= score["box"][0] + EPS, (eyebrow, score)
+    _, eye_top, _, eye_bottom = eyebrow["lines"][0]
+    _, score_top, _, score_bottom = score["lines"][0]
+    assert max(eye_top, score_top) < min(eye_bottom, score_bottom), (eyebrow, score)
+
+
+def _assert_tap_enables_commit(browser, app, choice):
+    before = app.state.exam_store.sim()
+    _eval(browser, "window.fitSubmissions = 0; document.addEventListener('submit', "
+                   "() => window.fitSubmissions++, true)")
+    x, y = choice["tap"]
+    browser.call("Input.dispatchTouchEvent",
+                 {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    browser.call("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    after = _measure(browser, """
+      return {...page(), choice: $('#exam-answer input:checked')?.value,
+              commit: control($('.btn-commit')), submitted: window.fitSubmissions,
+              hint: words($('.exam__foot .predict__hint')), scroll: coords($('.exam__body'))};
+    """)
+    assert after["path"] == "/exam/sim" and after["submitted"] == 0
+    assert app.state.exam_store.sim() == before
+    assert after["choice"] == choice["radio"][2] and not after["commit"]["disabled"], after
+    assert after["commit"]["hit"] and _part_fits(after["commit"], SCREEN), after["commit"]
+    assert after["hint"] == "Choice set. Ready to commit."
+    assert after["scroll"] == [0, 0] and after["docScroll"] == [0, 0, 0, 0], after
+
+
+@pytest.mark.parametrize("qid,state", EXAM_CASES, ids=["-".join(case) for case in EXAM_CASES])
+@pytest.mark.parametrize("theme", THEMES)
+def test_practice_exam_long_choices_fit_at_load(console_browser, theme, qid, state):
+    app, browser, fenced = console_browser
+    question = _seed_exam(app, qid, state)
+    _load(browser, f"{fenced}/exam/sim", theme)
+    snap = _measure(browser, EXAM_LOAD)
+    _assert_page(snap, "/exam/sim", theme)
+    position, answered, skipped, can_skip = EXAM_STATES[state]
+    assert snap["form"] == [f"/api/exam/sim/answer?question_id={qid}", "post"]
+    assert snap["prompt"]["text"] == question.question
+    assert snap["eyebrow"]["text"] == f"PRACTICE EXAM · Question {position} of 35"
+    score = f"{answered} right of {answered} answered · pass 26"
+    assert snap["score"]["text"] == score + (f" · {skipped} skipped" if skipped else "")
+    assert [(c["radio"], c["key"]["text"], c["label"]["text"]) for c in snap["choices"]] == [
+        (["radio", "choice", letter, False, False], letter, question.options[letter])
+        for letter in "ABCD"
+    ]
+    assert snap["unfocused"] and snap["scroll"] == [0, 0]
+    _assert_exam_controls(snap, question, can_skip)
+    _assert_exam_geometry(snap)
+    _assert_tap_enables_commit(browser, app, snap["choices"][0])
+
+
+HOME_MEASURE = r"""
+const grid = $('.home-grid .tiles');
+const tiles = $$('.tile', grid);
+const tile = (el) => {
+  const meta = $('.tile__meta', el);
+  return {box: edges(rect(el)), client: client(el), visible: visible(el),
+          code: words($('.tile__code', el)), href: el.getAttribute('href'),
+          active: el.matches('.tile--active'), name: part($('.tile__name', el)),
+          meta: {...part(meta), text: clean(meta.innerText)}}; // Exclude the idle Capstone clock.
+};
+"""
+
+
+def _tile_copy(tile):
+    return tile["code"], tile["href"], tile["name"]["text"], tile["meta"]["text"]
+
+
+def _tile_fits(tile, grid):
+    return (tile["visible"] and _inside(tile["box"], grid) and _inside(tile["box"], SCREEN)
+            and all(_part_fits(tile[key], tile["client"], grid, SCREEN)
+                    for key in ("name", "meta")))
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_home_shows_three_whole_rows_then_scrolls_to_every_remaining_tile(console_browser, theme):
+    app, browser, fenced = console_browser
+    _load(browser, f"{fenced}/", theme)
+    snap = _measure(browser, HOME_MEASURE + """
+      return {...page(), grid: client(grid), scroll: coords(grid),
+              overflowY: getComputedStyle(grid).overflowY, tiles: tiles.map(tile)};
+    """)
+    _assert_page(snap, "/", theme)
+    assert snap["scroll"] == [0, 0] and snap["overflowY"] in ("auto", "scroll")
+    grid, tiles = snap["grid"], snap["tiles"]
+    expected = [(f"U{u.id}", f"/unit/{u.id}", u.title,
+                 f"0/{sum(i in app.state.lessons for i in u.lesson_ids)}") for u in UNITS
+                if u.id != 2]
+    if any(solo.unit_id is None and solo_is_audited(solo, app.state.solo_audits)
+           for solo in app.state.solos):
+        expected.append(("CAPSTONE", "/capstone", "Solo capstone", "READY"))
+    expected.extend([("EXAM", "/exam", "Licence exam", "Technician study"),
+                     ("OPS", "/operate", "Operator mode", "The radios, no script")])
+    assert [t["code"] for t in tiles if t["active"]] == ["U1"]
+    assert all(t["box"][3] - t["box"][1] >= 72 for t in tiles), tiles
+    for start in (0, 3, 6):
+        row = [t["box"] for t in tiles[start:start + 3]]
+        assert all(abs(box[1] - row[0][1]) <= EPS for box in row), row
+        assert all(a[2] <= b[0] + EPS for a, b in zip(row, row[1:])), row
+        if start:
+            assert max(t["box"][3] for t in tiles[start - 3:start]) <= row[0][1] + EPS, row
+    assert not any(_inside(t["box"], grid) for t in tiles[9:]), "a fourth row fits at load"
+    clipped_at_load = {t["code"]: t["box"] for t in tiles[:9] if not _tile_fits(t, grid)}
+    first_three_rows_whole = not clipped_at_load
+
+    actual = [_tile_copy(t) for t in tiles]
+    for index, copy in enumerate(actual[9:], start=9):
+        reached = _measure(browser, HOME_MEASURE + f"""
+          const target = tiles[{index}];
+          grid.scrollTop += rect(target).top - client(grid)[1];
+          return {{tile: tile(target), grid: client(grid), scroll: coords(grid), ...page()}};
+        """)
+        assert reached["scroll"][1] > 0 and reached["docScroll"] == [0, 0, 0, 0], reached
+        assert _tile_copy(reached["tile"]) == copy
+        assert _tile_fits(reached["tile"], reached["grid"]), reached
+
+    assert first_three_rows_whole, (f"Home grid client box {grid} at load clipped these tiles "
+                                    f"(left, top, right, bottom): {clipped_at_load}")
+    _check_controls(_measure(browser, """
+      return ['.btn-exit', 'a[href="/bands"]', '[data-theme-toggle]'].map(s => {
+        const el = $(s);
+        return el && {box: edges(rect(el)), visible: visible(el), hit: hit(el, middle(rect(el)))};
+      });
+    """))
+    assert actual == expected, actual
+
+
+def _check_controls(controls):
+    for control in controls:
+        assert control and control["visible"] and control["hit"], ("unreachable control", control)
+        assert _inside(control["box"], SCREEN), ("clipped control", control)
+
+
+CONTROLS = """
+const position = el => el && {
+  box: edges(rect(el)), visible: visible(el), hit: hit(el, middle(rect(el))),
+};
+"""
+
+
+def _send_controls(browser):
+    return _measure(browser, CONTROLS + """
+      const strip = $('[data-lora-send-permit]');
+      const antenna = $('[data-safety-notice]', strip);
+      const nav = $$('.stage-panel:not([hidden]) .stage-foot [data-nav]');
+      return {...page(), controls: [$('.btn-back'), $('[data-lora-send]', strip),
+              $('[data-lora-destination]', strip), $('[data-lora-outcome]', strip),
+              ...nav.filter(visible)].map(position),
+              antenna: antenna && part(antenna), sendCount: $$('[data-lora-send]').length,
+              retired: $$('[data-lora-legal], a[href^="/law"]').length};
+    """)
+
+
+def _check_send(snap):
+    assert snap["sendCount"] == 1
+    assert snap["antenna"] and ANTENNA_NOTICE in snap["antenna"]["text"], (
+        "missing antenna protection notice"
+    )
+    assert _part_fits(snap["antenna"], SCREEN), snap["antenna"]
+    _check_controls(snap["controls"])
+
+
+@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("path", ["/operate/lora", "/lesson/28"], ids=["rack", "try"])
+def test_b_send_surfaces_render_with_antenna_destination_and_outcome(console_browser, theme, path):
+    app, browser, fenced = console_browser
+    if path == "/lesson/28":
+        app.state.progress.record_stage(28, "try", app.state.lessons[28].stage_order.index("try"))
+    _load(browser, f"{fenced}{path}", theme)
+    # The browser is fenced from apps' APIs. Exercise the real outcome slot using a representative
+    # readback. Route-level tests separately exercise the actual radio handoff and outcome events.
+    for state, label in (
+        ("handed", "Handed to the radio."),
+        ("no-repeat", "Previous send · No node repeated it. A mesh of one hears nothing."),
+        ("relayed", "Relayed. No destination acknowledgement yet."),
+        ("acknowledged", "The destination acknowledged it."),
+        ("no-ack", "No acknowledgement from the destination."),
+        ("error", "The radio reports that transmit is disabled."),
+    ):
+        _eval(browser, f"""(() => {{
+          const target = document.querySelector('[data-lora-outcome]');
+          target.hidden = false;
+          target.textContent = {json.dumps(label)};
+          target.dataset.state = {json.dumps(state)};
+        }})()""")
+        snap = _send_controls(browser)
+        _assert_page(snap, path, theme)
+        _check_send(snap)
+    # Negative controls must fail the same measured geometry/antenna contract.
+    _eval(browser, """document.querySelector('[data-lora-send]').style.transform =
+                      'translateY(490px)'""")
+    with pytest.raises(AssertionError, match="control"):
+        _check_send(_send_controls(browser))
+    _eval(browser, """document.querySelector('[data-lora-send]').style.transform = '';
+      document.querySelector('[data-lora-send-permit] [data-safety-notice]').remove()""")
+    with pytest.raises(AssertionError, match="antenna"):
+        _check_send(_send_controls(browser))
+    assert not snap["retired"], f"{path} renders an operating-law notice or link"
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_b_capture_private_storage_delete_and_restore_render(console_browser, theme):
+    app, browser, fenced = console_browser
+    store = app.state.capture.store
+    receipt = store.save(b"test capture", b"{}")
+    clip = store.data_dir / "captures" / receipt["id"]
+    assert clip.stat().st_mode & 0o777 == 0o700
+    assert {p.stat().st_mode & 0o777 for p in clip.iterdir()} == {0o600}
+    client = TestClient(app)
+    try:
+        settings = app.state.sweeper.capture_settings()
+        assert client.get(f"/captures/{clip.name}/{clip.name}.sigmf-data").status_code == 404
+        _load(browser, f"{fenced}/capture", theme)
+        template = CONTROLS + """
+          return {...page(), controls: [$('.btn-back'), $('[data-capture-start]'),
+            $('[data-capture-stop]'), ...$$('.capture__clip-btn')].map(position),
+            count: $$('.capture__clip').length, back: $('.btn-back').getAttribute('href'),
+            retired: $$('a[href^="/law"]').length};
+        """
+        before = _measure(browser, template)
+        _assert_page(before, "/capture", theme)
+        assert before["count"] == 1 and before["back"] == "/operate/waterfall"
+        # Stop is deliberately disabled when idle. Its size and visibility still matter.
+        _check_controls([item for i, item in enumerate(before["controls"]) if i != 2])
+        assert before["controls"][2]["visible"] and _inside(before["controls"][2]["box"], SCREEN)
+        _eval(browser, "document.querySelector('.capture__clip-btn').click()")
+        confirmed = _measure(browser, template)
+        assert len(confirmed["controls"]) == 5
+        _check_controls(confirmed["controls"][-2:])
+        _eval(browser, "document.querySelector('.capture__clip-actions button:last-child').click()")
+        assert store.catalog() == [receipt], "Keep must restore the list without a delete"
+        assert len(_measure(browser, template)["controls"]) == 4
+        response = client.post("/api/capture/delete", json={"id": receipt["id"]})
+        assert response.status_code == 200 and response.json()["deleted"] == receipt["id"]
+        assert not clip.exists() and store.catalog() == []
+        _load(browser, f"{fenced}/capture", theme)
+        assert _measure(browser, template)["count"] == 0
+        _load(browser, f"{fenced}{before['back']}", theme)
+        assert _eval(browser, "document.querySelector('a[href=\"/capture\"]').checkVisibility()")
+        assert app.state.sweeper.capture_settings() == settings
+        assert not before["retired"], "Capture still links to the operating-law page"
+    finally:
+        client.close()
+        if clip.exists():
+            store.delete(receipt["id"])
+
+
+def _solo_fit(browser, url, back, theme, *, payload=None, result=False):
+    path = url.split("/", 3)[-1]
+    _load(browser, url, theme)
+    if payload is not None:
+        # The existing render hook receives real app payloads while browser API calls stay fenced.
+        _eval(browser, f"window.__soloRenderApply({json.dumps(payload)})")
+    snap = _measure(browser, CONTROLS + """
+      const pane = $('[data-solo-view]:not([hidden])');
+      return {...page(), back: $('.btn-back').getAttribute('href'),
+        view: pane?.dataset.soloView, backControl: position($('.btn-back')),
+        actions: pane ? $$('button, a.btn', pane).filter(visible).map(position) : [],
+        law: $$('[data-solo-call-choice], [data-solo-legal-prompt], a[href^="/law"]').length};
+    """)
+    _assert_page(snap, f"/{path}", theme)
+    assert snap["back"] == back
+    assert snap["view"] == ("result" if result else "hunt"), snap
+    assert snap["actions"], "no reachable solo action"
+    _check_controls([snap["backControl"], *snap["actions"]])
+    return snap
+
+
+@pytest.mark.parametrize("solo_id,path,back", [
+    ("u4-solo", "/unit/4/solo", "/unit/4"),
+    ("u5-solo", "/unit/5/solo", "/unit/5"),
+    ("u8-solo", "/unit/8/solo", "/unit/8"),
+    ("u9-solo", "/unit/9/solo", "/unit/9"),
+    ("capstone-4-9", "/capstone", "/"),
+], ids=["u4", "u5", "u8", "u9", "capstone"])
+def test_b_solo_fit_from_hunt_to_live_reception_result(console_browser, solo_id, path, back,
+                                                       monkeypatch):
+    app, browser, fenced = console_browser
+    client = TestClient(app)
+    progress = app.state.progress
+    url = f"{fenced}{path}"
+    api = f"/api/solos/{solo_id}"
+    solo = next(s for s in app.state.solos if s.id == solo_id)
+    clock = app.state.render_clock
+    try:
+        idle = client.get(api).json()
+        assert idle["state"] == "idle"
+        for theme in THEMES:
+            _solo_fit(browser, url, back, theme)
+        active = client.post(f"{api}/start").json()
+        assert active["state"] == "active" and active["remaining_s"] > 0
+        for theme in THEMES:
+            _solo_fit(browser, url, back, theme)
+        for leg in active["legs"]:
+            assert not {"heard", "evidence", "legal_prompt", "why_options"} & leg.keys()
+        clock[0] += active["window_s"] + 1
+        assert client.get(api).json()["state"] == "expired"
+        for theme in THEMES:
+            _solo_fit(browser, url, back, theme)
+
+        def unreadable(*_args, **_kwargs):
+            raise sqlite3.OperationalError("scratch store read failed")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(progress, "attempt", unreadable)
+            failure = client.get(api)
+            assert failure.status_code == 503 and failure.json()["state"] == "unreadable"
+            for theme in THEMES:
+                _solo_fit(browser, url, back, theme)
+
+        active = client.post(f"{api}/start").json()
+        for i, leg in enumerate(solo.legs, 1):
+            # This is a scratch saved-pass fixture for Result, not proof of an air reception.
+            assert progress.record_attempt_pass(
+                SOLO_KIND, solo_id, active["started_at"], leg.slot,
+                {"passed_at": clock[0] + 0.25, "instrument": leg.instrument,
+                 "digest": f"scratch-{solo_id}-{leg.slot}",
+                 "provenance": {"source": "live", "tool": leg.instrument}},
+                attempt_id=active["attempt_id"],
+            )
+            body = client.get(api).json()
+            assert sum(item["passed"] for item in body["legs"]) == i
+            if i < len(solo.legs):
+                assert body["remaining_s"] > 0
+                # A partial capstone must stay huntable and still hide unearned details.
+                for pending in body["legs"][i:]:
+                    assert "heard" not in pending and "evidence" not in pending
+            else:
+                assert body["state"] == "passed", "reception still requires a legal call to pass"
+            assert all(not {"legal_prompt", "why_options", "call_result"} & item.keys()
+                       for item in body["legs"]), "the post-reception API still includes a law quiz"
+            for theme in THEMES:
+                finished = i == len(solo.legs)
+                snap = _solo_fit(browser, url, back, theme, payload=body, result=finished)
+                assert not snap["law"]
+                if finished and len(solo.legs) > 1:
+                    result = _measure(browser, CONTROLS + """
+                      const reading = $('[data-solo-result-reading]');
+                      const last = $$('[data-solo-result-leg]', reading).at(-1);
+                      reading.scrollTop = reading.scrollHeight;
+                      return {count: $$('[data-solo-result-leg]', reading).length,
+                              last: part(last.querySelector('[data-solo-result-heard]')),
+                              frame: client(reading), back: position($('.btn-back'))};
+                    """)
+                    assert result["count"] == len(solo.legs)
+                    assert _part_fits(result["last"], result["frame"], SCREEN), result
+                    assert result["back"] == snap["backControl"], "Back moved with the result"
+    finally:
+        client.close()

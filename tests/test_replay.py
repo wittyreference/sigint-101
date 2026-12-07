@@ -24,7 +24,7 @@ from sigint101.stamps import mint, stamps_from_log
 from sigint101.storage import schema_signature
 from tests.child_fakes import Child, LateProc, Output
 from tests.test_app import _client
-from tests.test_updater_storage import _build_progress_v0
+from tests.test_updater_storage import _assert_migrated_progress_rows, _build_progress_v0
 
 DATA = bytes((127, 129, 130, 126))
 LINE = '{"model":"Sensor","time":"@0.005","id":42,"freq":433.92,"snr":9.5}'
@@ -688,8 +688,7 @@ def test_existing_progress_database_gains_replay_table_without_losing_any_rows(t
     try:
         assert progress.replays_seen() == {}
         with closing(sqlite3.connect(path)) as conn:
-            for table, rows in expected.items():
-                assert conn.execute(f'SELECT * FROM "{table}"').fetchall() == rows
+            _assert_migrated_progress_rows(conn, expected)
     finally:
         progress.close()
 
@@ -712,8 +711,7 @@ def test_replay_schema_enrolls_main_legacy_layout_without_touching_source(tmp_pa
         assert managed.record_replay_seen("ism", recording="clip", digest="hash", ts=123)
         assert managed.replays_seen()["ism"]["count"] == 1
     with closing(sqlite3.connect(dest)) as conn:
-        for table, rows in expected.items():
-            assert conn.execute(f'SELECT * FROM "{table}"').fetchall() == rows
+        _assert_migrated_progress_rows(conn, expected)
 
 
 @pytest.mark.parametrize(("variant", "base"), [
@@ -742,7 +740,7 @@ def test_migrating_legacy_progress_preserves_replays_already_seen(tmp_path):
     dest = tmp_path / "next" / "progress.db"
     report = migrate_store_copy(source, dest, store="progress", scratch_dir=tmp_path / "scratch")
     assert report["from_version"] == 0 and report["to_version"] == 1
-    assert report["matched_v0"] == "v0_challenges_retrieval_replays_seen"
+    assert report["matched_v0"] == "v0_live_find_identity"
     managed = Progress(dest, managed=True)
     try:
         assert managed.replays_seen() == before
@@ -806,4 +804,161 @@ def test_replay_reports_a_refused_kill_as_unconfirmed(replay, recording, monkeyp
         assert "could not be confirmed stopped" in decoder.release_failure(pending=True)
     finally:
         refused = False
+        decoder.shutdown()
+
+
+def test_f1a_start_replay_owned_run_live_a_restart_and_opening_b_preservation(
+    replay, recording, tmp_path, monkeypatch,
+):
+    from sigint101.receiver_lifecycle import OwnedRun, owned_run_scope
+
+    # 1. Refusal registers nothing; spawn returns & registers OwnedRun with LaunchedReplay.
+    registered: list[OwnedRun] = []
+    missing_decoder = replay.ReplayDecoder(
+        spawn=lambda *a, **kw: pytest.fail("must not spawn when rtl_433 missing"),
+        which=lambda _: None,
+    )
+    with owned_run_scope(registered.append):
+        with pytest.raises(replay.ReplayUnavailable):
+            missing_decoder.start_replay(recording)
+    assert registered == []
+
+    # 2. Live-A Restart test: deterministic handshake at the supervisor's observation & reap
+    # points proving stop_run_id releases _life before waiting on physical teardown.
+    supervisor_observing = Event()
+    supervisor_reaping = Event()
+    life_held_during_reap: list[bool] = []
+
+    child_a = Child(ARGV, said=LINE)
+    decoder = _decoder(replay, lambda *a, **kw: child_a)
+    orig_statuses = decoder._statuses
+    orig_stop_run = decoder._stop_run
+
+    def traced_statuses(run):
+        res = orig_statuses(run)
+        if run is decoder._run:
+            supervisor_observing.set()
+        return res
+
+    def traced_stop_run(run, **kwargs):
+        if run is run_a:
+            # Supervisor reaches _stop_run only after taking _life in _observe_exit to observe
+            # run.cancel. Acquiring _life here with a bounded timeout while stop_run_id is still
+            # waiting on physical proves the caller's outer _life is genuinely released.
+            acquired = decoder._life.acquire(timeout=1.0)
+            if acquired:
+                decoder._life.release()
+            life_held_during_reap.append(not acquired)
+            supervisor_reaping.set()
+        return orig_stop_run(run, **kwargs)
+
+    run_a = None
+    decoder._statuses = traced_statuses
+    decoder._stop_run = traced_stop_run
+    try:
+        with owned_run_scope(registered.append):
+            handle_a = decoder.start_replay(recording)
+        assert isinstance(handle_a, OwnedRun)
+        assert isinstance(handle_a.result, replay.LaunchedReplay)
+        assert handle_a.result.recording == recording.stem
+        assert handle_a.result.digest == DIGEST
+        assert handle_a.result.recording_identity == replay.canonical_pair_identity(
+            recording.pair_identity
+        )
+        assert len(registered) >= 1
+
+        # Verify passive snapshot preserves unreported_death / error and supports include_run_id.
+        snap_passive = decoder.snapshot(consume_error=False, include_run_id=True)
+        assert snap_passive["run_id"] == handle_a.result.run_id
+
+        run_a = decoder._run
+        assert supervisor_observing.wait(timeout=2.0), "supervisor never entered _observe_exit"
+
+        t0 = time.monotonic()
+        err = decoder.stop_run_id(handle_a.result.run_id)
+        elapsed = time.monotonic() - t0
+        assert err is None
+        assert supervisor_reaping.is_set(), "supervisor did not reach _stop_run"
+        assert life_held_during_reap == [False], "stop_run_id held outer _life during reap wait"
+        assert child_a.sent == ["TERM"] and run_a.reaped is True
+        assert elapsed < 2.0, f"stop_run_id timed out waiting for supervisor ({elapsed:.2f}s)"
+
+        # 3. A-ready / B-opening: while _run still points at retired A and B's StartIntent is
+        # paused inside spawn, handle_a.stop() and stop_run_id(A) leave B's intent and _control
+        # untouched, and B finishes launching cleanly.
+        assert run_a.ready.wait(timeout=2.0)
+        b_in_spawn = Event()
+        b_go = Event()
+        child_b = Child(ARGV, said=LINE)
+
+        def spawn_b(argv, **kwargs):
+            b_in_spawn.set()
+            assert b_go.wait(timeout=3.0)
+            return child_b
+
+        decoder._spawn = spawn_b
+        b_res: dict = {}
+
+        def launch_b():
+            b_res["handle"] = decoder.start_replay(recording)
+
+        t_b = Thread(target=launch_b)
+        t_b.start()
+        assert b_in_spawn.wait(timeout=3.0)
+        assert decoder._run is run_a
+        intent_b = decoder._intent
+        assert intent_b is not None and intent_b.spawning
+        control_before = decoder._control
+
+        assert handle_a.stop() is None
+        assert decoder.stop_run_id(handle_a.result.run_id) is None
+        assert not intent_b.cancelled
+        assert decoder._control == control_before
+
+        b_go.set()
+        t_b.join(timeout=3.0)
+        assert not t_b.is_alive()
+        assert isinstance(b_res["handle"], OwnedRun)
+        assert decoder.running
+        decoder.stop()
+    finally:
+        decoder.shutdown()
+
+    # 4. A-only unconfirmed reap returned without reading global release_failure().
+    stubborn = Child(ARGV, unkillable=True)
+    monkeypatch.setattr("sigint101.receiver_lifecycle.REAP_RETRY_MIN_S", 30)
+    monkeypatch.setattr("sigint101.receiver_lifecycle.PHYSICAL_WAIT_S", 0.4)
+    dec2 = _decoder(replay, lambda *a, **kw: stubborn)
+    try:
+        h = dec2.start_replay(recording)
+        monkeypatch.setattr(
+            dec2, "release_failure",
+            lambda **kw: pytest.fail("stop_owned_run must not read global release_failure()"),
+        )
+        outcome = dec2.stop_run_id(h.result.run_id)
+        assert outcome and "survived kill" in outcome
+    finally:
+        monkeypatch.undo()
+        stubborn.unkillable = False
+        stubborn.code = -9
+        dec2.shutdown()
+
+
+def test_f5_passive_snapshot_preserves_unreported_death_for_replay_page(replay, recording):
+    child = Child(ARGV, code=1, said="cannot decode samples\n")
+    decoder = _decoder(replay, lambda *a, **kw: child)
+    try:
+        decoder.start_replay(recording)
+        assert decoder._run.ready.wait(timeout=2.0)
+        assert decoder._run.diagnosed.wait(timeout=2.0)
+        passive = decoder.snapshot(consume_error=False, include_run_id=True)
+        assert passive["state"] == "error"
+        assert passive["run_id"] is not None
+        assert decoder._run.unreported_death is True
+        # Consuming snapshot still works and clears unreported_death as before.
+        consumed = decoder.snapshot()
+        assert "run_id" not in consumed
+        assert consumed["state"] == "error"
+        assert decoder._run.unreported_death is False
+    finally:
         decoder.shutdown()

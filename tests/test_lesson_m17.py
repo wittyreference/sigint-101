@@ -78,6 +78,12 @@ def test_m17_seals_the_explain_reveal_until_a_prediction_is_committed():
     assert "frame" not in lesson.sealed_stages
 
 
+def test_m17_explain_says_no_alert_does_not_prove_there_is_no_camera():
+    lesson = load_lesson_file(PACK)
+    explain = " ".join(lesson.stages["explain"].split())
+    assert "No alert does not prove there is no camera" in explain
+
+
 def test_m17_never_calls_the_fake_tower_set_up_receive_only():
     lesson = load_lesson_file(PACK)
     texts = [lesson.concept, *lesson.stages.values(), lesson.verdict,

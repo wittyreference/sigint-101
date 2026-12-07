@@ -6,22 +6,23 @@ slug: iq-sampling
 title: "Two Streams"
 type: intro
 concept: >-
-  The dongle hands up two streams, I and Q, whose phase tells signals above the tuning from below.
+  The dongle gives each sample as a pair, I and Q, so you can tell signals above your tuning from those below.
 requires_tx: false
 hardware: []
 panels: []
 
 stages:
   frame: >-
-    All course, comrade, the waterfall has painted signals as colour across a band. But what is the
+    All course, the waterfall has painted signals as colour across a band. But what is the
     dongle handing up to draw it? Not one stream of numbers. Two. See why there must be two, and the
     waterfall becomes arithmetic.
   demo: >-
-    The radio measures each sample two ways, against two references a quarter-cycle apart: I and Q.
-    One gives only amplitude; the pair gives phase. Picture a clock hand — I its shadow on the floor,
-    Q on the wall. One shadow cannot tell which way it spins; two can, telling above from below.
+    The sampler reads the mixer's output millions of times a second, each sample measured as I and Q
+    against two references a quarter-cycle apart. The pair gives phase. Picture a clock hand — I its
+    shadow on the floor, Q on the wall. One shadow cannot tell which way it spins; two can, telling
+    above from below.
   try: >-
-    Your turn, comrade. Each complex pair lets the radio separate frequencies above and below where
+    Your turn. Each complex pair lets the radio separate frequencies above and below where
     you tuned. The dongle takes 2.4 million pairs a second. So how wide a slice can it watch at once —
     and how does that compare to the waterfall?
   predict: >-
@@ -32,7 +33,7 @@ stages:
     width on a mirror image it cannot read; I and Q together keep both halves. So ask yourself: does
     the slice reach only above the centre, or the same distance below it too?
   explain: >-
-    2.4 MHz, comrade — the full rate, not half. A plain stream folds half back as a mirror, giving
+    2.4 MHz — the full rate, not half. A plain stream folds half back as a mirror, giving
     only 1.2 MHz; your complex I/Q pair resolves that mirror. So the slice runs the full 2.4 MHz, 1.2
     above your tuning and 1.2 below — one dongle's view. (The console's 20 MHz waterfall stitches
     many such slices.)

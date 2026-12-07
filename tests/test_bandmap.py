@@ -2,6 +2,7 @@
 # ABOUTME: Covers real packs, synthetic packs, band_map validation, 450.0 MHz edge, and tick math.
 
 import re
+from itertools import groupby
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ from sigint101.bandmap import (
 from sigint101.lessons import LessonError, load_lessons, parse_lesson
 from sigint101.operate import INSTRUMENTS
 from sigint101.spectrum import DEFAULT_HIGH, DEFAULT_LOW
+from sigint101.units import teaching_position
 
 PACK_DIR = Path(__file__).resolve().parent.parent / "lesson_packs"
 
@@ -56,6 +58,33 @@ def _write_pack(tmp_path: Path, filename: str, data: dict) -> Path:
     return path
 
 
+def _assert_no_radio_tile_line(band_map):
+    prefix = "No radio in: "
+    assert band_map.no_radio_line.startswith(prefix + "L")
+    tokens = band_map.no_radio_line.removeprefix(prefix).split(", ")
+    expanded = []
+    for token in tokens:
+        match = re.fullmatch(r"L([1-9]\d*)(?:-L([1-9]\d*))?", token)
+        assert match, token
+        start = int(match[1])
+        end = int(match[2]) if match[2] else start
+        assert match[2] is None or end - start >= 2, token
+        expanded.extend(range(start, end + 1))
+
+    positions = {teaching_position(lid) for lid in band_map.no_radio}
+    positions.discard(None)
+    assert expanded == sorted(positions)
+
+    expected_tokens = []
+    for _, run in groupby(enumerate(expanded), key=lambda pair: pair[1] - pair[0]):
+        numbers = [number for _, number in run]
+        if len(numbers) >= 3:
+            expected_tokens.append(f"L{numbers[0]}-L{numbers[-1]}")
+        else:
+            expected_tokens.extend(f"L{number}" for number in numbers)
+    assert tokens == expected_tokens
+
+
 def test_real_packs_partition_cleanly_into_the_four_classes():
     lessons = load_lessons(PACK_DIR)
     band_map = build_map(lessons)
@@ -68,13 +97,13 @@ def test_real_packs_partition_cleanly_into_the_four_classes():
     assert tuned_ids == {6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 24, 25, 26, 27}
     assert default_ids == {1, 2, 3, 4}
     assert off_dial_ids == {11, 18, 19, 28, 29, 39}
-    assert no_radio_ids == {5, 17, 20, 21, 22, 23, 40}
+    assert no_radio_ids == {17, 20, 21, 22, 23, 40}
 
     # Pairwise disjoint and covering every loaded lesson id.
     all_sets = [tuned_ids, default_ids, off_dial_ids, no_radio_ids]
     assert sum(len(s) for s in all_sets) == len(lessons)
     assert set().union(*all_sets) == set(lessons)
-    assert band_map.no_radio_line == "No radio in: M5, M17, M20-M23, M40"
+    _assert_no_radio_tile_line(band_map)
 
 
 def test_real_packs_frequencies_separate_rows_sorting_and_tools():
@@ -122,7 +151,7 @@ def test_real_packs_frequencies_separate_rows_sorting_and_tools():
 
     # M24 is replay-only and says no APT recording ships on this kit yet; no other row has a status.
     assert by_id[24].status == "replay-only"
-    assert by_id[24].note == "No APT recording ships on this kit yet"
+    assert by_id[24].note == "Recorded NOAA-19 APT image, 18 Jun 2021"
     for row in (*band_map.dial_rows, *band_map.off_dial):
         if row.lesson_id != 24:
             assert row.status is None
@@ -144,6 +173,12 @@ def test_synthetic_packs_classification_and_unknown_hardware_refusal(tmp_path):
         "03-mesh.yaml",
         _minimal_pack(id=3, slug="mesh", hardware=["lora"], panels=["lora"]),
     )
+    for lid in (4, 5, 999):
+        _write_pack(
+            tmp_path,
+            f"{lid}-theory.yaml",
+            _minimal_pack(id=lid, slug=f"theory-{lid}", hardware=[]),
+        )
     lessons = load_lessons(tmp_path)
     band_map = build_map(lessons)
 
@@ -155,8 +190,7 @@ def test_synthetic_packs_classification_and_unknown_hardware_refusal(tmp_path):
         DEFAULT_HIGH,
     )
 
-    assert band_map.no_radio == (2,)
-    assert band_map.no_radio_line == "No radio in: M2"
+    assert band_map.no_radio == (2, 4, 5, 999)
 
     assert len(band_map.off_dial) == 1
     off = band_map.off_dial[0]
@@ -175,6 +209,7 @@ def test_synthetic_packs_classification_and_unknown_hardware_refusal(tmp_path):
     _write_pack(bad_dir, "04-unknown.yaml", _minimal_pack(id=4, slug="unk", hardware=["mystery"]))
     with pytest.raises(LessonError, match="mystery"):
         load_lessons(bad_dir)
+    _assert_no_radio_tile_line(band_map)
 
 
 @pytest.mark.parametrize(
@@ -209,7 +244,31 @@ def test_band_map_field_accepts_valid_replay_only_entry():
     }
 
 
-def test_allocations_edges_450_edge_heading_and_primary_citations():
+def test_m27_resolves_to_the_450_454_mhz_land_mobile_allocation():
+    band_map = build_map(load_lessons(PACK_DIR))
+    [(allocation, row)] = [
+        (group.allocation, row)
+        for group in band_map.groups
+        for row in group.rows
+        if row.lesson_id == 27
+    ]
+
+    assert allocation.heading == "450-454 MHz"
+    assert row.center_hz == 450_000_000
+    assert (allocation.low_hz, allocation.high_hz) == (450_000_000, 454_000_000)
+    assert [alloc for alloc in ALLOCATIONS if alloc.contains_hz(row.center_hz)] == [allocation]
+    assert "LAND MOBILE (non-Federal, primary" in allocation.service
+    assert allocation.cite.startswith("NTIA Table of Frequency Allocations, row 450-454 MHz ")
+
+
+def test_no_band_map_row_resolves_to_the_retired_450_mhz_edge_heading():
+    band_map = build_map(load_lessons(PACK_DIR))
+    assert "450.0 MHz · edge of 420-450 and 450-454 MHz" not in {
+        group.allocation.heading for group in band_map.groups
+    }
+
+
+def test_allocation_edges_and_primary_citations():
     lessons = load_lessons(PACK_DIR)
     band_map = build_map(lessons)
 
@@ -219,29 +278,6 @@ def test_allocations_edges_450_edge_heading_and_primary_citations():
     for alloc in ALLOCATIONS:
         assert "MHZ" not in alloc.heading
         assert "MHz" in alloc.heading
-
-    # Every row lies inside its heading's edges (or between US52's AIS 1 and AIS 2 bands for M26);
-    # M27 sits under the 450.0 MHz edge heading.
-    edge_groups = [g for g in band_map.groups if g.allocation.edge_hz == 450_000_000]
-    assert len(edge_groups) == 1
-    edge_group = edge_groups[0]
-    assert [r.lesson_id for r in edge_group.rows] == [27]
-    assert "420-450" in edge_group.allocation.heading
-    assert "450-454 MHz" in edge_group.allocation.heading
-    # F4: 450.0 MHz edge keeps primary/secondary and never says "no Federal service" for 450-454.
-    edge_svc = edge_group.allocation.service
-    assert "RADIOLOCATION" in edge_svc and "primary" in edge_svc
-    assert "amateur" in edge_svc and "secondary" in edge_svc
-    assert "LAND MOBILE" in edge_svc
-    assert "US87" in edge_svc
-    assert "no Federal service" not in edge_svc
-
-    # No other heading contains 450.0 MHz.
-    for alloc in ALLOCATIONS:
-        if alloc.edge_hz == 450_000_000:
-            assert alloc.contains_hz(450_000_000)
-        else:
-            assert not alloc.contains_hz(450_000_000), alloc
 
     group_by_lesson = {r.lesson_id: g for g in band_map.groups for r in g.rows}
 
@@ -291,13 +327,11 @@ def test_allocations_edges_450_edge_heading_and_primary_citations():
     assert "AERONAUTICAL RADIONAVIGATION" in alloc_1090.service
     assert "AERONAUTICAL MOBILE (R)" in alloc_1090.service
 
+    # Every row lies inside its heading's edges or between US52's AIS 1 and AIS 2 bands.
     for group in band_map.groups:
         alloc = group.allocation
         for row in group.rows:
-            if row.lesson_id == 27:
-                assert alloc.edge_hz == 450_000_000
-                assert row.center_hz == 450_000_000
-            elif row.lesson_id == 26:
+            if row.lesson_id == 26:
                 assert alloc.between_hz == 162_000_000
                 assert row.center_hz == 162_000_000
             elif row.kind == "tuned":

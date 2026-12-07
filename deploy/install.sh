@@ -2,6 +2,12 @@
 # ABOUTME: Box setup: the lesson server as a boot service, the course full-screen on the Pi desktop
 # ABOUTME: (watchdog, icon, menu entry), and a persistent journal. Idempotent; safe to re-run.
 set -euo pipefail
+# Read-only capability probe for provision.sh: report the fd 7 lock handoff version and exit
+# without touching ~/.cache, enrollment state, or any system path.
+if [ "${1:-}" = "--handoff-version" ] && [ "$#" -eq 1 ]; then
+  printf 'sigint101-install-handoff-v1\n'
+  exit 0
+fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # The console kiosk's ~/.profile hook, which this retires.
 MARK_BEGIN="# >>> sigint101 kiosk >>>"
@@ -39,7 +45,7 @@ lock_path_refused() {
 # directory, and the lock, wherever it points.
 if [ -L "$INSTALL_CACHE_DIR" ] || { [ -e "$INSTALL_CACHE_DIR" ] && [ ! -d "$INSTALL_CACHE_DIR" ]; }
 then
-  lock_path_refused "$INSTALL_CACHE_DIR is a symlink or not a directory"
+  lock_path_refused "$INSTALL_CACHE_DIR (~/.cache) cannot be a symlink or non-directory; replace it with a real directory"
 fi
 # Two installs may get here at once, so "already there" is no error; the checks below decide.
 mkdir -p "$INSTALL_CACHE_DIR"
@@ -78,20 +84,148 @@ if [ -L ./install.lock ] || { [ -e ./install.lock ] && { [ ! -f ./install.lock ]
   [ ! -O ./install.lock ]; }; }; then
   lock_path_refused "the lock is a symlink, not a plain file, or not yours"
 fi
-exec 7>>./install.lock
-if [ "$(pwd -P)" != "$INSTALL_LOCK_DIR_P" ] || [ ! /dev/fd/7 -ef "$INSTALL_LOCK" ]; then
-  exec 7>&-
-  lock_path_refused "$INSTALL_LOCK_DIR was replaced while the lock was being opened"
-fi
-# Nothing below depends on the working directory (HERE is absolute), but it goes back anyway.
-cd -- "$INSTALL_START_DIR" 2>/dev/null || cd /
-if ! flock -n 7; then
-  echo "install: another install.sh is running; waiting for it (up to ${INSTALL_WAIT_S} s)" >&2
-  if ! flock -w "$INSTALL_WAIT_S" 7; then
-    echo "install: stopped: another install.sh still holds $INSTALL_LOCK after" \
-      "${INSTALL_WAIT_S} s; nothing was changed. Run it again once that one has finished." >&2
-    exit 1
+if [ -n "${SIGINT101_INSTALL_LOCK_INHERITED:-}" ]; then
+  INHERITED_LOCK_FD="$SIGINT101_INSTALL_LOCK_INHERITED"
+  unset SIGINT101_INSTALL_LOCK_INHERITED
+  if [ "$INHERITED_LOCK_FD" != "7" ]; then
+    { exec 7>&-; } 2>/dev/null || true
+    lock_path_refused "invalid inherited lock descriptor ($INHERITED_LOCK_FD)"
   fi
+  if [ ! -x /usr/bin/python3 ]; then
+    { exec 7>&-; } 2>/dev/null || true
+    lock_path_refused "/usr/bin/python3 is missing to verify inherited lock"
+  fi
+  if ! /usr/bin/python3 -I -S -B - "$INSTALL_LOCK_DIR_P/install.lock" <<'PY'
+import errno, fcntl, os, stat, sys
+
+lock_path = sys.argv[1]
+euid = os.geteuid()
+try:
+    st = os.fstat(7)
+    exp = os.lstat(lock_path)
+except OSError as exc:
+    print(f"cannot stat inherited lock: {exc}", file=sys.stderr)
+    sys.exit(1)
+if not stat.S_ISREG(st.st_mode) or st.st_uid != euid:
+    print("inherited fd 7 is not a plain file owned by this user", file=sys.stderr)
+    sys.exit(1)
+if not stat.S_ISREG(exp.st_mode) or exp.st_uid != euid:
+    print("install.lock is not a plain file owned by this user", file=sys.stderr)
+    sys.exit(1)
+if (st.st_dev, st.st_ino) != (exp.st_dev, exp.st_ino):
+    print("inherited fd 7 does not match install.lock inode", file=sys.stderr)
+    sys.exit(1)
+try:
+    fdinfo = open("/proc/self/fdinfo/7", encoding="utf-8").read()
+except OSError as exc:
+    print(f"cannot read /proc/self/fdinfo/7: {exc}", file=sys.stderr)
+    sys.exit(1)
+held_exclusive = any(
+    line.startswith("lock:") and "FLOCK" in line and "WRITE" in line
+    for line in fdinfo.splitlines()
+)
+if not held_exclusive:
+    print("inherited fd 7 does not hold an exclusive flock", file=sys.stderr)
+    sys.exit(1)
+try:
+    fcntl.flock(7, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError as exc:
+    if exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN):
+        print("inherited fd 7 exclusive flock reassertion failed (busy)", file=sys.stderr)
+    else:
+        print(f"inherited fd 7 flock failed: {exc}", file=sys.stderr)
+    sys.exit(1)
+PY
+  then
+    { exec 7>&-; } 2>/dev/null || true
+    lock_path_refused "inherited fd 7 failed exclusive lock verification"
+  fi
+  if [ "$(pwd -P)" != "$INSTALL_LOCK_DIR_P" ]; then
+    { exec 7>&-; } 2>/dev/null || true
+    lock_path_refused "$INSTALL_LOCK_DIR was replaced while verifying inherited lock"
+  fi
+  cd -- "$INSTALL_START_DIR" 2>/dev/null || cd /
+else
+  exec 7>>./install.lock
+  if [ "$(pwd -P)" != "$INSTALL_LOCK_DIR_P" ] || [ ! /dev/fd/7 -ef "$INSTALL_LOCK" ]; then
+    exec 7>&-
+    lock_path_refused "$INSTALL_LOCK_DIR was replaced while the lock was being opened"
+  fi
+  # Nothing below depends on the working directory (HERE is absolute), but it goes back anyway.
+  cd -- "$INSTALL_START_DIR" 2>/dev/null || cd /
+  if ! flock -n 7; then
+    echo "install: another install.sh is running; waiting for it (up to ${INSTALL_WAIT_S} s)" >&2
+    if ! flock -w "$INSTALL_WAIT_S" 7; then
+      echo "install: stopped: another install.sh still holds $INSTALL_LOCK after" \
+        "${INSTALL_WAIT_S} s; nothing was changed. Run it again once that one has finished." >&2
+      exit 1
+    fi
+  fi
+fi
+
+# Once holding the shared admission lock, refuse if the canonical learner updater root is enrolled
+# (current.json present or unreadable). An installer that queued before enrollment stops here.
+if [ ! -x /usr/bin/python3 ]; then
+  exec 7>&-
+  echo "install: stopped: /usr/bin/python3 is missing to verify enrollment state; nothing was changed" >&2
+  exit 1
+fi
+if ! /usr/bin/python3 -I -S -B - "$HOME" 7>&- <<'PY'
+import os, stat, sys
+
+home_raw = sys.argv[1] if len(sys.argv) > 1 else ""
+if not home_raw:
+    print("HOME is unset", file=sys.stderr)
+    sys.exit(2)
+try:
+    home_real = os.path.realpath(home_raw)
+    cur_fd = os.open(home_real, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+except OSError as exc:
+    print(f"cannot open home directory: {exc}", file=sys.stderr)
+    sys.exit(2)
+euid = os.geteuid()
+try:
+    for part in (".local", "state", "sigint101-updater"):
+        try:
+            nxt = os.open(
+                part,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                dir_fd=cur_fd,
+            )
+        except FileNotFoundError:
+            sys.exit(0)
+        except OSError as exc:
+            print(f"cannot verify updater root ({part}): {exc}", file=sys.stderr)
+            sys.exit(2)
+        os.close(cur_fd)
+        cur_fd = nxt
+        st = os.fstat(cur_fd)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != euid:
+            print(f"untrusted updater path ({part})", file=sys.stderr)
+            sys.exit(2)
+        if part == "sigint101-updater" and (st.st_mode & 0o002):
+            print("untrusted updater root permissions", file=sys.stderr)
+            sys.exit(2)
+    try:
+        sel_st = os.stat("current.json", dir_fd=cur_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        sys.exit(0)
+    except OSError as exc:
+        print(f"cannot verify updater selector (current.json): {exc}", file=sys.stderr)
+        sys.exit(2)
+    if not stat.S_ISREG(sel_st.st_mode) or sel_st.st_uid != euid:
+        print("untrusted or nonregular updater selector (current.json)", file=sys.stderr)
+        sys.exit(2)
+    print("root is enrolled (current.json present)", file=sys.stderr)
+    sys.exit(1)
+finally:
+    os.close(cur_fd)
+PY
+then
+  exec 7>&-
+  echo "install: stopped: this kit is enrolled in the managed updater (or selector unreadable);" \
+    "nothing was changed" >&2
+  exit 1
 fi
 
 # The processes holding the watchdog's flock, one PID a line (the helper's HOLDERS scan).
@@ -127,7 +261,7 @@ NO_PIDFD="the course watchdog could not be pinned (no pidfd: Linux 5.3+ and Pyth
 # whole scan, holders and their fdinfo included, so one SCAN_LIMIT bounds all of it.
 watchdogs() {
   [ -e "$WATCH_LOCK" ] || return 0
-  watchdog_helper FIND
+  watchdog_helper "${1:-FIND}"
 }
 
 # Does PID descend from one of the watchdogs given (as "PID:START"), or has it already exited?
@@ -166,8 +300,7 @@ is_kiosk() {
 }
 
 # wait_for_lock SECONDS, once the watchdogs in restart_watchdog's `found` were stopped: 0 when
-# the lock is free, 2 when a watchdog not among them already holds it (another install, run at
-# the same time, finished the hand-over first), 1 when the time ran out.
+# the lock is free, 2 when a confirmed replacement not among them holds it, 1 when time ran out.
 # One deadline on the monotonic clock (/proc/uptime, in hundredths) covers the waits and the
 # scans, and each step gets at most the time left, so SECONDS is the whole wait.
 wait_for_lock() {
@@ -182,7 +315,7 @@ wait_for_lock() {
     left=$(( deadline - $(uptime_cs) ))
     [ "$left" -gt 0 ] || return 1
     SCAN_LIMIT="$(cs_to_s "$left")"
-    mapfile -t now < <(watchdogs)
+    mapfile -t now < <(watchdogs REPLACEMENT)
     SCAN_LIMIT=""
     # A scan that ended at or after the deadline counts for nothing: the time ran out first.
     [ "$(uptime_cs)" -lt "$deadline" ] || return 1
@@ -203,11 +336,11 @@ cs_to_s() {
   printf '%d.%02d\n' "$(( $1 / 100 ))" "$(( $1 % 100 ))"
 }
 
-# Is PID a watchdog that is not one of `found`: the one another install just started?
+# Has PID independently entered the watch loop on a reviewed launcher since the scan?
 a_new_watchdog() {
   local w
   local -a seen
-  mapfile -t seen < <(watchdog_helper FIND "$1")
+  mapfile -t seen < <(watchdog_helper REPLACEMENT "$1")
   for w in "${seen[@]}"; do
     [[ " ${found[*]} " == *" $w "* ]] || return 0
   done
@@ -237,7 +370,7 @@ started_since() {
 # touched: a learner may be mid-lesson, so new browser flags apply at its next launch.
 restart_watchdog() {
   local pid w scan_began
-  local -a found holders session_env run
+  local -a found holders admitted session_env run
   scan_began="$(uptime_cs)"
   mapfile -t found < <(watchdogs)
   if [ "${#found[@]}" -eq 0 ]; then
@@ -247,12 +380,19 @@ restart_watchdog() {
       return 0
     fi
     # Held: look once more before anything is said. The old watchdog may have exited during the
-    # scan with a new one just started (by another install, or the session's autostart). One that
-    # started strictly after the scan began is that new one, the hand-over done; one that is not
-    # (older, or in the same hundredth, which proves nothing) is restarted as usual.
+    # scan with a new one just started (by another install, or the session's autostart). A
+    # strictly later start is a candidate for hand-over. Older or same-tick ones are treated as
+    # the old watchdog. Leave a later candidate alone if its admission cannot be confirmed.
     mapfile -t found < <(watchdogs)
     if [ "${#found[@]}" -gt 0 ] && started_since "$scan_began" "${found[@]}"; then
-      echo "$HANDED_OVER"
+      mapfile -t admitted < <(watchdogs REPLACEMENT)
+      for w in "${admitted[@]}"; do
+        if [[ " ${found[*]} " == *" $w "* ]]; then
+          echo "$HANDED_OVER"
+          return 0
+        fi
+      done
+      echo "install: WARN a replacement watchdog could not be confirmed; none was stopped" >&2
       return 0
     fi
     if [ "${#found[@]}" -eq 0 ]; then

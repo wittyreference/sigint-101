@@ -20,6 +20,42 @@ FIXTURES_PATH = Path(__file__).with_name("schema_fixtures.json")
 
 _SQLITE_SIDECARS = ("-journal", "-wal", "-shm")
 
+CHALLENGE_ATTEMPTS_DDL = (
+    "CREATE TABLE challenges ("
+    "unit_id INTEGER PRIMARY KEY, "
+    "started_at REAL NOT NULL, "
+    "window_s INTEGER NOT NULL, "
+    "attempt_id TEXT NOT NULL DEFAULT '')"
+)
+CHALLENGE_PASSES_DDL = (
+    "CREATE TABLE challenge_passes ("
+    "unit_id INTEGER NOT NULL, "
+    "started_at REAL NOT NULL, "
+    "passed_at REAL NOT NULL, "
+    "instrument TEXT NOT NULL, "
+    "provenance TEXT NOT NULL, "
+    "digest TEXT NOT NULL, "
+    "attempt_id TEXT NOT NULL DEFAULT '', "
+    "PRIMARY KEY (unit_id, started_at, attempt_id))"
+)
+
+
+def challenge_identity_steps(columns) -> list[str]:
+    """Give live-find attempts a generation key, preserving the old timestamp evidence."""
+    steps = []
+    if "attempt_id" not in columns("challenges"):
+        steps.append("ALTER TABLE challenges ADD COLUMN attempt_id TEXT NOT NULL DEFAULT ''")
+    if "attempt_id" not in columns("challenge_passes"):
+        cols = "unit_id, started_at, passed_at, instrument, provenance, digest"
+        steps.extend((
+            "ALTER TABLE challenge_passes RENAME TO challenge_passes_legacy",
+            CHALLENGE_PASSES_DDL,
+            f"INSERT INTO challenge_passes ({cols}) SELECT {cols} FROM challenge_passes_legacy",
+            "DROP TABLE challenge_passes_legacy",
+        ))
+    return steps
+
+
 _PROGRESS_TABLE_DDL: tuple[tuple[str, str], ...] = (
     (
         "progress",
@@ -87,24 +123,8 @@ _PROGRESS_TABLE_DDL: tuple[tuple[str, str], ...] = (
         "correct INTEGER NOT NULL DEFAULT 0, "
         "last_choice TEXT)",
     ),
-    (
-        "challenges",
-        "CREATE TABLE challenges ("
-        "unit_id INTEGER PRIMARY KEY, "
-        "started_at REAL NOT NULL, "
-        "window_s INTEGER NOT NULL)",
-    ),
-    (
-        "challenge_passes",
-        "CREATE TABLE challenge_passes ("
-        "unit_id INTEGER NOT NULL, "
-        "started_at REAL NOT NULL, "
-        "passed_at REAL NOT NULL, "
-        "instrument TEXT NOT NULL, "
-        "provenance TEXT NOT NULL, "
-        "digest TEXT NOT NULL, "
-        "PRIMARY KEY (unit_id, started_at))",
-    ),
+    ("challenges", CHALLENGE_ATTEMPTS_DDL),
+    ("challenge_passes", CHALLENGE_PASSES_DDL),
     (
         "replays_seen",
         "CREATE TABLE replays_seen ("
@@ -113,6 +133,72 @@ _PROGRESS_TABLE_DDL: tuple[tuple[str, str], ...] = (
         "count INTEGER NOT NULL, "
         "recording TEXT NOT NULL, "
         "digest TEXT NOT NULL)",
+    ),
+    (
+        "solo_attempts",
+        "CREATE TABLE solo_attempts ("
+        "solo_id TEXT PRIMARY KEY, "
+        "attempt_id TEXT NOT NULL, "
+        "started_at REAL NOT NULL, "
+        "window_s INTEGER NOT NULL, "
+        "boot_id TEXT NOT NULL DEFAULT '', "
+        "attempt_order INTEGER NOT NULL DEFAULT 0)",
+    ),
+    (
+        "solo_passes",
+        "CREATE TABLE solo_passes ("
+        "solo_id TEXT NOT NULL, "
+        "attempt_id TEXT NOT NULL, "
+        "started_at REAL NOT NULL, "
+        "band_slot INTEGER NOT NULL, "
+        "passed_at REAL NOT NULL, "
+        "instrument TEXT NOT NULL, "
+        "provenance TEXT NOT NULL, "
+        "digest TEXT NOT NULL, "
+        "PRIMARY KEY (solo_id, attempt_id, band_slot))",
+    ),
+    (
+        "solo_calls",
+        "CREATE TABLE solo_calls ("
+        "solo_id TEXT NOT NULL, "
+        "attempt_id TEXT NOT NULL, "
+        "started_at REAL NOT NULL, "
+        "band_slot INTEGER NOT NULL, "
+        "call TEXT NOT NULL, "
+        "why_key TEXT NOT NULL, "
+        "call_correct INTEGER NOT NULL, "
+        "why_correct INTEGER NOT NULL, "
+        "answered_at REAL NOT NULL, "
+        "item_revision TEXT NOT NULL, "
+        "PRIMARY KEY (solo_id, attempt_id, band_slot))",
+    ),
+    (
+        "bench_attempts",
+        "CREATE TABLE bench_attempts ("
+        "unit_id INTEGER PRIMARY KEY, "
+        "attempt_id TEXT NOT NULL, "
+        "started_at REAL NOT NULL, "
+        "window_s INTEGER NOT NULL, "
+        "replay_run_id TEXT NOT NULL, "
+        "recording TEXT NOT NULL, "
+        "digest TEXT NOT NULL, "
+        "recording_identity TEXT NOT NULL, "
+        "tries INTEGER NOT NULL DEFAULT 0)",
+    ),
+    (
+        "bench_challenge_passes",
+        "CREATE TABLE bench_challenge_passes ("
+        "unit_id INTEGER NOT NULL, "
+        "attempt_id TEXT NOT NULL, "
+        "started_at REAL NOT NULL, "
+        "passed_at REAL NOT NULL, "
+        "window_s INTEGER NOT NULL, "
+        "recording TEXT NOT NULL, "
+        "digest TEXT NOT NULL, "
+        "tries INTEGER NOT NULL, "
+        "answer_field TEXT NOT NULL, "
+        "choice TEXT NOT NULL, "
+        "PRIMARY KEY (unit_id, attempt_id))",
     ),
 )
 
@@ -312,6 +398,10 @@ def _migration_steps_v0_to_v1(store: str, sig: dict) -> list[str]:
                 col_names = {c[1] for c in existing["responses"]["columns"]}
                 if "correct" not in col_names:
                     steps.append("ALTER TABLE responses ADD COLUMN correct INTEGER")
+        steps.extend(challenge_identity_steps(
+            lambda table: {col[1] for col in existing.get(table, {}).get("columns", ())}
+            if table in existing else {"attempt_id"}
+        ))
     elif store == "exam":
         for table, ddl in _EXAM_TABLE_DDL:
             if table not in existing:

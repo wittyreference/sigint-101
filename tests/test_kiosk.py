@@ -144,13 +144,16 @@ def test_proc_cmdlines_skips_entries_that_are_not_processes(tmp_path):
 
 
 def _client(tmp_path, processes, signals):
+    gate_home = tmp_path / "home"
+    gate_home.mkdir(exist_ok=True)
+
     def kiosk_exit():
         return kiosk.request_exit(runtime_dir=tmp_path, home=HOME,
                                   processes=lambda: processes, send_signal=signals)
 
     app = create_app(pack_dir=FIXTURE_PACKS, data_dir=tmp_path,
                      probe=lambda: RadioProbe(False, "lsusb", "no RTL2832U on USB bus"),
-                     kiosk_exit=kiosk_exit)
+                     kiosk_exit=kiosk_exit, kiosk_home=gate_home)
     return TestClient(app)
 
 
@@ -200,7 +203,7 @@ def test_home_swaps_back_for_exit_sigint_101(tmp_path):
     form = re.search(r'<form[^>]*class="statusbar__exit"[^>]*>(.*?)</form>', html, re.S)
     assert form, "home carries the Exit form in the status bar"
     assert 'method="post"' in form.group(0) and 'action="/api/kiosk/exit"' in form.group(0)
-    assert re.search(r'<button[^>]*type="button"', form.group(1))
+    assert re.search(r'<button[^>]*type="submit"', form.group(1))
     assert re.search(r"Exit SIGINT 101", form.group(1))
     # Home's Back used to link to home itself; it is gone there.
     assert 'class="btn-back"' not in html
@@ -212,3 +215,81 @@ def test_other_screens_keep_back(tmp_path):
             html = client.get(path).text
             assert re.search(r'<a class="btn-back" href="', html), path
             assert "/api/kiosk/exit" not in html, path
+
+
+def test_exit_route_fixture_never_resolves_home_outside_tmp_path(tmp_path, monkeypatch):
+    """Guard: Exit route tests must resolve admission inside their disposable fixture home."""
+    outside_home = tmp_path / "host-home"
+    enrolled_dir = outside_home / ".local" / "state" / "sigint101-updater"
+    enrolled_dir.mkdir(parents=True, mode=0o700)
+    (enrolled_dir / "current.json").write_text('{"mode":"legacy"}\n', encoding="utf-8")
+    monkeypatch.setenv("HOME", str(outside_home))
+
+    fixture_dir = tmp_path / "case"
+    fixture_dir.mkdir()
+    seen_homes: list[Path] = []
+    real_gate = kiosk.legacy_exit_gate
+
+    def _recording_gate(*, home=None, wait_s=None):
+        resolved = Path(home if home is not None else Path.home()).resolve()
+        seen_homes.append(resolved)
+        return real_gate(home=home, wait_s=wait_s)
+
+    import sigint101.app as app_mod
+
+    monkeypatch.setattr(app_mod, "legacy_exit_gate", _recording_gate)
+    signals = _Signals()
+    with _client(fixture_dir, _kiosk_tree(), signals) as client:
+        resp = client.post("/api/kiosk/exit")
+
+    assert seen_homes, "legacy_exit_gate was not called"
+    for resolved in seen_homes:
+        assert resolved.is_relative_to(fixture_dir.resolve()), (
+            f"Exit admission resolved home outside fixture: {resolved} "
+            f"(expected under {fixture_dir})"
+        )
+    assert not (outside_home / ".cache").exists(), "Exit admission touched outside HOME"
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["exited"] is True
+    assert signals.sent == [(101, signal.SIGTERM)]
+
+
+def test_uninjected_create_app_exit_route_resolves_home_inside_tmp_path(tmp_path, monkeypatch):
+    """C102 Fix 2: autouse conftest fixture keeps even uninjected create_app() inside tmp_path."""
+    assert Path(os.environ["HOME"]).resolve().is_relative_to(tmp_path.resolve())
+    assert Path.home().resolve().is_relative_to(tmp_path.resolve())
+
+    seen_homes: list[Path] = []
+    real_gate = kiosk.legacy_exit_gate
+
+    def _guard_gate(*, home=None, wait_s=None):
+        resolved = Path(home if home is not None else Path.home()).resolve()
+        # Assert before opening any lock so a broken fixture can never touch the runner's real HOME.
+        assert resolved.is_relative_to(tmp_path.resolve()), (
+            f"uninjected Exit route resolved home outside tmp_path: {resolved}"
+        )
+        seen_homes.append(resolved)
+        return real_gate(home=home, wait_s=wait_s)
+
+    import sigint101.app as app_mod
+
+    monkeypatch.setattr(app_mod, "legacy_exit_gate", _guard_gate)
+    signals = _Signals()
+    app = create_app(
+        pack_dir=FIXTURE_PACKS,
+        data_dir=tmp_path,
+        probe=lambda: RadioProbe(False, "lsusb", "no RTL2832U on USB bus"),
+        kiosk_exit=lambda: kiosk.request_exit(
+            runtime_dir=tmp_path,
+            home=HOME,
+            processes=_kiosk_tree,
+            send_signal=signals,
+        ),
+    )
+    with TestClient(app) as client:
+        resp = client.post("/api/kiosk/exit")
+
+    assert seen_homes, "legacy_exit_gate was not called"
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["exited"] is True
+    assert (tmp_path / ".cache" / "sigint101" / "install.lock").is_file()

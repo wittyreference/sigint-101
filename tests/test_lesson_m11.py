@@ -1,5 +1,5 @@
-# ABOUTME: Tests the M11 "Below the Noise Floor" LoRa lesson pack loads as a valid six-stage intro —
-# ABOUTME: id 11, every stage non-empty, string choices, the LoRa (meshtastic) decode instrument.
+# ABOUTME: Tests the M11 "Below the Noise Floor" LoRa lesson pack loads as a valid intro.
+# ABOUTME: Covers its final check, non-empty teaching stages, choices, and LoRa decode instrument.
 
 import re
 from pathlib import Path
@@ -16,9 +16,10 @@ def test_m11_pack_is_a_valid_intro_lesson():
     assert lesson.slug == "lora"
 
 
-def test_m11_has_all_six_intro_stages_non_empty():
+def test_m11_has_all_intro_stages_and_a_final_check():
     lesson = load_lesson_file(PACK)
-    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain")
+    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain",
+                                  "check")
     for stage in REQUIRED_STAGES["intro"]:
         assert lesson.stages[stage].strip(), f"stage {stage!r} must carry real teaching text"
 
@@ -147,23 +148,17 @@ CALLS_8DBM_THE_GRANT = re.compile(
     r"|\b8\s*dBm\s+is\s+(?:the|its)\s+(?:module['’]?s\s+)?(?:fcc\s+)?grant\b",
     re.I,
 )
-EIGHT_DBM_UNDER_GRANT = re.compile(
-    r"\b8\s*dBm\b[^.?!]*\b(?:under|below|within|inside)\b[^.?!]*\b(?:fcc\s+)?grant\b"
-    r"|\b(?:under|below|within|inside)\b[^.?!]*\b(?:fcc\s+)?grant\b[^.?!]*\b8\s*dBm\b",
-    re.I,
-)
 
 
-def test_m11_explain_names_long_turbo_500khz_lesson_05_and_8dbm():
+def test_m11_explain_names_long_turbo_500khz_and_the_bench_power_cap():
     lesson = load_lesson_file(PACK)
     explain = lesson.stages["explain"]
     assert LONG_TURBO.search(explain), "explain must name Long Turbo"
     assert not LONGFAST.search(explain), "explain must not label this radio's preset LongFast"
     assert re.search(r"\b500\s*kHz\b", explain, re.I), "explain must note 500 kHz"
     assert SF11_LIMIT.search(explain), "explain must state the SF11 SNR limit"
-    assert re.search(r"\blesson\s+0?5\b", explain, re.I), "explain must point to Lesson 05"
-    assert EIGHT_DBM_UNDER_GRANT.search(explain), (
-        "explain must place 8 dBm under/below the module's FCC grant")
+    assert re.search(r"\b8\s*dBm\b", explain, re.I), "explain must name the 8 dBm bench cap"
+    assert not re.search(r"\blesson\s+0?5\b|\bFCC\s+grant\b", explain, re.I)
     all_prose = " ".join([lesson.concept, *lesson.stages.values(), lesson.verdict])
     assert not CALLS_8DBM_THE_GRANT.search(all_prose), (
         "M11 must not call 8 dBm the module's FCC grant "

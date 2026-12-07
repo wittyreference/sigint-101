@@ -1,0 +1,45 @@
+{"check": "R18 emblem", "path": "/exam", "theme": "dark", "result": {"before": "\"\u262d\"", "inText": 0, "elsewhere": 0}}
+{"check": "R17 early Commit", "path": "/exam", "theme": "dark", "result": {"disabled": true, "invalidEvents": 0, "status": [], "navigated": false}}
+{"check": "R18 emblem", "path": "/exam/sim", "theme": "dark", "result": {"before": "\"\u262d\"", "inText": 0, "elsewhere": 0}}
+{"check": "R17 early Commit", "path": "/exam/sim", "theme": "dark", "result": {"disabled": true, "invalidEvents": 0, "status": [], "navigated": false}}
+{"check": "R18 tiles", "path": "/", "theme": "dark", "result": {"active": true, "phantomScroll": 0, "activeCodeOffset": 17, "otherCodeOffsets": [17], "textAlign": "left"}}
+{"check": "R18 tiles", "path": "/unit/4", "theme": "dark", "result": {"active": true, "phantomScroll": 0, "activeCodeOffset": 17, "otherCodeOffsets": [17], "textAlign": "left"}}
+{"check": "R18 rack keys", "theme": "dark", "before": [0, 1226, true], "after": [433, 1226]}
+{"check": "R15 text", "path": "/", "theme": "dark", "scale": 1.25, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["statusbar__title: SIGINT 101"]}}
+{"check": "R15 text", "path": "/lesson/4", "theme": "dark", "scale": 1.25, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 0, "examples": []}}
+{"check": "R15 text", "path": "/exam", "theme": "dark", "scale": 1.25, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["sr-only: Tap your answer, then commit \u2014"]}}
+{"check": "R15 text", "path": "/unit/4", "theme": "dark", "scale": 1.25, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 0, "examples": []}}
+{"check": "R15 text", "path": "/", "theme": "dark", "scale": 1.5, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["tile__name: Counter-Surveillance"]}}
+{"check": "R15 text", "path": "/lesson/4", "theme": "dark", "scale": 1.5, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["statusbar__title: THE NUMBER ON THE DIAL"]}}
+{"check": "R15 text", "path": "/exam", "theme": "dark", "scale": 1.5, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 2, "examples": ["sr-only: Tap your answer, then commit \u2014", "predict__hint: Choose one, comrade"]}}
+{"check": "R15 text", "path": "/unit/4", "theme": "dark", "scale": 1.5, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["statusbar__title: MODULATION"]}}
+{"check": "R18 emblem", "path": "/exam", "theme": "sunlight", "result": {"before": "\"\u262d\"", "inText": 0, "elsewhere": 0}}
+{"check": "R17 early Commit", "path": "/exam", "theme": "sunlight", "result": {"disabled": true, "invalidEvents": 0, "status": [], "navigated": false}}
+{"check": "R18 emblem", "path": "/exam/sim", "theme": "sunlight", "result": {"before": "\"\u262d\"", "inText": 0, "elsewhere": 0}}
+{"check": "R17 early Commit", "path": "/exam/sim", "theme": "sunlight", "result": {"disabled": true, "invalidEvents": 0, "status": [], "navigated": false}}
+{"check": "R18 tiles", "path": "/", "theme": "sunlight", "result": {"active": true, "phantomScroll": 0, "activeCodeOffset": 17, "otherCodeOffsets": [17], "textAlign": "left"}}
+{"check": "R18 tiles", "path": "/unit/4", "theme": "sunlight", "result": {"active": true, "phantomScroll": 0, "activeCodeOffset": 17, "otherCodeOffsets": [17], "textAlign": "left"}}
+{"check": "R18 rack keys", "theme": "sunlight", "before": [0, 1226, true], "after": [433, 1226]}
+{"check": "R15 text", "path": "/", "theme": "sunlight", "scale": 1.25, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["statusbar__title: SIGINT 101"]}}
+{"check": "R15 text", "path": "/lesson/4", "theme": "sunlight", "scale": 1.25, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 0, "examples": []}}
+{"check": "R15 text", "path": "/exam", "theme": "sunlight", "scale": 1.25, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["sr-only: Tap your answer, then commit \u2014"]}}
+{"check": "R15 text", "path": "/unit/4", "theme": "sunlight", "scale": 1.25, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 0, "examples": []}}
+{"check": "R15 text", "path": "/", "theme": "sunlight", "scale": 1.5, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["tile__name: Counter-Surveillance"]}}
+{"check": "R15 text", "path": "/lesson/4", "theme": "sunlight", "scale": 1.5, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["statusbar__title: THE NUMBER ON THE DIAL"]}}
+{"check": "R15 text", "path": "/exam", "theme": "sunlight", "scale": 1.5, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 2, "examples": ["sr-only: Tap your answer, then commit \u2014", "predict__hint: Choose one, comrade"]}}
+{"check": "R15 text", "path": "/unit/4", "theme": "sunlight", "scale": 1.5, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["statusbar__title: MODULATION"]}}
+{"check": "R18 emblem", "path": "/exam", "theme": "red-night", "result": {"before": "\"\u262d\"", "inText": 0, "elsewhere": 0}}
+{"check": "R17 early Commit", "path": "/exam", "theme": "red-night", "result": {"disabled": true, "invalidEvents": 0, "status": [], "navigated": false}}
+{"check": "R18 emblem", "path": "/exam/sim", "theme": "red-night", "result": {"before": "\"\u262d\"", "inText": 0, "elsewhere": 0}}
+{"check": "R17 early Commit", "path": "/exam/sim", "theme": "red-night", "result": {"disabled": true, "invalidEvents": 0, "status": [], "navigated": false}}
+{"check": "R18 tiles", "path": "/", "theme": "red-night", "result": {"active": true, "phantomScroll": 0, "activeCodeOffset": 17, "otherCodeOffsets": [17], "textAlign": "left"}}
+{"check": "R18 tiles", "path": "/unit/4", "theme": "red-night", "result": {"active": true, "phantomScroll": 0, "activeCodeOffset": 17, "otherCodeOffsets": [17], "textAlign": "left"}}
+{"check": "R18 rack keys", "theme": "red-night", "before": [0, 1226, true], "after": [433, 1226]}
+{"check": "R15 text", "path": "/", "theme": "red-night", "scale": 1.25, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["statusbar__title: SIGINT 101"]}}
+{"check": "R15 text", "path": "/lesson/4", "theme": "red-night", "scale": 1.25, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 0, "examples": []}}
+{"check": "R15 text", "path": "/exam", "theme": "red-night", "scale": 1.25, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["sr-only: Tap your answer, then commit \u2014"]}}
+{"check": "R15 text", "path": "/unit/4", "theme": "red-night", "scale": 1.25, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 0, "examples": []}}
+{"check": "R15 text", "path": "/", "theme": "red-night", "scale": 1.5, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["tile__name: Counter-Surveillance"]}}
+{"check": "R15 text", "path": "/lesson/4", "theme": "red-night", "scale": 1.5, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["statusbar__title: THE NUMBER ON THE DIAL"]}}
+{"check": "R15 text", "path": "/exam", "theme": "red-night", "scale": 1.5, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 2, "examples": ["sr-only: Tap your answer, then commit \u2014", "predict__hint: Choose one, comrade"]}}
+{"check": "R15 text", "path": "/unit/4", "theme": "red-night", "scale": 1.5, "result": {"docW": 800, "docH": 480, "clientH": 480, "clipped": 1, "examples": ["statusbar__title: MODULATION"]}}

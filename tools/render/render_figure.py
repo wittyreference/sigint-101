@@ -1,5 +1,5 @@
 # ABOUTME: Render an exam card with a figure at a forced 800x480 over CDP, then open the diagram.
-# ABOUTME: Asserts the card still fits and the overlay's Close bar is on screen; saves PNGs.
+# ABOUTME: Checks the card fit, the diagram's Close key, and focus on open and after Escape.
 
 import base64
 import json
@@ -34,10 +34,16 @@ CARD = r"""(function(){
 })()"""
 OVERLAY = r"""(function(){
   var f=document.querySelector('.exam-figure:target'); if(!f) return {err:'overlay not open'};
-  var img=f.querySelector('img').getBoundingClientRect();
-  var bar=f.querySelector('.exam-figure__bar').getBoundingClientRect();
-  return {imgW:Math.round(img.width), imgH:Math.round(img.height), barBottom:Math.round(bar.bottom),
-    barH:Math.round(bar.height), loaded:f.querySelector('img').naturalWidth};
+  var image=f.querySelector('img'), close=f.querySelector('.exam-figure__close');
+  var img=image.getBoundingClientRect(), key=close.getBoundingClientRect();
+  return {imgW:Math.round(img.width), imgH:Math.round(img.height), loaded:image.naturalWidth,
+    closeBottom:key.bottom, closeH:key.height, closeFocused:document.activeElement===close};
+})()"""
+ESCAPE = r"""(function(){
+  var f=document.querySelector('.exam-figure'); if(!f) return null;
+  var opener=document.querySelector('a[href="#'+f.id+'"]');
+  return {closed:getComputedStyle(f).display==='none',
+    openerFocused:!!opener && document.activeElement===opener};
 })()"""
 
 
@@ -69,6 +75,10 @@ def main():
     ov = c.ev(OVERLAY)
     print("overlay", json.dumps(ov))
     shot(c, OUT + "-overlay.png")
+    c.ev("document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', cancelable:true}))")
+    time.sleep(1)
+    escape = c.ev(ESCAPE)
+    print("escape", json.dumps(escape))
     ok = (
         0 < card["commitBottom"] <= 480
         and card["openH"] >= 72
@@ -76,7 +86,12 @@ def main():
         and isinstance(ov, dict)
         and not ov.get("err")
         and ov["loaded"] > 0
-        and ov["barBottom"] <= 480
+        and ov["closeBottom"] <= 480
+        and ov["closeH"] == 72
+        and ov["closeFocused"] is True
+        and isinstance(escape, dict)
+        and escape.get("closed") is True
+        and escape.get("openerFocused") is True
     )
     print("VERDICT:", "PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)

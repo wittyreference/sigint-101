@@ -1,0 +1,9 @@
+2026-11-27T17:38:04.039701Z bus 1 addr 0x41
+reg 0x00 config  : 0e ef
+reg 0x01         : ff a7
+reg 0x02         : 60 12
+reg 0x03         : 01 67
+reg 0x04         : fd b8
+reg 0x05         : 68 f4
+course sample: INA219Sample(voltage=12.296, shunt_voltage=-0.0008900000000000001, current_a=-0.00890302218252196, power_w=0.10945838916182819)
+percent: 92 charging: False

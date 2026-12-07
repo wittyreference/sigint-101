@@ -3,6 +3,7 @@
 
 import math
 import re
+from html import unescape
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sigint101 import exam
 from sigint101.lessons import load_lessons, parse_lesson
 from sigint101.operate import INSTRUMENTS, instrument
+from sigint101.safety import notice_for
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "sigint101" / "templates"
 
@@ -74,8 +76,6 @@ CHOICES = [
 UNITS = [
     {"code": "U1", "name": "Instrument", "glyph": "waterfall", "href": "/unit/1",
      "lessons_total": 4, "lessons_done": 1, "status": "active"},
-    {"code": "U2", "name": "Rules", "glyph": "rules", "href": "/unit/2",
-     "lessons_total": 1, "lessons_done": 0, "status": ""},
     {"code": "U3", "name": "Antennas", "glyph": "antenna", "href": "/unit/3",
      "lessons_total": 2, "lessons_done": 0, "status": ""},
     {"code": "U4", "name": "Modulation", "glyph": "wave", "href": "/unit/4",
@@ -379,13 +379,17 @@ def test_predict_commit_is_a_single_tap_control():
 # --- commit-before-reveal (both pack shapes) ----------------------------------
 
 
-def test_consolidation_seal_hides_every_post_predict_stage_until_commit():
-    sealed = _console(prediction_committed=False)
-    assert "OPERATE_BODY_marker" not in sealed
-    assert "OBSERVE_BODY_marker" not in sealed
-    assert "EXPLAIN_BODY_marker" not in sealed
-    # predict itself is always available.
-    assert "What happens to the gap" in sealed
+def test_consolidation_renders_post_predict_stages_hidden_until_stepped():
+    first = _console(prediction_committed=False)
+    assert "OPERATE_BODY_marker" in first
+    assert "OBSERVE_BODY_marker" in first
+    assert "EXPLAIN_BODY_marker" in first
+    assert 'data-stage="operate" hidden' in first
+    assert 'data-stage="observe" hidden' in first
+    assert 'data-stage="explain" hidden' in first
+    # predict itself is active and offers Next step beside Lock it in.
+    assert "What happens to the gap" in first
+    assert 'data-nav="next"' in _section(first, "predict")
 
 
 def test_consolidation_reveal_appears_once_committed():
@@ -397,16 +401,17 @@ def test_consolidation_reveal_appears_once_committed():
     assert "EXPLAIN_BODY_marker" in revealed
 
 
-def test_intro_shows_frame_demo_try_before_the_gate_but_seals_the_rest():
+def test_intro_renders_all_stages_before_commit_with_post_predict_hidden():
     lesson = _intro_lesson()
-    sealed = _console(lesson=lesson, current_stage="demo", prediction_committed=False)
-    # frame/demo/try precede predict, so they are open from the start.
-    assert "FRAME_BODY_marker" in sealed
-    assert "DEMO_BODY_marker" in sealed
-    assert "TRY_BODY_marker" in sealed
-    # observe/explain still sit behind the predict gate.
-    assert "OBSERVE_INTRO_marker" not in sealed
-    assert "EXPLAIN_INTRO_marker" not in sealed
+    first = _console(lesson=lesson, current_stage="demo", prediction_committed=False)
+    # frame/demo/try precede predict, and observe/explain render hidden until stepped.
+    assert "FRAME_BODY_marker" in first
+    assert "DEMO_BODY_marker" in first
+    assert "TRY_BODY_marker" in first
+    assert "OBSERVE_INTRO_marker" in first
+    assert "EXPLAIN_INTRO_marker" in first
+    assert 'data-stage="observe" hidden' in first
+    assert 'data-stage="explain" hidden' in first
 
 
 def test_intro_reveal_appears_once_committed():
@@ -418,10 +423,30 @@ def test_intro_reveal_appears_once_committed():
     assert "EXPLAIN_INTRO_marker" in revealed
 
 
-def test_a_sealed_stage_requested_without_a_commit_stays_sealed():
-    # Even if a caller points current_stage past the gate, the body must not leak.
-    leaked = _console(current_stage="observe", prediction_committed=False)
-    assert "OBSERVE_BODY_marker" not in leaked
+def test_a_post_predict_stage_requested_without_a_commit_opens_directly():
+    opened = _console(current_stage="observe", prediction_committed=False)
+    assert "OBSERVE_BODY_marker" in opened
+    assert re.search(r'<section class="stage-panel[^"]*" data-stage="observe">', opened)
+    assert re.search(r'<section class="stage-panel[^"]*" data-stage="predict"[^>]* hidden>', opened)
+
+
+def test_rail_steps_has_no_min_width_zero_so_tuning_note_cannot_crush_pips():
+    css = APP_CSS.read_text(encoding="utf-8")
+    match = re.search(r"\.rail__steps\s*\{([^}]*)\}", css, re.S)
+    assert match, ".rail__steps rule missing"
+    assert "min-width: 0" not in match.group(1)
+
+
+def test_dead_lockout_exceptions_and_unused_resume_parameter_are_removed():
+    import inspect
+
+    from sigint101 import app as app_mod
+    from sigint101 import lessons as lessons_mod
+    from sigint101 import progress as progress_mod
+
+    assert not hasattr(lessons_mod, "RevealLockedError")
+    assert not hasattr(progress_mod, "PredictionAlreadyCommitted")
+    assert "committed" not in inspect.signature(app_mod._resume_stage).parameters
 
 
 # --- the explain verdict (a scored predict gate) ------------------------------
@@ -467,7 +492,7 @@ def test_explain_header_sets_your_call_beside_what_the_radio_does():
 
 
 @pytest.mark.parametrize("lesson", [
-    _scored_lesson(),                                            # no radio: the rules, theory
+    _scored_lesson(),                                            # no radio: theory
     _scored_lesson(hardware=["rtl-sdr"], predict_kind="knowledge"),  # a radio lesson's fact
 ])
 def test_a_knowledge_predict_reveals_in_fact(lesson):
@@ -493,10 +518,13 @@ def test_the_predict_reveal_never_scores_the_guess(choice):
         assert score_word not in block
 
 
-def test_the_verdict_stays_sealed_until_a_commit():
+def test_the_verdict_is_omitted_without_a_commit_and_explain_nudges():
     html = _console(lesson=_scored_lesson(), prediction_committed=False)
     assert "VERDICT_marker" not in html
     assert 'class="verdict' not in html
+    assert "Your call:" not in html
+    explain = _section(html, "explain")
+    assert "No prediction logged" in explain
 
 
 def test_an_unscored_lesson_renders_no_verdict_header():
@@ -508,31 +536,31 @@ def test_an_unscored_lesson_renders_no_verdict_header():
 # --- no-hardware (knowledge) lessons: no radio chrome -------------------------
 
 
-def _rules_lesson():
-    """A no-RF knowledge lesson (the legal rules): the intro shape, but no hardware or panels."""
+def _text_lesson():
+    """A no-RF theory lesson: the intro shape, but no hardware or panels."""
     return parse_lesson({
-        "id": 5, "slug": "the-rules", "title": "The Rules", "type": "intro",
-        "concept": "listening is broad; transmitting is licensed — know the line",
+        "id": 20, "slug": "the-chain", "title": "The Chain", "type": "intro",
+        "concept": "trace a signal through the receiver",
         "panels": [], "hardware": [],
         "stages": {
-            "frame": "FRAME_RULES_marker the one rule",
-            "demo": "DEMO_RULES_marker walk a scenario",
-            "try": "TRY_RULES_marker sort these",
-            "predict": "You find an unencrypted dispatch channel. Legal to listen?",
-            "observe": "OBSERVE_RULES_marker reflect",
-            "explain": "EXPLAIN_RULES_marker the law",
+            "frame": "FRAME_TEXT_marker the receiver chain",
+            "demo": "DEMO_TEXT_marker walk a scenario",
+            "try": "TRY_TEXT_marker follow each stage",
+            "predict": "Where is weak-signal gain set?",
+            "observe": "OBSERVE_TEXT_marker reflect",
+            "explain": "EXPLAIN_TEXT_marker the chain",
         },
     })
 
 
 def test_a_no_hardware_lesson_renders_no_radio_chrome():
-    # A lesson with no hardware (the legal rules) must not draw a waterfall on its demo/try/observe
+    # A lesson with no hardware must not draw a waterfall on its demo/try/observe
     # stages, nor the frozen radio frame on predict — there is no radio to show.
-    html = _console(lesson=_rules_lesson(), current_stage="demo")
+    html = _console(lesson=_text_lesson(), current_stage="demo")
     assert "<canvas" not in html
     assert "SIGNAL HIDDEN" not in html
     # The stage body still renders as plain text, and the keyboard-free predict chips still work.
-    assert "DEMO_RULES_marker" in html
+    assert "DEMO_TEXT_marker" in html
     assert "predict-chip" in html
 
 
@@ -550,7 +578,7 @@ def test_stage_headings_match_hardware_vs_no_hardware_lessons():
     assert ">Observe</h1>" in _section(hw, "observe")
     assert ">What happened</h1>" in _section(hw, "explain")
 
-    no_hw = _console(lesson=_rules_lesson(), prediction_committed=True, committed_choice="a")
+    no_hw = _console(lesson=_text_lesson(), prediction_committed=True, committed_choice="a")
     assert ">The idea</h1>" in _section(no_hw, "demo")
     assert "Watch it happen" not in no_hw
     assert ">Think it through</h1>" in _section(no_hw, "try")
@@ -573,18 +601,22 @@ def test_observe_shows_the_learners_sealed_call_without_revealing_the_answer(har
 
 
 def test_predict_gate_uses_lock_verb_consistently():
-    sealed = _console(lesson=_scored_lesson(hardware=["rtl-sdr"]), prediction_committed=False,
-                      current_stage="predict")
-    assert '<span class="rail__gate">Locked until you predict</span>' in sealed
-    predict = _section(sealed, "predict")
+    uncommitted = _console(lesson=_scored_lesson(hardware=["rtl-sdr"]), prediction_committed=False,
+                           current_stage="predict")
+    assert '<span class="rail__gate">Predict first &mdash; it sticks</span>' in uncommitted
+    predict = _section(uncommitted, "predict")
     assert ">Lock it in</button>" in predict
     assert "Commit prediction" not in predict
-    assert 'data-ready-text="Choice set. Lock it in to unlock."' in predict
+    assert 'data-ready-text="Not locked in — Next skips your call"' in predict
+    assert 'data-nav="next"' in predict
 
     opened = _console(lesson=_scored_lesson(hardware=["rtl-sdr"]), prediction_committed=True,
                       current_stage="predict", committed_choice="a")
     predict_open = _section(opened, "predict")
-    assert "Locked in" in predict_open
+    assert "First call stays on record" in predict_open
+    assert ">Update call</button>" in predict_open
+    assert 'data-nav="next"' in predict_open
+    assert "Locked in" not in predict_open
     assert "Prediction committed" not in predict_open
 
 
@@ -609,7 +641,7 @@ def _section(html, stage):
     return m.group(0) if m else ""
 
 
-@pytest.mark.parametrize("lesson_fn", [_intro_lesson, _rules_lesson])
+@pytest.mark.parametrize("lesson_fn", [_intro_lesson, _text_lesson])
 def test_every_eyebrow_is_the_step_and_stage_only(lesson_fn):
     # The eyebrow once reprinted the whole concept in 13px caps on frame and explain, squeezing the
     # L11-L28 bodies to 7-82px (UX S0-2). It now reads "Step n of 6 · STAGE" on every stage, radio
@@ -621,12 +653,16 @@ def test_every_eyebrow_is_the_step_and_stage_only(lesson_fn):
         assert eyebrow == f"Step {n} of {len(lesson.stage_order)} &middot; {stage.upper()}"
 
 
-def test_the_concept_never_shows_before_the_commit():
-    # On most lessons the concept states the predict answer (curriculum verify §6a), so nothing
-    # before the gate may carry it — not the frame, not an eyebrow.
+def test_the_concept_never_shows_in_frame_or_eyebrows_and_lives_once_in_explain():
+    # On most lessons the concept states the predict answer, so frame and every eyebrow stay free
+    # of it, and it appears once inside the explain takeaway.
     lesson = _intro_lesson()
     html = _console(lesson=lesson, current_stage="frame", prediction_committed=False)
-    assert lesson.concept not in html
+    assert lesson.concept not in _section(html, "frame")
+    for stage in lesson.stage_order:
+        assert lesson.concept not in _eyebrow_for(html, stage)
+    assert html.count(lesson.concept) == 1
+    assert lesson.concept in _section(html, "explain")
 
 
 def test_the_explain_stage_carries_the_concept_once_inside_its_scrolling_body():
@@ -648,13 +684,16 @@ def test_every_stage_but_the_first_offers_a_previous_step():
         assert ('data-nav="prev"' in _section(html, stage)) == (stage != "frame"), stage
 
 
-def test_a_committed_predict_screen_steps_on_instead_of_committing_again():
-    # Going back to predict after the commit shows the locked-in choice; Next carries on from it.
+def test_a_committed_predict_screen_keeps_chips_interactive_beside_next_step():
+    # Going back to predict after the commit keeps chips interactive for updating beside Next step.
     html = _console(lesson=_intro_lesson(), current_stage="predict", prediction_committed=True,
                     committed_choice="a")
     predict = _section(html, "predict")
     assert 'data-nav="next"' in predict
-    assert "btn-commit" not in predict
+    assert "btn-commit" in predict
+    assert ">Update call</button>" in predict
+    assert "disabled" not in re.search(r'<fieldset class="predict-chips">.*?</fieldset>',
+                                       predict, re.S).group(0)
 
 
 def test_only_a_radio_lessons_hands_on_stages_are_instrument_panels():
@@ -665,8 +704,8 @@ def test_only_a_radio_lessons_hands_on_stages_are_instrument_panels():
         assert "stage-panel--instrument" in _section(html, stage).split(">", 1)[0]
     for stage in ("frame", "predict", "explain"):
         assert "stage-panel--instrument" not in _section(html, stage).split(">", 1)[0]
-    rules = _console(lesson=_rules_lesson(), current_stage="demo")
-    assert "stage-panel--instrument" not in rules
+    theory = _console(lesson=_text_lesson(), current_stage="demo")
+    assert "stage-panel--instrument" not in theory
 
 
 def _gain_intro_lesson():
@@ -1180,27 +1219,72 @@ def test_home_tiles_show_lesson_progress():
     assert "1/4" in html
 
 
-def test_home_offers_the_licence_exam_trainer_apart_from_the_units():
-    """A full-width call-to-action under the grid lands on /exam — its own affordance,
+EXAM_TILE_GLYPH = "M12 3l9 9-9 9-9-9z"
+OPS_TILE_GLYPH = "M3 20V11M8 20V5M13 20v-8M18 20V8M2 20h20"
 
-    visually set apart from the six curriculum unit tiles (it is a cross-cutting track).
-    """
+
+def _grid_tiles(html):
+    """The tiles of the page's .tiles grid, in order, each as (opening tag, inner markup)."""
+    start = re.search(r'<div class="tiles(?: [^"]*)?"[^>]*>', html)
+    assert start, "the page has a .tiles grid"
+    depth = 1
+    for tag in re.finditer(r"<(/?)div\b[^>]*>", html[start.end():]):
+        depth += -1 if tag.group(1) else 1
+        if not depth:
+            grid = html[start.end():start.end() + tag.start()]
+            return re.findall(r"(<a\b[^>]*>)(.*?)</a>", grid, re.S)
+    raise AssertionError("the .tiles grid is never closed")
+
+
+def _tile_words(inner, part):
+    """The words a learner reads in a tile's tile__<part> element, or None without one."""
+    found = re.search(rf'<(\w+) class="tile__{part}">(.*?)</\1>', inner, re.S)
+    return " ".join(unescape(re.sub(r"<[^>]+>", "", found.group(2))).split()) if found else None
+
+
+@pytest.mark.parametrize("exam_disabled, exam_sub", [
+    pytest.param(False, "Technician study", id="trainer-on"),
+    pytest.param(True, "Trainer disabled", id="trainer-refused"),
+])
+def test_home_ends_its_tile_grid_with_the_exam_then_the_operator_tile(exam_disabled, exam_sub):
+    # The owner's note [22] replaces the 2026-11-02 call ("Bars side by side"): Licence exam and
+    # Operator mode are the last two tiles of the home grid, coded EXAM and OPS, each with its own
+    # glyph and its subtitle where a unit's progress bar goes. The route's tile list holds only the
+    # units (rendered here as UNITS), so the two tiles come from the templates.
+    html = _render("home.html", **_status(), tiles=UNITS, exam_disabled=exam_disabled)
+    tiles = _grid_tiles(html)
+    hrefs = [re.search(r'\bhref="([^"]*)"', tag).group(1) for tag, _ in tiles]
+    assert hrefs == [unit["href"] for unit in UNITS] + ["/exam", "/operate"]
+    (exam_tag, exam_tile), (ops_tag, ops_tile) = tiles[-2:]
+    assert exam_tag == '<a class="tile tile--track" href="/exam">'
+    assert ops_tag == '<a class="tile tile--track" href="/operate">'
+    for inner, code, name, sub, glyph in (
+        (exam_tile, "EXAM", "Licence exam", exam_sub, EXAM_TILE_GLYPH),
+        (ops_tile, "OPS", "Operator mode", "The radios, no script", OPS_TILE_GLYPH),
+    ):
+        assert _tile_words(inner, "code") == code
+        assert _tile_words(inner, "name") == name
+        assert _tile_words(inner, "sub") == sub
+        assert re.search(r'<svg class="tile__glyph"[^>]*>\s*<path d="' + re.escape(glyph) + '"',
+                         inner), f"the {code} tile keeps its glyph"
+        # A unit tile's order, with the subtitle in the progress bar's place.
+        order = [inner.index(f"tile__{part}") for part in ("code", "glyph", "name", "sub")]
+        assert order == sorted(order)
+        assert "tile__bar" not in inner
+
+
+def test_the_track_tiles_replace_the_home_tracks_row_and_stay_off_unit_pages():
     html = _render("home.html", **_status(), tiles=UNITS)
-    assert 'class="exam-cta"' in html
-    assert 'href="/exam"' in html
-    assert "Licence" in html
-    # It is not dressed as a unit tile.
-    assert 'class="tile exam-cta"' not in html
-
-
-def test_home_puts_the_exam_and_operator_bars_side_by_side_in_one_row():
-    # MC's call 2026-11-02 ("Bars side by side"): the two cross-cutting tracks share one row under
-    # the grid, so the unit tiles keep two full rows on the 800x480 screen instead of one.
-    html = _render("home.html", **_status(), tiles=UNITS)
-    row = re.search(r'<div class="home-tracks">(.*?</a>.*?</a>)\s*</div>', html, re.S)
-    assert row, "the two track bars sit in one .home-tracks row"
-    inside = row.group(1)
-    assert 'href="/exam"' in inside and 'href="/operate"' in inside
+    assert "home-tracks" not in html and "exam-cta" not in html
+    assert _rule_heads_naming(".home-tracks") == []
+    # Unit pages share the tile grid; the two tracks are home's alone.
+    lessons = [{"code": "L1", "name": "Gain and SNR", "glyph": "waterfall", "href": "/lesson/1",
+                "lessons_total": 1, "lessons_done": 0, "status": "active"}]
+    unit = _render("unit.html", **_status(), unit={"title": "Instrument"}, tiles=lessons)
+    hrefs = [re.search(r'\bhref="([^"]*)"', tag).group(1) for tag, _ in _grid_tiles(unit)]
+    assert hrefs == ["/lesson/1"]
+    assert "tile--track" not in unit
+    assert 'href="/exam"' not in unit and 'href="/operate"' not in unit
 
 
 def test_base_console_and_home_templates_render_with_canvas_or_statusbar():
@@ -1228,6 +1312,39 @@ def test_exam_sim_card_shows_progress_and_running_score():
     assert html.count('name="choice"') == 4
     assert "/api/exam/sim/answer" in html
     assert "exam-reveal" not in html          # commit-before-reveal on the sim too
+
+
+@pytest.mark.parametrize("skipped, score_line", [
+    pytest.param(0, "2 right of 2 answered · pass 26", id="no-skips"),
+    pytest.param(1, "2 right of 2 answered · pass 26 · 1 skipped", id="one-skipped"),
+])
+def test_exam_sim_reads_the_count_and_the_score_in_one_eyebrow_row(skipped, score_line):
+    # D11: one eyebrow row opens the card, the question count on the left and the running score
+    # on the right, in place of the separate "Score so far" row, so the choices get its height.
+    q = exam.load_pool().get("T1A01")
+    html = _render("exam_sim.html", **_exam_ctx(
+        title="Practice Exam", back_href="/exam", back_label="Exam", question=q, reviewed=False,
+        position=3, total=35, score=2, answered=2, pass_mark=26, skipped=skipped,
+        can_skip=bool(skipped)))
+    row = re.search(
+        r'<div class="exam__body">\s*<div class="exam-sim__head">\s*'
+        r'<div class="stage-panel__eyebrow">([^<]*)</div>\s*'
+        r'<(div|span) class="exam-sim__score">(.*?)</\2>\s*</div>', html, re.S)
+    assert row, "the card opens on one .exam-sim__head row: the eyebrow, then the score"
+    assert " ".join(unescape(row[1]).split()) == "PRACTICE EXAM · Question 3 of 35"
+    assert " ".join(unescape(row[3]).split()) == score_line
+    assert html.count("exam-sim__score") == 1
+    assert "Score so far" not in html and "pass at 26/35" not in html
+
+
+def test_exam_sim_eyebrow_row_sets_the_score_at_13px_and_the_choices_at_18px():
+    # The score takes the eyebrow's 13 px, count left and score right; the choice labels go from
+    # the predict chips' 19 px to 18 px.
+    assert _css_decl(".exam-sim__head", "display") == "flex"
+    assert _css_decl(".exam-sim__head", "justify-content") == "space-between"
+    assert _css_decl(".stage-panel__eyebrow", "font-size") == "13px"
+    assert _css_decl(".exam-sim__score", "font-size") == "13px"
+    assert _css_decl(".exam-chip .predict-chip__label", "font-size") == "18px"
 
 
 def test_exam_sim_review_reveals_the_answer_and_points_to_results_on_the_last():
@@ -1331,7 +1448,8 @@ def test_exam_results_shows_verdict_passline_and_subelement_breakdown():
     assert "exam-results--pass" in html and "PASS" in html
     assert "30 of 35 correct" in html
     assert "Pass mark: 26 of 35 (74%)" in html
-    assert "By subelement" in html
+    assert "By topic" in html
+    assert "By subelement" not in html
     assert "T1" in html and "6/6" in html
     assert "exam-results__row--weak" in html      # T5 was 2/4, flagged for study
 
@@ -1690,6 +1808,7 @@ def _check_restart_keys(html, where):
         assert wrap.index("badge") < key.start() < wrap.index("data-wf-reason")
 
 
+@pytest.mark.slow
 def test_every_live_waterfall_carries_one_hidden_restart_sweep_key():
     lessons = load_lessons(REAL_PACKS)
     waterfall_lessons = [lid for lid, lesson in lessons.items() if lesson.needs_hardware
@@ -1736,10 +1855,16 @@ def test_completion_has_a_body_size_status_beside_save_and_keeps_back(stage):
     action_class = "stage-foot" if stage == "explain" else "predict__actions"
     row = re.search(r'class="' + action_class + r'\b[^"]*">(.*?)(?:</footer>|</div>)',
                     panel, re.S).group(1)
-    status = re.search(r"<span\b([^>]*)>\s*</span>", row)
+    status = re.search(r"<span\b([^>]*)>(.*?)</span>", row, re.S)
     assert status and 'role="status"' in status[1] and "data-complete-status" in status[1]
-    assert 'class="predict__hint"' in status[1]
-    assert _css_decl(".predict__hint", "font-size") == "18px"
+    if stage == "explain":
+        assert status[2].strip() == ""
+        assert 'class="predict__hint"' in status[1]
+        assert _css_decl(".predict__hint", "font-size") == "18px"
+    else:
+        assert status[2].strip() == "First answer stays on record."
+        assert 'class="predict__committed-note"' in status[1]
+        assert _css_decl(".predict__committed-note", "font-size") == "18px"
     assert re.search(r"<button[^>]*\bdata-complete\s[^>]*>Complete lesson</button>", row)
     assert 'class="btn-back"' in html
 
@@ -1790,7 +1915,7 @@ def test_choice_commit_has_a_themed_gate_without_native_popup(form):
     assert re.search(r"<form[^>]*\bdata-choice-commit\b[^>]*>", html)
     assert re.search(r'<input type="radio"[^>]*\brequired\b[^>]*>', html)
     assert re.search(r'<button[^>]*\bbtn-commit\b[^>]*\bdisabled\b[^>]*>', html)
-    assert re.search(r'<span[^>]*role="status"[^>]*>Choose one, comrade</span>', html)
+    assert re.search(r'<span[^>]*role="status"[^>]*>Choose one answer</span>', html)
 
 
 def test_receiver_macros_start_checking_and_adsb_count_is_hidden():
@@ -1820,7 +1945,7 @@ def test_status_bar_controls_get_the_full_touch_height_inside_the_bar():
     for control in (".btn-back", ".btn-theme", ".btn-exit"):
         assert not re.search(rf"{control}::(?:after|before)\s*\{{", APP_CSS.read_text())
     header = _render("base.html", **_status(exit_to_desktop=True))
-    assert re.search(r'<button class="btn-back btn-exit" type="button"', header)
+    assert re.search(r'<button class="btn-back btn-exit" type="submit"', header)
     assert re.search(r'data-exit-armed hidden>Tap again<br>to exit<', header)
 
 
@@ -1855,6 +1980,143 @@ def test_scroll_cue_frames_wrap_home_lesson_text_and_operator_picker():
         _decls(_css_rule(".tile"))["min-height"])
 
 
+def test_stage_reading_body_uses_the_available_width_at_18px():
+    selector = ".stage-panel__body"
+    for prop, expected in (("font-size", "18px"), ("max-width", "none"), ("padding-right", "8px")):
+        assert _css_decl(selector, prop) == expected, prop
+    assert (_css_decl(selector, "line-height") or _css_decl("body", "line-height")) == "1.45"
+
+
+def test_scroll_frames_no_longer_draw_a_down_arrow_box():
+    for head, _ in _rule_heads_naming("data-more-below"):
+        assert not re.search(r"\.scroll-frame\s*\[data-more-below\]\s*::?after\b", head), head
+
+
+def test_stage_footer_buttons_neither_shrink_nor_wrap():
+    assert _css_decl(".stage-foot > .btn", "flex") == "none"
+    assert _css_decl(".stage-foot > .btn", "white-space") == "nowrap"
+
+
+def _lesson_css_decls():
+    """CSS declaration pins, including split selector lists such as predict and check."""
+    css = re.sub(r"/\*.*?\*/", "", APP_CSS.read_text(), flags=re.S).replace("'", '"')
+    rules = {}
+    for head, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        head = re.sub(r"\s*>\s*", " > ", " ".join(head.split()))
+        for selector in _selectors(head):
+            rules.setdefault(selector, {}).update(_decls(body))
+    return rules
+
+
+def _stage_layout_decls(rules, stage, part=None, *, scrolling=False):
+    """Read the stage's layout pins from common or stage-scoped selectors."""
+    attr = f'[data-stage="{stage}"]'
+    applicable = {".stage-panel", ".stage-panel" + attr, attr}
+    decls = dict(rules.get(part, {}))
+    for selector, rule in rules.items():
+        parent = selector
+        if part:
+            suffix = " " + part
+            if not parent.endswith(suffix):
+                continue
+            parent = parent[:-len(suffix)].removesuffix(" >")
+        if scrolling:
+            parent = re.sub(r":has\((?: > )?\.scroll-frame\)", "", parent)
+        for condition in re.finditer(r":(not|is|where)\(([^()]*)\)", parent):
+            matches = bool(applicable.intersection(_selectors(condition[2])))
+            if matches == (condition[1] == "not"):
+                break
+        else:
+            parent = re.sub(r":(?:not|is|where)\([^()]*\)", "", parent)
+            if parent in applicable:
+                decls.update(rule)
+    return decls
+
+
+def test_text_stage_eyebrow_shares_the_title_row_in_css():
+    rules = _lesson_css_decls()
+    for stage in ("frame", "explain", "demo", "try", "operate", "observe"):
+        # The no-radio text stages have neither the instrument nor the card-sort class.
+        assert _stage_layout_decls(rules, stage, scrolling=True).get("display") == "grid", stage
+        for part, col in (("title", "1"), ("eyebrow", "2")):
+            decls = _stage_layout_decls(rules, stage, ".stage-panel__" + part, scrolling=True)
+            assert (decls.get("grid-row"), decls.get("grid-column")) == ("1", col), (stage, part)
+            assert decls.get("display") != "none", (stage, part)
+
+
+def test_predict_and_check_hide_the_step_eyebrow_in_css():
+    rules = _lesson_css_decls()
+    html = _console(lesson=load_lessons(REAL_PACKS)[1], current_stage="predict")
+    for stage in ("predict", "check"):
+        assert _eyebrow_for(html, stage), f"{stage} eyebrow markup must remain"
+        decls = _stage_layout_decls(rules, stage, ".stage-panel__eyebrow")
+        assert decls.get("display") == "none", stage
+
+
+def test_page_keys_fit_between_stage_actions_and_stay_out_of_occupied_footers():
+    lessons = load_lessons(REAL_PACKS)
+
+    def footer(lesson_id, stage):
+        lesson = lessons[lesson_id]
+        html = _console(lesson=lesson, current_stage=stage, safety_notice=notice_for(lesson=lesson))
+        panel = _section(html, stage)
+        match = re.search(r'<footer class="stage-foot\b[^>]*>.*?</footer>', panel, re.S)
+        assert match, (lesson_id, stage)
+        return match[0]
+
+    antenna = footer(6, "frame")
+    assert "data-safety-notice" in antenna
+    assert "data-page-key" not in antenna
+
+    rules = _lesson_css_decls()
+    for lesson_id, stage in ((1, "explain"), (17, "demo")):
+        plain = footer(lesson_id, stage)
+        keys = list(re.finditer(r'<button\b([^>]*\bdata-page-key="(up|down)"[^>]*)>(.*?)</button>',
+                                plain, re.S))
+        assert [key[2] for key in keys] == ["up", "down"], (lesson_id, stage)
+        next_key = re.search(r'<button\b([^>]*\bdata-nav="next"[^>]*)>(.*?)</button>', plain, re.S)
+        assert next_key and 'btn--primary' in next_key[1] and next_key[2].strip() == "Next step"
+        assert 0 <= plain.find('data-nav="prev"') < keys[0].start()
+        assert keys[1].end() < next_key.start()
+        for key, glyph in zip(keys, ("▲", "▼"), strict=True):
+            assert unescape(re.sub(r"<[^>]*>", "", key[3])).strip() == glyph
+            class_attr = re.search(r'\bclass="([^"]*)"', key[1])
+            classes = {"." + name for name in class_attr[1].split()} if class_attr else set()
+            hooks = {"[data-page-key]", f'[data-page-key="{key[2]}"]'}
+            selectors = classes | hooks | {cls + hook for cls in classes for hook in hooks}
+            sizing = {}
+            for selector, decls in rules.items():
+                if selector.rsplit(" ", 1)[-1] in selectors:
+                    sizing.update(decls)
+            for props in (("width", "inline-size", "min-width", "min-inline-size"),
+                          ("height", "block-size", "min-height", "min-block-size")):
+                size = next((sizing[prop] for prop in props if prop in sizing), None)
+                if size == "var(--touch)":
+                    size = _css_decl(".app", "--touch")
+                assert size == "76px", (key[2], props[0], size)
+
+
+def test_every_lesson_stage_title_accepts_programmatic_focus():
+    lesson = load_lessons(REAL_PACKS)[1]  # Has text, instrument, predict and check titles.
+    html = _console(lesson=lesson, current_stage="frame")
+    for stage in lesson.stage_order:
+        heading = re.search(r'<h1\b[^>]*\bclass="stage-panel__title"[^>]*>', _section(html, stage))
+        assert heading and 'tabindex="-1"' in heading[0], stage
+
+
+def test_every_real_lesson_stage_has_a_programmatic_focus_target():
+    for lesson in load_lessons(REAL_PACKS).values():
+        html = _console(lesson=lesson, current_stage=lesson.stage_order[0],
+                        predict_choices=lesson.choices)
+        for stage in lesson.stage_order:
+            tag, cls = ("div", "sort-head") if stage == "try" and lesson.sort else (
+                "h1", "stage-panel__title")
+            target = re.search(rf'<{tag}\b[^>]*\sclass="{cls}"[^>]*>', _section(html, stage))
+            assert target and re.search(r'\stabindex="-1"', target[0]), (
+                f"lesson {lesson.id} {stage}: {tag}.{cls} needs tabindex=-1"
+            )
+
+
 def test_adsb_labels_live_outside_the_scaled_svg_with_a_css_pixel_floor():
     html = _render("operate.html", **_status(), inst=instrument("adsb"), instruments=INSTRUMENTS)
     plot = re.search(r'<div class="radar__plot">\s*(<svg.*?</svg>)(.*?)</div>', html, re.S)
@@ -1875,6 +2137,7 @@ def test_refusals_centre_the_message_and_keep_a_command_whole():
     assert _css_decl(".refusal-command", "white-space") == "nowrap"
 
 
+@pytest.mark.slow
 def test_lesson_instrument_captions_leave_activity_to_the_status_badge():
     caption_pattern = re.compile(r'<div class="tune__caption"[^>]*>(.*?)</div>', re.S)
     activity = re.compile(r"\b(?:decoding|listening|sweeping)\b", re.I)

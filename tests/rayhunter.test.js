@@ -6,7 +6,7 @@ const assert = require("node:assert");
 const panel = require("../sigint101/static/rayhunter.js");
 
 test("the line text names the recording state", () => {
-  assert.equal(panel.lineText("clean"), "recording · clean");
+  assert.equal(panel.lineText("clean"), "recording · no warning yet");
   assert.equal(panel.lineText("warning"), "warning · look closer");
   assert.equal(panel.lineText("off"), "not recording");
   assert.equal(panel.lineText(undefined), "—");

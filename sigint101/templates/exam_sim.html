@@ -10,11 +10,14 @@
 <section class="exam exam-sim">
   <div class="scroll-frame">
     <div class="exam__body">
-      <div class="stage-panel__eyebrow">PRACTICE EXAM &middot; Question {{ position }} of {{ total }}</div>
-
-      <div class="exam-sim__score">
-        Score so far: {{ score }} right of {{ answered }} answered &middot; pass at {{ pass_mark }}/{{ total }}
-        {%- if skipped %} &middot; {{ skipped }} skipped{% endif %}
+      {# One eyebrow row: the question count on the left, the running score on the right, so the
+         question and its choices get the height a separate score row cost. #}
+      <div class="exam-sim__head">
+        <div class="stage-panel__eyebrow">PRACTICE EXAM &middot; Question {{ position }} of {{ total }}</div>
+        <div class="exam-sim__score">
+          {{ score }} right of {{ answered }} answered &middot; pass {{ pass_mark }}
+          {%- if skipped %} &middot; {{ skipped }} skipped{% endif %}
+        </div>
       </div>
 
       <div class="exam__ask">
@@ -48,6 +51,7 @@
             </div>
           {% endfor %}
         </div>
+        {% if note %}<p class="exam-note">{{ note }}</p>{% endif %}
       {% endif %}
     </div>
   </div>
@@ -60,13 +64,13 @@
         <button class="btn exam__skip" type="submit" form="exam-answer" formnovalidate
                 formaction="/api/exam/sim/skip?question_id={{ question.id }}">Skip</button>
       {% endif %}
-      <span class="predict__hint" role="status" data-choice-status data-ready-text="Choice set. Ready to commit.">Choose one, comrade</span>
+      <span class="predict__hint" role="status" data-choice-status data-ready-text="Choice set. Ready to commit.">Choose one answer</span>
       <button class="btn btn--primary btn-commit" type="submit" disabled form="exam-answer">Commit answer</button>
     </div>
   {% else %}
     <div class="exam__foot exam-reveal">
       <p class="exam-result">
-        {% if correct %}Correct, comrade.{% else %}Not quite — the answer is {{ question.answer }}.{% endif %}
+        {% if correct %}Correct.{% else %}Not quite. The answer is {{ question.answer }}.{% endif %}
         {% if question.fcc_refs %}<span class="exam-refs">[{{ question.fcc_refs|join(', ') }}]</span>{% endif %}
       </p>
       <a class="btn btn--primary" href="{{ next_href }}">{% if last %}See results{% else %}Next question{% endif %}</a>
@@ -75,4 +79,7 @@
 </section>
 {% endblock %}
 
-{% block scripts %}<script src="/static/lesson-nav.js"></script>{% endblock %}
+{% block scripts %}
+  <script src="/static/lesson-nav.js"></script>
+  {% if question.figure %}<script src="/static/exam-figure.js"></script>{% endif %}
+{% endblock %}

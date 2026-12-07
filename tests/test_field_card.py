@@ -1,10 +1,13 @@
 # ABOUTME: Tests for the /field command field card: live/logged/badge resolution, isolation,
-# ABOUTME: Flock source honesty, five sentence rows, read-only guarantee, and CSS font/wrap rules.
+# ABOUTME: Flock source honesty, sentence rows, read-only guarantee, and CSS font/wrap rules.
 
 from __future__ import annotations
 
 import json
 import re
+import shutil
+import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from html import unescape
 from pathlib import Path
@@ -27,17 +30,22 @@ REPO = Path(__file__).resolve().parent.parent
 FIELD_HTML = REPO / "sigint101" / "templates" / "field.html"
 
 PROMPT_LINE = "run it once in the rack to see its command"
+APT_RETIREMENT_SENTENCE = (
+    "No command line. NOAA satellites stopped sending APT in August 2025, "
+    'so the console no longer runs it; the lesson "A Picture From Space" '
+    "shows a recorded NOAA-19 image."
+)
 SERVICE_STOP = "systemctl --user stop sigint101"
 SERVICE_START = "systemctl --user start sigint101"
 MARAUDER_NOTE = (
     "Typed into Marauder's serial console over the Flipper's USB-UART bridge, "
     "not into a Linux terminal."
 )
-PAGER_LAW = (
-    "Run by hand, multimon-ng prints each page's words. The console drops them before anything is "
-    "stored or shown: reading a carrier's page is a federal offence (18 USC 2511(1)(a)). "
-    "Lesson 15 explains why."
+PAGER_NOTE = (
+    "Run by hand, multimon-ng prints each page's words. "
+    "The console keeps the framing and length, not the words."
 )
+PAGER_COMMAND = "rtl_fm -M fm - | multimon-ng -t raw -a POCSAG1200 -"
 
 
 def _row_html(html: str, key: str) -> str:
@@ -139,7 +147,7 @@ def _all_start_routes(tmp_path):
     return items
 
 
-def test_rows_match_all_17_instruments_in_order_and_never_run_shows_prompt(tmp_path):
+def test_rows_match_rack_instruments_in_order_and_never_run_shows_prompt(tmp_path):
     with _client(tmp_path, **_strict_factories()) as client:
         resp = client.get("/field")
     assert resp.status_code == 200
@@ -159,7 +167,7 @@ def test_rows_match_all_17_instruments_in_order_and_never_run_shows_prompt(tmp_p
 
     # All 12 command rows show their tool, the prompt line, honest chip, and no <code>.
     assert "Not run yet" not in html
-    sentence_keys = {"lora", "rayhunter", "flipper", "clock", "health"}
+    sentence_keys = {"lora", "rayhunter", "flipper", "clock", "health", "apt"}
     for inst in INSTRUMENTS:
         row = _row_html(html, inst.key)
         expected_label = "POCSAG" if inst.key == "pager" else inst.label
@@ -169,12 +177,157 @@ def test_rows_match_all_17_instruments_in_order_and_never_run_shows_prompt(tmp_p
             assert "No command on record" in unescape(row)
             assert PROMPT_LINE in unescape(row).lower()
             assert _codes(row) == []
+        else:
+            assert "No command on record" not in unescape(row)
+            assert 'class="field__tool"' not in row
+            assert PROMPT_LINE not in unescape(row).lower()
+            assert _codes(row) == []
 
-    # Pager row carries lesson 15's law line as knowledge (D16).
-    assert PAGER_LAW in unescape(_row_html(html, "pager"))
+
+@pytest.fixture(params=[None, PAGER_COMMAND], ids=["never-run", "last-run"])
+def pager_evidence(tmp_path, request):
+    data = tmp_path / "data"
+    data.mkdir()
+    if request.param is not None:
+        log_event(data / "events.jsonl", "pocsag_start", {
+            "tool": "multimon-ng", "command": request.param, "command_from": "process",
+        })
+    return data, request.param
 
 
-def test_five_sentence_rows_never_show_code_or_prompt_even_with_events(tmp_path):
+def test_field_shows_only_the_technical_pager_note_without_writes(pager_evidence):
+    data, command = pager_evidence
+    events = data / "events.jsonl"
+    before_events = events.read_bytes() if command else None
+    with _client(data, **_strict_factories()) as client:
+        # Watch for commits through the app's separate connection during the request.
+        with closing(sqlite3.connect(f"{(data / 'progress.db').as_uri()}?mode=ro", uri=True)) as db:
+            before_progress = db.execute("PRAGMA data_version").fetchone()
+            resp = client.get("/field")
+            assert db.execute("PRAGMA data_version").fetchone() == before_progress
+    assert resp.status_code == 200
+    assert (events.read_bytes() if events.exists() else None) == before_events
+    row = _row_html(resp.text, "pager")
+    assert _codes(row) == ([command] if command else [])
+    assert ("Last run" if command else "No command on record") in row
+
+    notes = [unescape(note) for note in re.findall(r'<p class="field__note">([^<]*)</p>', row)]
+    # Commands are generated evidence, not course-authored prose.
+    prose = re.sub(r"<code\b[^>]*>.*?</code>", "", resp.text, flags=re.S)
+    prose = " ".join(unescape(re.sub(r"<[^>]+>", " ", prose)).split())
+    retired = re.findall(r"federal offen[cs]e|18 USC|Lesson 15 explains why", prose, re.I)
+    assert (notes, retired) == ([PAGER_NOTE], []), (
+        f"expected the technical pager note alone, got {notes!r}; retired wording: {retired!r}"
+    )
+
+
+@pytest.mark.slow
+def test_field_pager_note_is_readable_at_800x480(pager_evidence, tmp_path, monkeypatch):
+    chromium = shutil.which("chromium") or shutil.which("chromium-browser")
+    if not chromium:
+        pytest.skip("Chromium is needed for the field-card render")
+    monkeypatch.syspath_prepend(str(REPO / "tools" / "render"))
+    import render_check
+    import render_field
+
+    data, command = pager_evidence
+    with render_check.scratch_console(data) as console, render_check.render_proxy(console) as url:
+        monkeypatch.setenv(render_check.FENCE_ENV, url)
+        with render_check.headless_chromium(chromium, tmp_path / "profile") as port:
+            browser = render_check.connect(port, exit_check=False)
+            try:
+                browser.call("Page.enable")
+                browser.call("Emulation.setDeviceMetricsOverride", {
+                    "width": 800, "height": 480, "deviceScaleFactor": 1, "mobile": False,
+                })
+                render_field.load_page(browser, f"{url}/operate/ism")
+                rack = browser.ev(f'{render_field.RACK_FIELD}\nmeasureRackField("dark")')
+                assert rack and rack["visible"] and all(72 <= px <= 80 for px in rack["target"])
+
+                render_field.load_page(browser, f"{url}/field")
+                pager = browser.ev('''(() => {
+                    const row = document.querySelector('[data-field-instrument="pager"]');
+                    const scroller = row.closest('.field__entries');
+                    const back = document.querySelector('.btn-back[href="/operate"]');
+                    const note = row.querySelector('.field__note');
+                    if (!note) return null;
+                    row.scrollIntoView({block: 'center'});
+                    const clip = scroller.getBoundingClientRect();
+                    const range = document.createRange();
+                    range.selectNodeContents(note);
+                    const text = range.getBoundingClientRect();
+                    const layout = getComputedStyle(note);
+                    return {
+                        viewport: [innerWidth, innerHeight],
+                        scrolled: scroller.scrollTop > 0,
+                        back: back?.textContent.trim(),
+                        backBottom: back?.getBoundingClientRect().bottom,
+                        state: row.querySelector('.field__state').textContent.trim(),
+                        command: row.querySelector('code')?.textContent ?? null,
+                        hasTime: !!row.querySelector('time[datetime]'),
+                        readable: parseFloat(layout.fontSize) >= 18
+                            && layout.visibility === 'visible'
+                            && text.width > 0 && text.height > 0
+                            && text.left >= Math.max(0, clip.left)
+                            && text.top >= Math.max(0, clip.top)
+                            && text.right <= Math.min(innerWidth, clip.right)
+                            && text.bottom <= Math.min(innerHeight, clip.bottom),
+                        note: note.innerText,
+                    };
+                })()''')
+            finally:
+                render_check.leave_page(browser)
+
+    assert pager is not None, "pager note not rendered"
+    assert pager["viewport"] == [800, 480] and pager["scrolled"]
+    assert pager["back"] == "Rack" and 72 <= pager["backBottom"] <= 480
+    assert pager["state"] == ("Last run" if command else "No command on record")
+    assert pager["command"] == command and pager["hasTime"] == bool(command)
+    assert pager["readable"], pager
+    assert pager["note"] == PAGER_NOTE
+
+
+def test_apt_row_explains_retirement_with_an_empty_event_log(tmp_path):
+    with _client(tmp_path, **_strict_factories()) as client:
+        resp = client.get("/field")
+
+    assert resp.status_code == 200
+    row = _row_html(resp.text, "apt")
+    assert APT_RETIREMENT_SENTENCE in unescape(row)
+    assert _codes(row) == []
+    assert PROMPT_LINE not in unescape(row).lower()
+
+
+def test_apt_row_hides_historical_commands_and_preserves_the_event_log(tmp_path):
+    events_path = tmp_path / "events.jsonl"
+    start_cmd = "satdump live noaa_apt apt-start --source rtlsdr --frequency 137100000"
+    reception_cmd = "satdump live noaa_apt apt-reception --source rtlsdr --frequency 137100000"
+    log_event(events_path, "apt_start", {
+        "tool": "satdump", "command": start_cmd, "command_from": "process",
+    })
+    log_event(events_path, "reception", {
+        "instrument": "apt", "tool": "satdump", "command": reception_cmd,
+        "freq_hz": 137_100_000, "radio": {"kind": "rtl-sdr", "index": 0, "serial": None},
+        "item": {"path": "noaa-19.png"},
+    })
+    before = events_path.read_bytes()
+
+    with _client(tmp_path, **_strict_factories()) as client:
+        resp = client.get("/field")
+
+    assert resp.status_code == 200
+    assert events_path.read_bytes() == before
+    row = _row_html(resp.text, "apt")
+    assert "Last run" not in row
+    assert APT_RETIREMENT_SENTENCE in unescape(row)
+    assert _codes(row) == []
+    assert PROMPT_LINE not in unescape(row).lower()
+    page_text = unescape(re.sub(r"<[^>]+>", "", resp.text))
+    assert start_cmd not in page_text
+    assert reception_cmd not in page_text
+
+
+def test_sentence_rows_never_show_code_or_prompt_even_with_events(tmp_path):
     events_path = tmp_path / "events.jsonl"
     for key in ("lora", "rayhunter", "flipper", "clock", "health"):
         log_event(events_path, "reception", {
@@ -182,6 +335,9 @@ def test_five_sentence_rows_never_show_code_or_prompt_even_with_events(tmp_path)
             "freq_hz": 915_000_000, "radio": {"kind": "meshtasticd", "host": "127.0.0.1:4403"},
             "item": {"text": "hi"},
         })
+    log_event(events_path, "reception", {
+        "instrument": "apt", "tool": "satdump", "command": "satdump live noaa_apt apt-output",
+    })
     running_lora = _LiveStub(running=True, port=4499)
     running_ray = _LiveStub(running=True)
     with _client(tmp_path, **_strict_factories({
@@ -215,6 +371,7 @@ def test_five_sentence_rows_never_show_code_or_prompt_even_with_events(tmp_path)
             "the reference level off the live sweep. The sweep's command, when the console "
             "has run it, is on the Waterfall row."
         ),
+        "apt": APT_RETIREMENT_SENTENCE,
     }
     for key, sentence in expected.items():
         row = unescape(_row_html(html, key))
@@ -287,6 +444,7 @@ def test_logged_command_uses_start_event_and_prefers_newer_reception(tmp_path):
     assert ism_utc in ism_row
 
 
+@pytest.mark.slow
 def test_every_command_route_logs_live_command_and_command_from_process(tmp_path):
     for kind, path, factory_kw, build in _all_start_routes(tmp_path):
         run_dir = tmp_path / kind
@@ -350,6 +508,9 @@ def test_ignored_events_legacy_spectrum_start_and_recorded_receptions(tmp_path):
         ({},
          {"instrument": "apt", "tool": "satdump", "command": "satdump a.wav",
           "source": "sample"}),
+        ({},
+         {"instrument": "meteor", "tool": "satdump", "command": "satdump b.wav",
+          "source": "sample"}),
     ]
     with open(events_path, "a", encoding="utf-8") as handle:
         for top_extra, payload in bad_records:
@@ -359,10 +520,14 @@ def test_ignored_events_legacy_spectrum_start_and_recorded_receptions(tmp_path):
     with _client(tmp_path, **_strict_factories()) as client:
         html = client.get("/field").text
 
-    for key in ("waterfall", "ism", "adsb", "aprs", "acars", "rds", "ais", "dmr", "apt"):
+    for key in ("waterfall", "ism", "adsb", "aprs", "acars", "rds", "ais", "dmr", "meteor"):
         row = _row_html(html, key)
         assert _codes(row) == [], (key, row)
         assert PROMPT_LINE in unescape(row).lower()
+    apt_row = _row_html(html, "apt")
+    assert _codes(apt_row) == []
+    assert APT_RETIREMENT_SENTENCE in unescape(apt_row)
+    assert PROMPT_LINE not in unescape(apt_row).lower()
 
 
 def test_rotation_falls_back_to_reception_badge_marked_first_heard(tmp_path):
@@ -550,17 +715,20 @@ def test_rack_views_link_to_field_card(tmp_path):
 
 
 def test_field_command_tokens_are_wrapped_in_field_tok_spans_with_unchanged_text(tmp_path):
-    # F2: hyphenated flags (--samplerate, -t) must sit in inline-block spans so browsers break
-    # between tokens rather than leaving a dangling hyphen at line end, keeping text unchanged.
-    cmd = "satdump live noaa_apt /tmp/out --source rtlsdr --samplerate 1024000 | multimon-ng -t raw"
+    # F2: inline-block spans keep flags like --samplerate and --frequency intact.
+    # Browsers wrap between tokens, and the command text stays unchanged.
+    cmd = (
+        "satdump live meteor_m2-x_lrpt meteor-output --source rtlsdr "
+        "--samplerate 1024000 --frequency 137900000 --finish_processing"
+    )
     events_path = tmp_path / "events.jsonl"
-    log_event(events_path, "apt_start",
+    log_event(events_path, "meteor_start",
               {"command": cmd, "command_from": "process"},
               clock=lambda: 1700000900.0)
     with _client(tmp_path, **_strict_factories()) as client:
         html = client.get("/field").text
 
-    row = _row_html(html, "apt")
+    row = _row_html(html, "meteor")
     match = re.search(r"<code\b[^>]*>(.*?)</code>", row, re.S)
     assert match, row
     inner = match.group(1)
@@ -572,6 +740,11 @@ def test_field_command_tokens_are_wrapped_in_field_tok_spans_with_unchanged_text
     assert "display: inline-block" in tok_rule
     assert "max-width: 100%" in tok_rule
     assert "overflow-wrap: anywhere" in tok_rule
+
+    # Meteor still renders its SatDump command alongside the APT retirement sentence.
+    apt_row = _row_html(html, "apt")
+    assert APT_RETIREMENT_SENTENCE in unescape(apt_row)
+    assert _codes(apt_row) == []
 
 
 def test_flock_start_does_not_fabricate_tcpdump_when_detector_has_no_tool(tmp_path):

@@ -17,10 +17,11 @@ panels: [lora]
 
 stages:
   frame: >-
-    Tonight, comrade, the strangest carrier yet. You have seen one blink off, one shift its pitch, one
+    Tonight, the strangest carrier yet. You have seen one blink off, one shift its pitch, one
     swell in height. LoRa does none of these — it sweeps, a chirp sliding across the band, and that
     chirp can be dug out of noise so deep your SDR could not even see it. No waterfall tonight: the
-    Nomad's own mesh radio listens, and you will watch it read a packet from below the noise floor.
+    Nomad's own mesh radio listens, and you will watch it read a packet, a short burst of data,
+    from below the noise floor.
   demo: >-
     Watch — hands off. The Nomad's LoRa radio logs sender, message and SNR — often NEGATIVE,
     weaker than the noise, yet decoded whole where plain data is gone.
@@ -38,11 +39,10 @@ stages:
     Clean, from below zero. LoRa — Long Range — is chirp spread spectrum: each symbol a chirp
     sweeping across the band, multiplied by a reference down-chirp. De-chirping collapses the
     symbol into one tone; unmatched noise stays spread thin. That processing gain lets packets
-    decode at minus ten, even about minus seventeen dB SNR on Long Turbo (SF11, 500 kHz; Lesson 05
-    covers why, with power kept at 8 dBm, under its module's FCC grant), where a waterfall
-    shows nothing. You read these because the sender shares your channel's key; another channel
-    lands as "encrypted", its SNR just as real: received, not readable. Carry this out the door:
-    hearing a signal and reading it are two different things.
+    decode at minus ten, even about minus seventeen dB SNR on Long Turbo (SF11, 500 kHz), where a
+    waterfall shows nothing. Bench provisioning caps transmit power at 8 dBm on this preset. You
+    read these because the sender shares your channel's key; another channel lands as "encrypted", its SNR just as real: received, not readable.
+    Takeaway: hearing a signal and reading it are two different things.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
 # (yes/no/on/off/true/false), so they load as plain strings without needing quotes.
@@ -56,6 +56,22 @@ answer: [decodes]
 verdict: >-
   It decodes cleanly on Long Turbo (SF11), to about −17 dB: de-chirping lifts the symbol above the
   noise. Short and Medium presets fail sooner.
+
+# Check what de-chirping does to a symbol below the noise floor.
+check:
+  prompt: >-
+    The mesh log shows a clean packet below the noise floor. What did the receiver do with the chirp?
+  choices:
+    - key: spread
+      label: Spread it wider
+      why: The chirp arrives spread out. The receiver draws it back into one tone.
+    - key: collapse
+      label: Made it one tone
+      why: De-chirping gathers the symbol into one tone while the noise stays spread thin.
+    - key: amplify
+      label: Raised both levels
+      why: Lifting signal and noise together leaves the symbol just as far below the noise.
+  answer: collapse
 
 sources:
   - title: "Semtech SX1261/SX1262 Datasheet (Table 6-1, Typical LoRa Demodulator SNR: SF11 = -17.5 dB)"

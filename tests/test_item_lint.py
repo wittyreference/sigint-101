@@ -233,10 +233,8 @@ def test_check_chips_more_than_twice_apart_trip_check_chip_length():
 
 WAIVERS = {
     (4, "chip-length"): "OK in the review: the long chip is the 'About the same' lure, not the key",
-    (5, "chip-length"): "MINOR (R+) in the review: the long chip is the 'if you identify' lure",
     (9, "giveaway"): "MINOR (T, R+, H) in the review: the demo already says the carrier goes",
     (10, "giveaway"): "MINOR (R+, D) in the review: the screens name 'frequency-shift'",
-    (13, "chip-length"): "OK in the review, but the key is the longest chip: fix at next reword",
     (14, "giveaway"): "MINOR (S, D, R+) in the review: frame and demo list callsign and path",
     (16, "giveaway"): "MINOR (S, K) in the review: the try says 'some readable text'",
     (17, "chip-length"): "OK in the review: Yes/No/Mostly, and the key 'No' is the shortest chip",
