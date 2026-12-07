@@ -2,11 +2,26 @@
 # ABOUTME: front end, mixer, sampler, FFT — with a clean M22 concept and no alias terms.
 
 import re
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from sigint101.lessons import load_lessons
+from tests.test_item_lint import content_words
+from tests.test_lessons_unit1 import (
+    DENIED,
+    HEDGE,
+    MEASURED,
+    ONE_CRYSTAL,
+    OWN,
+    SAMPLE_CLOCK,
+    _clauses,
+    _makes_the_figure_the_dials_error,
+)
+from tests.test_lessons_unit1 import (
+    _sentences as _unit1_sentences,
+)
 
 PACK_DIR = Path(__file__).resolve().parent.parent / "lesson_packs"
 UNIT6_IDS = (20, 21, 22, 23)
@@ -172,3 +187,170 @@ def test_lesson_20_demo_defines_noise_figure_inline(unit6_lessons):
     assert lesson is not None, "lesson 20 is missing from lesson_packs/"
 
     assert lesson.stages.get("demo", "") == EXPECTED_LESSON_20_DEMO
+
+
+# --- Unit 6 worked examples, observation evidence, and the two clocks --------------------------
+
+# Numbers as whole tokens (decimals stay intact so "2.4" never splits into "2" and "4", while a
+# sentence-ending full stop after "0.1." still reads as 0.1).
+_NUMBER_RE = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?!\d|\.\d)")
+
+# Lesson 21 names the LO as the dial's clock; lessons 21 and 22 each give the dial an error of its
+# own, and lesson 22's six stages tie the FM pilot's ppm figure to the sample clock.
+_LO_RE = re.compile(r"\bLOs?\b")
+_DIAL_RE = re.compile(r"\bdial\b", re.I)
+_CLOCK_RE = re.compile(r"\bclocks?\b", re.I)
+_ERROR_RE = re.compile(r"\berrors?\b", re.I)
+_PILOT_OR_PPM_RE = re.compile(r"\b(?:pilot|ppm)\b", re.I)
+
+
+def _numbers(text: str) -> set[Decimal]:
+    """Every numeric value in `text`, normalised so 100 and 100.0 compare equal."""
+    return {Decimal(match) for match in _NUMBER_RE.findall(text)}
+
+
+def _unit6_learner_lines(lesson) -> list[str]:
+    """Every sentence and chip label the learner reads in a lesson, including its check."""
+    texts = [lesson.title, lesson.concept, *lesson.stages.values(), lesson.verdict]
+    labels = [choice["label"] for choice in lesson.choices]
+    if lesson.check:
+        texts.append(lesson.check["prompt"])
+        for choice in lesson.check["choices"]:
+            labels.append(choice["label"])
+            texts.append(choice["why"])
+    return [sentence for text in texts for sentence in _unit1_sentences(text)] + labels
+
+
+@pytest.mark.parametrize("lesson_id", UNIT6_IDS)
+def test_u6_try_works_its_own_case(unit6_lessons, lesson_id):
+    lesson = unit6_lessons.get(lesson_id)
+    assert lesson is not None, f"lesson {lesson_id} is missing from lesson_packs/"
+
+    try_text = lesson.stages["try"]
+    predict_text = lesson.stages["predict"]
+    try_nums = _numbers(try_text)
+    predict_nums = _numbers(predict_text)
+    shared_nums = sorted(try_nums & predict_nums)
+
+    by_key = {choice["key"]: choice["label"] for choice in lesson.choices}
+    try_words = content_words(try_text)
+    leaked_words = sorted(
+        {
+            word
+            for key in lesson.answer
+            for word in content_words(by_key[key]) & try_words
+        }
+    )
+
+    problems = []
+    if "?" in try_text:
+        problems.append("try must not ask a question")
+    if not try_nums:
+        problems.append("try must hold at least one number")
+    if shared_nums:
+        problems.append(f"try shares predict numbers {[str(n) for n in shared_nums]}")
+    if leaked_words:
+        problems.append(f"try shares key-chip content words {leaked_words}")
+
+    assert not problems, f"lesson {lesson_id} try ({try_text!r}): {'; '.join(problems)}"
+
+
+@pytest.mark.parametrize("lesson_id", UNIT6_IDS)
+def test_u6_observe_shows_evidence_not_a_question(unit6_lessons, lesson_id):
+    lesson = unit6_lessons.get(lesson_id)
+    assert lesson is not None, f"lesson {lesson_id} is missing from lesson_packs/"
+
+    observe_text = lesson.stages["observe"]
+    problems = []
+    if "?" in observe_text:
+        problems.append("observe must not ask a question")
+    if not _numbers(observe_text):
+        problems.append("observe must hold at least one number")
+
+    assert not problems, f"lesson {lesson_id} observe ({observe_text!r}): {'; '.join(problems)}"
+
+
+def test_m21_names_the_lo_as_the_dials_clock_with_its_own_error(unit6_lessons):
+    lesson = unit6_lessons.get(21)
+    assert lesson is not None, "lesson 21 is missing from lesson_packs/"
+
+    sentences = [s for text in lesson.stages.values() for s in _unit1_sentences(text)]
+    lo_clock = [
+        s
+        for s in sentences
+        if _LO_RE.search(s)
+        and _DIAL_RE.search(s)
+        and _CLOCK_RE.search(s)
+        and not DENIED.search(s)
+    ]
+    assert lo_clock, "M21 must name the LO as the dial's clock in a sentence"
+    dial_error = [
+        s
+        for s in sentences
+        if _DIAL_RE.search(s)
+        and OWN.search(s)
+        and _ERROR_RE.search(s)
+        and not DENIED.search(s)
+    ]
+    assert dial_error, "M21 must give the dial an error of its own (or a separate error)"
+
+
+def test_m22_ties_the_pilots_ppm_to_the_sample_clock_and_gives_the_dial_its_own(unit6_lessons):
+    lesson = unit6_lessons.get(22)
+    assert lesson is not None, "lesson 22 is missing from lesson_packs/"
+
+    # Read only the six stages, never the check: the teaching must land before the check asks it.
+    sentences = [s for text in lesson.stages.values() for s in _unit1_sentences(text)]
+    sample_clock = [
+        clause
+        for s in sentences
+        for clause in _clauses(s)
+        if SAMPLE_CLOCK.search(clause)
+        and MEASURED.search(clause)
+        and _PILOT_OR_PPM_RE.search(clause)
+        and not DENIED.search(clause)
+    ]
+    assert sample_clock, (
+        "M22's six stages must tie the pilot's ppm figure to the sample clock in a clause"
+    )
+    dial_error = [
+        s
+        for s in sentences
+        if _DIAL_RE.search(s)
+        and OWN.search(s)
+        and _ERROR_RE.search(s)
+        and not DENIED.search(s)
+    ]
+    assert dial_error, (
+        "M22's six stages must give the dial or the dial's LO an error of its own"
+    )
+
+
+@pytest.mark.parametrize("lesson_id", (21, 22))
+def test_m21_and_m22_never_state_one_crystal_or_clock_for_both_parts(unit6_lessons, lesson_id):
+    lesson = unit6_lessons.get(lesson_id)
+    assert lesson is not None, f"lesson {lesson_id} is missing from lesson_packs/"
+
+    claims = [
+        clause
+        for line in _unit6_learner_lines(lesson)
+        for clause in _clauses(line)
+        if ONE_CRYSTAL.search(clause) and not HEDGE.search(clause)
+    ]
+    assert not claims, (
+        f"lesson {lesson_id} states one crystal or clock for both parts as fact: {claims}"
+    )
+
+
+@pytest.mark.parametrize("lesson_id", (21, 22))
+def test_m21_and_m22_never_make_the_pilots_figure_the_dials_error(unit6_lessons, lesson_id):
+    lesson = unit6_lessons.get(lesson_id)
+    assert lesson is not None, f"lesson {lesson_id} is missing from lesson_packs/"
+
+    prompt = [lesson.check["prompt"]] if lesson.check else []
+    tied = [
+        line
+        for line in _unit6_learner_lines(lesson) + prompt
+        if _makes_the_figure_the_dials_error(line)
+    ]
+    assert not tied, f"lesson {lesson_id} makes the pilot's figure the dial's error: {tied}"

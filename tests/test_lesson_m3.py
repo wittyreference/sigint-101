@@ -273,11 +273,11 @@ def _collapse(text: str) -> str:
     return " ".join(text.split())
 
 
-def test_m3_observe_shows_a_flat_noise_floor():
+def test_m3_observe_has_the_learner_unscrew_the_antenna_and_watch_the_reference():
     observe = _collapse(load_lesson_file(PACK).stages["observe"])
     assert observe == (
-        "Imagine this radio goes deaf tonight. From the waterfall alone — showing only a flat "
-        "noise floor — could you tell? Which number on the provenance panel would tell you?"
+        "Unscrew the antenna from the radio's antenna socket; leave the LoRa antenna on. "
+        "Watch the reference level fall, then screw the antenna back on."
     )
 
 

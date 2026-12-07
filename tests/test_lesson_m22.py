@@ -81,9 +81,11 @@ def test_m22_pack_is_a_valid_intro_lesson():
     assert lesson.slug == "iq-sampling"
 
 
-def test_m22_has_all_six_intro_stages_non_empty():
+def test_m22_walks_the_six_intro_stages_then_its_check():
     lesson = load_lesson_file(PACK)
-    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain")
+    assert lesson.stage_order == (
+        "frame", "demo", "try", "predict", "observe", "explain", "check",
+    )
     for stage in REQUIRED_STAGES["intro"]:
         assert lesson.stages[stage].strip(), f"stage {stage!r} must carry real teaching text"
 

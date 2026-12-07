@@ -503,6 +503,43 @@ def test_m5_to_m12_ship_a_three_choice_check(lesson_id):
     assert check["answer"] in keys
 
 
+def test_m22_ships_the_two_clocks_check():
+    lesson = load_lessons(PACK_DIR)[22]
+    assert lesson.check is not None, "M22 needs the two-clocks post-lesson check"
+    assert lesson.check == {
+        "prompt": (
+            "Your panel measured the FM pilot and read a clock error in ppm. "
+            "Which clock was off by that much?"
+        ),
+        "choices": [
+            {
+                "key": "lo",
+                "label": "The dial's LO",
+                "why": (
+                    "The dial's LO has an error of its own, and the pilot's figure leaves it out."
+                ),
+            },
+            {
+                "key": "sample",
+                "label": "The sample clock",
+                "why": (
+                    "The pilot's tone is timed by the samples, so the figure is the sample "
+                    "clock's error."
+                ),
+            },
+            {
+                "key": "both",
+                "label": "Both, equally",
+                "why": (
+                    "They are separate clocks with separate errors; the pilot's figure measures "
+                    "only the sample clock."
+                ),
+            },
+        ],
+        "answer": "sample",
+    }
+
+
 # --- the result tag reads in every theme --------------------------------------------------------
 
 def _css_rule(selector):
