@@ -25,8 +25,8 @@ stages:
     of text or digits. On the waterfall it is a half-second buzz. Tonight you read its envelope, and
     learn what keeps the letter inside out of your hands.
   demo: >-
-    Watch — hands off. rtl_fm and multimon-ng decode 929 MHz POCSAG: cap code, kind (text, digits
-    or tone), length, speed (512, 1200 or 2400 baud) — and words withheld.
+    Watch — hands off. These 929 MHz pages are POCSAG. A decoder program called multimon-ng
+    reads each one: cap code, kind, length, speed — words withheld.
   try: >-
     Give it time: pages come in bursts. Read a row — cap code, kind, length, speed.
     Empty? Quiet channel, or a US carrier on FLEX (not decoded here).
