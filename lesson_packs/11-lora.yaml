@@ -20,7 +20,8 @@ stages:
     Tonight, the strangest carrier yet. You have seen one blink off, one shift its pitch, one
     swell in height. LoRa does none of these — it sweeps, a chirp sliding across the band, and that
     chirp can be dug out of noise so deep your SDR could not even see it. No waterfall tonight: the
-    Nomad's own mesh radio listens, and you will watch it read a packet from below the noise floor.
+    Nomad's own mesh radio listens, and you will watch it read a packet, a short burst of data,
+    from below the noise floor.
   demo: >-
     Watch — hands off. The Nomad's LoRa radio logs sender, message and SNR — often NEGATIVE,
     weaker than the noise, yet decoded whole where plain data is gone.
