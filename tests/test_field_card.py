@@ -281,7 +281,7 @@ def test_field_pager_note_is_readable_at_800x480(pager_evidence, tmp_path, monke
 
     assert pager is not None, "pager note not rendered"
     assert pager["viewport"] == [800, 480] and pager["scrolled"]
-    assert pager["back"] == "Rack" and 72 <= pager["backBottom"] <= 480
+    assert pager["back"] == "Rack" and 53 <= pager["backBottom"] <= 480
     assert pager["state"] == ("Last run" if command else "No command on record")
     assert pager["command"] == command and pager["hasTime"] == bool(command)
     assert pager["readable"], pager

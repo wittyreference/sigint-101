@@ -11,6 +11,8 @@ OLD_RENDER_BOUND = re.compile(
 )
 EXEMPT_RENDER_BOUNDS = (
     ("render_solo.py", "reading.clientHeight >= 72", "Minimum visible reading area, not a key"),
+    ("render_figure.py", 'ov["closeH"] == 72',
+     "The .exam-figure__close rule fixes height at 72px (sigint101/static/app.css:2726-2729)"),
 )
 
 
