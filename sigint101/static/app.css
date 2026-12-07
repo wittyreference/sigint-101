@@ -2325,16 +2325,26 @@ button.tune__dial:active {
   transform: translateY(1px);
 }
 
-/* Station picker sheet over the lesson waterfall instrument: up to three 76 px measured peaks
-   beside Cancel, keeping every target inside the instrument's 315 px height at 800x480. */
+/* Station picker sheet over the lesson waterfall instrument: while open, it takes the instrument
+   space above the still-live tune strip so Next and +/- stay visible and tappable at 800x480,
+   arranging up to three 76 px measured peaks in two columns beside Cancel. */
+.instrument:has(> .stations:not([hidden])) > .instrument__row,
+.instrument:has(> .stations:not([hidden])) > .scroll-frame {
+  display: none;
+}
+
+.instrument:has(> .stations:not([hidden])) > .tune {
+  order: 2;
+}
+
 .stations {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
+  order: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   align-items: stretch;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   background: var(--surface);
   border: 3px double var(--border-strong);
 }
@@ -2350,7 +2360,7 @@ button.tune__dial:active {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .stations__title {
@@ -2363,8 +2373,8 @@ button.tune__dial:active {
 }
 
 .stations__list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -2374,11 +2384,14 @@ button.tune__dial:active {
 
 .stations__row {
   width: 100%;
+  min-width: 0;
   min-height: var(--touch);
-  font-size: 20px;
+  font-size: 18px;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
   justify-content: flex-start;
-  padding: 0 16px;
+  padding: 0 12px;
+  white-space: nowrap;
 }
 
 .stations__empty {

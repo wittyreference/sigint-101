@@ -662,8 +662,17 @@
   var span = null;        // "low:high" of the span currently on screen
   var live = null;        // the span the server last confirmed: {low, high, binSize}, or null
   var lastRow = null;     // the newest painted row's own geometry: {low, high, bins}
-  var RECENT_ROWS = 10;   // short window of newest painted rows for the station picker
-  var recentRows = [];    // newest painted rows, newest last
+  var RECENT_ROWS = 10;   // short window of newest eligible rows for the station picker
+  var recentRows = [];    // newest eligible rows for the confirmed span, newest last
+  var pickerSpan = null;  // confirmed span key recentRows belongs to, or null when invalidated
+  var pollSeq = 0;        // polls sent so far
+  var tuneSeq = 0;        // pollSeq when POST /api/tune last confirmed; older polls are ignored
+
+  function liveSpanKey(s) {
+    if (!s) return null;
+    var center = typeof s.center === "number" ? s.center : "";
+    return s.low + ":" + s.high + ":" + (s.binSize || "") + ":" + center;
+  }
 
   // ---- Tuning: +/- on the tune strip and a tap on the waterfall retune the live sweep ----------
   // Every instrument stage has its own strip; they drive the one radio together, so one tuner
@@ -745,8 +754,10 @@
     },
     onResult: function (res) {
       if (res.ok) {
+        tuneSeq = pollSeq;
         live = { low: res.low, high: res.high, binSize: res.bin_size, center: res.center };
         tuneNote = null;
+        invalidateStations();
         renderDials();
       } else {
         tuneNote = "not tuned: " + (res.reason || "refused");
@@ -766,6 +777,13 @@
 
   // ---- Station sheet: dial tap lists up to three measured stations over the instrument ---------
   var closeStationSheets = [];
+  var clearStationSheets = [];
+
+  function invalidateStations() {
+    recentRows = [];
+    pickerSpan = null;
+    clearStationSheets.forEach(function (fn) { fn(); });
+  }
 
   strips.forEach(function (s) {
     var openBtn = s.el.querySelector("[data-stations-open]");
@@ -781,9 +799,19 @@
       openBtn.setAttribute("aria-expanded", "false");
     }
 
+    function clearSheet() {
+      if (list) {
+        list.innerHTML = "";
+        list.hidden = true;
+      }
+      if (empty) empty.hidden = false;
+      closeSheet();
+    }
+
     function openSheet() {
       collapseCommand();
-      var stations = strongestStations(recentRows);
+      var stations = (live && pickerSpan === liveSpanKey(live))
+        ? strongestStations(recentRows) : [];
       if (list) {
         list.innerHTML = "";
         stations.forEach(function (station) {
@@ -809,6 +837,7 @@
     openBtn.addEventListener("click", openSheet);
     if (cancel) cancel.addEventListener("click", closeSheet);
     closeStationSheets.push(closeSheet);
+    clearStationSheets.push(clearSheet);
   });
 
   if (closeStationSheets.length) {
@@ -875,7 +904,6 @@
   // answers: normally that poll reads "restarting" and hides it.
   var lastPoll = null;        // the last poll's {code, body}, or null after lost contact
   var restartPending = false;
-  var pollSeq = 0;            // polls sent so far
   var restartNoteSeq = 0;     // the polls sent when the refusal note went up
 
   function renderRestart() {
@@ -999,7 +1027,7 @@
     seen = [];
     total = 0;
     lastRow = null;
-    recentRows = [];
+    invalidateStations();
     panels.forEach(function (p) {
       p.floorDbm = null;
       p.ceilDbm = null;
@@ -1039,6 +1067,40 @@
     if (recentRows.length > RECENT_ROWS) recentRows = recentRows.slice(-RECENT_ROWS);
   }
 
+  // Keep the picker's window separate from waterfall paint/replay: any non-waiting stale state
+  // invalidates the window and open choices at once without clearing the painted history, while
+  // only stale: null responses admit rows. Recovery seeds from the newest certified row alone so
+  // retained passes or a later theme repaint never backfill pre-recovery rows.
+  function updateStations(rows, stale, spanKey) {
+    if (stale && stale !== "waiting") {
+      invalidateStations();
+      return;
+    }
+    if (stale !== null) return;
+    if (pickerSpan !== null && pickerSpan !== spanKey) {
+      invalidateStations();
+    }
+    if (!rows.length) return;
+    if (!recentRows.length) {
+      recentRows = [rows[rows.length - 1]];
+      pickerSpan = spanKey;
+      return;
+    }
+    var lastTs = recentRows[recentRows.length - 1].ts;
+    var idx = -1;
+    if (lastTs !== undefined) {
+      for (var i = rows.length - 1; i >= 0; i--) {
+        if (rows[i].ts === lastTs) { idx = i; break; }
+      }
+    }
+    if (idx === -1) {
+      recentRows = [rows[rows.length - 1]];
+    } else {
+      for (var j = idx + 1; j < rows.length; j++) rememberRow(rows[j]);
+    }
+    pickerSpan = spanKey;
+  }
+
   // Timestamps of sweeps already painted. Trimmed rather than unbounded because the kiosk runs for
   // days; only recent ones matter since the API replays at most 40 rows.
   function remember(ts) {
@@ -1076,6 +1138,8 @@
       renderGain(null, null);
       resetView();
       panels.forEach(function (p) { clearGainMeter(p, "offline"); });
+    } else {
+      invalidateStations();
     }
     panels.forEach(function (p) { showReason(p, down); });
     say(down.badge, "na", reason);
@@ -1090,6 +1154,7 @@
         return res.json().then(function (body) { return { code: res.status, body: body }; });
       })
       .then(function (result) {
+        if (seq <= tuneSeq) return;
         var prevStale = lastPoll && lastPoll.code === 200 && lastPoll.body
           ? lastPoll.body.stale : null;
         lastPoll = result;
@@ -1134,9 +1199,9 @@
         fresh.forEach(function (row) {
           remember(row.ts);
           lastRow = { low: row.freq_low, high: row.freq_high, bins: row.dbm.length };
-          rememberRow(row);
           panels.forEach(function (p) { drawRow(p, row); });
         });
+        updateStations(rows, result.body.stale, liveSpanKey(live));
         panels.forEach(function (p) {
           if (p.meter) showMeter(p, meterState(p.reading, fresh, result.body.stale));
         });
@@ -1146,6 +1211,7 @@
         say(badge.text, badge.kind, badge.title);
       })
       .catch(function () {
+        if (seq <= tuneSeq) return;
         lastPoll = null;
         renderRestart();
         showUnavailable({ reason: "Lost contact with the console." });
