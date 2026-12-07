@@ -475,3 +475,8 @@ def score_exam(questions, answers: dict) -> ExamResult:
         passed=correct >= PASS_MARK,
         detail=tuple(detail),
     )
+
+
+def study_note(question_id):
+    """Return the study note for a question id, or None when the question carries none."""
+    raise NotImplementedError

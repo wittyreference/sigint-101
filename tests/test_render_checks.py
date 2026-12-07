@@ -54,6 +54,7 @@ EXPLAIN = 'data-stage="explain"'
 HOME = "querySelector('.tiles')"
 CARD = "exam-figure__open"
 OVERLAY = "exam-figure:target"
+FIGURE_ESCAPE = "openerFocused"
 DEMO_FIT = "})('demo')"
 PREDICT_FIT = "})('predict')"
 
@@ -63,7 +64,9 @@ HOME_OK = {"overflowY": "auto", "gridAutoRows": "auto", "tiles": 12, "tilesWithC
            "clipped": [], "scrollH": 900, "clientH": 400, "viewportH": 480}
 CARD_OK = {"theme": "dark", "commitBottom": 470, "openW": 200, "openH": 80, "docScroll": 480,
            "vh": 480}
-OVERLAY_OK = {"imgW": 700, "imgH": 400, "barBottom": 470, "barH": 40, "loaded": 1200}
+OVERLAY_OK = {"imgW": 700, "imgH": 400, "barBottom": 470, "barH": 40,
+              "closeBottom": 476, "closeH": 72, "closeFocused": True, "loaded": 1200}
+FIGURE_ESCAPE_OK = {"closed": True, "openerFocused": True}
 NEXT_FITS = {"name": "Next step", "left": 520, "top": 404, "right": 800, "bottom": 480,
              "clipped": False}
 CHOICE_FITS = {"name": "A Screen + storage", "left": 0, "top": 320, "right": 250,
@@ -451,16 +454,40 @@ def test_render_exits_when_devtools_disconnects(devtools, script, disconnect_at)
 
 
 FIGURE_CASES = {
-    "pass": ({CARD: CARD_OK, OVERLAY: OVERLAY_OK}, 0, "VERDICT: PASS"),
-    "commit-below-screen": ({CARD: {**CARD_OK, "commitBottom": 520}, OVERLAY: OVERLAY_OK}, 1,
-                            "VERDICT: FAIL"),
-    "card-scrolls": ({CARD: {**CARD_OK, "docScroll": 600}, OVERLAY: OVERLAY_OK}, 1,
-                     "VERDICT: FAIL"),
-    "image-not-loaded": ({CARD: CARD_OK, OVERLAY: {**OVERLAY_OK, "loaded": 0}}, 1,
-                         "VERDICT: FAIL"),
-    "overlay-not-open": ({CARD: CARD_OK, OVERLAY: {"err": "overlay not open"}}, 1,
-                         "VERDICT: FAIL"),
-    "overlay-threw": ({CARD: CARD_OK, OVERLAY: THROWS}, 1, "VERDICT: FAIL"),
+    "pass": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK, OVERLAY: OVERLAY_OK},
+             0, "VERDICT: PASS"),
+    "commit-below-screen": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK,
+                             CARD: {**CARD_OK, "commitBottom": 520}, OVERLAY: OVERLAY_OK},
+                            1, "VERDICT: FAIL"),
+    "card-scrolls": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK,
+                      CARD: {**CARD_OK, "docScroll": 600}, OVERLAY: OVERLAY_OK},
+                     1, "VERDICT: FAIL"),
+    "image-not-loaded": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                          OVERLAY: {**OVERLAY_OK, "loaded": 0}},
+                         1, "VERDICT: FAIL"),
+    "overlay-not-open": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                          OVERLAY: {"err": "overlay not open"}},
+                         1, "VERDICT: FAIL"),
+    "overlay-threw": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK, OVERLAY: THROWS},
+                      1, "VERDICT: FAIL"),
+    "close-too-short": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                         OVERLAY: {**OVERLAY_OK, "closeH": 63}},
+                        1, "VERDICT: FAIL"),
+    "close-too-tall": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                        OVERLAY: {**OVERLAY_OK, "closeH": 85}},
+                       1, "VERDICT: FAIL"),
+    "close-below-screen": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                            OVERLAY: {**OVERLAY_OK, "closeBottom": 484}},
+                           1, "VERDICT: FAIL"),
+    "close-not-focused": ({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                           OVERLAY: {**OVERLAY_OK, "closeFocused": False}},
+                          1, "VERDICT: FAIL"),
+    "escape-stays-open": ({FIGURE_ESCAPE: {**FIGURE_ESCAPE_OK, "closed": False},
+                           CARD: CARD_OK, OVERLAY: OVERLAY_OK},
+                          1, "VERDICT: FAIL"),
+    "escape-no-focus-return": ({FIGURE_ESCAPE: {**FIGURE_ESCAPE_OK, "openerFocused": False},
+                                CARD: CARD_OK, OVERLAY: OVERLAY_OK},
+                               1, "VERDICT: FAIL"),
 }
 
 
@@ -473,7 +500,8 @@ def test_render_figure_exits_0_only_on_pass(devtools, tmp_path, case):
 
 
 def test_render_figure_run_plainly_exits_1_on_fail(devtools, tmp_path):
-    port = devtools({CARD: CARD_OK, OVERLAY: {"err": "overlay not open"}})
+    port = devtools({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                     OVERLAY: {"err": "overlay not open"}})
     proc = run(render_tool("figure"), "http://127.0.0.1:1/exam", "dark", str(tmp_path / "fig"),
                port=port, fast=False)
     assert_ends(proc, 1, "VERDICT: FAIL")
@@ -483,14 +511,16 @@ def test_render_figure_errors_exit_non_zero(devtools, tmp_path, closed_port):
     out = str(tmp_path / "fig")
     # The card's expression threw: a page with no app on it (an error page, a wrong address).
     assert_no_pass(run(render_tool("figure"), "http://127.0.0.1:1/exam", "dark", out,
-                       port=devtools({CARD: THROWS, OVERLAY: OVERLAY_OK})))
+                       port=devtools({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: THROWS,
+                                      OVERLAY: OVERLAY_OK})))
     # No browser listening.
     assert_no_pass(run(render_tool("figure"), "http://127.0.0.1:1/exam", "dark", out,
                        port=closed_port))
     # The screenshots cannot be saved: their folder does not exist.
     assert_no_pass(run(render_tool("figure"), "http://127.0.0.1:1/exam", "dark",
                        str(tmp_path / "missing" / "fig"),
-                       port=devtools({CARD: CARD_OK, OVERLAY: OVERLAY_OK})))
+                       port=devtools({FIGURE_ESCAPE: FIGURE_ESCAPE_OK, CARD: CARD_OK,
+                                      OVERLAY: OVERLAY_OK})))
     # No page address given.
     assert_no_pass(run(render_tool("figure"), port=closed_port))
 
@@ -957,7 +987,8 @@ def test_render_check_stops_the_whole_browser_before_removing_its_profile(render
 # The expression evaluator stays a manual tool and still has the same standalone fence checks.
 API_TOOLS = (*CHECKS, Check(
     render_tool("eval"), "eval", ("/operate/ism",), False, target="/operate/ism", args=("1",)))
-SHARED_MEASUREMENTS = {DEMO_FIT: DEMO_FITS, PREDICT_FIT: PREDICT_FITS, HOME: HOME_OK,
+SHARED_MEASUREMENTS = {FIGURE_ESCAPE: FIGURE_ESCAPE_OK, DEMO_FIT: DEMO_FITS,
+                       PREDICT_FIT: PREDICT_FITS, HOME: HOME_OK,
                        CARD: CARD_OK, OVERLAY: OVERLAY_OK}
 LAYOUT_TOOLS = [tool for tool in CHECKS if tool.name in {"fit", "scroll"}]
 TEST_CONSOLE = "http://127.0.0.1:9"
