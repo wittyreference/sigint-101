@@ -119,3 +119,72 @@ def test_install_applies_the_desktop_theme(box):
     assert run.returncode == 0, run.stderr
     assert "desktop theme: SIGINT101 applied" in run.stdout
     assert (box.home / ".themes/SIGINT101/gtk-3.0/gtk.css").is_file()
+
+
+_DESKTOP_APPEARANCE = {
+    "wallpaper_mode": "crop",
+    "wallpaper_common": "1",
+    "desktop_bg": "#000000000000",
+    "desktop_shadow": "#000000000000",
+    "desktop_fg": "#2e2ee6e66a6a",
+    "desktop_font": "PT Mono 11",
+}
+
+
+@pytest.mark.parametrize("existing_screens", [True, False], ids=["screens", "fallback"])
+def test_system_wallpaper_is_selected_without_writing_course_progress(
+    box, tmp_path, existing_screens,
+):
+    theme_dir = tmp_path / "system/usr/local/share/sigint101/theme"
+    system_wallpaper = theme_dir / "wallpaper.png"
+    progress = box.home / ".local/share/sigint101"
+    stock_wallpaper = progress / "wallpaper.png"
+    desk = box.home / ".config/pcmanfm/LXDE-pi"
+    if existing_screens:
+        desk.mkdir(parents=True)
+        screens = [desk / f"desktop-items-{port}.conf" for port in ("HDMI-A-1", "HDMI-A-2")]
+        for screen in screens:
+            screen.write_text("[*]\nwallpaper=old.png\nwallpaper_mode=stretch\nshow_trash=1\n")
+    else:
+        screens = [desk / "desktop-items-0.conf"]
+
+    def assert_desktop(wallpaper):
+        assert sorted(desk.glob("desktop-items-*.conf")) == sorted(screens)
+        for screen in screens:
+            keys = _keys(screen)
+            assert len(keys) == len({key.split("=", 1)[0] for key in keys})
+            values = dict(key.split("=", 1) for key in keys)
+            assert values.get("wallpaper") == str(wallpaper), f"wrong wallpaper in {screen.name}"
+            assert {key: values.get(key) for key in _DESKTOP_APPEARANCE} == _DESKTOP_APPEARANCE
+            if existing_screens:
+                assert values["show_trash"] == "1"
+
+    # Stock no-argument run, before the approved wallpaper exists, retains the legacy behavior.
+    stock = box.run(THEME, SIGINT101_THEME_DIR=str(theme_dir))
+    assert stock.returncode == 0, stock.stderr
+    assert stock_wallpaper.read_bytes() == (THEME.parent / "sigint101-wallpaper.png").read_bytes()
+    assert_desktop(stock_wallpaper)
+
+    theme_dir.mkdir(parents=True)
+    system_wallpaper.write_bytes(b"system artwork stand-in\n")
+    if existing_screens:
+        stock_wallpaper.write_bytes(b"leave this old wallpaper alone\n")
+        (progress / "progress.sqlite3").write_bytes(b"learner progress\n")
+        before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in progress.iterdir()}
+    else:
+        # Exercise fallback creation again, this time with no course data folder at all.
+        screens[0].unlink()
+        stock_wallpaper.unlink()
+        progress.rmdir()
+        before = None
+
+    for _ in range(2):
+        result = box.run(THEME, SIGINT101_THEME_DIR=str(theme_dir))
+        assert result.returncode == 0, result.stderr
+        assert_desktop(system_wallpaper)
+        if before is None:
+            assert not progress.exists()
+        else:
+            assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in progress.iterdir()} == (
+                before
+            )
