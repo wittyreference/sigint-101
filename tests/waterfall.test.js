@@ -714,7 +714,7 @@ test("a sweep tap carries the stamp of its tap through the debounce and a reques
   assert.equal(JSON.parse(panel.tuneRequest(sent[1][0], sent[1][1]).body).at, 2005);
 });
 
-// Run the browser entry point against one Try stage. The fixture supplies DOM, canvas, clock
+// Run the browser entry point against one instrument stage. The fixture supplies DOM, canvas, clock
 // and fetch, without importing the panel's test exports or simulating any picker behavior.
 class PageElement extends EventTarget {
   constructor(tag, attributes = {}) {
@@ -792,13 +792,15 @@ function pickerSweep(ts, readings, band = STATION_BAND) {
            peak_hz: row.freq_low + row.dbm.indexOf(peak) * row.freq_step };
 }
 
-async function pickerPage(t) {
+async function pickerPage(t, stageName = "try") {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const document = new PageElement("document");
   document.createElement = (tag) => new PageElement(tag);
   const add = (parent, tag, attrs) => parent.appendChild(new PageElement(tag, attrs));
   const app = add(document, "div", { class: "app", "data-theme": "dark" });
-  const stage = add(app, "section", { class: "stage-panel", "data-stage": "try" });
+  const lesson = add(app, "div", { class: "stage",
+                                 "data-prediction-committed": stageName === "observe" ? "1" : "0" });
+  const stage = add(lesson, "section", { class: "stage-panel", "data-stage": stageName });
   const instrument = add(stage, "div", { class: "instrument" });
   const wrap = add(instrument, "div", { class: "waterfall-wrap" });
   const canvas = add(wrap, "canvas", { class: "waterfall", "data-tune": "" });
@@ -817,13 +819,16 @@ async function pickerPage(t) {
     },
   });
   const strip = add(instrument, "div", { "data-tune-strip": "", "data-step-hz": "100000" });
+  const minus = add(strip, "button", { "data-tune-step": "-1" });
   const plus = add(strip, "button", { "data-tune-step": "1" });
   const dial = add(strip, "button", { "data-stations-open": "", "aria-expanded": "false" });
   const frequency = add(dial, "span", { "data-freq": "" });
   add(dial, "span", { "data-tune-caption": "" }).textContent = "Tap: stations";
+  const next = add(strip, "button", { class: "tune__next", "data-nav": "next" });
   const sheet = add(instrument, "div", { "data-stations-sheet": "" });
   sheet.hidden = true;
-  add(sheet, "div", { "data-stations-list": "" }).hidden = true;
+  const list = add(sheet, "div", { "data-stations-list": "" });
+  list.hidden = true;
   const empty = add(sheet, "p", { "data-stations-empty": "" });
   empty.textContent = "No strong station in view";
   const cancel = add(sheet, "button", { "data-stations-cancel": "" });
@@ -867,6 +872,7 @@ async function pickerPage(t) {
   };
   return {
     paint, sheet, dial, empty, plus, cancel, frequency, requests, rows, labels, click, posts,
+    list, minus, next,
     visible, selectable, pendingPoll,
     advance: (ms) => t.mock.timers.tick(ms),
     async reply(stale, rows, band = STATION_BAND) {
@@ -938,6 +944,51 @@ test("both resuming passes paint but cannot offer stations even without a stalle
   page.advance(450);
   assert.deepStrictEqual(page.posts(), [], "opening and dismissing stale choices must not tune");
 });
+
+for (const stage of ["Try", "Observe"]) {
+  for (const stale of ["stalled", "resuming"]) {
+    test(`${stage} keeps a reopened empty station sheet open on a second ${stale} reply`, async (t) => {
+      const page = await pickerPage(t, stage.toLowerCase());
+      const old = pickerSweep(1, { 12: -30, 36: -50 });
+      await page.reply(null, [old]);
+      assert.deepStrictEqual(page.open(), [OLD_LABEL, "100.900 MHz · +42 dB"]);
+      const oldButtons = page.rows();
+      assert.ok(page.paint.includes("row"), "the fresh sweep must be painted");
+
+      const replay = stale === "stalled" ? [old] : [old, pickerSweep(2, { 22: -12 })];
+      await page.poll(stale, replay);
+      assert.ok(oldButtons.every((button) => !page.selectable(button)),
+                "the first stale reply must invalidate the old choices");
+      assertEmptyPicker(page);
+      assert.equal(page.dial.getAttribute("aria-expanded"), "true");
+      const history = [...page.paint];
+
+      await page.poll(stale, [...replay, pickerSweep(3, { 42: -16 })]);
+
+      assert.strictEqual(page.sheet.hidden, false,
+                         `a second ${stale} reply must not hide the reopened empty station sheet`);
+      assert.equal(page.dial.getAttribute("aria-expanded"), "true");
+      assert.ok(page.visible(page.empty));
+      assert.equal(page.empty.textContent, "No strong station in view");
+      assert.equal(page.list.querySelector("button"), null, "no station button belongs in the empty list");
+      assert.ok(oldButtons.every((button) => !page.selectable(button)),
+                "none of the old station choices may become selectable again");
+      for (const [label, control] of [["+", page.plus], ["-", page.minus], ["Next", page.next]]) {
+        assert.ok(page.selectable(control), `${label} must stay visible and enabled`);
+      }
+      assert.deepStrictEqual(page.paint, [...history, "row"],
+                             "the new timestamp must paint without clearing or replaying history");
+
+      assert.ok(page.selectable(page.cancel), "Cancel must stay present and enabled");
+      page.click(page.cancel);
+      assert.strictEqual(page.sheet.hidden, true, "Cancel must close the sheet");
+      assert.equal(page.dial.getAttribute("aria-expanded"), "false");
+      page.advance(450);
+      assert.deepStrictEqual(page.posts(), [], "open and Cancel must not tune");
+      assertEmptyPicker(page);  // A later dial tap must not offer any peak from the stale reply.
+    });
+  }
+}
 
 for (const alreadyPainted of [false, true]) {
   const route = alreadyPainted ? "the fresh tail painted during resuming" : "unseen retained passes";
