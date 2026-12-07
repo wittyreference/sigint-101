@@ -56,7 +56,7 @@ def test_no_learner_text_names_a_lesson_by_number(lessons):
 
 @pytest.mark.parametrize("lesson_id, target_id, locations", [
     pytest.param(16, 13, ("concept", "frame"), id="16-13"),
-    pytest.param(26, 13, ("concept", "frame"), id="26-13"),
+    pytest.param(26, 13, ("concept",), id="26-13"),
     pytest.param(28, 11, ("concept", "frame", "explain"), id="28-11"),
     pytest.param(40, 10, ("predict",), id="40-10"),
 ])

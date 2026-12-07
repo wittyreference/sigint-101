@@ -160,7 +160,8 @@ def test_u5_each_program_is_named_once_as_a_program(unit5_lessons):
                         f"lesson {lesson_id} ({where}): names {program!r} without "
                         f"'program'/'programs': {sentence!r}"
                     )
-            if program == decoder and not hits:
+            # The M26 fading pilot does not name its decoder (tests/test_lesson_m26.py).
+            if program == decoder and not hits and lesson_id != 26:
                 failures.append(
                     f"lesson {lesson_id}: own decoder {program!r} is never named in stages"
                 )

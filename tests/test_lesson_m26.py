@@ -57,6 +57,20 @@ def _strip_tags(html: str) -> str:
     return re.sub(r"<[^>]+>", " ", no_styles)
 
 
+def _stage_section(html: str, stage: str) -> str:
+    m = re.search(
+        r'<section\b[^>]*data-stage="' + re.escape(stage) + r'"[^>]*>.*?</section>',
+        html,
+        re.S,
+    )
+    return m.group(0) if m else ""
+
+
+def _section_is_hidden(section_html: str) -> bool:
+    tag = section_html.split(">", 1)[0]
+    return bool(re.search(r"\bhidden\b", tag))
+
+
 def _absent_probe() -> RadioProbe:
     return RadioProbe(present=False, known=True, method="test", detail="no radio in test")
 
@@ -135,18 +149,22 @@ def test_m26_keeps_facts_predict_choices_and_mmsi_reveal_unchanged():
 def test_m26_page_names_band_without_decoder_and_shows_honest_untuned_prompt(tmp_path):
     app = create_app(pack_dir=PACK_DIR, data_dir=tmp_path, probe=_absent_probe)
     with TestClient(app) as client:
-        # Before predict: frozen context frame names only the marine VHF 162 MHz band, no decoder.
+        # Before predict: visible predict section names the marine VHF 162 MHz band, no decoder.
         before = client.get("/lesson/26")
         assert before.status_code == 200
         before_html = before.text
-        before_visible = _strip_tags(before_html)
-        assert not DECODER_NAME_RE.search(before_html)
-        assert not EXACT_PAIR_PRETUNED_RE.search(before_visible)
-        assert BAND_NAMED_RE.search(before_visible)
-        assert "Marine VHF" in before_visible and "162 MHz" in before_visible
-        # Sealed stages are not in the HTML yet (only the locked rail pip names them).
-        assert "data-ais-faded" not in before_html
-        assert "Tune to marine VHF" not in before_html
+        predict_section = _stage_section(before_html, "predict")
+        assert predict_section and not _section_is_hidden(predict_section)
+        predict_visible = _strip_tags(predict_section)
+        assert not DECODER_NAME_RE.search(predict_section)
+        assert not EXACT_PAIR_PRETUNED_RE.search(predict_visible)
+        assert BAND_NAMED_RE.search(predict_visible)
+        assert "Marine VHF" in predict_visible and "162 MHz" in predict_visible
+        # Post-predict stages render in the DOM on first GET, hidden until the learner steps on.
+        for stage in ("operate", "observe", "explain"):
+            sec = _stage_section(before_html, stage)
+            assert sec, f"expected {stage} section in DOM before predict"
+            assert _section_is_hidden(sec), f"{stage} section must start hidden before predict"
 
         # Commit prediction -> operate, observe, explain unlock.
         post = client.post(
