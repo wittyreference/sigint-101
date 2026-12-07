@@ -800,12 +800,15 @@
     }
 
     function clearSheet() {
+      var hadChoices = !!(list && list.querySelector("button"));
       if (list) {
         list.innerHTML = "";
         list.hidden = true;
       }
       if (empty) empty.hidden = false;
-      closeSheet();
+      // Only close when withdrawing rendered choices; an already-empty sheet stays open across
+      // repeated stale polls so the tune strip does not jump under the learner's hand.
+      if (hadChoices) closeSheet();
     }
 
     function openSheet() {
