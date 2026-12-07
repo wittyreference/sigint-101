@@ -3197,6 +3197,7 @@ body {
 }
 .lora-send__action > [data-lora-send] {
   flex: 0 0 76px;
+  width: 76px;
   height: 72px;
   font-size: 20px;
 }
@@ -4173,7 +4174,6 @@ body {
 
 /* The capture controls stay within the viewport even when the storage reason uses two lines. */
 .capture-link {
-  min-height: 72px;
   padding-inline: 10px;
 }
 .capture {
