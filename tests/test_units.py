@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 def test_the_units_are_the_spine_plus_the_extra_tracks():
     # Six numbered spine units (U1-U6), counter-surveillance (U7), Images (U8), Mesh (U9),
     # Flipper (U10), and the closing Field unit (U11).
-    assert [u.id for u in UNITS] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert [u.id for u in UNITS] == [1, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     # Names come from the plan's curriculum spine.
     assert get_unit(1).title == "Instrument"
     assert get_unit(6).slug == "under-the-hood"
@@ -43,12 +43,12 @@ def test_units_partition_the_planned_lessons_without_overlap_or_gap():
     The numbered spine M1-M23 is fully placed; the Decode+ data/voice/survey group (M26 AIS,
     M27 DMR/P25, M39 Wi-Fi survey) joins Unit 5 Decode, the Images pair (M24 APT, M25 SSTV) forms
     Unit 8, Meshtastic (M28) forms the Unit 9 mesh mini-track, the Flipper unit (U10) plans
-    M29-M38, and the closing Field unit (U11) holds L40 — every lesson id 1..40 lives in one unit.
+    M29-M38, and the closing Field unit (U11) holds L40. Retired id 5 is not reassigned.
     """
     seen = []
     for u in UNITS:
         seen.extend(u.lesson_ids)
-    assert sorted(seen) == list(range(1, 41))
+    assert sorted(seen) == [lid for lid in range(1, 41) if lid != 5]
     assert len(seen) == len(set(seen)), "a lesson id appears in two units"
 
 
@@ -83,13 +83,13 @@ def test_teaching_order_walks_the_units_in_display_order():
     later-built lesson (AIS and DMR close Unit 5; counter-surveillance displays after Unit 6).
     """
     order = teaching_order()
-    assert order[:16] == tuple(range(1, 17))
-    assert order[16:19] == (26, 27, 39)       # Decode+ lessons close Unit 5
-    assert order[19:23] == (20, 21, 22, 23)   # Unit 6 Under the Hood
-    assert order[23:26] == (17, 18, 19)       # Unit 7 counter-surveillance
-    assert order[26:29] == (24, 25, 28)       # Unit 8 Images, Unit 9 Mesh
-    assert order[29:39] == tuple(range(29, 39))  # Unit 10 Flipper: M29 intro, then its plan
-    assert order[39:] == (40,)                   # Unit 11 Field: closing lesson
+    assert order[:15] == (1, 2, 3, 4, *range(6, 17))
+    assert order[15:18] == (26, 27, 39)       # Decode+ lessons close Unit 5
+    assert order[18:22] == (20, 21, 22, 23)   # Unit 6 Under the Hood
+    assert order[22:25] == (17, 18, 19)       # Unit 7 counter-surveillance
+    assert order[25:28] == (24, 25, 28)       # Unit 8 Images, Unit 9 Mesh
+    assert order[28:38] == tuple(range(29, 39))  # Unit 10 Flipper: M29 intro, then its plan
+    assert order[38:] == (40,)                   # Unit 11 Field: closing lesson
 
 
 def test_teaching_position_is_where_the_lesson_falls_in_that_order():
@@ -128,13 +128,12 @@ def test_every_lesson_n_in_pack_copy_is_the_lesson_shown_as_ln():
     this holds every reference to that: a "Lesson 17" written for id 17 (shown as L23) fails here
     instead of sending the learner to the wrong tile.
     """
-    order = teaching_order()
     wrong = []
     for path in sorted((REPO_ROOT / "lesson_packs").glob("*.yaml")):
         pack = yaml.safe_load(path.read_text(encoding="utf-8"))
         for text in _copy_strings(pack):
             for match in LESSON_REF.finditer(text):
                 n = int(match.group(1))
-                if n > len(order) or order[n - 1] != n:
+                if teaching_position(n) != n:
                     wrong.append(f"{path.name}: 'Lesson {n}'")
     assert not wrong, f"copy names a lesson by id where the tile shows another number: {wrong}"

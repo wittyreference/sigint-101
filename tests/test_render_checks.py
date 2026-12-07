@@ -922,7 +922,7 @@ def _capture_render_fixture(devtools, *, header=True, confirm_height=76, confirm
             "confirm": confirm,
         }}
 
-    port = devtools({"const law = pick('.capture__law')": measure})
+    port = devtools({"const status = pick('[data-capture-state]')": measure})
     return run(render_tool("capture"), TEST_CONSOLE, port=port), reasons
 
 
@@ -1885,7 +1885,6 @@ THEMES = ("dark", "sunlight", "red-night")
 
 @pytest.mark.parametrize("defect",
                          [None, "notice", "refusal", "commit", "narration", "hidden send",
-                          "rack legal", "try legal", "rack law link", "try law link",
                           "rack destination", "try destination"])
 def test_lora_render_checks_send_and_notice_in_all_themes(devtools, defect):
     answers = {
@@ -1893,8 +1892,8 @@ def test_lora_render_checks_send_and_notice_in_all_themes(devtools, defect):
             "theme": theme, "doc": [800, 480], "send": [76, 72],
             "visible": not (defect == "notice" and theme == "red-night"), "shapes": True,
             "refusalVisible": not (defect == "refusal" and theme == "red-night"),
-            "legalVisible": not (defect == "rack legal" and theme == "red-night"),
-            "legalLink": not (defect == "rack law link" and theme == "red-night"),
+            "legalVisible": True,
+            "legalLink": True,
             "destinationSend": not (defect == "rack destination" and theme == "red-night"),
         }
         for theme in THEMES
@@ -1909,8 +1908,8 @@ def test_lora_render_checks_send_and_notice_in_all_themes(devtools, defect):
             "visible": True, "refusalVisible": True, "shapes": True,
             "narrationFits": not (defect == "narration" and theme == "red-night"),
             "explicitSendOnly": not (defect == "hidden send" and theme == "red-night"),
-            "legalVisible": not (defect == "try legal" and theme == "red-night"),
-            "legalLink": not (defect == "try law link" and theme == "red-night"),
+            "legalVisible": True,
+            "legalLink": True,
             "destinationSend": not (defect == "try destination" and theme == "red-night"),
         }
     proc = run(render_tool("lora"), "http://127.0.0.1:9", port=devtools(answers))
@@ -1919,11 +1918,9 @@ def test_lora_render_checks_send_and_notice_in_all_themes(devtools, defect):
         f"VERDICT: {'FAIL' if defect in breakages and theme == 'red-night' else 'PASS'}"
         f" - {label} {theme}"
         for theme in THEMES
-        for label, breakages in (("LoRa rack", {"notice", "refusal", "rack legal", "rack law link",
-                                              "rack destination"}),
+        for label, breakages in (("LoRa rack", {"notice", "refusal", "rack destination"}),
                                  ("M28 Predict", {"commit"}),
-                                 ("M28 Try", {"narration", "hidden send", "try legal",
-                                              "try law link", "try destination"}))
+                                 ("M28 Try", {"narration", "hidden send", "try destination"}))
     ]
 
 
@@ -1980,189 +1977,6 @@ def test_rack_render_fails_if_the_later_theme_overflows_or_blocks_the_strip(devt
                                    "VERDICT: PASS - logbook red-night"]
 
 
-CARD_SORT_FITS = {
-    "doc": [800, 480],
-    "back": True,
-    "choicesFit": True,
-    "choiceHeights": [80, 80, 80],
-    "footerFit": True,
-    "feedbackFits": True,
-    "maxFeedbackLines": 2,
-    "cardScrolls": False,
-    "worstDelta": 0,
-    "introFontPx": 18,
-    "deckSize": 12,
-    "cardsChecked": 12,
-    "missesChecked": 12,
-}
-LAW_FITS = {
-    "doc": [800, 480],
-    "back": True,
-    "scrolls": True,
-    "lastVisible": True,
-    "sections": 8,
-}
-
-
-def _card_sort_pages(*, sort_defect=None, law_defect=None):
-    pages = {}
-    for theme in THEMES:
-        sort = {**CARD_SORT_FITS, "theme": theme}
-        law = {**LAW_FITS, "theme": theme}
-        if theme == "red-night":
-            sort.update(sort_defect or {})
-            law.update(law_defect or {})
-        pages[f"measureCardSort({json.dumps(theme)})"] = sort
-        pages[f"measureLaw({json.dumps(theme)})"] = law
-    return pages
-
-
-def test_card_sort_render_checks_card_screen_and_law_in_all_three_themes(devtools):
-    port = devtools(_card_sort_pages())
-    proc = run(render_tool("card_sort"), "http://127.0.0.1:9", port=port)
-    assert proc.returncode == 0, (proc.stdout, proc.stderr)
-    assert _verdicts(proc) == [
-        "VERDICT: PASS - card-sort dark",
-        "VERDICT: PASS - law dark",
-        "VERDICT: PASS - card-sort sunlight",
-        "VERDICT: PASS - law sunlight",
-        "VERDICT: PASS - card-sort red-night",
-        "VERDICT: PASS - law red-night",
-    ]
-
-
-@pytest.mark.parametrize("defect", [
-    {"back": False},
-    {"doc": [801, 480]},
-    {"doc": [800, 481]},
-    {"choicesFit": False},
-    {"choiceHeights": [80, 71, 80]},
-    {"footerFit": False},
-    {"feedbackFits": False},
-    {"cardScrolls": True},
-    {"worstDelta": 1},
-    {"introFontPx": 14},
-    {"theme": "dark"},
-])
-def test_card_sort_render_fails_when_card_screen_overflows_or_shrinks_buttons(devtools, defect):
-    port = devtools(_card_sort_pages(sort_defect=defect))
-    proc = run(render_tool("card_sort"), "http://127.0.0.1:9", port=port)
-    assert proc.returncode == 1, (proc.stdout, proc.stderr)
-    assert _verdicts(proc)[-2:] == [
-        "VERDICT: FAIL - card-sort red-night",
-        "VERDICT: PASS - law red-night",
-    ]
-
-
-@pytest.mark.parametrize("defect", [
-    {"back": False},
-    {"doc": [800, 481]},
-    {"scrolls": False},
-    {"lastVisible": False},
-    {"sections": 0},
-    {"theme": "dark"},
-])
-def test_card_sort_render_fails_when_law_page_does_not_scroll_or_drops_back(devtools, defect):
-    port = devtools(_card_sort_pages(law_defect=defect))
-    proc = run(render_tool("card_sort"), "http://127.0.0.1:9", port=port)
-    assert proc.returncode == 1, (proc.stdout, proc.stderr)
-    assert _verdicts(proc)[-1] == "VERDICT: FAIL - law red-night"
-
-
-def test_card_sort_render_stubs_fetch_before_clicking_so_no_answers_post():
-    # F4: executing measureCardSort against a live console must never POST /api/sort writes into
-    # the learner's progress.db. Run the actual CARD_SORT JS under node with a click handler that
-    # calls window.fetch and assert zero fetches reach the server.
-    node = shutil.which("node")
-    assert node, "node is required to test the CARD_SORT browser snippet"
-    import ast
-    tree = ast.parse(render_tool("card_sort").read_text(encoding="utf-8"))
-    snippet = next(
-        node_.value.value
-        for node_ in tree.body
-        if isinstance(node_, ast.Assign)
-        and any(isinstance(t, ast.Name) and t.id == "CARD_SORT" for t in node_.targets)
-    )
-    harness = f"""
-const assert = require("node:assert/strict");
-let fetchCalls = 0;
-const origFetch = () => {{ fetchCalls += 1; return Promise.resolve({{ ok: true }}); }};
-const rect = (h = 80) => ({{
-  width: 100, height: h, left: 10, top: 10, right: 110, bottom: 10 + h,
-}});
-const makeEl = (h = 80) => ({{
-  hidden: false, disabled: false, scrollWidth: 100, clientWidth: 100,
-  scrollHeight: h, clientHeight: h,
-  getBoundingClientRect: () => rect(h),
-  click() {{}},
-}});
-const fb = makeEl(40);
-fb.firstElementChild = makeEl(40);
-const card = makeEl(140);
-const prevBtn = Object.assign(makeEl(76), {{ disabled: true }});
-const nextBtn = Object.assign(makeEl(76), {{ disabled: true }});
-const choices = ["legal", "illegal", "depends"].map(key => {{
-  const el = makeEl(80);
-  el.getAttribute = name => name === "data-sort-choice" ? key : null;
-  el.click = () => {{ globalThis.window.fetch("/api/sort?lesson_id=5", {{ method: "POST" }}); }};
-  return el;
-}});
-const footBtns = [prevBtn, nextBtn];
-const deck = {{
-  textContent: JSON.stringify([{{ key: "one", text: "One card", answer: "legal" }}]),
-}};
-const text = {{ textContent: "One card" }};
-const panel = {{
-  hidden: false,
-  querySelectorAll(sel) {{
-    if (sel === "[data-sort-choice]") return choices;
-    if (sel.includes(".stage-foot")) return footBtns;
-    return [];
-  }},
-  querySelector(sel) {{
-    if (sel === ".sort-card") return card;
-    if (sel === "[data-sort-feedback]") return fb;
-    if (sel === "[data-sort-prev]") return prevBtn;
-    if (sel === "[data-sort-next]") return nextBtn;
-    if (sel === "[data-sort-intro]") return makeEl(22);
-    if (sel === "[data-sort-deck]") return deck;
-    if (sel === "[data-sort-text]") return text;
-    return null;
-  }},
-}};
-globalThis.window = {{ fetch: origFetch }};
-globalThis.fetch = origFetch;
-globalThis.innerWidth = 800;
-globalThis.innerHeight = 480;
-globalThis.getComputedStyle = () => ({{
-  overflowX: "visible", overflowY: "visible", fontSize: "18px", lineHeight: "20px",
-}});
-globalThis.document = {{
-  documentElement: {{ scrollWidth: 800, scrollHeight: 480 }},
-  querySelector(sel) {{
-    if (sel === ".app") return {{ dataset: {{ theme: "dark" }} }};
-    if (sel === ".btn-back") return makeEl(76);
-    if (sel.includes("data-sort-panel")) return panel;
-    return null;
-  }},
-  querySelectorAll(sel) {{
-    if (sel === ".stage-panel") return [panel];
-    return [];
-  }},
-}};
-{snippet}
-const result = measureCardSort("dark");
-assert.equal(result.cardsChecked, 1);
-assert.equal(fetchCalls, 0, "measureCardSort posted to fetch instead of stubbing it first");
-assert.equal(globalThis.window.fetch, origFetch, "window.fetch should be restored afterwards");
-"""
-    proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=15)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-
-
-# --- C60: the card-sort check walks the whole deck and measures every card's miss --------------
-
-
 def _page_snippet(script, name):
     """A tool's in-page JavaScript, the string constant `name` of `script`, as the page runs it."""
     import ast
@@ -2179,195 +1993,6 @@ def _run_page_snippet(harness):
     proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=15)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     return json.loads(proc.stdout.strip().splitlines()[-1])
-
-
-# A page with M5's card sort, as far as measureCardSort sees it: a deck of `size` cards, card
-# steps that may break, and one card whose miss feedback may push the card past its box.
-CARD_SORT_PAGE = """
-const SIZE = {size}, BREAKS_AFTER = {breaks}, DISABLES_AFTER = {disables}, MISS_ON = {miss_on};
-const BAD_LIST_VERDICTS = {bad_list_verdicts}, THREE_LINES_ON = {three_lines_on};
-const deck = Array.from({{ length: SIZE }}, (_, i) => ({{
-  key: "card-" + i, text: "Situation number " + i,
-  answer: i === 0 ? ["legal", "depends"] : ["legal", "illegal", "depends"][i % 3],
-}}));
-let current = 0;
-let picked = null;
-const rect = (h, top = 10) => ({{
-  width: 100, height: h, left: 10, top, right: 110, bottom: top + h,
-}});
-const box = (h, top) => ({{
-  hidden: false, disabled: false, scrollWidth: 100, clientWidth: 100,
-  scrollHeight: h, clientHeight: h, getBoundingClientRect: () => rect(h, top),
-}});
-// Object.assign would copy a getter's value once; the page's state changes as the check taps.
-const extend = (base, more) => Object.defineProperties(base,
-                                                       Object.getOwnPropertyDescriptors(more));
-function missed() {{
-  if (picked === null) return false;
-  const accepted = [].concat(deck[current].answer).includes(picked);
-  return BAD_LIST_VERDICTS && current === 0 ? accepted : !accepted;
-}}
-const classes = new Set();
-const fb = extend(box(40, 200), {{
-  hidden: true, classList: {{ contains: name => classes.has(name) }},
-  firstElementChild: {{ getBoundingClientRect: () => rect(THREE_LINES_ON === current ? 60 : 40) }},
-}});
-const tag = {{
-  get textContent() {{ return picked === null ? "" : (missed() ? "Missed" : "Right"); }},
-}};
-const text = {{ get textContent() {{ return deck[current].text; }} }};
-const card = extend(box(140, 60), {{
-  get scrollHeight() {{ return MISS_ON === current && missed() ? 152 : 140; }},
-}});
-function show(choice) {{
-  picked = choice;
-  fb.hidden = false;
-  classes.clear();
-  classes.add(missed() ? "verdict--miss" : "verdict--hit");
-}}
-const choices = ["legal", "illegal", "depends"].map(key => extend(box(80, 300), {{
-  getAttribute: name => (name === "data-sort-choice" ? key : null),
-  click() {{ show(key); }},
-}}));
-const prevBtn = extend(box(76, 400), {{
-  get disabled() {{ return current <= 0; }},
-  click() {{ if (current > 0) {{ current -= 1; picked = null; fb.hidden = true; }} }},
-}});
-const nextBtn = extend(box(76, 400), {{
-  get disabled() {{
-    return current >= SIZE - 1 || (DISABLES_AFTER !== null && current >= DISABLES_AFTER);
-  }},
-  click() {{
-    if (BREAKS_AFTER !== null && current >= BREAKS_AFTER) return;
-    if (current < SIZE - 1) {{ current += 1; picked = null; fb.hidden = true; }}
-  }},
-}});
-const panel = {{
-  hidden: false,
-  querySelectorAll(sel) {{
-    if (sel === "[data-sort-choice]") return choices;
-    if (sel.includes(".stage-foot")) return [prevBtn, nextBtn];
-    return [];
-  }},
-  querySelector(sel) {{
-    if (sel === ".sort-card") return card;
-    if (sel === "[data-sort-feedback]") return fb;
-    if (sel === "[data-sort-tag]") return tag;
-    if (sel === "[data-sort-text]") return text;
-    if (sel === "[data-sort-deck]") return {{ textContent: JSON.stringify(deck) }};
-    if (sel === "[data-sort-prev]") return prevBtn;
-    if (sel === "[data-sort-next]") return nextBtn;
-    if (sel === "[data-sort-intro]") return box(22, 50);
-    return null;
-  }},
-}};
-globalThis.window = {{ fetch: () => Promise.resolve({{ ok: true }}) }};
-globalThis.innerWidth = 800;
-globalThis.innerHeight = 480;
-globalThis.getComputedStyle = () => ({{
-  overflowX: "visible", overflowY: "visible", fontSize: "18px", lineHeight: "20px",
-}});
-globalThis.document = {{
-  documentElement: {{ scrollWidth: 800, scrollHeight: 480 }},
-  querySelector(sel) {{
-    if (sel === ".app") return {{ dataset: {{ theme: "dark" }} }};
-    if (sel === ".btn-back") return box(76, 0);
-    if (sel.includes("data-sort-panel")) return panel;
-    return null;
-  }},
-  querySelectorAll(sel) {{ return sel === ".stage-panel" ? [panel] : []; }},
-}};
-{snippet}
-console.log(JSON.stringify(measureCardSort("dark")));
-"""
-
-
-def _card_sort_measure(size=12, *, breaks=None, disables=None, miss_on=None,
-                       bad_list_verdicts=False, three_lines_on=None):
-    js = lambda value: "null" if value is None else json.dumps(value)  # noqa: E731
-    harness = CARD_SORT_PAGE.format(size=size, breaks=js(breaks), disables=js(disables),
-                                    miss_on=js(miss_on),
-                                    bad_list_verdicts=js(bad_list_verdicts),
-                                    three_lines_on=js(three_lines_on),
-                                    snippet=_page_snippet(render_tool("card_sort"), "CARD_SORT"))
-    return _run_page_snippet(harness)
-
-
-def _card_sort_verdicts(devtools, measured):
-    pages = _card_sort_pages()
-    for theme in THEMES:
-        pages[f"measureCardSort({json.dumps(theme)})"] = {**measured, "theme": theme}
-    proc = run(render_tool("card_sort"), "http://127.0.0.1:9", port=devtools(pages))
-    return proc, [line for line in _verdicts(proc) if "card-sort" in line]
-
-
-def test_card_sort_render_walks_every_card_and_sees_each_ones_miss(devtools):
-    measured = _card_sort_measure()
-    assert (measured["deckSize"], measured["cardsChecked"], measured["missesChecked"]) == \
-        (12, 12, 12), measured
-    proc, verdicts = _card_sort_verdicts(devtools, measured)
-    assert proc.returncode == 0, (proc.stdout, proc.stderr)
-    assert verdicts == [f"VERDICT: PASS - card-sort {theme}" for theme in THEMES]
-
-
-def test_card_sort_render_does_not_count_accepted_list_choices_as_misses(devtools):
-    measured = _card_sort_measure(bad_list_verdicts=True)
-    assert measured["missesChecked"] == 11, measured
-    proc, verdicts = _card_sort_verdicts(devtools, measured)
-    assert proc.returncode == 1, (proc.stdout, proc.stderr)
-    assert verdicts == [f"VERDICT: FAIL - card-sort {theme}" for theme in THEMES]
-
-
-def test_card_sort_render_fails_when_feedback_takes_three_lines_without_overflow(devtools):
-    measured = _card_sort_measure(three_lines_on=0)
-    assert measured["worstDelta"] == 0 and measured["maxFeedbackLines"] == 3, measured
-    proc, verdicts = _card_sort_verdicts(devtools, measured)
-    assert proc.returncode == 1, (proc.stdout, proc.stderr)
-    assert verdicts == [f"VERDICT: FAIL - card-sort {theme}" for theme in THEMES]
-
-
-@pytest.mark.parametrize("page", [{"breaks": 0}, {"disables": 0}, {"breaks": 5}],
-                         ids=["next-card-does-nothing", "next-card-disabled", "stops-at-card-6"])
-def test_card_sort_render_fails_when_stepping_through_the_deck_breaks(devtools, page):
-    # "Next card" that stops working leaves the check on the cards it reached: it must fail, not
-    # pass on what it measured there.
-    measured = _card_sort_measure(**page)
-    assert measured["cardsChecked"] < measured["deckSize"] == 12, measured
-    proc, verdicts = _card_sort_verdicts(devtools, measured)
-    assert proc.returncode == 1, (proc.stdout, proc.stderr)
-    assert verdicts == [f"VERDICT: FAIL - card-sort {theme}" for theme in THEMES]
-
-
-def test_card_sort_render_fails_when_one_cards_miss_feedback_overflows(devtools):
-    # The "Missed" feedback is the longest text a card shows. On card 7 it overflows the card;
-    # its "Right" feedback fits.
-    measured = _card_sort_measure(miss_on=6)
-    assert measured["worstDelta"] == 12 and measured["cardScrolls"] is True, measured
-    proc, verdicts = _card_sort_verdicts(devtools, measured)
-    assert proc.returncode == 1, (proc.stdout, proc.stderr)
-    assert verdicts == [f"VERDICT: FAIL - card-sort {theme}" for theme in THEMES]
-
-
-@pytest.mark.parametrize("defect", [
-    {"cardsChecked": 1},
-    {"cardsChecked": 11},
-    {"missesChecked": 11},
-    {"deckSize": 0, "cardsChecked": 0, "missesChecked": 0},
-    {"deckSize": None},
-    {"cardsChecked": None},
-    {"missesChecked": None},
-], ids=["one-card", "eleven-cards", "a-miss-unseen", "empty-deck", "no-deck-size",
-        "no-card-count", "no-miss-count"])
-def test_card_sort_verdict_requires_the_whole_deck_and_every_miss(devtools, defect):
-    pages = _card_sort_pages(sort_defect={k: v for k, v in defect.items() if v is not None})
-    for key in [k for k, v in defect.items() if v is None]:
-        pages['measureCardSort("red-night")'].pop(key)
-    proc = run(render_tool("card_sort"), "http://127.0.0.1:9", port=devtools(pages))
-    assert proc.returncode == 1, (proc.stdout, proc.stderr)
-    assert _verdicts(proc)[-2:] == [
-        "VERDICT: FAIL - card-sort red-night",
-        "VERDICT: PASS - law red-night",
-    ]
 
 
 # --- C69: a fit run measures a predict stage with each chip chosen, too ---------------------------
@@ -3114,12 +2739,7 @@ def test_solo_render_checks_tile_views_and_rack_in_all_three_themes(devtools):
     ("tile", {"tilesWithClippedMeta": 1}),
     ("tile", {"distinctMarks": False}),
     ("screen", {"doc": [800, 481]}),
-    ("screen", {"stepBFits": False}),
-    ("screen", {"footSameRow": False}),
-    ("screen", {"stepBFootHeights": [70, 74]}),
-    ("screen", {"promptGlow": True}),
     ("screen", {"minFontPx": 17}),
-    ("screen", {"distinctResultParts": False}),
     ("home", {"tilesWithClippedMeta": 1}),
     ("home", {"trackTilesLastReachable": False}),
     ("home", {"capstoneHref": "/wrong"}),
@@ -3131,14 +2751,12 @@ def test_solo_render_checks_tile_views_and_rack_in_all_three_themes(devtools):
     pytest.param("capstone", {"resultLegsMatch": False}, id="capstone-result-incomplete"),
     pytest.param("capstone", {"resultSummaryFits": False}, id="capstone-summary-overflow"),
     pytest.param("capstone", {"resultScrollWorks": False}, id="capstone-scroll-conventions"),
-    ("capstone", {"stepBFits": False}),
-    ("capstone", {"promptGlow": True}),
     ("rack", {"backHref": "/"}),
     ("rack", {"rdsPickHref": "/operate/rds"}),
     ("capstone_rack", {"backHref": "/"}),
     ("capstone_rack", {"rdsPickHref": "/operate/rds"}),
 ])
-def test_solo_render_fails_on_overflow_stepb_foot_glow_or_lost_back(devtools, kind, defect):
+def test_solo_render_fails_on_overflow_or_lost_back(devtools, kind, defect):
     kwargs = {f"{kind}_defect": defect}
     port = devtools(_solo_pages(**kwargs))
     proc = run(render_tool("solo"), "http://127.0.0.1:9", port=port, fast=False)
@@ -3396,28 +3014,6 @@ def test_solo_render_fixture_includes_shipped_capstone_with_test_only_audit():
     assert shipped in solos
     assert solo_is_audited(shipped, audits) is True
     assert all(record not in SOLO_AUDITS.values() for record in audits.values())
-
-
-def test_solo_capstone_render_uses_longest_feedback_with_a_mix_of_passes_and_misses():
-    sys.path.insert(0, str(render_tool("solo").parent))
-    try:
-        import render_solo  # noqa: PLC0415
-    finally:
-        sys.path.remove(str(render_tool("solo").parent))
-
-    solos, _audits = render_solo._render_solo_fixture()
-    capstone = next(s for s in solos if s.unit_id is None)
-    for index in range(len(capstone.legs)):
-        payloads = render_solo._screen_payloads(capstone, index)
-        for state in ("passed", "call_missed"):
-            results = [leg.get("call_result") for leg in payloads[state]["legs"]]
-            assert all(results), f"{state} must render all three calls"
-            assert [result["legal_passed"] for result in results] == [
-                state == "passed" or i == index for i in range(len(capstone.legs))
-            ]
-            assert [len(result["feedback"]) for result in results] == [
-                max(len(option.feedback) for option in leg.why_options) for leg in capstone.legs
-            ]
 
 
 def test_capture_check_is_discovered_and_covers_the_capture_screen():

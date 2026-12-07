@@ -16,6 +16,7 @@ from pubsub import pub
 from sigint101 import lora, safety
 from sigint101.app import create_app
 from sigint101.events import read_events
+from sigint101.hardware import RadioProbe
 from sigint101.lora import LoRaListener, LoRaUnavailable
 
 NODE = 123
@@ -60,6 +61,8 @@ class Radio:
 
 def console(tmp_path, connect):
     return TestClient(create_app(data_dir=tmp_path,
+                                 probe=lambda: RadioProbe(False, "test", "no RTL-SDR"),
+                                 list_devices=lambda: (),
                                  lora_factory=lambda: LoRaListener(connect=connect)))
 
 
@@ -193,43 +196,17 @@ def test_direct_send_uses_the_selected_node(tmp_path, path, surface, destination
 
 
 @pytest.mark.parametrize("path", ["/operate/lora", "/lesson/28"])
-def test_send_strip_displays_law_and_disclaimer(tmp_path, path):
-    with console(tmp_path, lambda *_: Radio()) as client:
+def test_send_is_enabled_with_antenna_notice_and_no_legal_gate(tmp_path, path):
+    radio = Radio()
+    with console(tmp_path, lambda *_: radio) as client:
         page = client.get(path).text
     strip = page.split("data-lora-send-permit=", 1)[1]
-    notice = re.search(r'<p[^>]*data-lora-legal[^>]*>(.*?)</p>', strip, re.S)
-    assert notice and strip.count("data-lora-legal") == 1
-    assert notice.start() < strip.index("data-lora-send>")
-    words = " ".join(re.sub(r"<[^>]+>", "", notice[1].lower()).split())
-    assert "low-power" in words and "902–928 mhz" in words and "part 15" in words
-    assert "without a licence" in words and "amateur radio licence" in words
-    assert "you are responsible for what you transmit" in words
-    assert "authors accept no liability" in words
-    limits = re.search(r"\b(?:beyond|outside|exceed\w*)\b[^.]*part 15[^.]*", words)
-    assert limits and re.search(r"\b(?:needs?|requires?) a licen[cs]e\b", limits[0])
-    assert re.search(r"module[’']s [^.]*\bpower\b[^.]*\bpresets?\b[^.]*\bbands?\b", limits[0])
-    amateur_bands = r"amateur radio licen[cs]es?[^.]*\b(?:only amateur bands|amateur bands only)\b"
-    assert re.search(amateur_bands, words)
-
-
-@pytest.mark.parametrize("path", ["/operate/lora", "/lesson/28"])
-def test_send_strip_links_to_part15_detail_and_back(tmp_path, path):
-    with console(tmp_path, lambda *_: Radio()) as client:
-        page = client.get(path).text
-        law = client.get(f"/law?back={path}").text
-    notice = re.search(r'<p[^>]*data-lora-legal[^>]*>(.*?)</p>', page, re.S)
-    assert notice and f'href="/law?back={path}#part15-ism"' in notice[1]
-    assert f'class="btn-back" href="{path}"' in law
-    assert 'id="part15-ism"' in law
-
-
-@pytest.mark.parametrize("path", ["/operate/lora", "/lesson/28"])
-def test_send_is_enabled_with_legal_notice_shown(tmp_path, path):
-    with console(tmp_path, lambda *_: Radio()) as client:
-        page = client.get(path).text
-    button = re.search(r'<button[^>]*data-lora-send[^>]*>Send</button>', page)
+    button = re.search(r'<button[^>]*data-lora-send[^>]*>Send</button>', strip)
     assert button and "disabled" not in button[0]
-    assert "data-lora-legal" in page
+    assert safety.ANTENNA_NOTICE in strip and "data-lora-destination" in strip
+    assert not radio.calls, "rendering the strip must not send"
+    has_law = 'data-lora-legal' in strip or 'href="/law' in strip
+    assert not has_law, f"{path} still renders an operating-law notice or link"
 
 
 def test_send_rejects_client_supplied_surface(tmp_path):

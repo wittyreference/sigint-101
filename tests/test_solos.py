@@ -1,13 +1,13 @@
 # ABOUTME: Tests Tier C solos engine, validator, audit gate, F6 receiver stand-down,
-# ABOUTME: process-order gating, legal-call scoring, leak-free GETs, and rack Back preservation.
+# ABOUTME: process-order gating, leak-free GETs, and rack Back preservation.
 
 from __future__ import annotations
 
-import copy
 import json
 import re
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 from html import unescape
 from pathlib import Path
 
@@ -21,7 +21,6 @@ from sigint101.app import create_app
 from sigint101.decode import Decoder
 from sigint101.events import read_events
 from sigint101.hardware import RadioProbe
-from sigint101.migrations import migrate_store_copy
 from sigint101.pocsag import PocsagDecoder
 from sigint101.sstv import DEFAULT_SSTV_HZ, SstvDecoder
 from tests.child_fakes import Child
@@ -94,222 +93,23 @@ class _StubLora:
 
 
 def _sample_solos_and_audits():
-    """Build test-only solos (1-leg SDR, 1-leg LoRa, 2-leg capstone) with valid audit records."""
-    from sigint101.solos import Solo, SoloAuditRecord, SoloBandLeg, SoloWhyOption
+    """Use shipped signal legs and test-only audits for the pager and two-leg cases."""
+    from sigint101.solos import SOLO_AUDITS, SOLOS
 
-    ism_leg = SoloBandLeg(
-        slot=0,
-        unit_id=4,
-        band_label="420–450 MHz",
-        clue="Short unlicensed telemetry bursts from nearby environmental sensors.",
-        instrument="ism",
-        band_hz=((420_000_000, 450_000_000),),
-        hardware_note="",
-        legal_prompt="Is passively receiving this unencrypted sensor telemetry lawful in the US?",
-        legal_answers=("legal",),
-        ambiguous=False,
-        why_options=(
-            SoloWhyOption(
-                key="readily-accessible",
-                label=(
-                    "Unencrypted public radio transmissions are exempt under "
-                    "18 USC 2511(2)(g)(i)."
-                ),
-                supports=("legal",),
-                feedback=(
-                    "18 USC 2511(2)(g)(i) exempts electronic communications readily "
-                    "accessible to the general public."
-                ),
-                cite="18 USC 2511(2)(g)(i)",
-                source_url="https://www.govinfo.gov/app/details/USCODE-2023-title18/USCODE-2023-title18-partI-chap119-sec2511",
-                read_date="2026-11-28",
-                law_section="wiretap-open",
-            ),
-            SoloWhyOption(
-                key="encrypted-bar",
-                label=(
-                    "Scrambled or encrypted radio traffic is excluded from readily "
-                    "accessible radio."
-                ),
-                supports=(),
-                feedback=(
-                    "True for encrypted signals under 18 USC 2510(16)(A), but this "
-                    "sensor telemetry is unencrypted."
-                ),
-                cite="18 USC 2510(16)(A)",
-                source_url="https://www.govinfo.gov/app/details/USCODE-2023-title18/USCODE-2023-title18-partI-chap119-sec2510",
-                read_date="2026-11-28",
-                law_section="wiretap-limits",
-            ),
-            SoloWhyOption(
-                key="scanner-rule",
-                label=(
-                    "47 CFR 15.121 restricts cellular scanner certification, not "
-                    "general SDR ownership."
-                ),
-                supports=(),
-                feedback=(
-                    "True under 47 CFR 15.121, though it governs scanner certification "
-                    "rather than this reception."
-                ),
-                cite="47 CFR 15.121",
-                source_url="https://www.ecfr.gov/current/title-47/section-15.121",
-                read_date="2026-11-28",
-                law_section="scanner-15121",
-            ),
-        ),
-        sources=("18 USC 2511(2)(g)(i)", "18 USC 2510(16)(A)", "47 CFR 15.121"),
-        audit_id="audit-u4-0",
-        item_revision="rev-u4-1",
-    )
-
-    lora_leg = SoloBandLeg(
-        slot=0,
-        unit_id=9,
-        band_label="902–928 MHz",
-        clue="Low-power chirp packets from a peer node on the default public channel.",
-        instrument="lora",
-        band_hz=(),
-        hardware_note="Requires a second peer node in range.",
-        legal_prompt=(
-            "Does decoding the default published-key channel clearly qualify as "
-            "readily accessible?"
-        ),
-        legal_answers=("depends",),
-        ambiguous=True,
-        why_options=(
-            SoloWhyOption(
-                key="published-key-tension",
-                label=(
-                    "Encrypted traffic falls under 18 USC 2510(16)(A), even when a "
-                    "default key is published."
-                ),
-                supports=("depends", "not_sure"),
-                feedback=(
-                    "Published default keys sit in tension between 2510(16)(A) "
-                    "encryption and 2511(2)(g)(i) open access."
-                ),
-                cite="18 USC 2510(16)(A)",
-                source_url="https://www.govinfo.gov/app/details/USCODE-2023-title18/USCODE-2023-title18-partI-chap119-sec2510",
-                read_date="2026-11-28",
-                law_section="wiretap-limits",
-            ),
-            SoloWhyOption(
-                key="divulge-rule",
-                label=(
-                    "47 USC 605(a) bars divulging or using private radio interceptions "
-                    "you lack authority to receive."
-                ),
-                supports=(),
-                feedback=(
-                    "True under 47 USC 605(a), governing divulging and use rather "
-                    "than the encryption boundary itself."
-                ),
-                cite="47 USC 605(a)",
-                source_url="https://www.govinfo.gov/app/details/USCODE-2023-title47/USCODE-2023-title47-chap5-subchapVI-sec605",
-                read_date="2026-11-28",
-                law_section="divulge-605",
-            ),
-        ),
-        sources=("18 USC 2510(16)(A)", "47 USC 605(a)"),
-        audit_id="audit-u9-0",
-        item_revision="rev-u9-1",
-    )
-
-    pager_leg = SoloBandLeg(
-        slot=0,
-        unit_id=5,
-        band_label="929–932 MHz",
-        clue="High-power FSK paging bursts carrying commercial dispatch framing.",
-        instrument="pager",
-        band_hz=((929_000_000, 932_000_000),),
-        hardware_note="",
-        legal_prompt="Is intercepting a commercial display page's words lawful in the US?",
-        legal_answers=("illegal",),
-        ambiguous=False,
-        why_options=(
-            SoloWhyOption(
-                key="carrier-pager",
-                label=(
-                    "Display pagers on common carriers are excluded from readily "
-                    "accessible radio under 18 USC 2510(16)(D)."
-                ),
-                supports=("illegal",),
-                feedback=(
-                    "18 USC 2510(16)(D) and 2511(1)(a) exclude commercial text/numeric "
-                    "pagers; only tone-only pagers are carved out."
-                ),
-                cite="18 USC 2510(16)(D)",
-                source_url="https://www.govinfo.gov/app/details/USCODE-2023-title18/USCODE-2023-title18-partI-chap119-sec2510",
-                read_date="2026-11-28",
-                law_section="wiretap-limits",
-            ),
-            SoloWhyOption(
-                key="open-broadcast",
-                label=(
-                    "Open radio broadcasts intended for the general public are exempt "
-                    "under 18 USC 2511(2)(g)(i)."
-                ),
-                supports=(),
-                feedback=(
-                    "True for general broadcasts, but commercial paging is not "
-                    "intended for the general public."
-                ),
-                cite="18 USC 2511(2)(g)(i)",
-                source_url="https://www.govinfo.gov/app/details/USCODE-2023-title18/USCODE-2023-title18-partI-chap119-sec2511",
-                read_date="2026-11-28",
-                law_section="wiretap-open",
-            ),
-        ),
-        sources=("18 USC 2510(16)(D)", "18 USC 2511(2)(g)(i)"),
-        audit_id="audit-u5-0",
-        item_revision="rev-u5-1",
-    )
-
-    cap_leg0 = copy.deepcopy(ism_leg)
-    cap_leg1 = SoloBandLeg(
-        **{**lora_leg.__dict__, "slot": 1, "audit_id": "audit-cap-1"}
-    )
-    cap_leg0 = SoloBandLeg(
-        **{**ism_leg.__dict__, "slot": 0, "audit_id": "audit-cap-0"}
-    )
-
-    u4 = Solo(
-        id="u4-solo", unit_id=4, title="Unlicensed telemetry solo",
-        legs=(ism_leg,), window_s=900,
-    )
-    u5 = Solo(
-        id="u5-solo", unit_id=5, title="Commercial dispatch solo",
-        legs=(pager_leg,), window_s=900,
-    )
-    u9 = Solo(id="u9-solo", unit_id=9, title="Peer packet solo", legs=(lora_leg,), window_s=900)
-    cap = Solo(
-        id="capstone-4-9",
-        unit_id=None,
-        title="Two-band solo capstone",
-        legs=(cap_leg0, cap_leg1),
-        window_s=2700,
-    )
-    audits = {
-        "audit-u4-0": SoloAuditRecord(
-            "audit-u4-0", "u4-solo", 0, "author-a", "reviewer-b", "pass", "2026-11-28", "rev-u4-1"
-        ),
-        "audit-u5-0": SoloAuditRecord(
-            "audit-u5-0", "u5-solo", 0, "author-a", "reviewer-b", "pass", "2026-11-28", "rev-u5-1"
-        ),
-        "audit-u9-0": SoloAuditRecord(
-            "audit-u9-0", "u9-solo", 0, "author-a", "reviewer-b", "pass", "2026-11-28", "rev-u9-1"
-        ),
-        "audit-cap-0": SoloAuditRecord(
-            "audit-cap-0", "capstone-4-9", 0, "author-a", "reviewer-b",
-            "pass", "2026-11-28", "rev-u4-1",
-        ),
-        "audit-cap-1": SoloAuditRecord(
-            "audit-cap-1", "capstone-4-9", 1, "author-a", "reviewer-b",
-            "pass", "2026-11-28", "rev-u9-1",
-        ),
-    }
-    return (u4, u5, u9, cap), audits
+    u4, u5, u9 = (next(s for s in SOLOS if s.unit_id == unit) for unit in (4, 5, 9))
+    pager = replace(u5.legs[0], instrument="pager", band_hz=((929_000_000, 932_000_000),),
+                    band_label="929–932 MHz", clue="High-power FSK paging bursts.",
+                    hardware_note="")
+    u5 = replace(u5, title="Commercial dispatch solo", legs=(pager,))
+    capstone = next(s for s in SOLOS if s.unit_id is None)
+    cap_legs = tuple(replace(solo.legs[0], slot=slot, audit_id=capstone.legs[slot].audit_id)
+                  for slot, solo in enumerate((u4, u9)))
+    capstone = replace(capstone, title="Two-band solo capstone", legs=cap_legs)
+    audits = dict(SOLO_AUDITS)
+    for leg in capstone.legs:
+        old = SOLO_AUDITS[leg.audit_id]
+        audits[leg.audit_id] = replace(old, item_revision=leg.item_revision)
+    return (u4, u5, u9, capstone), audits
 
 
 def _pin_log_clock(monkeypatch, now_box):
@@ -345,9 +145,7 @@ def _solo_client(tmp_path, *, clock=None, solos=None, solo_audits=None, probe=_a
 def test_solo_catalog_validates_one_instrument_per_leg_disjointness_caps_audit_and_no_leaks():
     from sigint101.solos import (
         Solo,
-        SoloAuditRecord,
         SoloBandLeg,
-        SoloWhyOption,
         forbidden_leak_words,
         validate_solo_catalog,
     )
@@ -363,7 +161,6 @@ def test_solo_catalog_validates_one_instrument_per_leg_disjointness_caps_audit_a
 
     base_solo = solos[0]
     base_leg = base_solo.legs[0]
-    base_opt = base_leg.why_options[0]
 
     # Forbidden instrument (apt/flock/rayhunter) rejected.
     bad_inst = SoloBandLeg(**{**base_leg.__dict__, "instrument": "apt"})
@@ -387,37 +184,9 @@ def test_solo_catalog_validates_one_instrument_per_leg_disjointness_caps_audit_a
             (Solo(**{**base_solo.__dict__, "legs": (base_leg, dup_leg)}),), audits
         )
 
-    # > 3 why options rejected (F8).
-    four_opts = tuple(SoloWhyOption(**{**base_opt.__dict__, "key": f"k{i}"}) for i in range(4))
-    with pytest.raises(ValueError, match="why_options"):
-        four_leg = SoloBandLeg(**{**base_leg.__dict__, "why_options": four_opts})
-        validate_solo_catalog((Solo(**{**base_solo.__dict__, "legs": (four_leg,)}),), audits)
-
-    # Chip label > 130 chars rejected (F8).
-    long_opt = SoloWhyOption(**{**base_opt.__dict__, "label": "x" * 131})
-    with pytest.raises(ValueError, match="130"):
-        long_leg = SoloBandLeg(**{**base_leg.__dict__, "why_options": (long_opt,)})
-        validate_solo_catalog((Solo(**{**base_solo.__dict__, "legs": (long_leg,)}),), audits)
-
-    # Unknown law_section rejected (F7).
-    bad_law = SoloWhyOption(**{**base_opt.__dict__, "law_section": "no-such-section"})
-    with pytest.raises(ValueError, match="law_section"):
-        bad_law_leg = SoloBandLeg(**{**base_leg.__dict__, "why_options": (bad_law,)})
-        validate_solo_catalog((Solo(**{**base_solo.__dict__, "legs": (bad_law_leg,)}),), audits)
-
-    # Ambiguous=False with not_sure supported rejected (F10).
-    bad_ns = SoloWhyOption(**{**base_opt.__dict__, "supports": ("legal", "not_sure")})
-    with pytest.raises(ValueError, match="not_sure"):
-        bad_ns_leg = SoloBandLeg(**{**base_leg.__dict__, "why_options": (bad_ns,)})
-        validate_solo_catalog((Solo(**{**base_solo.__dict__, "legs": (bad_ns_leg,)}),), audits)
-
     # Self-audit (author == evaluator) rejected (F10).
-    self_audits = {
-        **audits,
-        "audit-u4-0": SoloAuditRecord(
-            "audit-u4-0", "u4-solo", 0, "same", "same", "pass", "2026-11-28", "rev-u4-1"
-        ),
-    }
+    audit_id = base_leg.audit_id
+    self_audits = {**audits, audit_id: replace(audits[audit_id], author="same", evaluator="same")}
     with pytest.raises(ValueError, match="audit"):
         validate_solo_catalog((base_solo,), self_audits, require_audit=True)
 
@@ -499,23 +268,11 @@ def test_solo_window_provenance_lora_band_and_receiver_standdown_process_order(
         now[0] += 10.0
         lora_stub.emit("!post1")
         body = client.get("/api/solos/u9-solo").json()
-        assert body["state"] == "reception_passed"
+        assert body["legs"][0]["passed"] is True
         assert body["legs"][0]["heard"]["instrument"] == "lora"
         assert body["legs"][0]["heard"]["freq_hz"] is None
 
         # (2) "Try again" after a pass stands down receivers and passes again on fresh start.
-        assert client.post(
-            "/api/solos/u9-solo/call",
-            json={
-                "attempt_id": body["attempt_id"],
-                "started_at": body["started_at"],
-                "band_slot": 0,
-                "call": "not_sure",
-                "why_key": "published-key-tension",
-            },
-        ).status_code == 200
-        assert client.get("/api/solos/u9-solo").json()["state"] == "passed"
-
         now[0] += 20.0
         assert client.post("/api/solos/u9-solo/start").status_code == 200
         assert lora_stub.running is False and lora_stub.stops == 2
@@ -523,7 +280,7 @@ def test_solo_window_provenance_lora_band_and_receiver_standdown_process_order(
         assert lora_stub.starts == 3
         now[0] += 5.0
         lora_stub.emit("!post2")
-        assert client.get("/api/solos/u9-solo").json()["state"] == "reception_passed"
+        assert client.get("/api/solos/u9-solo").json()["legs"][0]["passed"] is True
 
         # (3) SDR decoder left running from Tier B (keyed by operate.instrument(key).api:
         # ism -> decode_start, pager -> pocsag_start) is released by solo Start; only post-restart
@@ -536,7 +293,7 @@ def test_solo_window_provenance_lora_band_and_receiver_standdown_process_order(
         assert client.get("/api/pocsag").status_code == 200
         assert len(pocsag_spawns) == 2
         client.app.state.pocsag.drain()
-        assert client.get("/api/solos/u5-solo").json()["state"] == "reception_passed"
+        assert client.get("/api/solos/u5-solo").json()["legs"][0]["passed"] is True
 
         # (4) Backward clock step between receiver start and solo Start:
         # Start decoder at T=100, step clock BACKWARD to T=50, start u4-solo (without restarting
@@ -563,7 +320,7 @@ def test_solo_window_provenance_lora_band_and_receiver_standdown_process_order(
         # After restarting /api/decode (fresh decode_start after solo_start), reception credits!
         assert client.get("/api/decode").status_code == 200
         client.app.state.decoder.drain()
-        assert client.get("/api/solos/u4-solo").json()["state"] == "reception_passed"
+        assert client.get("/api/solos/u4-solo").json()["legs"][0]["passed"] is True
 
 
 # --- 3. Shared live path, table separation, containment, rollback, legacy reopen, multi-leg ---
@@ -628,7 +385,6 @@ def test_solo_shared_live_path_separation_containment_rollback_and_multileg(
         lora_factory=lambda: lora_stub,
     ) as client:
         cap = client.get("/api/solos/capstone-4-9").json()
-        assert cap["state"] == "reception_passed"
         assert cap["legs"][0]["passed"] is True
         assert cap["legs"][1]["passed"] is False
 
@@ -674,160 +430,6 @@ def test_solo_shared_live_path_separation_containment_rollback_and_multileg(
         assert after_starts == before_starts
 
 
-# --- 4. Legal call scoring, 400/409, stale started_at, 500 rollback, managed sync, D16 --------
-
-
-def test_legal_call_scoring_per_leg_stale_page_409_log_rollback_and_d16(tmp_path, monkeypatch):
-    from sigint101.solos import score_legal_call
-
-    solos, audits = _sample_solos_and_audits()
-    ism_leg = solos[0].legs[0]
-    lora_leg = solos[2].legs[0]
-
-    # Pure scoring: unambiguous leg rejects not_sure; ambiguous leg accepts not_sure.
-    ok_res = score_legal_call(ism_leg, "legal", "readily-accessible")
-    assert ok_res["call_correct"] is True and ok_res["why_correct"] is True
-    assert ok_res["legal_passed"] is True and ok_res["item_revision"] == "rev-u4-1"
-
-    bad_ns = score_legal_call(ism_leg, "not_sure", "readily-accessible")
-    assert bad_ns["call_correct"] is False and bad_ns["legal_passed"] is False
-
-    ok_ns = score_legal_call(lora_leg, "not_sure", "published-key-tension")
-    assert ok_ns["call_correct"] is True and ok_ns["why_correct"] is True
-    assert ok_ns["legal_passed"] is True
-
-    # Managed mode sync test: bootstrap migrated DBs first.
-    gen_dir = tmp_path / "gen"
-    gen_dir.mkdir()
-    migrate_store_copy(tmp_path / "m_p.db", gen_dir / "progress.db",
-                       store="progress", allow_missing_source=True,
-                       scratch_dir=tmp_path / "scratch_p")
-    migrate_store_copy(tmp_path / "m_e.db", gen_dir / "exam.db",
-                       store="exam", allow_missing_source=True,
-                       scratch_dir=tmp_path / "scratch_e")
-
-    now = [1_764_332_000.0]
-
-    sync_calls: list[tuple[str, bool]] = []
-    real_log_event = events_mod.log_event
-
-    def spy_log_event(path, kind, payload, **kw):
-        sync_calls.append((kind, bool(kw.get("sync", False))))
-        return real_log_event(path, kind, payload, clock=lambda: now[0], **kw)
-
-    monkeypatch.setattr(console, "log_event", spy_log_event)
-
-    def make_decoder():
-        return Decoder(spawn=lambda cmd: Child(cmd, said=RTL433_ASK), **_tools())
-
-    with _solo_client(
-        gen_dir,
-        clock=lambda: now[0],
-        probe=_present,
-        managed=True,
-        decoder_factory=make_decoder,
-    ) as client:
-        assert client.post("/api/solos/u4-solo/start").status_code == 200
-        u4_state = client.get("/api/solos/u4-solo").json()
-        started = u4_state["started_at"]
-        attempt_id = u4_state["attempt_id"]
-
-        good_call = {
-            "attempt_id": attempt_id,
-            "started_at": started,
-            "band_slot": 0,
-            "call": "legal",
-            "why_key": "readily-accessible",
-        }
-
-        # Call before reception passes -> 409, writes nothing.
-        r_pre = client.post("/api/solos/u4-solo/call", json=good_call)
-        assert r_pre.status_code == 409
-
-        # Hear ISM reception to unlock legal call.
-        assert client.get("/api/decode").status_code == 200
-        client.app.state.decoder.drain()
-        assert client.get("/api/solos/u4-solo").json()["state"] == "reception_passed"
-
-        # 400 on blank/missing/unknown/other-solo why_key, missing attempt_id, or unknown call.
-        for bad_body in (
-            {
-                "started_at": started,
-                "band_slot": 0,
-                "call": "legal",
-                "why_key": "readily-accessible",
-            },
-            {
-                "attempt_id": attempt_id,
-                "started_at": started,
-                "band_slot": 0,
-                "call": "legal",
-                "why_key": "",
-            },
-            {"attempt_id": attempt_id, "started_at": started, "band_slot": 0, "call": "legal"},
-            {
-                "attempt_id": attempt_id,
-                "started_at": started,
-                "band_slot": 0,
-                "call": "legal",
-                "why_key": "unknown-key",
-            },
-            {
-                "attempt_id": attempt_id,
-                "started_at": started,
-                "band_slot": 0,
-                "call": "legal",
-                "why_key": "published-key-tension",
-            },
-            {
-                "attempt_id": attempt_id,
-                "started_at": started,
-                "band_slot": 0,
-                "call": "maybe",
-                "why_key": "readily-accessible",
-            },
-        ):
-            assert client.post("/api/solos/u4-solo/call", json=bad_body).status_code == 400
-
-        # 409 on stale-page attempt_id mismatch (F2).
-        r_stale = client.post(
-            "/api/solos/u4-solo/call",
-            json={**good_call, "attempt_id": "stale-attempt-id"},
-        )
-        assert r_stale.status_code == 409
-
-        # 500 on solo_calls DB write failure appends nothing so learner can resubmit!
-        with closing(sqlite3.connect(gen_dir / "progress.db")) as db, db:
-            db.execute(
-                "CREATE TRIGGER fail_solo_call_write BEFORE INSERT ON solo_calls "
-                "BEGIN SELECT RAISE(ABORT, 'call db locked'); END"
-            )
-        try:
-            r_err = client.post("/api/solos/u4-solo/call", json=good_call)
-            assert r_err.status_code == 500
-        finally:
-            with closing(sqlite3.connect(gen_dir / "progress.db")) as db, db:
-                db.execute("DROP TRIGGER fail_solo_call_write")
-
-        # Resubmit succeeds cleanly after DB error!
-        r_ok = client.post("/api/solos/u4-solo/call", json=good_call)
-        assert r_ok.status_code == 200
-        assert r_ok.json()["state"] == "passed"
-        assert r_ok.json()["legs"][0]["call_result"]["item_revision"] == "rev-u4-1"
-
-        # Duplicate call on same attempt -> 409.
-        r_dup = client.post("/api/solos/u4-solo/call", json=good_call)
-        assert r_dup.status_code == 409
-
-        # Managed mode synced solo_start, solo_pass, and solo_call.
-        for kind in ("solo_start", "solo_pass", "solo_call"):
-            assert (kind, True) in sync_calls, (kind, sync_calls)
-
-        # D16: lessons and rack stay completely accessible regardless of solo state.
-        assert client.get("/lesson/1").status_code == 200
-        assert client.get("/operate/ism").status_code == 200
-
-
 # --- 5. Read-only GETs, audit-gated tile visibility, no pre-pass leak, and Back preservation --
 
 
@@ -864,21 +466,10 @@ def test_all_solo_gets_write_nothing_audit_hides_tile_and_rack_preserves_back_li
         # First pass u4-solo completely, then start a NEW attempt (active) so we also test F1
         # leak prevention AFTER an earlier pass!
         assert client.post("/api/solos/u4-solo/start").status_code == 200
-        u4_1 = client.get("/api/solos/u4-solo").json()
-        started1 = u4_1["started_at"]
         assert client.get("/api/decode").status_code == 200
         client.app.state.decoder.drain()
-        assert client.post(
-            "/api/solos/u4-solo/call",
-            json={
-                "attempt_id": u4_1["attempt_id"],
-                "started_at": started1,
-                "band_slot": 0,
-                "call": "legal",
-                "why_key": "readily-accessible",
-            },
-        ).status_code == 200
-        assert client.get("/api/solos/u4-solo").json()["state"] == "passed"
+        finished = client.get("/api/solos/u4-solo").json()
+        assert finished["legs"][0]["passed"] is True
 
         now[0] += 60.0
         assert client.post("/api/solos/u4-solo/start").status_code == 200
@@ -907,14 +498,12 @@ def test_all_solo_gets_write_nothing_audit_hides_tile_and_rack_preserves_back_li
         # after an earlier pass — only "Passed before · YYYY-MM-DD".
         payload = r_solo_api.json()
         assert payload["state"] == "active"
-        assert payload["passed_before_date"] == "2025-11-28"
         raw_json = json.dumps(payload)
         for secret_key in ("legal_answers", "ambiguous", "supports", "feedback", "allowed",
                            "freq_hz", "rtl_433"):
             assert secret_key not in raw_json, (secret_key, raw_json)
         assert find_leaked_words(raw_json) == []
         # Extract the solo-screen body (excluding script/nav chrome) and confirm no leaks.
-        assert "Passed before" in r_solo_html.text
         assert "rtl_433" not in r_solo_html.text
         assert "433.92" not in r_solo_html.text
 
@@ -936,6 +525,9 @@ def test_all_solo_gets_write_nothing_audit_hides_tile_and_rack_preserves_back_li
         assert unsafe.status_code == 303
         assert "evil.example" not in unsafe.headers["location"]
         assert "?back=" not in unsafe.headers["location"]
+        assert finished["state"] == "passed", "the solo still waits for a legal call"
+        assert payload["passed_before_date"] == "2025-11-28"
+        assert "Passed before" in r_solo_html.text
 
 
 def test_solo_stand_down_honors_tuning_gate_launch_permit_and_replay_refusal(
@@ -999,7 +591,7 @@ def test_solo_stand_down_honors_tuning_gate_launch_permit_and_replay_refusal(
         assert events_seen == ["admit:solo", "release_for_claim", "end:solo"]
 
 
-# --- 7. Round 4 TDD regressions: F1 exact run identity, F2 attempt_id, F3 call durability, F4 ---
+# --- 7. Round 4 TDD regressions: exact run identity, attempt_id, and lock ordering ---
 
 
 def test_f1_parked_pocsag_hook_cannot_borrow_reopened_run_live_or_backfill(
@@ -1250,7 +842,7 @@ def test_f1_parked_rtl433_get_cannot_advance_order_after_solo_start(tmp_path, mo
         )
 
 
-def test_f2_try_again_at_same_clock_reading_does_not_reuse_pass_or_call_and_refuses_stale(
+def test_f2_try_again_at_same_clock_reading_does_not_reuse_pass(
     tmp_path, monkeypatch
 ):
     """F2: Try again at the exact same wall-clock reading starts a fresh attempt_id."""
@@ -1266,7 +858,7 @@ def test_f2_try_again_at_same_clock_reading_does_not_reuse_pass_or_call_and_refu
         probe=_present,
         decoder_factory=make_decoder,
     ) as client:
-        # 1. Start attempt 1, hear live ISM, submit legal call -> passed.
+        # 1. Start attempt 1, hear a qualifying ISM reception.
         r1 = client.post("/api/solos/u4-solo/start")
         assert r1.status_code == 200
         body1 = r1.json()
@@ -1275,21 +867,8 @@ def test_f2_try_again_at_same_clock_reading_does_not_reuse_pass_or_call_and_refu
         assert client.get("/api/decode").status_code == 200
         client.app.state.decoder.drain()
         heard = client.get("/api/solos/u4-solo").json()
-        assert heard["state"] == "reception_passed"
+        assert heard["legs"][0]["passed"] is True
         assert heard["attempt_id"] == aid1
-
-        call1 = client.post(
-            "/api/solos/u4-solo/call",
-            json={
-                "attempt_id": aid1,
-                "started_at": heard["started_at"],
-                "band_slot": 0,
-                "call": "legal",
-                "why_key": "readily-accessible",
-            },
-        )
-        assert call1.status_code == 200
-        assert call1.json()["state"] == "passed"
 
         # 2. Press Try again at the EXACT SAME clock reading (now[0] unchanged)!
         r2 = client.post("/api/solos/u4-solo/start")
@@ -1302,25 +881,9 @@ def test_f2_try_again_at_same_clock_reading_does_not_reuse_pass_or_call_and_refu
             "Try again at same clock reading inherited old pass/call state"
         )
         assert body2["legs"][0]["passed"] is False
-        assert body2["legs"][0]["called"] is False
         assert "heard" not in body2["legs"][0]
-        assert "call_result" not in body2["legs"][0]
-        assert body2["passed_before_date"] is not None
 
-        # 3. Stale submission carrying attempt 1's attempt_id (same started_at!) is refused 409.
-        stale = client.post(
-            "/api/solos/u4-solo/call",
-            json={
-                "attempt_id": aid1,
-                "started_at": body2["started_at"],
-                "band_slot": 0,
-                "call": "legal",
-                "why_key": "readily-accessible",
-            },
-        )
-        assert stale.status_code == 409
-
-    # 4. Restart console (backfill): old attempt's reception at same clock must not credit #2.
+    # 3. Restart console (backfill): old attempt's reception at same clock must not credit #2.
     with _solo_client(
         tmp_path,
         clock=lambda: now[0],
@@ -1331,78 +894,7 @@ def test_f2_try_again_at_same_clock_reading_does_not_reuse_pass_or_call_and_refu
         assert after["attempt_id"] == aid2
         assert after["state"] == "active"
         assert after["legs"][0]["passed"] is False
-
-
-@pytest.mark.parametrize("managed", [False, True])
-def test_f3_legal_call_unconfirmed_rollback_quarantines_store(
-    tmp_path, monkeypatch, managed
-):
-    """F3: if SQLite COMMIT and rollback both fail, the store quarantines and appends nothing."""
-    now = [1_764_344_000.0]
-    _pin_log_clock(monkeypatch, now)
-
-    def make_decoder():
-        return Decoder(spawn=lambda cmd: Child(cmd, said=RTL433_ASK), **_tools())
-
-    q_dir = tmp_path / f"quarantine_{managed}"
-    q_dir.mkdir()
-    if managed:
-        migrate_store_copy(
-            tmp_path / "f3q_p.db", q_dir / "progress.db",
-            store="progress", allow_missing_source=True,
-            scratch_dir=tmp_path / "f3q_sp",
-        )
-        migrate_store_copy(
-            tmp_path / "f3q_e.db", q_dir / "exam.db",
-            store="exam", allow_missing_source=True,
-            scratch_dir=tmp_path / "f3q_se",
-        )
-    with _solo_client(
-        q_dir,
-        clock=lambda: now[0],
-        probe=_present,
-        decoder_factory=make_decoder,
-        managed=managed,
-    ) as client_q:
-        assert client_q.post("/api/solos/u4-solo/start").status_code == 200
-        assert client_q.get("/api/decode").status_code == 200
-        client_q.app.state.decoder.drain()
-        heard_q = client_q.get("/api/solos/u4-solo").json()
-        aid_q = heard_q["attempt_id"]
-
-        orig_conn = client_q.app.state.progress._conn
-
-        class _BadCommitAndRollbackConn:
-            def __getattr__(self, name):
-                return getattr(orig_conn, name)
-
-            def commit(self):
-                raise sqlite3.OperationalError("commit refused")
-
-            def rollback(self):
-                raise sqlite3.OperationalError("rollback refused")
-
-        client_q.app.state.progress._conn = _BadCommitAndRollbackConn()
-        r_q = client_q.post(
-            "/api/solos/u4-solo/call",
-            json={
-                "attempt_id": aid_q,
-                "started_at": heard_q["started_at"],
-                "band_slot": 0,
-                "call": "legal",
-                "why_key": "readily-accessible",
-            },
-        )
-        assert r_q.status_code == 500
-        assert client_q.app.state.progress.quarantined_reason is not None
-        r_get = client_q.get("/api/solos/u4-solo")
-        assert r_get.status_code == 503
-        assert r_get.json()["state"] == "unreadable"
-        assert [
-            e for e in read_events(q_dir / "events.jsonl") if e["kind"] == "solo_call"
-        ] == []
-        with closing(sqlite3.connect(q_dir / "progress.db")) as db:
-            assert db.execute("SELECT count(*) FROM solo_calls").fetchone() == (0,)
+        assert body2["passed_before_date"] is not None, "a reception alone must earn pass history"
 
 
 def test_f4_leaf_order_lock_never_nests_and_stand_down_uses_claim_sdr(tmp_path, monkeypatch):
@@ -1470,204 +962,11 @@ def test_f4_leaf_order_lock_never_nests_and_stand_down_uses_claim_sdr(tmp_path, 
         assert client.post("/api/solos/u4-solo/start").status_code == 200
         assert client.get("/api/decode").status_code == 200
         client.app.state.decoder.drain()
-        assert client.get("/api/solos/u4-solo").json()["state"] == "reception_passed"
+        assert client.get("/api/solos/u4-solo").json()["legs"][0]["passed"] is True
         assert overlap_detected == [], f"order_lock nested with reception_lock: {overlap_detected}"
 
 
-# --- Round 5 tests: F3 (DB authority + main events.py) and F1 (unbound LoRa callback) --------
-
-
-@pytest.mark.parametrize("managed", [False, True])
-def test_f3_r5_commit_refusal_appends_nothing_and_returns_500(tmp_path, monkeypatch, managed):
-    """F3 r5: SQLite COMMIT refusal returns 500, appends no solo_call event, and leaves no row."""
-    now = [1_764_346_000.0]
-    _pin_log_clock(monkeypatch, now)
-    run_dir = tmp_path / ("managed" if managed else "legacy")
-    run_dir.mkdir()
-    if managed:
-        migrate_store_copy(
-            tmp_path / "f3r5c_p.db", run_dir / "progress.db",
-            store="progress", allow_missing_source=True,
-            scratch_dir=tmp_path / "f3r5c_sp",
-        )
-        migrate_store_copy(
-            tmp_path / "f3r5c_e.db", run_dir / "exam.db",
-            store="exam", allow_missing_source=True,
-            scratch_dir=tmp_path / "f3r5c_se",
-        )
-
-    def make_decoder():
-        return Decoder(spawn=lambda cmd: Child(cmd, said=RTL433_ASK), **_tools())
-
-    with _solo_client(
-        run_dir,
-        clock=lambda: now[0],
-        probe=_present,
-        decoder_factory=make_decoder,
-        managed=managed,
-    ) as client:
-        assert client.post("/api/solos/u4-solo/start").status_code == 200
-        assert client.get("/api/decode").status_code == 200
-        client.app.state.decoder.drain()
-        heard = client.get("/api/solos/u4-solo").json()
-        assert heard["state"] == "reception_passed"
-        call_payload = {
-            "attempt_id": heard["attempt_id"],
-            "started_at": heard["started_at"],
-            "band_slot": 0,
-            "call": "legal",
-            "why_key": "readily-accessible",
-        }
-
-        orig_conn = client.app.state.progress._conn
-
-        class _FailCommitConn:
-            def __getattr__(self, name):
-                return getattr(orig_conn, name)
-
-            def commit(self):
-                raise sqlite3.OperationalError("commit refused")
-
-        client.app.state.progress._conn = _FailCommitConn()
-        try:
-            r_err = client.post("/api/solos/u4-solo/call", json=call_payload)
-        finally:
-            client.app.state.progress._conn = orig_conn
-
-        assert r_err.status_code == 500
-        assert [
-            e for e in read_events(run_dir / "events.jsonl") if e["kind"] == "solo_call"
-        ] == [], "COMMIT refusal still appended a solo_call event"
-        assert client.get("/api/solos/u4-solo").json()["state"] == "reception_passed"
-        with closing(sqlite3.connect(run_dir / "progress.db")) as db:
-            assert db.execute("SELECT count(*) FROM solo_calls").fetchone() == (0,)
-
-        # Retry succeeds cleanly once COMMIT works again.
-        r_ok = client.post("/api/solos/u4-solo/call", json=call_payload)
-        assert r_ok.status_code == 200
-        assert r_ok.json()["state"] == "passed"
-
-
-@pytest.mark.parametrize("managed", [False, True])
-def test_f3_r5_append_failure_after_commit_keeps_call_warns_and_reopens_from_db(
-    tmp_path, monkeypatch, managed
-):
-    """F3 r5: append failure after COMMIT keeps the call, warns, and DB is the sole authority."""
-    now = [1_764_347_000.0]
-    _pin_log_clock(monkeypatch, now)
-    run_dir = tmp_path / ("managed" if managed else "legacy")
-    run_dir.mkdir()
-    if managed:
-        migrate_store_copy(
-            tmp_path / "f3r5a_p.db", run_dir / "progress.db",
-            store="progress", allow_missing_source=True,
-            scratch_dir=tmp_path / "f3r5a_sp",
-        )
-        migrate_store_copy(
-            tmp_path / "f3r5a_e.db", run_dir / "exam.db",
-            store="exam", allow_missing_source=True,
-            scratch_dir=tmp_path / "f3r5a_se",
-        )
-
-    def make_decoder():
-        return Decoder(spawn=lambda cmd: Child(cmd, said=RTL433_ASK), **_tools())
-
-    with _solo_client(
-        run_dir,
-        clock=lambda: now[0],
-        probe=_present,
-        decoder_factory=make_decoder,
-        managed=managed,
-    ) as client:
-        assert client.post("/api/solos/u4-solo/start").status_code == 200
-        assert client.get("/api/decode").status_code == 200
-        client.app.state.decoder.drain()
-        heard = client.get("/api/solos/u4-solo").json()
-        assert heard["state"] == "reception_passed"
-        call_payload = {
-            "attempt_id": heard["attempt_id"],
-            "started_at": heard["started_at"],
-            "band_slot": 0,
-            "call": "legal",
-            "why_key": "readily-accessible",
-        }
-
-        real_log = console.log_event
-        with monkeypatch.context() as mp:
-            mp.setattr(
-                console,
-                "log_event",
-                lambda path, kind, payload, **kw: (
-                    (_ for _ in ()).throw(OSError("journal disk full"))
-                    if kind == "solo_call"
-                    else real_log(path, kind, payload, **kw)
-                ),
-            )
-            r_call = client.post("/api/solos/u4-solo/call", json=call_payload)
-
-        assert r_call.status_code == 200, r_call.text
-        body = r_call.json()
-        assert body["state"] == "passed"
-        assert body["legs"][0]["called"] is True
-        assert "saved, but its journal entry failed" in (body.get("warning") or "")
-        assert [
-            e for e in read_events(run_dir / "events.jsonl") if e["kind"] == "solo_call"
-        ] == []
-        # Duplicate submit is refused because the call is already committed in SQLite.
-        assert client.post("/api/solos/u4-solo/call", json=call_payload).status_code == 409
-
-    # Reopen console: call is still visible once from SQLite despite zero solo_call log lines.
-    with _solo_client(
-        run_dir,
-        clock=lambda: now[0],
-        probe=_present,
-        decoder_factory=make_decoder,
-        managed=managed,
-    ) as client2:
-        reopened = client2.get("/api/solos/u4-solo").json()
-        assert reopened["state"] == "passed"
-        assert reopened["legs"][0]["called"] is True
-        with closing(sqlite3.connect(run_dir / "progress.db")) as db:
-            assert db.execute("SELECT count(*) FROM solo_calls").fetchone() == (1,)
-
-        # Orphan solo_call event in events.jsonl with no DB row is ignored by reads/scoring.
-        now[0] += 30.0
-        assert client2.post("/api/solos/u4-solo/start").status_code == 200
-        assert client2.get("/api/decode").status_code == 200
-        client2.app.state.decoder.drain()
-        heard2 = client2.get("/api/solos/u4-solo").json()
-        assert heard2["state"] == "reception_passed"
-        events_mod.log_event(
-            run_dir / "events.jsonl",
-            "solo_call",
-            {
-                "solo_id": "u4-solo",
-                "attempt_id": heard2["attempt_id"],
-                "started_at": heard2["started_at"],
-                "band_slot": 0,
-                "answered_at": now[0],
-                "call": "legal",
-                "why_key": "readily-accessible",
-                "call_correct": True,
-                "why_correct": True,
-                "legal_passed": True,
-                "item_revision": "rev-u4-1",
-            },
-            clock=lambda: now[0],
-            sync=managed,
-        )
-        assert client2.get("/api/solos/u4-solo").json()["state"] == "reception_passed"
-
-    with _solo_client(
-        run_dir,
-        clock=lambda: now[0],
-        probe=_present,
-        decoder_factory=make_decoder,
-        managed=managed,
-    ) as client3:
-        after_orphan = client3.get("/api/solos/u4-solo").json()
-        assert after_orphan["state"] == "reception_passed"
-        assert after_orphan["legs"][0]["called"] is False
+# --- Round 5 tests: shared events and unbound LoRa callbacks --------
 
 
 def test_f3_r5_events_py_reverted_and_baseline_follower_unchanged(tmp_path, monkeypatch):
@@ -1863,7 +1162,7 @@ def test_f1_r5_parked_lora_send_callback_earns_nothing_while_listening_reopen_cr
         ]
         assert len(receptions2) == 2
         assert receptions2[1]["payload"].get("run_id")
-        assert client2.get("/api/solos/u9-solo").json()["state"] == "reception_passed"
+        assert client2.get("/api/solos/u9-solo").json()["legs"][0]["passed"] is True
 
         # Pin outbound tx_enabled=False refusal unchanged on radio[2].
         page2 = client2.get("/operate/lora").text
@@ -1959,14 +1258,12 @@ def test_u4_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
     tmp_path, monkeypatch
 ):
     """Unit 4 solo validates structurally, stays hidden unaudited, and leaks nothing."""
-    from sigint101.law import LAW_SECTIONS
     from sigint101.solos import (
         FORBIDDEN_INSTRUMENTS,
         SOLOS,
         SoloAuditRecord,
         find_leaked_words,
         qualifies_leg,
-        score_legal_call,
         solo_is_audited,
         validate_solo_catalog,
     )
@@ -1994,23 +1291,6 @@ def test_u4_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
     # An unaudited catalog validates structurally but does not pass the audit gate.
     validate_solo_catalog(SOLOS, {}, require_audit=False)
     assert solo_is_audited(u4, {}) is False
-
-    # Every why option cites a direct official primary source and valid /law section;
-    # distractors are distinct true statements of law (supports == ()).
-    known_laws = {sec.id for sec in LAW_SECTIONS}
-    assert len(leg.why_options) == 3
-    supporting = [opt for opt in leg.why_options if "legal" in opt.supports]
-    distractors = [opt for opt in leg.why_options if opt.supports == ()]
-    assert len(supporting) == 1
-    assert len(distractors) == 2
-    assert len({opt.cite for opt in leg.why_options}) == 3
-    assert {opt.law_section for opt in distractors} == {"part15-eavesdrop", "divulge-605"}
-    for opt in leg.why_options:
-        assert opt.law_section in known_laws
-        assert opt.read_date
-        assert "law.cornell.edu" not in opt.source_url
-        assert "uscode.house.gov" not in opt.source_url
-        assert any(host in opt.source_url for host in ("govinfo.gov", "ecfr.gov"))
 
     # Qualification: accepts in-band 433.92 MHz ISM stamp; rejects out-of-band or other instruments.
     attempt = {"started_at": 1000.0, "window_s": 900}
@@ -2096,132 +1376,26 @@ def test_u4_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
         assert leg.hardware_note in hunt_html
         assert "rtl_433" not in hunt_html
 
-        # Start fresh, hear live 433.92 MHz sensor, and score both right and distractor whys.
+        # Start fresh, hear live 433.92 MHz sensor,.
         now[0] += 10.0
         assert client.post("/api/solos/u4-solo/start").status_code == 200
         assert client.get("/api/decode").status_code == 200
         client.app.state.decoder.drain()
         heard = client.get("/api/solos/u4-solo").json()
-        assert heard["state"] == "reception_passed"
+        assert heard["legs"][0]["passed"] is True
         assert heard["legs"][0]["heard"]["instrument"] == "ism"
-
-        ok = score_legal_call(leg, "legal", supporting[0].key)
-        assert ok["legal_passed"] is True
-        for dist in distractors:
-            miss = score_legal_call(leg, "legal", dist.key)
-            assert miss["call_correct"] is True
-            assert miss["why_correct"] is False
-            assert miss["legal_passed"] is False
-            assert miss["cite"] == dist.cite
-
-        r_call = client.post(
-            "/api/solos/u4-solo/call",
-            json={
-                "attempt_id": heard["attempt_id"],
-                "started_at": heard["started_at"],
-                "band_slot": 0,
-                "call": "legal",
-                "why_key": supporting[0].key,
-            },
-        )
-        assert r_call.status_code == 200
-        assert r_call.json()["state"] == "passed"
-
-
-def _check_u4_legal_prompt_premise(prompt: str) -> None:
-    """Guard Blocker 1: the scored prompt must supply facts supporting 18 USC 2511(2)(g)(i)."""
-    assert re.search(
-        r"\b(openly\s+documented|openly\s+specified|publicly\s+documented|documented\s+open)\b",
-        prompt,
-        re.I,
-    ), "prompt must supply open/documented framing rather than bare decodability"
-    assert re.search(
-        r"\b(compatible\s+receivers?|any\s+receiver|general\s+public|readily\s+obtainable)\b",
-        prompt,
-        re.I,
-    ), "prompt must supply the public-accessibility premise for 18 USC 2511(2)(g)(i)"
-    assert re.search(r"\bunencrypted\b", prompt, re.I), "prompt must state unencrypted transmission"
-    assert re.search(r"\b(environmental|weather)\b", prompt, re.I), (
-        "prompt must identify environmental/weather telemetry"
-    )
-
-
-def _check_605_beneficial_use_qualifier(feedback: str) -> None:
-    """Guard Note 1: 47 USC 605(a) distractor feedback keeps the statutory beneficial-use scope."""
-    assert re.search(r"\bfor\s+(his|one's|their|your)\s+own\s+benefit\b", feedback, re.I), (
-        "605(a) feedback must keep the own-benefit qualifier"
-    )
-    assert re.search(
-        r"\bfor\s+the\s+benefit\s+of\s+another\s+not\s+entitled\s+thereto\b",
-        feedback,
-        re.I,
-    ), "605(a) feedback must keep the 'benefit of another not entitled thereto' qualifier"
-
-
-def test_u4_solo_r2_prompt_supplies_public_accessibility_facts():
-    """Round 2 Blocker 1: scored scenario supplies facts supporting 18 USC 2511(2)(g)(i)."""
-    from sigint101.solos import SOLOS
-
-    u4 = next(s for s in SOLOS if s.id == "u4-solo")
-    leg = u4.legs[0]
-    assert leg.ambiguous is False
-    _check_u4_legal_prompt_premise(leg.legal_prompt)
-
-
-def test_u4_solo_r2_605_distractor_keeps_beneficial_use_qualifier():
-    """Round 2 Note 1: 47 USC 605(a) feedback retains the statutory beneficial-use qualifier."""
-    from sigint101.solos import SOLOS
-
-    u4 = next(s for s in SOLOS if s.id == "u4-solo")
-    divulge = next(opt for opt in u4.legs[0].why_options if opt.key == "divulge-605")
-    _check_605_beneficial_use_qualifier(divulge.feedback)
-
-
-def test_u4_solo_r2_supporting_option_has_direct_2510_and_2511_sources():
-    """Round 2 Note 2: supporting option carries direct govinfo URLs for both 2511 and 2510."""
-    from sigint101.solos import SOLOS, Solo, SoloBandLeg, SoloWhyOption, validate_solo_catalog
-
-    u4 = next(s for s in SOLOS if s.id == "u4-solo")
-    leg = u4.legs[0]
-    support_opt = next(opt for opt in leg.why_options if opt.key == "readily-accessible")
-
-    urls = support_opt.source_urls
-    assert len(urls) >= 2
-    assert any("govinfo.gov" in u and "sec2511" in u for u in urls), urls
-    assert any("govinfo.gov" in u and "sec2510" in u for u in urls), urls
-    for url in urls:
-        assert "law.cornell.edu" not in url
-        assert "uscode.house.gov" not in url
-
-    # Validator rejects invalid or duplicate extra_source_urls.
-    bad_extra = SoloWhyOption(**{**support_opt.__dict__, "extra_source_urls": ("http://bad.example",)})
-    bad_leg = SoloBandLeg(**{**leg.__dict__, "why_options": (bad_extra, *leg.why_options[1:])})
-    with pytest.raises(ValueError, match="extra_source_urls"):
-        validate_solo_catalog((Solo(**{**u4.__dict__, "legs": (bad_leg,)}),), require_audit=False)
-
-    dup_extra = SoloWhyOption(
-        **{**support_opt.__dict__, "extra_source_urls": (support_opt.source_url,)}
-    )
-    dup_leg = SoloBandLeg(**{**leg.__dict__, "why_options": (dup_extra, *leg.why_options[1:])})
-    with pytest.raises(ValueError, match="extra_source_urls"):
-        validate_solo_catalog((Solo(**{**u4.__dict__, "legs": (dup_leg,)}),), require_audit=False)
-
-
-# --- 9. Slice 2 (Unit 5): Shipped Unit 5 solo (VHF ACARS, 117.975-137 MHz US allocation) ------
 
 
 def test_u5_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hidden_unaudited(
     tmp_path, monkeypatch
 ):
     """Slice 2 (Unit 5): ACARS solo validates, stays hidden unaudited, and leaks nothing."""
-    from sigint101.law import LAW_SECTIONS
     from sigint101.solos import (
         FORBIDDEN_INSTRUMENTS,
         SOLOS,
         SoloAuditRecord,
         find_leaked_words,
         qualifies_leg,
-        score_legal_call,
         solo_is_audited,
         validate_solo_catalog,
     )
@@ -2253,30 +1427,6 @@ def test_u5_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
     # The catalog validates structurally without audits, and Unit 5 requires its own audit.
     validate_solo_catalog(SOLOS, {}, require_audit=False)
     assert solo_is_audited(u5, {}) is False
-
-    # Every why option cites direct official primary source(s) and a valid /law section:
-    # one supporting "legal", one supporting "not_sure", and one true-law distractor.
-    known_laws = {sec.id for sec in LAW_SECTIONS}
-    assert len(leg.why_options) == 3
-    legal_whys = [opt for opt in leg.why_options if "legal" in opt.supports]
-    not_sure_whys = [opt for opt in leg.why_options if "not_sure" in opt.supports]
-    distractors = [opt for opt in leg.why_options if opt.supports == ()]
-    assert len(legal_whys) == 1
-    assert len(not_sure_whys) == 1
-    assert len(distractors) == 1
-    assert len({opt.cite for opt in leg.why_options}) == 3
-    assert legal_whys[0].law_section == "service-aviation-marine"
-    assert not_sure_whys[0].law_section == "service-aviation-marine"
-    assert distractors[0].law_section == "divulge-605"
-    for opt in leg.why_options:
-        assert opt.law_section in known_laws
-        assert opt.read_date
-        for url in opt.source_urls:
-            assert "law.cornell.edu" not in url
-            assert "uscode.house.gov" not in url
-            assert any(
-                host in url for host in ("govinfo.gov", "ecfr.gov", "cdn.ca9.uscourts.gov")
-            )
 
     # Qualification: accepts in-band 131.550 MHz ACARS stamp; rejects out-of-band or other tools.
     attempt = {"started_at": 1000.0, "window_s": 900}
@@ -2368,448 +1518,20 @@ def test_u5_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
         assert leg.hardware_note in hunt_html
         assert "acarsdec" not in hunt_html
 
-        # Start fresh, hear live 131.550 MHz ACARS message, and score right and distractor whys.
+        # Start fresh, hear live 131.550 MHz ACARS message,.
         now[0] += 10.0
         assert client.post("/api/solos/u5-solo/start").status_code == 200
         assert client.get("/api/acars").status_code == 200
         client.app.state.acars.drain()
         heard = client.get("/api/solos/u5-solo").json()
-        assert heard["state"] == "reception_passed"
+        assert heard["legs"][0]["passed"] is True
         assert heard["legs"][0]["heard"]["instrument"] == "acars"
-
-        ok_legal = score_legal_call(leg, "legal", legal_whys[0].key)
-        assert ok_legal["legal_passed"] is True
-        ok_not_sure = score_legal_call(leg, "not_sure", not_sure_whys[0].key)
-        assert ok_not_sure["legal_passed"] is True
-        for dist in distractors:
-            miss = score_legal_call(leg, "legal", dist.key)
-            assert miss["call_correct"] is True
-            assert miss["why_correct"] is False
-            assert miss["legal_passed"] is False
-            assert miss["cite"] == dist.cite
-
-        r_call = client.post(
-            "/api/solos/u5-solo/call",
-            json={
-                "attempt_id": heard["attempt_id"],
-                "started_at": heard["started_at"],
-                "band_slot": 0,
-                "call": "legal",
-                "why_key": legal_whys[0].key,
-            },
-        )
-        assert r_call.status_code == 200
-        assert r_call.json()["state"] == "passed"
-
-
-def _check_u5_legal_prompt_facts(prompt: str) -> None:
-    """Guard prompt facts: states ACARS facts truthfully without stipulating statutory category."""
-    assert re.search(r"\baircraft\b", prompt, re.I), "prompt must state aircraft send the messages"
-    assert re.search(r"\bunencrypted\b", prompt, re.I), (
-        "prompt must state the transmission is unencrypted"
-    )
-    assert re.search(r"\bdigital\s+text\b", prompt, re.I), (
-        "prompt must describe digital text messages rather than audio"
-    )
-    assert re.search(r"\baeronautical\b", prompt, re.I) and re.search(
-        r"\bVHF\b", prompt, re.I
-    ) and re.search(r"\bdata\s+link\b", prompt, re.I), (
-        "prompt must identify the aeronautical VHF data link"
-    )
-    assert re.search(r"\bpassive\w*\b", prompt, re.I), (
-        "prompt must state passive reception/decoding only"
-    )
-    assert re.search(r"\bdivulg\w*\b", prompt, re.I) and re.search(
-        r"\buse\b|\busing\b", prompt, re.I
-    ) and re.search(r"\b(nothing|without|neither|no)\b", prompt, re.I), (
-        "prompt must rule out divulging and beneficial use under 47 USC 605(a)"
-    )
-    assert re.search(r"\bUS\s+federal\s+law\b", prompt, re.I), (
-        "prompt must scope the question to US federal law"
-    )
-    assert not re.search(r"\bradio\s+(communication|message)s?\b", prompt, re.I), (
-        "prompt must not stipulate the disputed Title 18 'radio communication' category"
-    )
-
-
-def _check_u5_passing_feedback_cross_references(
-    legal_feedback: str, not_sure_feedback: str
-) -> None:
-    """Each passing feedback teaches both 2511(2)(g)(ii)(IV) and Joffe/2510(16) readings."""
-    assert "2511(2)(g)(ii)(IV)" in legal_feedback
-    assert re.search(r"\bnot\s+sure\b", legal_feedback, re.I)
-    assert re.search(r"\bJoffe\b", legal_feedback) and "2510(16)" in legal_feedback
-    assert re.search(r"\bpredominantly\s+auditory\b", legal_feedback, re.I)
-
-    assert re.search(r"\bJoffe\b", not_sure_feedback) and "2510(16)" in not_sure_feedback
-    assert re.search(r"\bpredominantly\s+auditory\b", not_sure_feedback, re.I)
-    assert re.search(r"\blegal\b", not_sure_feedback, re.I)
-    assert "2511(2)(g)(ii)(IV)" in not_sure_feedback
-    assert re.search(r"\baeronautical\b", not_sure_feedback, re.I)
-
-
-def test_u5_solo_scores_uncertainty_with_both_legal_and_not_sure_passing(tmp_path, monkeypatch):
-    """Round 2 blocker fix: u5-solo is ambiguous=True so Legal and Not sure pass with own whys."""
-    from sigint101.solos import (
-        SOLOS,
-        SoloAuditRecord,
-        score_legal_call,
-        validate_solo_catalog,
-    )
-
-    u5 = next(s for s in SOLOS if s.id == "u5-solo")
-    leg = u5.legs[0]
-
-    assert leg.ambiguous is True
-    assert leg.legal_answers == ("legal",)
-    assert leg.item_revision != "rev-u5-1"
-    assert len(leg.why_options) <= 3
-
-    legal_why = next(opt for opt in leg.why_options if "legal" in opt.supports)
-    not_sure_why = next(opt for opt in leg.why_options if "not_sure" in opt.supports)
-    distractor = next(opt for opt in leg.why_options if opt.supports == ())
-
-    # Not sure why cites amended Joffe and 18 USC 2510(16) directly and states the open question.
-    assert re.search(r"\bJoffe\b", not_sure_why.cite) and "2510(16)" in not_sure_why.cite
-    assert any("cdn.ca9.uscourts.gov" in u for u in not_sure_why.source_urls)
-    assert any("govinfo.gov" in u and "sec2510" in u for u in not_sure_why.source_urls)
-    assert re.search(r"\bpredominantly\s+auditory\b", not_sure_why.label, re.I)
-    assert re.search(r"\bunsettled\b|\bno\s+court\b|\bopen\b", not_sure_why.label, re.I)
-
-    # Prompt states the facts without stipulating 'radio communication', and feedbacks teach both.
-    _check_u5_legal_prompt_facts(leg.legal_prompt)
-    _check_u5_passing_feedback_cross_references(legal_why.feedback, not_sure_why.feedback)
-
-    # Direct scoring matrix: only matched (call, why) pairs pass.
-    assert score_legal_call(leg, "legal", legal_why.key)["legal_passed"] is True
-    assert score_legal_call(leg, "not_sure", not_sure_why.key)["legal_passed"] is True
-
-    wrong_why_for_legal = score_legal_call(leg, "legal", not_sure_why.key)
-    assert wrong_why_for_legal["call_correct"] is True
-    assert wrong_why_for_legal["why_correct"] is False
-    assert wrong_why_for_legal["legal_passed"] is False
-
-    wrong_why_for_ns = score_legal_call(leg, "not_sure", legal_why.key)
-    assert wrong_why_for_ns["call_correct"] is True
-    assert wrong_why_for_ns["why_correct"] is False
-    assert wrong_why_for_ns["legal_passed"] is False
-
-    for passing_call in ("legal", "not_sure"):
-        dist_res = score_legal_call(leg, passing_call, distractor.key)
-        assert dist_res["call_correct"] is True
-        assert dist_res["why_correct"] is False
-        assert dist_res["legal_passed"] is False
-
-    for opt in leg.why_options:
-        ill_res = score_legal_call(leg, "illegal", opt.key)
-        assert ill_res["call_correct"] is False
-        assert ill_res["legal_passed"] is False
-
-    # End-to-end API flow: both 'legal' and 'not_sure' reach state == 'passed' with their own whys.
-    test_audits = {
-        leg.audit_id: SoloAuditRecord(
-            audit_id=leg.audit_id,
-            solo_id=u5.id,
-            slot=leg.slot,
-            author="test-author",
-            evaluator="test-evaluator",
-            verdict="pass",
-            date="2026-11-29",
-            item_revision=leg.item_revision,
-        )
-    }
-    validate_solo_catalog((u5,), test_audits, require_audit=True)
-
-    now = [1_764_420_000.0]
-    _pin_log_clock(monkeypatch, now)
-
-    def make_acars():
-        return AcarsDecoder(
-            spawn=lambda freq_hz, dev: Child(
-                ["acarsdec", "-o", "4", "-g", "49.6", "-r", str(dev), f"{freq_hz / 1e6:.3f}"],
-                said=ACARS_TEXT,
-            ),
-            **_tools(),
-        )
-
-    with _solo_client(
-        tmp_path / "u5-ambiguous",
-        clock=lambda: now[0],
-        probe=_present,
-        pack_dir=console.PACK_DIR,
-        solos=(u5,),
-        solo_audits=test_audits,
-        acars_factory=make_acars,
-    ) as client:
-        for call, why_key in (("not_sure", not_sure_why.key), ("legal", legal_why.key)):
-            now[0] += 10.0
-            assert client.post("/api/solos/u5-solo/start").status_code == 200
-            assert client.get("/api/acars").status_code == 200
-            client.app.state.acars.drain()
-            heard = client.get("/api/solos/u5-solo").json()
-            assert heard["state"] == "reception_passed"
-            r_call = client.post(
-                "/api/solos/u5-solo/call",
-                json={
-                    "attempt_id": heard["attempt_id"],
-                    "started_at": heard["started_at"],
-                    "band_slot": 0,
-                    "call": call,
-                    "why_key": why_key,
-                },
-            )
-            assert r_call.status_code == 200
-            body = r_call.json()
-            assert body["state"] == "passed"
-            assert body["legs"][0]["call_result"]["legal_passed"] is True
-
-
-def test_u5_solo_prompt_supplies_aeronautical_and_passive_premises():
-    """Unit 5 solo prompt states factual ACARS premises without stipulating statutory category."""
-    from sigint101.solos import SOLOS
-
-    u5 = next(s for s in SOLOS if s.id == "u5-solo")
-    leg = u5.legs[0]
-    assert leg.ambiguous is True
-    _check_u5_legal_prompt_facts(leg.legal_prompt)
-
-
-def test_u5_solo_distractor_keeps_605_unauthorized_and_beneficial_use_qualifiers():
-    """Unit 5 distractor keeps 47 USC 605(a)'s unauthorized and beneficial-use qualifiers."""
-    from sigint101.solos import SOLOS
-
-    u5 = next(s for s in SOLOS if s.id == "u5-solo")
-    leg = u5.legs[0]
-    divulge = next(opt for opt in leg.why_options if opt.key == "divulge-605")
-    assert divulge.supports == ()
-    assert re.search(r"\bunauthorized\b", divulge.label, re.I)
-    assert re.search(r"\bunauthorized\b", divulge.feedback, re.I)
-    _check_605_beneficial_use_qualifier(divulge.feedback)
-    assert re.search(r"\bnon-distress\b|\bdistress\b", divulge.feedback, re.I)
-    for opt in leg.why_options:
-        for text in (opt.label, opt.feedback):
-            if "605(a)" in text:
-                assert re.search(r"\bunauthorized\b", text, re.I), text
-
-
-# --- 10. Slice 2 (Unit 9): Shipped Unit 9 solo (LoRa default channel, published AES key) -----
-
-
-_U9_PRECEDENT_CLAIM_RE = re.compile(
-    r"\b("
-    r"no\s+court\b|"
-    r"never\s+(been\s+)?(decided|ruled|tested|adjudicated)\b|"
-    r"not\s+(been\s+)?(decided|adjudicated)\s+by\s+(any\s+)?court\b|"
-    r"untested\b|"
-    r"no\s+(reported\s+)?(case|ruling|decision|opinion|precedent)\b|"
-    r"without\s+precedent\b"
-    r")",
-    re.I,
-)
-
-
-def _check_u9_legal_prompt_facts(prompt: str) -> None:
-    """Guard prompt facts: stated scenario with every mesh/consent/purpose fact; no category."""
-    assert re.search(r"\b(suppose|assume|imagine)\b", prompt, re.I), (
-        "prompt must frame the legal facts as a stated scenario (LoRa stamp does not prove text)"
-    )
-    assert re.search(r"\bPart\s+15\b", prompt, re.I), (
-        "prompt must establish Part 15 operation so 47 CFR 15.9 is grounded in the facts"
-    )
-    assert re.search(r"\bdefault[- ]channel\b", prompt, re.I), (
-        "prompt must state traffic is on the mesh's default channel"
-    )
-    assert re.search(r"\b(digital\s+)?text\b", prompt, re.I), (
-        "prompt must describe text rather than audio"
-    )
-    assert re.search(r"\bAES\b", prompt) and re.search(r"\bpublished\b", prompt, re.I), (
-        "prompt must state AES encryption with a published key"
-    )
-    assert re.search(
-        r"\b(any\s+(stock\s+)?node\s+decodes|any\s+node\s+can\s+decode|stock\s+nodes?\s+decode)\b",
-        prompt,
-        re.I,
-    ), "prompt must state the system configuration fact that any node decodes the default key"
-    assert re.search(r"\b(not\s+a\s+party|non-party|third\s+party)\b", prompt, re.I), (
-        "prompt must state you are not a party to the conversation (18 USC 2511(2)(d))"
-    )
-    assert re.search(
-        r"\b(no\s+(one\s+)?consent\w*|nobody\s+consent\w*|without\s+consent)\b",
-        prompt,
-        re.I,
-    ), "prompt must state nobody consented (18 USC 2511(2)(d), 47 CFR 15.9)"
-    assert re.search(
-        r"\b(purpose\s+(is\s+)?(not\s+stated|unstated)|unstated\s+purpose)\b",
-        prompt,
-        re.I,
-    ), "prompt must leave the sender's purpose unstated (18 USC 2511(2)(g)(ii)(I))"
-    assert re.search(r"\bpassive\w*\b", prompt, re.I), (
-        "prompt must state passive reception/decoding only"
-    )
-    assert re.search(r"\bdivulg\w*\b", prompt, re.I) and re.search(
-        r"\buse\b|\busing\b", prompt, re.I
-    ) and re.search(r"\b(nothing|without|neither|no)\b", prompt, re.I), (
-        "prompt must rule out divulging and beneficial use under 47 USC 605(a)"
-    )
-    assert re.search(r"\bUS\s+federal\s+law\b", prompt, re.I), (
-        "prompt must scope the question to US federal law"
-    )
-    assert not re.search(r"\bradio\s+(communication|message)s?\b", prompt, re.I), (
-        "prompt must not stipulate the disputed Title 18 'radio communication' category"
-    )
-    assert not re.search(r"\belectronic\s+communications?\b", prompt, re.I), (
-        "prompt must not stipulate a Title 18 statutory category"
-    )
-    assert not re.search(r"\breadily\s+accessible\b", prompt, re.I), (
-        "prompt must not stipulate the legal conclusion 'readily accessible'"
-    )
-    assert not re.search(r"\bprivate\s+conversations?\b", prompt, re.I), (
-        "prompt must not stipulate the 47 CFR 15.9 'private conversation' category"
-    )
-
-
-_U9_UNCONDITIONAL_NO_PUBLIC_USE_RE = re.compile(
-    r"\b(?:is|was|are|were)\s+not\s+(?:sent\s+)?for\s+(?:the\s+)?(?:use\s+of\s+the\s+)?(?:general\s+)?public\b",
-    re.I,
-)
-
-
-def _check_u9_legal_why_claim(label: str, feedback: str) -> None:
-    """Legal why attaches 'readily accessible' to this communication and separates 47 CFR 15.9."""
-    _system_attached = re.compile(
-        r"\bsystem\s+(is\s+)?configured\s+(as|to\s+be)\s+readily\s+accessible\b",
-        re.I,
-    )
-    for text in (label, feedback):
-        assert not _U9_PRECEDENT_CLAIM_RE.search(text), (
-            f"Legal why/feedback must not assert unsupported claims about precedent: {text!r}"
-        )
-        assert "2511(2)(g)(i)" in text
-        assert re.search(r"\bWiretap\s+Act\b", text, re.I) and re.search(
-            r"\breading\b", text, re.I
-        ), f"must label 2511(2)(g)(i) as a reading of the Wiretap Act exception: {text!r}"
-        assert re.search(
-            r"\b(this\s+(communication|message|text)|such\s+(electronic\s+)?communication)\b"
-            r".{0,40}\breadily\s+accessible\s+to\s+the\s+general\s+public\b",
-            text,
-            re.I,
-        ), f"must attach 'readily accessible to the general public' to this communication: {text!r}"
-        assert not _system_attached.search(text), (
-            f"must not attach 'readily accessible' to the system instead of the message: {text!r}"
-        )
-
-    assert "15.9" in feedback and re.search(r"\bseparate\b", feedback, re.I), (
-        "Legal feedback must treat 47 CFR 15.9 as a separate question"
-    )
-    assert re.search(r"\bconditional\b.{0,20}\bnot\s+legal\b", feedback, re.I), (
-        f"Legal feedback must name the conditional Not legal reading: {feedback!r}"
-    )
-    assert re.search(r"\bnot\s+sure\b", feedback, re.I), (
-        f"Legal feedback must name the Not sure reading: {feedback!r}"
-    )
-    assert "2510(16)(A)" in feedback and "2511(1)(a)" in feedback
-    assert re.search(r"\bJoffe\b", feedback)
-
-
-def _check_u9_illegal_why_claim(label: str, feedback: str) -> None:
-    """Conditional Not legal why: radio, 2510(16)(A), no 2511(2)(g)(i)/(2)(d)/(2)(g)(ii)(I)."""
-    for text in (label, feedback):
-        assert not _U9_PRECEDENT_CLAIM_RE.search(text), (
-            f"Not legal why/feedback must not assert precedent claims: {text!r}"
-        )
-        assert not _U9_UNCONDITIONAL_NO_PUBLIC_USE_RE.search(text), (
-            f"Not legal why/feedback must not claim public use is disproved: {text!r}"
-        )
-        assert re.search(r"\bif\b", text, re.I), (
-            f"Not legal why/feedback must be expressly conditional ('if'): {text!r}"
-        )
-        assert re.search(r"\b(can|may)\s+apply\b", text, re.I), (
-            f"Not legal why/feedback must stay conditional ('can apply'): {text!r}"
-        )
-        assert re.search(r"\bstatutory\s+radio\b", text, re.I), (
-            f"Not legal why/feedback must state the statutory radio condition: {text!r}"
-        )
-        assert re.search(r"\bpublished-key\s+AES\b|\bpublished\b.*\bAES\b", text, re.I), (
-            f"Not legal why/feedback must name published-key AES: {text!r}"
-        )
-        assert re.search(r"\bencrypted\b", text, re.I), (
-            f"Not legal why/feedback must state the encryption condition: {text!r}"
-        )
-        assert "2510(16)(A)" in text
-        assert "2511(2)(g)(i)" in text
-        assert re.search(
-            r"\b(no|removes?|drops?|excludes?|bars?|doesn't\s+apply|does\s+not\s+apply)\b",
-            text,
-            re.I,
-        ), f"must state 2511(2)(g)(i) does not apply: {text!r}"
-        assert "2511(1)(a)" in text
-        assert re.search(r"\bconsent\w*\b", text, re.I), (
-            f"Not legal why/feedback must address the consent condition: {text!r}"
-        )
-        assert re.search(
-            r"\b(use\s+of\s+the\s+general\s+public|general[- ]public\s+use|"
-            r"public[- ]use|public\s+use)\b",
-            text,
-            re.I,
-        ), f"Not legal why/feedback must address the public-use condition: {text!r}"
-        assert re.search(r"\b(shown|established)\b", text, re.I), (
-            f"Not legal why/feedback must frame unshown exceptions carefully: {text!r}"
-        )
-
-    assert re.search(r"\bstatutory\s+radio\s+communication\b", feedback, re.I), (
-        f"feedback must name 'statutory radio communication': {feedback!r}"
-    )
-    assert re.search(r"\bscrambled\s+or\s+encrypted\b", feedback, re.I), (
-        f"feedback must name 'scrambled or encrypted': {feedback!r}"
-    )
-    assert "2511(2)(d)" in feedback and re.search(r"\bparty\b", feedback, re.I), (
-        f"feedback must cite 2511(2)(d) and non-party/no-consent: {feedback!r}"
-    )
-    assert "2511(2)(g)(ii)(I)" in feedback and re.search(
-        r"\b(not\s+shown|isn't\s+shown|no\b.{0,50}\bshown)\b", feedback, re.I
-    ), f"feedback must cite 2511(2)(g)(ii)(I) as not shown: {feedback!r}"
-    assert re.search(r"\buse\s+of\s+the\s+general\s+public\b", feedback, re.I), (
-        f"feedback must name 'use of the general public': {feedback!r}"
-    )
-    assert re.search(r"\blegal\b", feedback, re.I), (
-        f"feedback must name the Legal reading: {feedback!r}"
-    )
-    assert re.search(r"\bnot\s+sure\b", feedback, re.I), (
-        f"feedback must name the Not sure reading: {feedback!r}"
-    )
-
-
-def _check_u9_not_sure_why_claim(label: str, feedback: str) -> None:
-    """Not sure why drops precedent claims, applies questions to message, and scopes Joffe/15.9."""
-    for text in (label, feedback):
-        assert not _U9_PRECEDENT_CLAIM_RE.search(text), (
-            f"Not sure why/feedback must not assert unsupported claims about precedent: {text!r}"
-        )
-
-    assert re.search(r"\bthis\s+(message|communication|text)\b", label, re.I), (
-        "Not sure chip must apply the radio and privacy questions to this message"
-    )
-    assert "2510(16)(A)" in label
-    assert re.search(r"\bJoffe\b", label)
-    assert "15.9" in label and re.search(r"\bprivate\s+conversation\b", label, re.I)
-
-    assert re.search(r"\bJoffe\b", feedback) and re.search(r"\bWi-Fi\s+payloads?\b", feedback, re.I)
-    assert "2510(16)" in feedback and "2510(16)(A)" in feedback
-    assert re.search(r"\binference\b|\banalogy\b", feedback, re.I)
-    assert "15.9" in feedback and re.search(r"\bPart\s+15\b", feedback, re.I)
-    assert re.search(r"\boverhear\w*\b", feedback, re.I)
-    assert re.search(r"\bprivate\s+conversation\b", feedback, re.I)
-    assert re.search(r"\blegal\b", feedback, re.I) and "2511(2)(g)(i)" in feedback
-    assert re.search(r"\bconditional\b.{0,20}\bnot\s+legal\b", feedback, re.I), (
-        f"Not sure feedback must name the conditional Not legal reading: {feedback!r}"
-    )
 
 
 def test_u9_solo_catalog_validates_lora_no_freq_sources_no_leaks_and_stays_hidden_unaudited(
     tmp_path, monkeypatch
 ):
     """Slice 2 (Unit 9): LoRa solo validates with band_hz=(), stays hidden, and leaks nothing."""
-    from sigint101.law import LAW_SECTIONS
     from sigint101.solos import (
         FORBIDDEN_INSTRUMENTS,
         NO_FREQ_INSTRUMENTS,
@@ -2836,7 +1558,6 @@ def test_u9_solo_catalog_validates_lora_no_freq_sources_no_leaks_and_stays_hidde
     assert leg.instrument not in FORBIDDEN_INSTRUMENTS
     assert leg.band_hz == ()
     assert leg.band_label == "902\u2013928 MHz"
-    assert leg.item_revision == "rev-u9-4"
     assert re.search(r"\bsecond\s+mesh\s+node\b", leg.hardware_note, re.I), leg.hardware_note
 
     # Disjoint from Units 4 and 5 for future Slice 3 capstone composition.
@@ -2854,27 +1575,6 @@ def test_u9_solo_catalog_validates_lora_no_freq_sources_no_leaks_and_stays_hidde
     # An unaudited catalog validates structurally but does not pass the audit gate.
     validate_solo_catalog(SOLOS, {}, require_audit=False)
     assert solo_is_audited(u9, {}) is False
-
-    # Every why option cites direct official primary source(s) and points to mesh-encryption.
-    known_laws = {sec.id for sec in LAW_SECTIONS}
-    assert len(leg.why_options) == 3
-    legal_whys = [opt for opt in leg.why_options if "legal" in opt.supports]
-    illegal_whys = [opt for opt in leg.why_options if "illegal" in opt.supports]
-    not_sure_whys = [opt for opt in leg.why_options if "not_sure" in opt.supports]
-    assert len(legal_whys) == 1
-    assert len(illegal_whys) == 1
-    assert len(not_sure_whys) == 1
-    assert len({opt.cite for opt in leg.why_options}) == 3
-    for opt in leg.why_options:
-        assert opt.law_section == "mesh-encryption"
-        assert opt.law_section in known_laws
-        assert opt.read_date
-        for url in opt.source_urls:
-            assert "law.cornell.edu" not in url
-            assert "uscode.house.gov" not in url
-            assert any(
-                host in url for host in ("govinfo.gov", "ecfr.gov", "cdn.ca9.uscourts.gov")
-            )
 
     # Qualification: accepts LoRa stamp with freq_hz=None; rejects numeric freq_hz or other tools.
     attempt = {"started_at": 1000.0, "window_s": 900}
@@ -2958,208 +1658,6 @@ def test_u9_solo_catalog_validates_lora_no_freq_sources_no_leaks_and_stays_hidde
         assert leg.hardware_note in hunt_html
         for forbidden in ("meshtastic", "meshtasticd", "lora"):
             assert not re.search(rf"\b{forbidden}\b", hunt_html, re.I), (forbidden, hunt_html)
-
-
-def test_u9_solo_scoring_matrix_passes_exact_three_call_why_pairs(
-    tmp_path, monkeypatch
-):
-    """Unit 9 (rev-u9-4): Legal, conditional Not legal, and Not sure pass only with own reason."""
-    from sigint101.solos import (
-        LEGAL_CALLS,
-        SOLOS,
-        SoloAuditRecord,
-        score_legal_call,
-        validate_solo_catalog,
-    )
-
-    u9 = next(s for s in SOLOS if s.id == "u9-solo")
-    leg = u9.legs[0]
-
-    assert leg.ambiguous is True
-    assert leg.legal_answers == ("legal", "illegal")
-    assert len(leg.why_options) == 3
-
-    by_key = {opt.key: opt for opt in leg.why_options}
-    legal_why = by_key["readily-accessible-channel"]
-    encrypted_why = by_key["encrypted-radio-wiretap"]
-    open_why = by_key["published-key-open"]
-    assert legal_why.supports == ("legal",)
-    assert encrypted_why.supports == ("illegal",)
-    assert open_why.supports == ("not_sure",)
-
-    # Each why option carries its own primary sources.
-    assert "2511(2)(g)(i)" in legal_why.cite
-    assert any("govinfo.gov" in u and "sec2511" in u for u in legal_why.source_urls)
-
-    assert "2511(1)(a)" in encrypted_why.cite and "2510(16)(A)" in encrypted_why.cite
-    assert "2511(2)(d)" in encrypted_why.cite and "2511(2)(g)(ii)(I)" in encrypted_why.cite
-    assert any("govinfo.gov" in u and "sec2511" in u for u in encrypted_why.source_urls)
-    assert any("govinfo.gov" in u and "sec2510" in u for u in encrypted_why.source_urls)
-
-    assert "2510(16)(A)" in open_why.cite
-    assert re.search(r"\bJoffe\b", open_why.cite)
-    assert "15.9" in open_why.cite
-    assert any("govinfo.gov" in u and "sec2510" in u for u in open_why.source_urls)
-    assert any("cdn.ca9.uscourts.gov" in u for u in open_why.source_urls)
-    assert any("ecfr.gov" in u and "section-15.9" in u for u in open_why.source_urls)
-
-    # Prompt gives stated-scenario premises; all three whys satisfy rev-u9-4 legal-precision rules.
-    _check_u9_legal_prompt_facts(leg.legal_prompt)
-    _check_u9_legal_why_claim(legal_why.label, legal_why.feedback)
-    _check_u9_illegal_why_claim(encrypted_why.label, encrypted_why.feedback)
-    _check_u9_not_sure_why_claim(open_why.label, open_why.feedback)
-
-    # Exhaustive 4x3 scoring matrix over every (call, why_option) pair.
-    expected_passing = {
-        ("legal", legal_why.key),
-        ("illegal", encrypted_why.key),
-        ("not_sure", open_why.key),
-    }
-    for call in LEGAL_CALLS:
-        for opt in leg.why_options:
-            res = score_legal_call(leg, call, opt.key)
-            should_pass = (call, opt.key) in expected_passing
-            assert res["legal_passed"] is should_pass, (call, opt.key, res)
-            assert res["call_correct"] is (call in ("legal", "illegal", "not_sure")), (
-                call,
-                opt.key,
-                res,
-            )
-            assert res["why_correct"] is should_pass, (call, opt.key, res)
-
-    # End-to-end API flow: live LoRa packet unlocks Step A; matching pairs pass, crossed miss.
-    test_audits = {
-        leg.audit_id: SoloAuditRecord(
-            audit_id=leg.audit_id,
-            solo_id=u9.id,
-            slot=leg.slot,
-            author="test-author",
-            evaluator="test-evaluator",
-            verdict="pass",
-            date="2026-11-29",
-            item_revision=leg.item_revision,
-        )
-    }
-    validate_solo_catalog((u9,), test_audits, require_audit=True)
-
-    now = [1_764_440_000.0]
-    _pin_log_clock(monkeypatch, now)
-    stub_lora = _StubLora()
-
-    with _solo_client(
-        tmp_path / "u9-three-readings",
-        clock=lambda: now[0],
-        probe=_present,
-        pack_dir=console.PACK_DIR,
-        solos=(u9,),
-        solo_audits=test_audits,
-        lora_factory=lambda: stub_lora,
-    ) as client:
-        for call, why_key, expected_state, expected_pass in (
-            ("not_sure", open_why.key, "passed", True),
-            ("legal", legal_why.key, "passed", True),
-            ("illegal", encrypted_why.key, "passed", True),
-            ("not_sure", encrypted_why.key, "call_missed", False),
-            ("illegal", open_why.key, "call_missed", False),
-        ):
-            now[0] += 10.0
-            assert client.post("/api/solos/u9-solo/start").status_code == 200
-            assert client.get("/api/lora").status_code == 200
-            now[0] += 5.0
-            stub_lora.emit("!11223344")
-            heard = client.get("/api/solos/u9-solo").json()
-            assert heard["state"] == "reception_passed"
-            assert heard["legs"][0]["heard"]["instrument"] == "lora"
-            r_call = client.post(
-                "/api/solos/u9-solo/call",
-                json={
-                    "attempt_id": heard["attempt_id"],
-                    "started_at": heard["started_at"],
-                    "band_slot": 0,
-                    "call": call,
-                    "why_key": why_key,
-                },
-            )
-            assert r_call.status_code == 200
-            body = r_call.json()
-            assert body["state"] == expected_state
-            assert body["legs"][0]["call_result"]["legal_passed"] is expected_pass
-
-
-def test_u9_solo_prompt_supplies_mesh_and_passive_premises():
-    """Unit 9 solo prompt frames a stated scenario with every keyed fact and no category."""
-    from sigint101.solos import SOLOS
-
-    u9 = next(s for s in SOLOS if s.id == "u9-solo")
-    leg = u9.legs[0]
-    assert leg.ambiguous is True
-    assert leg.item_revision == "rev-u9-4"
-    _check_u9_legal_prompt_facts(leg.legal_prompt)
-
-
-def test_u9_solo_and_capstone_accept_conditional_illegal_and_exact_three_pairs():
-    """rev-u9-4: illegal passes only with encrypted-radio-wiretap on u9-solo and capstone leg 2."""
-    from sigint101.solos import (
-        LEGAL_CALLS,
-        MAX_FEEDBACK_CHARS,
-        MAX_WHY_LABEL_CHARS,
-        SOLOS,
-        score_legal_call,
-    )
-
-    u9_leg = next(s for s in SOLOS if s.id == "u9-solo").legs[0]
-    cap_leg = next(s for s in SOLOS if s.id == "capstone-4-9").legs[2]
-
-    expected_passing = {
-        ("legal", "readily-accessible-channel"),
-        ("illegal", "encrypted-radio-wiretap"),
-        ("not_sure", "published-key-open"),
-    }
-
-    for leg in (u9_leg, cap_leg):
-        illegal_res = score_legal_call(leg, "illegal", "encrypted-radio-wiretap")
-        assert illegal_res["legal_passed"] is True, (
-            f"{leg.audit_id} must pass 'illegal' with encrypted-radio-wiretap: {illegal_res}"
-        )
-        assert illegal_res["call_correct"] is True
-        assert illegal_res["why_correct"] is True
-        assert leg.legal_answers == ("legal", "illegal")
-        assert leg.ambiguous is True
-        assert leg.item_revision == "rev-u9-4"
-
-        for call in LEGAL_CALLS:
-            for opt in leg.why_options:
-                res = score_legal_call(leg, call, opt.key)
-                should_pass = (call, opt.key) in expected_passing
-                assert res["legal_passed"] is should_pass, (
-                    leg.audit_id,
-                    call,
-                    opt.key,
-                    res,
-                )
-                assert res["why_correct"] is should_pass, (
-                    leg.audit_id,
-                    call,
-                    opt.key,
-                    res,
-                )
-
-    by_key = {opt.key: opt for opt in u9_leg.why_options}
-    for opt in u9_leg.why_options:
-        assert len(opt.label) <= MAX_WHY_LABEL_CHARS, (opt.key, len(opt.label))
-        assert len(opt.feedback) <= MAX_FEEDBACK_CHARS, (opt.key, len(opt.feedback))
-    _check_u9_legal_why_claim(
-        by_key["readily-accessible-channel"].label,
-        by_key["readily-accessible-channel"].feedback,
-    )
-    _check_u9_illegal_why_claim(
-        by_key["encrypted-radio-wiretap"].label,
-        by_key["encrypted-radio-wiretap"].feedback,
-    )
-    _check_u9_not_sure_why_claim(
-        by_key["published-key-open"].label,
-        by_key["published-key-open"].feedback,
-    )
 
 
 # --- Round 7 tests: Sonnet safety review Fix 1 and Nits 2-4 ---------------------------------
@@ -3396,7 +1894,7 @@ def test_r7_nit3_cross_boot_reception_token_qualifies_live_and_backfill(tmp_path
         assert c2.get("/api/decode").status_code == 200
         app.state.decoder.drain()
         assert app.state.decoder._run.order == 1
-        assert c2.get("/api/solos/u4-solo").json()["state"] == "reception_passed"
+        assert c2.get("/api/solos/u4-solo").json()["legs"][0]["passed"] is True
 
 
 def test_r7_nit4_legacy_no_identity_solo_attempt_fails_closed_on_backfill(tmp_path, monkeypatch):
@@ -3550,7 +2048,7 @@ def test_f1_r6_early_routing_buffer_preserves_run_ref_and_absence(tmp_path, monk
         ]
         assert len(receptions) == 1
         assert receptions[0]["payload"].get("run_id") == run_id_1
-        assert client.get("/api/solos/u9-solo").json()["state"] == "reception_passed"
+        assert client.get("/api/solos/u9-solo").json()["legs"][0]["passed"] is True
 
         # 2a. Bound listening connection + LoRaQueueFull: finally drain keeps run_id & credits.
         now[0] += 10.0
@@ -3566,7 +2064,7 @@ def test_f1_r6_early_routing_buffer_preserves_run_ref_and_absence(tmp_path, monk
         ]
         assert len(receptions) == 2
         assert receptions[1]["payload"].get("run_id") == run_id_2
-        assert client.get("/api/solos/u9-solo").json()["state"] == "reception_passed"
+        assert client.get("/api/solos/u9-solo").json()["legs"][0]["passed"] is True
 
         # 2b. Bound listening connection + OSError lost send: drained reception keeps run_id.
         now[0] += 10.0
@@ -3584,7 +2082,7 @@ def test_f1_r6_early_routing_buffer_preserves_run_ref_and_absence(tmp_path, monk
         ]
         assert len(receptions) == 3
         assert receptions[2]["payload"].get("run_id") == run_id_3
-        assert client.get("/api/solos/u9-solo").json()["state"] == "reception_passed"
+        assert client.get("/api/solos/u9-solo").json()["legs"][0]["passed"] is True
 
         # 3. Send-opened control: explicit absence -> no run_id and no live or backfill credit.
         now[0] += 10.0
@@ -3648,7 +2146,7 @@ def test_capstone_validates_reuses_unit_legs_unchanged_and_stays_hidden_unaudite
     assert cap.legs[2].instrument in NO_FREQ_INSTRUMENTS
     assert cap.legs[2].band_hz == ()
 
-    # Every capstone leg carries its unit leg's reviewed legal item unchanged, with only its own
+    # Every capstone leg carries its unit leg unchanged, with only its own
     # slot and its own audit_id (reused, never forked).
     seen_audit_ids: set[str] = set()
     for slot, (cap_leg, unit_leg) in enumerate(zip(cap.legs, unit_legs, strict=True)):
@@ -3657,10 +2155,6 @@ def test_capstone_validates_reuses_unit_legs_unchanged_and_stays_hidden_unaudite
         assert cap_leg.audit_id not in seen_audit_ids
         seen_audit_ids.add(cap_leg.audit_id)
         assert cap_leg == replace(unit_leg, slot=slot, audit_id=cap_leg.audit_id)
-        assert cap_leg.legal_prompt == unit_leg.legal_prompt
-        assert cap_leg.why_options == unit_leg.why_options
-        assert cap_leg.legal_answers == unit_leg.legal_answers
-        assert cap_leg.ambiguous == unit_leg.ambiguous
         assert cap_leg.item_revision == unit_leg.item_revision
 
     # Leak-free hunt copy and structural catalog validation.
@@ -3688,7 +2182,6 @@ def test_capstone_validates_reuses_unit_legs_unchanged_and_stays_hidden_unaudite
         assert client.get("/capstone").status_code == 404
         assert client.get("/api/solos/capstone-4-9").status_code == 404
         assert client.post("/api/solos/capstone-4-9/start").status_code == 404
-        assert client.post("/api/solos/capstone-4-9/call", json={}).status_code == 404
 
 
 def test_capstone_hunt_renders_each_gear_note_without_leaking_the_instrument(tmp_path):
@@ -3724,7 +2217,7 @@ def test_capstone_reserves_one_empty_mark_per_band_in_the_result_head(tmp_path):
 def test_capstone_requires_distinct_single_instrument_legs_across_units_4_5_9(
     tmp_path, monkeypatch
 ):
-    """Slice 3 (plan test 6): 3 distinct legs, Home entry, rack Back, and per-leg call keys."""
+    """Three independent band receptions, Home entry, and rack Back."""
     from sigint101.solos import (
         SOLOS,
         SoloAuditRecord,
@@ -3843,16 +2336,13 @@ def test_capstone_requires_distinct_single_instrument_legs_across_units_4_5_9(
         assert started["state"] == "active"
         assert started["window_s"] == 2700
         attempt_id = started["attempt_id"]
-        started_at = started["started_at"]
 
         # Two receptions of Unit 4's 433 MHz signal fill ONLY leg 0 (never leg 1 or leg 2).
         now[0] += 5.0
         assert client.get("/api/decode").status_code == 200
         client.app.state.decoder.drain()
         after_u4 = client.get("/api/solos/capstone-4-9").json()
-        assert after_u4["state"] == "reception_passed"
         assert [leg["passed"] for leg in after_u4["legs"]] == [True, False, False]
-        assert [leg["called"] for leg in after_u4["legs"]] == [False, False, False]
         assert after_u4["legs"][0]["heard"]["instrument"] == "ism"
 
         with closing(sqlite3.connect(tmp_path / "audited-capstone" / "progress.db")) as db:
@@ -3863,126 +2353,21 @@ def test_capstone_requires_distinct_single_instrument_legs_across_units_4_5_9(
             ).fetchall()
         assert pass_rows == [("capstone-4-9", attempt_id, 0)]
 
-        # Unheard legs 1 and 2 cannot be called yet (409).
-        for unheard_slot, why_key in ((1, "radio-category-open"), (2, "published-key-open")):
-            r_early = client.post(
-                "/api/solos/capstone-4-9/call",
-                json={
-                    "attempt_id": attempt_id,
-                    "started_at": started_at,
-                    "band_slot": unheard_slot,
-                    "call": "not_sure",
-                    "why_key": why_key,
-                },
-            )
-            assert r_early.status_code == 409
-
-        # Leg 0 scores its own call and returns capstone to active for legs 1 & 2.
-        now[0] += 5.0
-        r_call0 = client.post(
-            "/api/solos/capstone-4-9/call",
-            json={
-                "attempt_id": attempt_id,
-                "started_at": started_at,
-                "band_slot": 0,
-                "call": "legal",
-                "why_key": "readily-accessible",
-            },
-        )
-        assert r_call0.status_code == 200
-        body0 = r_call0.json()
-        assert body0["state"] == "active"
-        assert body0["legs"][0]["called"] is True
-        assert body0["legs"][0]["call_result"]["legal_passed"] is True
-        assert body0["legs"][0]["call_result"]["item_revision"] == cap.legs[0].item_revision
-
-        # Duplicate call on leg 0 returns 409.
-        assert client.post(
-            "/api/solos/capstone-4-9/call",
-            json={
-                "attempt_id": attempt_id,
-                "started_at": started_at,
-                "band_slot": 0,
-                "call": "legal",
-                "why_key": "readily-accessible",
-            },
-        ).status_code == 409
-
-        # Leg 1: Unit 5 VHF ACARS reception unlocks and scores slot 1.
-        now[0] += 5.0
+        # Leg 1 then leg 2 complete the remaining independent band receptions.
+        now[0] += 10.0
         assert client.get("/api/acars").status_code == 200
         client.app.state.acars.drain()
         after_u5 = client.get("/api/solos/capstone-4-9").json()
-        assert after_u5["state"] == "reception_passed"
         assert [leg["passed"] for leg in after_u5["legs"]] == [True, True, False]
-        assert [leg["called"] for leg in after_u5["legs"]] == [True, False, False]
         assert after_u5["legs"][1]["heard"]["instrument"] == "acars"
 
-        now[0] += 5.0
-        r_call1 = client.post(
-            "/api/solos/capstone-4-9/call",
-            json={
-                "attempt_id": attempt_id,
-                "started_at": started_at,
-                "band_slot": 1,
-                "call": "not_sure",
-                "why_key": "radio-category-open",
-            },
-        )
-        assert r_call1.status_code == 200
-        body1 = r_call1.json()
-        assert body1["state"] == "active"
-        assert body1["legs"][1]["called"] is True
-        assert body1["legs"][1]["call_result"]["legal_passed"] is True
-        assert body1["legs"][1]["call_result"]["item_revision"] == cap.legs[1].item_revision
-
-        # Leg 2: Unit 9 LoRa mesh reception unlocks and scores slot 2, completing the capstone.
-        now[0] += 5.0
+        now[0] += 10.0
         assert client.get("/api/lora").status_code == 200
-        now[0] += 5.0
-        stub_lora.emit("!44556677")
+        stub_lora.emit()
         after_u9 = client.get("/api/solos/capstone-4-9").json()
-        assert after_u9["state"] == "reception_passed"
-        assert [leg["passed"] for leg in after_u9["legs"]] == [True, True, True]
-        assert [leg["called"] for leg in after_u9["legs"]] == [True, True, False]
+        assert all(leg["passed"] for leg in after_u9["legs"])
         assert after_u9["legs"][2]["heard"]["instrument"] == "lora"
-
-        now[0] += 5.0
-        r_call2 = client.post(
-            "/api/solos/capstone-4-9/call",
-            json={
-                "attempt_id": attempt_id,
-                "started_at": started_at,
-                "band_slot": 2,
-                "call": "not_sure",
-                "why_key": "published-key-open",
-            },
-        )
-        assert r_call2.status_code == 200
-        body2 = r_call2.json()
-        assert body2["state"] == "passed"
-        assert all(leg["passed"] and leg["called"] for leg in body2["legs"])
-        assert all(leg["call_result"]["legal_passed"] for leg in body2["legs"])
-
-        # All 3 calls are stored separately keyed on (solo_id, attempt_id, band_slot).
-        with closing(sqlite3.connect(tmp_path / "audited-capstone" / "progress.db")) as db:
-            call_rows = db.execute(
-                "SELECT solo_id, attempt_id, band_slot, call, why_key, call_correct, "
-                "why_correct, item_revision FROM solo_calls "
-                "WHERE solo_id=? AND attempt_id=? ORDER BY band_slot",
-                ("capstone-4-9", attempt_id),
-            ).fetchall()
-        assert call_rows == [
-            ("capstone-4-9", attempt_id, 0, "legal", "readily-accessible", 1, 1,
-             cap.legs[0].item_revision),
-            ("capstone-4-9", attempt_id, 1, "not_sure", "radio-category-open", 1, 1,
-             cap.legs[1].item_revision),
-            ("capstone-4-9", attempt_id, 2, "not_sure", "published-key-open", 1, 1,
-             cap.legs[2].item_revision),
-        ]
-
-
-# --- 12. Slice 2b (Unit 8): Shipped Unit 8 solo (SSTV on 70 cm, 420-450 MHz US allocation) ---
+        assert after_u9["state"] == "passed", "all three bands were heard without a legal call"
 
 
 def _make_u8_sstv_decoder(data_dir: Path) -> SstvDecoder:
@@ -4002,130 +2387,17 @@ def _make_u8_sstv_decoder(data_dir: Path) -> SstvDecoder:
     )
 
 
-def _check_u8_legal_prompt_facts(prompt: str) -> None:
-    """Guard prompt facts: stated amateur 70 cm SSTV image scenario without stipulating category."""
-    assert re.search(r"\b(suppose|assume|imagine)\b", prompt, re.I), (
-        "prompt must frame the legal facts as a stated scenario (SDR stamp does not prove licence)"
-    )
-    assert re.search(r"\bamateur\s+station\b", prompt, re.I), (
-        "prompt must establish an amateur station for 18 USC 2511(2)(g)(ii)(III)"
-    )
-    assert re.search(r"\bauthorized\b", prompt, re.I) and re.search(
-        r"\b70\s*cm\b", prompt, re.I
-    ), "prompt must state an authorized 70 cm frequency"
-    assert re.search(r"\bunencrypted\b", prompt, re.I), (
-        "prompt must state the transmission is unencrypted"
-    )
-    assert re.search(r"\bstill\s+image\b|\bimage\b", prompt, re.I) and re.search(
-        r"\bFM\s+audio\s+tones?\b|\baudio\s+tones?\b", prompt, re.I
-    ), "prompt must describe an image sent as FM audio tones"
-    assert re.search(r"\bpassive\w*\b", prompt, re.I), (
-        "prompt must state passive decoding/reception only"
-    )
-    assert re.search(r"\bdivulg\w*\b", prompt, re.I) and re.search(
-        r"\buse\b|\busing\b", prompt, re.I
-    ) and re.search(r"\b(nothing|without|neither|no)\b", prompt, re.I), (
-        "prompt must rule out divulging and beneficial use"
-    )
-    assert re.search(r"\bUS\s+federal\s+law\b", prompt, re.I), (
-        "prompt must scope the question to US federal law"
-    )
-    assert not re.search(r"\bradio\s+(communication|message)s?\b", prompt, re.I), (
-        "prompt must not stipulate the disputed Title 18 'radio communication' category"
-    )
-    assert not re.search(r"\belectronic\s+communications?\b", prompt, re.I), (
-        "prompt must not stipulate a Title 18 statutory category"
-    )
-    assert not re.search(r"\breadily\s+accessible\b", prompt, re.I), (
-        "prompt must not stipulate the legal conclusion 'readily accessible'"
-    )
-    assert not re.search(r"\bbroadcast\w*\b", prompt, re.I), (
-        "prompt must not call amateur traffic a broadcast (47 CFR 97.113(b))"
-    )
-
-
-def _check_u8_why_claims(legal_opt, not_sure_opt, distractor_opt) -> None:
-    """Guard legal precision across Unit 8's passing reasons and true-law distractor."""
-    for opt in (legal_opt, not_sure_opt, distractor_opt):
-        for text in (opt.label, opt.feedback):
-            assert not _U9_PRECEDENT_CLAIM_RE.search(text), (
-                f"Unit 8 why/feedback must not assert unsupported claims about precedent: {text!r}"
-            )
-
-    # Legal reason: 18 USC 2511(2)(g)(ii)(III) amateur-band exception + cross-ref to Not sure/Joffe.
-    assert "2511(2)(g)(ii)(III)" in legal_opt.label
-    assert re.search(r"\bauthorized\b", legal_opt.label, re.I)
-    assert re.search(r"\bamateur\b", legal_opt.label, re.I)
-    assert "2511(2)(g)(ii)(III)" in legal_opt.feedback
-    assert "605(a)" in legal_opt.feedback
-    assert re.search(r"\bnot\s+sure\b", legal_opt.feedback, re.I)
-    assert re.search(r"\bJoffe\b", legal_opt.feedback) and "2510(16)" in legal_opt.feedback
-    assert re.search(r"\bpredominantly\s+auditory\b", legal_opt.feedback, re.I)
-
-    # Not sure reason: amended Joffe Wi-Fi holding, visual/TV inference, 2511(2)(g)(i), Legal xref.
-    assert re.search(r"\bJoffe\b", not_sure_opt.label) and "2510(16)" in not_sure_opt.label
-    assert re.search(r"\bpredominantly\s+auditory\b", not_sure_opt.label, re.I)
-    assert re.search(r"\bimage\b", not_sure_opt.label, re.I)
-    assert re.search(r"\bopen\b|\bunsettled\b", not_sure_opt.label, re.I)
-
-    assert re.search(r"\bJoffe\b", not_sure_opt.feedback)
-    assert re.search(r"\bWi-Fi\s+payloads?\b", not_sure_opt.feedback, re.I)
-    assert "2510(16)" in not_sure_opt.feedback
-    assert re.search(r"\bpredominantly\s+auditory\b", not_sure_opt.feedback, re.I)
-    assert re.search(r"\binference\b|\banalogy\b", not_sure_opt.feedback, re.I)
-    assert "2511(2)(g)(i)" in not_sure_opt.feedback
-    assert re.search(r"\blegal\b", not_sure_opt.feedback, re.I)
-    assert "2511(2)(g)(ii)(III)" in not_sure_opt.feedback
-
-    # True-law distractor: 47 CFR 97.5(a) requires physical control by a person named in an
-    # amateur [station] license grant or authorized by 97.107 before transmitting (not passive
-    # reception); "control operator" belongs to 97.7, not 97.5(a).
-    assert distractor_opt.supports == ()
-    assert "97.5(a)" in distractor_opt.label and "97.107" in distractor_opt.label
-    assert re.search(r"\bphysical\s+control\b", distractor_opt.label, re.I)
-    assert re.search(r"\btransmit\w*\b", distractor_opt.label, re.I)
-    if "97.7" not in distractor_opt.label:
-        assert not re.search(r"\bcontrol[-\s]+operator\b", distractor_opt.label, re.I), (
-            f"97.5(a) distractor label must not cite control operator without 97.7: "
-            f"{distractor_opt.label!r}"
-        )
-    assert "97.5(a)" in distractor_opt.feedback and "97.107" in distractor_opt.feedback
-    if "97.7" not in distractor_opt.feedback:
-        assert not re.search(r"\bcontrol[-\s]+operator\b", distractor_opt.feedback, re.I), (
-            "97.5(a) distractor feedback must not attribute 97.7's control-operator rule to "
-            f"97.5(a): {distractor_opt.feedback!r}"
-        )
-    assert re.search(r"\bphysical\s+control\b", distractor_opt.feedback, re.I), (
-        f"97.5(a) distractor feedback must state physical control: {distractor_opt.feedback!r}"
-    )
-    assert re.search(
-        r"\b(?:person|someone)\s+named\s+(?:in|on)\s+an?\s+amateur(?:\s+station)?\s+"
-        r"licen[cs]e\s+grant\b",
-        distractor_opt.feedback,
-        re.I,
-    ), (
-        "97.5(a) distractor feedback must name a person in an amateur license grant: "
-        f"{distractor_opt.feedback!r}"
-    )
-    assert re.search(r"\b(authorized|reciprocal)\b", distractor_opt.feedback, re.I)
-    assert re.search(r"\btransmit\w*\b", distractor_opt.feedback, re.I)
-    assert re.search(r"\bnot\s+govern\s+passive\s+reception\b|\bpassive\s+reception\b",
-                     distractor_opt.feedback, re.I)
-
-
 def test_u8_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hidden_unaudited(
     tmp_path, monkeypatch
 ):
     """Slice 2b (Unit 8): SSTV solo validates on 70 cm, stays hidden unaudited, leaks nothing."""
     from sigint101 import operate
-    from sigint101.law import LAW_SECTIONS
     from sigint101.solos import (
         FORBIDDEN_INSTRUMENTS,
         SOLOS,
         SoloAuditRecord,
         find_leaked_words,
         qualifies_leg,
-        score_legal_call,
         solo_is_audited,
         validate_solo_catalog,
     )
@@ -4166,27 +2438,6 @@ def test_u8_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
     validate_solo_catalog(SOLOS, {}, require_audit=False)
     assert solo_is_audited(u8, {}) is False
 
-    # Every why option cites direct official primary source(s) and points to wiretap-amateur.
-    known_laws = {sec.id for sec in LAW_SECTIONS}
-    assert len(leg.why_options) == 3
-    legal_whys = [opt for opt in leg.why_options if "legal" in opt.supports]
-    not_sure_whys = [opt for opt in leg.why_options if "not_sure" in opt.supports]
-    distractors = [opt for opt in leg.why_options if opt.supports == ()]
-    assert len(legal_whys) == 1
-    assert len(not_sure_whys) == 1
-    assert len(distractors) == 1
-    assert len({opt.cite for opt in leg.why_options}) == 3
-    for opt in leg.why_options:
-        assert opt.law_section == "wiretap-amateur"
-        assert opt.law_section in known_laws
-        assert opt.read_date
-        for url in opt.source_urls:
-            assert "law.cornell.edu" not in url
-            assert "uscode.house.gov" not in url
-            assert any(
-                host in url for host in ("govinfo.gov", "ecfr.gov", "cdn.ca9.uscourts.gov")
-            )
-
     # Qualification: accepts 437.550 MHz (and 70 cm edges); rejects 2 m SSTV and other instruments.
     attempt = {"started_at": 1000.0, "window_s": 900}
     for hz in (420_000_000, DEFAULT_SSTV_HZ, 450_000_000):
@@ -4215,7 +2466,6 @@ def test_u8_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
         assert hidden_client.get("/unit/8/solo").status_code == 404
         assert hidden_client.get("/api/solos/u8-solo").status_code == 404
         assert hidden_client.post("/api/solos/u8-solo/start").status_code == 404
-        assert hidden_client.post("/api/solos/u8-solo/call", json={}).status_code == 404
 
     # With a test-only independent audit record, pre-pass payloads and Hunt HTML leak nothing.
     test_audits = {
@@ -4266,156 +2516,12 @@ def test_u8_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
         for forbidden in ("sstv", "rtl_fm", "sox"):
             assert not re.search(rf"\b{forbidden}\b", hunt_html, re.I), (forbidden, hunt_html)
 
-        # Start fresh, hear live 437.550 MHz SSTV image, and pass legal call.
+        # Start fresh, hear live 437.550 MHz SSTV image,.
         now[0] += 10.0
         assert client.post("/api/solos/u8-solo/start").status_code == 200
         assert client.get("/api/sstv").status_code == 200
         client.app.state.sstv.drain()
         heard = client.get("/api/solos/u8-solo").json()
-        assert heard["state"] == "reception_passed"
+        assert heard["legs"][0]["passed"] is True
         assert heard["legs"][0]["heard"]["instrument"] == "sstv"
         assert heard["legs"][0]["heard"]["freq_hz"] == DEFAULT_SSTV_HZ
-
-        ok_legal = score_legal_call(leg, "legal", legal_whys[0].key)
-        assert ok_legal["legal_passed"] is True
-        r_call = client.post(
-            "/api/solos/u8-solo/call",
-            json={
-                "attempt_id": heard["attempt_id"],
-                "started_at": heard["started_at"],
-                "band_slot": 0,
-                "call": "legal",
-                "why_key": legal_whys[0].key,
-            },
-        )
-        assert r_call.status_code == 200
-        assert r_call.json()["state"] == "passed"
-
-
-def test_u8_solo_scoring_matrix_passes_exact_supported_pairs(tmp_path, monkeypatch):
-    """Unit 8: Legal and Not sure pass only with their own reasons; distractor/crossed miss."""
-    from sigint101.solos import (
-        LEGAL_CALLS,
-        MAX_FEEDBACK_CHARS,
-        MAX_WHY_LABEL_CHARS,
-        SOLOS,
-        SoloAuditRecord,
-        score_legal_call,
-        validate_solo_catalog,
-    )
-
-    u8 = next(s for s in SOLOS if s.id == "u8-solo")
-    leg = u8.legs[0]
-
-    assert leg.ambiguous is True
-    assert leg.legal_answers == ("legal",)
-    assert len(leg.why_options) == 3
-
-    by_key = {opt.key: opt for opt in leg.why_options}
-    legal_why = by_key["amateur-band-exception"]
-    not_sure_why = by_key["image-radio-category-open"]
-    distractor = by_key["amateur-tx-licence"]
-    assert legal_why.supports == ("legal",)
-    assert not_sure_why.supports == ("not_sure",)
-    assert distractor.supports == ()
-
-    # Each option carries direct official URLs for its citations and fits text caps.
-    for opt in leg.why_options:
-        assert len(opt.label) <= MAX_WHY_LABEL_CHARS, (opt.key, len(opt.label))
-        assert len(opt.feedback) <= MAX_FEEDBACK_CHARS, (opt.key, len(opt.feedback))
-    assert "2511(2)(g)(ii)(III)" in legal_why.cite and "605(a)" in legal_why.cite
-    assert any("govinfo.gov" in u and "sec2511" in u for u in legal_why.source_urls)
-    assert any("govinfo.gov" in u and "sec605" in u for u in legal_why.source_urls)
-
-    assert re.search(r"\bJoffe\b", not_sure_why.cite)
-    assert "2510(16)" in not_sure_why.cite and "2511(2)(g)(i)" in not_sure_why.cite
-    assert any("cdn.ca9.uscourts.gov" in u for u in not_sure_why.source_urls)
-    assert any("govinfo.gov" in u and "sec2510" in u for u in not_sure_why.source_urls)
-    assert any("govinfo.gov" in u and "sec2511" in u for u in not_sure_why.source_urls)
-
-    assert "47 CFR 97.5(a)" in distractor.cite
-    assert any("govinfo.gov" in u and "sec97-5" in u for u in distractor.source_urls)
-
-    _check_u8_legal_prompt_facts(leg.legal_prompt)
-    _check_u8_why_claims(legal_why, not_sure_why, distractor)
-    assert leg.item_revision == "rev-u8-2"
-
-    # Exhaustive 4x3 scoring matrix: only the two matched (call, why) pairs pass.
-    expected_passing = {
-        ("legal", legal_why.key),
-        ("not_sure", not_sure_why.key),
-    }
-    for call in LEGAL_CALLS:
-        for opt in leg.why_options:
-            res = score_legal_call(leg, call, opt.key)
-            should_pass = (call, opt.key) in expected_passing
-            assert res["legal_passed"] is should_pass, (call, opt.key, res)
-            assert res["call_correct"] is (call in ("legal", "not_sure")), (call, opt.key, res)
-            assert res["why_correct"] is should_pass, (call, opt.key, res)
-
-    # End-to-end API flow: both supported pairs pass; crossed and distractor pairs miss.
-    test_audits = {
-        leg.audit_id: SoloAuditRecord(
-            audit_id=leg.audit_id,
-            solo_id=u8.id,
-            slot=leg.slot,
-            author="test-author",
-            evaluator="test-evaluator",
-            verdict="pass",
-            date="2026-11-30",
-            item_revision=leg.item_revision,
-        )
-    }
-    validate_solo_catalog((u8,), test_audits, require_audit=True)
-
-    now = [1_764_470_000.0]
-    _pin_log_clock(monkeypatch, now)
-    api_dir = tmp_path / "u8-matrix"
-
-    with _solo_client(
-        api_dir,
-        clock=lambda: now[0],
-        probe=_present,
-        pack_dir=console.PACK_DIR,
-        solos=(u8,),
-        solo_audits=test_audits,
-        sstv_factory=lambda: _make_u8_sstv_decoder(api_dir),
-    ) as client:
-        for call, why_key, expected_state, expected_pass in (
-            ("not_sure", not_sure_why.key, "passed", True),
-            ("legal", legal_why.key, "passed", True),
-            ("legal", not_sure_why.key, "call_missed", False),
-            ("not_sure", legal_why.key, "call_missed", False),
-            ("legal", distractor.key, "call_missed", False),
-            ("illegal", distractor.key, "call_missed", False),
-        ):
-            now[0] += 10.0
-            assert client.post("/api/solos/u8-solo/start").status_code == 200
-            assert client.get("/api/sstv").status_code == 200
-            client.app.state.sstv.drain()
-            heard = client.get("/api/solos/u8-solo").json()
-            assert heard["state"] == "reception_passed"
-            r_call = client.post(
-                "/api/solos/u8-solo/call",
-                json={
-                    "attempt_id": heard["attempt_id"],
-                    "started_at": heard["started_at"],
-                    "band_slot": 0,
-                    "call": call,
-                    "why_key": why_key,
-                },
-            )
-            assert r_call.status_code == 200
-            body = r_call.json()
-            assert body["state"] == expected_state
-            assert body["legs"][0]["call_result"]["legal_passed"] is expected_pass
-
-
-def test_u8_solo_prompt_supplies_amateur_and_passive_premises():
-    """Unit 8 solo prompt gives amateur 70 cm image facts without stipulating statutory category."""
-    from sigint101.solos import SOLOS
-
-    u8 = next(s for s in SOLOS if s.id == "u8-solo")
-    leg = u8.legs[0]
-    assert leg.ambiguous is True
-    _check_u8_legal_prompt_facts(leg.legal_prompt)

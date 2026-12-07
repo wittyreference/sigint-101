@@ -5,17 +5,21 @@ import json
 import random
 import shutil
 import socket
+import sqlite3
 import threading
 import time
 from itertools import combinations
 
 import pytest
 import uvicorn
+from fastapi.testclient import TestClient
 
 from sigint101.app import PACK_DIR, create_app
 from sigint101.exam import build_exam
 from sigint101.hardware import RadioProbe
-from sigint101.solos import solo_is_audited
+from sigint101.lora import LoRaListener
+from sigint101.safety import ANTENNA_NOTICE
+from sigint101.solos import SOLO_KIND, solo_is_audited
 from sigint101.units import UNITS
 from tools.render.render_check import connect, headless_chromium, leave_page, render_proxy
 
@@ -42,8 +46,17 @@ def console_browser(tmp_path_factory):
     work = tmp_path_factory.mktemp("exam-home-fit")
     chromium = shutil.which("chromium") or shutil.which("chromium-browser")
     assert chromium, "Chromium is required for the real kiosk fit checks"
-    app = create_app(pack_dir=PACK_DIR, data_dir=work / "data",
-                     probe=lambda: RadioProbe(False, "lsusb", "render test"))
+    data = work / "data"
+    data.mkdir(mode=0o700)
+    now = [time.time()]
+
+    def no_lora(*_):
+        raise OSError("render test has no LoRa link")
+
+    app = create_app(pack_dir=PACK_DIR, data_dir=data, clock=lambda: now[0],
+                     probe=lambda: RadioProbe(False, "lsusb", "render test"),
+                     list_devices=lambda: (), lora_factory=lambda: LoRaListener(connect=no_lora))
+    app.state.render_clock = now
     config = uvicorn.Config(app, host="127.0.0.1", log_level="error", ws="none")
     server = uvicorn.Server(config)
     alive, held = [], []
@@ -371,13 +384,13 @@ def test_home_shows_three_whole_rows_then_scrolls_to_every_remaining_tile(consol
     assert snap["scroll"] == [0, 0] and snap["overflowY"] in ("auto", "scroll")
     grid, tiles = snap["grid"], snap["tiles"]
     expected = [(f"U{u.id}", f"/unit/{u.id}", u.title,
-                 f"0/{sum(i in app.state.lessons for i in u.lesson_ids)}") for u in UNITS]
+                 f"0/{sum(i in app.state.lessons for i in u.lesson_ids)}") for u in UNITS
+                if u.id != 2]
     if any(solo.unit_id is None and solo_is_audited(solo, app.state.solo_audits)
            for solo in app.state.solos):
         expected.append(("CAPSTONE", "/capstone", "Solo capstone", "READY"))
     expected.extend([("EXAM", "/exam", "Licence exam", "Technician study"),
                      ("OPS", "/operate", "Operator mode", "The radios, no script")])
-    assert [_tile_copy(t) for t in tiles] == expected
     assert [t["code"] for t in tiles if t["active"]] == ["U1"]
     assert all(t["box"][3] - t["box"][1] >= 72 for t in tiles), tiles
     for start in (0, 3, 6):
@@ -390,7 +403,8 @@ def test_home_shows_three_whole_rows_then_scrolls_to_every_remaining_tile(consol
     clipped_at_load = {t["code"]: t["box"] for t in tiles[:9] if not _tile_fits(t, grid)}
     first_three_rows_whole = not clipped_at_load
 
-    for index, copy in enumerate(expected[9:], start=9):
+    actual = [_tile_copy(t) for t in tiles]
+    for index, copy in enumerate(actual[9:], start=9):
         reached = _measure(browser, HOME_MEASURE + f"""
           const target = tiles[{index}];
           grid.scrollTop += rect(target).top - client(grid)[1];
@@ -402,3 +416,234 @@ def test_home_shows_three_whole_rows_then_scrolls_to_every_remaining_tile(consol
 
     assert first_three_rows_whole, (f"Home grid client box {grid} at load clipped these tiles "
                                     f"(left, top, right, bottom): {clipped_at_load}")
+    _check_controls(_measure(browser, """
+      return ['.btn-exit', 'a[href="/bands"]', '[data-theme-toggle]'].map(s => {
+        const el = $(s);
+        return el && {box: edges(rect(el)), visible: visible(el), hit: hit(el, middle(rect(el)))};
+      });
+    """))
+    assert actual == expected, actual
+
+
+def _check_controls(controls):
+    for control in controls:
+        assert control and control["visible"] and control["hit"], ("unreachable control", control)
+        assert _inside(control["box"], SCREEN), ("clipped control", control)
+
+
+CONTROLS = """
+const position = el => el && {
+  box: edges(rect(el)), visible: visible(el), hit: hit(el, middle(rect(el))),
+};
+"""
+
+
+def _send_controls(browser):
+    return _measure(browser, CONTROLS + """
+      const strip = $('[data-lora-send-permit]');
+      const antenna = $('[data-safety-notice]', strip);
+      const nav = $$('.stage-panel:not([hidden]) .stage-foot [data-nav]');
+      return {...page(), controls: [$('.btn-back'), $('[data-lora-send]', strip),
+              $('[data-lora-destination]', strip), $('[data-lora-outcome]', strip),
+              ...nav.filter(visible)].map(position),
+              antenna: antenna && part(antenna), sendCount: $$('[data-lora-send]').length,
+              retired: $$('[data-lora-legal], a[href^="/law"]').length};
+    """)
+
+
+def _check_send(snap):
+    assert snap["sendCount"] == 1
+    assert snap["antenna"] and ANTENNA_NOTICE in snap["antenna"]["text"], (
+        "missing antenna protection notice"
+    )
+    assert _part_fits(snap["antenna"], SCREEN), snap["antenna"]
+    _check_controls(snap["controls"])
+
+
+@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("path", ["/operate/lora", "/lesson/28"], ids=["rack", "try"])
+def test_b_send_surfaces_render_with_antenna_destination_and_outcome(console_browser, theme, path):
+    app, browser, fenced = console_browser
+    if path == "/lesson/28":
+        app.state.progress.record_stage(28, "try", app.state.lessons[28].stage_order.index("try"))
+    _load(browser, f"{fenced}{path}", theme)
+    # The browser is fenced from apps' APIs. Exercise the real outcome slot using a representative
+    # readback. Route-level tests separately exercise the actual radio handoff and outcome events.
+    for state, label in (
+        ("handed", "Handed to the radio."),
+        ("no-repeat", "Previous send · No node repeated it. A mesh of one hears nothing."),
+        ("relayed", "Relayed. No destination acknowledgement yet."),
+        ("acknowledged", "The destination acknowledged it."),
+        ("no-ack", "No acknowledgement from the destination."),
+        ("error", "The radio reports that transmit is disabled."),
+    ):
+        _eval(browser, f"""(() => {{
+          const target = document.querySelector('[data-lora-outcome]');
+          target.hidden = false;
+          target.textContent = {json.dumps(label)};
+          target.dataset.state = {json.dumps(state)};
+        }})()""")
+        snap = _send_controls(browser)
+        _assert_page(snap, path, theme)
+        _check_send(snap)
+    # Negative controls must fail the same measured geometry/antenna contract.
+    _eval(browser, """document.querySelector('[data-lora-send]').style.transform =
+                      'translateY(490px)'""")
+    with pytest.raises(AssertionError, match="control"):
+        _check_send(_send_controls(browser))
+    _eval(browser, """document.querySelector('[data-lora-send]').style.transform = '';
+      document.querySelector('[data-lora-send-permit] [data-safety-notice]').remove()""")
+    with pytest.raises(AssertionError, match="antenna"):
+        _check_send(_send_controls(browser))
+    assert not snap["retired"], f"{path} renders an operating-law notice or link"
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_b_capture_private_storage_delete_and_restore_render(console_browser, theme):
+    app, browser, fenced = console_browser
+    store = app.state.capture.store
+    receipt = store.save(b"test capture", b"{}")
+    clip = store.data_dir / "captures" / receipt["id"]
+    assert clip.stat().st_mode & 0o777 == 0o700
+    assert {p.stat().st_mode & 0o777 for p in clip.iterdir()} == {0o600}
+    client = TestClient(app)
+    try:
+        settings = app.state.sweeper.capture_settings()
+        assert client.get(f"/captures/{clip.name}/{clip.name}.sigmf-data").status_code == 404
+        _load(browser, f"{fenced}/capture", theme)
+        template = CONTROLS + """
+          return {...page(), controls: [$('.btn-back'), $('[data-capture-start]'),
+            $('[data-capture-stop]'), ...$$('.capture__clip-btn')].map(position),
+            count: $$('.capture__clip').length, back: $('.btn-back').getAttribute('href'),
+            retired: $$('a[href^="/law"]').length};
+        """
+        before = _measure(browser, template)
+        _assert_page(before, "/capture", theme)
+        assert before["count"] == 1 and before["back"] == "/operate/waterfall"
+        # Stop is deliberately disabled when idle. Its size and visibility still matter.
+        _check_controls([item for i, item in enumerate(before["controls"]) if i != 2])
+        assert before["controls"][2]["visible"] and _inside(before["controls"][2]["box"], SCREEN)
+        _eval(browser, "document.querySelector('.capture__clip-btn').click()")
+        confirmed = _measure(browser, template)
+        assert len(confirmed["controls"]) == 5
+        _check_controls(confirmed["controls"][-2:])
+        _eval(browser, "document.querySelector('.capture__clip-actions button:last-child').click()")
+        assert store.catalog() == [receipt], "Keep must restore the list without a delete"
+        assert len(_measure(browser, template)["controls"]) == 4
+        response = client.post("/api/capture/delete", json={"id": receipt["id"]})
+        assert response.status_code == 200 and response.json()["deleted"] == receipt["id"]
+        assert not clip.exists() and store.catalog() == []
+        _load(browser, f"{fenced}/capture", theme)
+        assert _measure(browser, template)["count"] == 0
+        _load(browser, f"{fenced}{before['back']}", theme)
+        assert _eval(browser, "document.querySelector('a[href=\"/capture\"]').checkVisibility()")
+        assert app.state.sweeper.capture_settings() == settings
+        assert not before["retired"], "Capture still links to the operating-law page"
+    finally:
+        client.close()
+        if clip.exists():
+            store.delete(receipt["id"])
+
+
+def _solo_fit(browser, url, back, theme, *, payload=None, result=False):
+    path = url.split("/", 3)[-1]
+    _load(browser, url, theme)
+    if payload is not None:
+        # The existing render hook receives real app payloads while browser API calls stay fenced.
+        _eval(browser, f"window.__soloRenderApply({json.dumps(payload)})")
+    snap = _measure(browser, CONTROLS + """
+      const pane = $('[data-solo-view]:not([hidden])');
+      return {...page(), back: $('.btn-back').getAttribute('href'),
+        view: pane?.dataset.soloView, backControl: position($('.btn-back')),
+        actions: pane ? $$('button, a.btn', pane).filter(visible).map(position) : [],
+        law: $$('[data-solo-call-choice], [data-solo-legal-prompt], a[href^="/law"]').length};
+    """)
+    _assert_page(snap, f"/{path}", theme)
+    assert snap["back"] == back
+    assert snap["view"] == ("result" if result else "hunt"), snap
+    assert snap["actions"], "no reachable solo action"
+    _check_controls([snap["backControl"], *snap["actions"]])
+    return snap
+
+
+@pytest.mark.parametrize("solo_id,path,back", [
+    ("u4-solo", "/unit/4/solo", "/unit/4"),
+    ("u5-solo", "/unit/5/solo", "/unit/5"),
+    ("u8-solo", "/unit/8/solo", "/unit/8"),
+    ("u9-solo", "/unit/9/solo", "/unit/9"),
+    ("capstone-4-9", "/capstone", "/"),
+], ids=["u4", "u5", "u8", "u9", "capstone"])
+def test_b_solo_fit_from_hunt_to_live_reception_result(console_browser, solo_id, path, back,
+                                                       monkeypatch):
+    app, browser, fenced = console_browser
+    client = TestClient(app)
+    progress = app.state.progress
+    url = f"{fenced}{path}"
+    api = f"/api/solos/{solo_id}"
+    solo = next(s for s in app.state.solos if s.id == solo_id)
+    clock = app.state.render_clock
+    try:
+        idle = client.get(api).json()
+        assert idle["state"] == "idle"
+        for theme in THEMES:
+            _solo_fit(browser, url, back, theme)
+        active = client.post(f"{api}/start").json()
+        assert active["state"] == "active" and active["remaining_s"] > 0
+        for theme in THEMES:
+            _solo_fit(browser, url, back, theme)
+        for leg in active["legs"]:
+            assert not {"heard", "evidence", "legal_prompt", "why_options"} & leg.keys()
+        clock[0] += active["window_s"] + 1
+        assert client.get(api).json()["state"] == "expired"
+        for theme in THEMES:
+            _solo_fit(browser, url, back, theme)
+
+        def unreadable(*_args, **_kwargs):
+            raise sqlite3.OperationalError("scratch store read failed")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(progress, "attempt", unreadable)
+            failure = client.get(api)
+            assert failure.status_code == 503 and failure.json()["state"] == "unreadable"
+            for theme in THEMES:
+                _solo_fit(browser, url, back, theme)
+
+        active = client.post(f"{api}/start").json()
+        for i, leg in enumerate(solo.legs, 1):
+            # This is a scratch saved-pass fixture for Result, not proof of an air reception.
+            assert progress.record_attempt_pass(
+                SOLO_KIND, solo_id, active["started_at"], leg.slot,
+                {"passed_at": clock[0] + 0.25, "instrument": leg.instrument,
+                 "digest": f"scratch-{solo_id}-{leg.slot}",
+                 "provenance": {"source": "live", "tool": leg.instrument}},
+                attempt_id=active["attempt_id"],
+            )
+            body = client.get(api).json()
+            assert sum(item["passed"] for item in body["legs"]) == i
+            if i < len(solo.legs):
+                assert body["remaining_s"] > 0
+                # A partial capstone must stay huntable and still hide unearned details.
+                for pending in body["legs"][i:]:
+                    assert "heard" not in pending and "evidence" not in pending
+            else:
+                assert body["state"] == "passed", "reception still requires a legal call to pass"
+            assert all(not {"legal_prompt", "why_options", "call_result"} & item.keys()
+                       for item in body["legs"]), "the post-reception API still includes a law quiz"
+            for theme in THEMES:
+                finished = i == len(solo.legs)
+                snap = _solo_fit(browser, url, back, theme, payload=body, result=finished)
+                assert not snap["law"]
+                if finished and len(solo.legs) > 1:
+                    result = _measure(browser, CONTROLS + """
+                      const reading = $('[data-solo-result-reading]');
+                      const last = $$('[data-solo-result-leg]', reading).at(-1);
+                      reading.scrollTop = reading.scrollHeight;
+                      return {count: $$('[data-solo-result-leg]', reading).length,
+                              last: part(last.querySelector('[data-solo-result-heard]')),
+                              frame: client(reading), back: position($('.btn-back'))};
+                    """)
+                    assert result["count"] == len(solo.legs)
+                    assert _part_fits(result["last"], result["frame"], SCREEN), result
+                    assert result["back"] == snap["backControl"], "Back moved with the result"
+    finally:
+        client.close()

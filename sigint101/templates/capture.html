@@ -1,5 +1,5 @@
 <!-- ABOUTME: Shows the Waterfall tune and controls for a private, receive-only SigMF recording.
-     ABOUTME: Displays server-confirmed recording and save status beside the offline law link. -->
+     ABOUTME: Displays server-confirmed recording, save status, and clip management controls. -->
 {% extends "base.html" %}
 {% block title %}Capture{% endblock %}
 {% block page_title %}Capture{% endblock %}
@@ -15,10 +15,6 @@
         <button class="btn" type="button" data-capture-stop disabled>Stop</button>
     </div>
     <ul class="capture__clips" data-capture-clips></ul>
-    <a class="capture__law" href="/law?back=/capture#wiretap-limits">
-        Intercepting or decoding private pages can be a crime ({{ wiretap_cite }}).
-        U.S. law limits use and sharing ({{ disclosure_cite }}).
-    </a>
 </section>
 <script type="application/json" id="capture-status">{{ capture_status|tojson }}</script>
 {% endblock %}

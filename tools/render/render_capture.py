@@ -92,7 +92,6 @@ MEASURE = r"""
     const r = el?.getBoundingClientRect();
     return r ? [Number(r.width.toFixed(1)), Number(r.height.toFixed(1))] : [0, 0];
   };
-  const law = pick('.capture__law');
   const bar = pick('.statusbar');
   const barRect = bar.getBoundingClientRect();
   const fitsBar = el => {
@@ -122,13 +121,9 @@ MEASURE = r"""
     width: document.documentElement.scrollWidth,
     height: document.documentElement.scrollHeight,
     back: control('.btn-back'),
-    capture: law ? {
+    capture: status ? {
       record: control('[data-capture-start]'),
       stop: control('[data-capture-stop]'),
-      law: within(law) && parseFloat(getComputedStyle(law).fontSize) >= 18 &&
-        law.textContent.includes('2511(1)(a)') && law.textContent.includes('605(a)') &&
-        law.getAttribute('href').startsWith('/law'),
-      lawHeight: boxSize(law)[1],
       state: status.textContent,
       status: within(status),
       discard: pick('[data-capture-stop]').textContent === 'Stop and discard',
@@ -138,7 +133,6 @@ MEASURE = r"""
         status,
         pick('.capture__actions'),
         list,
-        law,
       ]) && disjoint(visibleRows),
       clips: {
         count: clipRows.length,
@@ -195,8 +189,7 @@ def _capture_ok(measure, theme, expected, *, discard=False):
         and measure["width"] == 800
         and measure["height"] == 480
         and measure["back"]
-        and all(capture[key] for key in ("record", "stop", "law", "status", "noOverlap"))
-        and capture["lawHeight"] >= 72
+        and all(capture[key] for key in ("record", "stop", "status", "noOverlap"))
         and capture["state"] == expected
         and capture["discard"] == discard
     )

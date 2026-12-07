@@ -685,9 +685,7 @@ def test_capture_routes_have_one_explicit_start_and_keep_result(tmp_path):
         assert c.get("/api/capture").json()["state"] == "idle"
         assert not (tmp_path / "captures").exists() and not launches
         page = c.get("/capture")
-        assert page.status_code == 200 and 'href="/law' in page.text
-        for cite in ("2511(1)(a)", "605(a)"):
-            assert cite in page.text
+        assert page.status_code == 200 and "data-capture-start" in page.text
         assert c.post("/api/capture/start", json=TUNE).status_code == 200
         assert c.post("/api/capture/start", json=TUNE).status_code == 409
         assert len(launches) == 1

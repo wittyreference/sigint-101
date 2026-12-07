@@ -76,8 +76,6 @@ CHOICES = [
 UNITS = [
     {"code": "U1", "name": "Instrument", "glyph": "waterfall", "href": "/unit/1",
      "lessons_total": 4, "lessons_done": 1, "status": "active"},
-    {"code": "U2", "name": "Rules", "glyph": "rules", "href": "/unit/2",
-     "lessons_total": 1, "lessons_done": 0, "status": ""},
     {"code": "U3", "name": "Antennas", "glyph": "antenna", "href": "/unit/3",
      "lessons_total": 2, "lessons_done": 0, "status": ""},
     {"code": "U4", "name": "Modulation", "glyph": "wave", "href": "/unit/4",
@@ -494,7 +492,7 @@ def test_explain_header_sets_your_call_beside_what_the_radio_does():
 
 
 @pytest.mark.parametrize("lesson", [
-    _scored_lesson(),                                            # no radio: the rules, theory
+    _scored_lesson(),                                            # no radio: theory
     _scored_lesson(hardware=["rtl-sdr"], predict_kind="knowledge"),  # a radio lesson's fact
 ])
 def test_a_knowledge_predict_reveals_in_fact(lesson):
@@ -538,31 +536,31 @@ def test_an_unscored_lesson_renders_no_verdict_header():
 # --- no-hardware (knowledge) lessons: no radio chrome -------------------------
 
 
-def _rules_lesson():
-    """A no-RF knowledge lesson (the legal rules): the intro shape, but no hardware or panels."""
+def _text_lesson():
+    """A no-RF theory lesson: the intro shape, but no hardware or panels."""
     return parse_lesson({
-        "id": 5, "slug": "the-rules", "title": "The Rules", "type": "intro",
-        "concept": "listening is broad; transmitting is licensed — know the line",
+        "id": 20, "slug": "the-chain", "title": "The Chain", "type": "intro",
+        "concept": "trace a signal through the receiver",
         "panels": [], "hardware": [],
         "stages": {
-            "frame": "FRAME_RULES_marker the one rule",
-            "demo": "DEMO_RULES_marker walk a scenario",
-            "try": "TRY_RULES_marker sort these",
-            "predict": "You find an unencrypted dispatch channel. Legal to listen?",
-            "observe": "OBSERVE_RULES_marker reflect",
-            "explain": "EXPLAIN_RULES_marker the law",
+            "frame": "FRAME_TEXT_marker the receiver chain",
+            "demo": "DEMO_TEXT_marker walk a scenario",
+            "try": "TRY_TEXT_marker follow each stage",
+            "predict": "Where is weak-signal gain set?",
+            "observe": "OBSERVE_TEXT_marker reflect",
+            "explain": "EXPLAIN_TEXT_marker the chain",
         },
     })
 
 
 def test_a_no_hardware_lesson_renders_no_radio_chrome():
-    # A lesson with no hardware (the legal rules) must not draw a waterfall on its demo/try/observe
+    # A lesson with no hardware must not draw a waterfall on its demo/try/observe
     # stages, nor the frozen radio frame on predict — there is no radio to show.
-    html = _console(lesson=_rules_lesson(), current_stage="demo")
+    html = _console(lesson=_text_lesson(), current_stage="demo")
     assert "<canvas" not in html
     assert "SIGNAL HIDDEN" not in html
     # The stage body still renders as plain text, and the keyboard-free predict chips still work.
-    assert "DEMO_RULES_marker" in html
+    assert "DEMO_TEXT_marker" in html
     assert "predict-chip" in html
 
 
@@ -580,7 +578,7 @@ def test_stage_headings_match_hardware_vs_no_hardware_lessons():
     assert ">Observe</h1>" in _section(hw, "observe")
     assert ">What happened</h1>" in _section(hw, "explain")
 
-    no_hw = _console(lesson=_rules_lesson(), prediction_committed=True, committed_choice="a")
+    no_hw = _console(lesson=_text_lesson(), prediction_committed=True, committed_choice="a")
     assert ">The idea</h1>" in _section(no_hw, "demo")
     assert "Watch it happen" not in no_hw
     assert ">Think it through</h1>" in _section(no_hw, "try")
@@ -643,7 +641,7 @@ def _section(html, stage):
     return m.group(0) if m else ""
 
 
-@pytest.mark.parametrize("lesson_fn", [_intro_lesson, _rules_lesson])
+@pytest.mark.parametrize("lesson_fn", [_intro_lesson, _text_lesson])
 def test_every_eyebrow_is_the_step_and_stage_only(lesson_fn):
     # The eyebrow once reprinted the whole concept in 13px caps on frame and explain, squeezing the
     # L11-L28 bodies to 7-82px (UX S0-2). It now reads "Step n of 6 · STAGE" on every stage, radio
@@ -706,8 +704,8 @@ def test_only_a_radio_lessons_hands_on_stages_are_instrument_panels():
         assert "stage-panel--instrument" in _section(html, stage).split(">", 1)[0]
     for stage in ("frame", "predict", "explain"):
         assert "stage-panel--instrument" not in _section(html, stage).split(">", 1)[0]
-    rules = _console(lesson=_rules_lesson(), current_stage="demo")
-    assert "stage-panel--instrument" not in rules
+    theory = _console(lesson=_text_lesson(), current_stage="demo")
+    assert "stage-panel--instrument" not in theory
 
 
 def _gain_intro_lesson():
@@ -2066,15 +2064,12 @@ def test_page_keys_fit_between_stage_actions_and_stay_out_of_occupied_footers():
         assert match, (lesson_id, stage)
         return match[0]
 
-    sort = footer(5, "try")
-    assert "sort-foot" in sort and "data-sort-step" in sort
-    assert "data-page-key" not in sort
     antenna = footer(6, "frame")
     assert "data-safety-notice" in antenna
     assert "data-page-key" not in antenna
 
     rules = _lesson_css_decls()
-    for lesson_id, stage in ((1, "explain"), (5, "demo")):
+    for lesson_id, stage in ((1, "explain"), (17, "demo")):
         plain = footer(lesson_id, stage)
         keys = list(re.finditer(r'<button\b([^>]*\bdata-page-key="(up|down)"[^>]*)>(.*?)</button>',
                                 plain, re.S))

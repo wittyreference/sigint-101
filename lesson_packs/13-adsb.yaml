@@ -47,15 +47,15 @@ stages:
     fields a published international standard defines: a 24-bit aircraft address, callsign,
     barometric altitude, latitude and longitude. The decoder unpacks the bits; the console turns each
     position into range and bearing from you, placing it on its ring. Listening is passive, as
-    ordinary as a phone flight tracker (18 USC 2511(2)(g)(ii)(IV) covers aeronautical systems).
+    ordinary as a phone flight tracker.
     Takeaway: in Unit 4 a signal's value was its shape; from here it is its content,
     read by a decoder, not a waterfall.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
 # (yes/no/on/off/true/false), so they load as plain strings without needing quotes.
 choices:
-  - {key: key, label: "A key"}
-  - {key: licence, label: "A licence"}
+  - {key: key, label: "A decryption key"}
+  - {key: query, label: "A radar query"}
   - {key: nothing, label: "Nothing extra"}
 
 # The predict asks what is true, not what the radio will show, so the reveal reads "In fact".
@@ -64,4 +64,4 @@ predict_kind: knowledge
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: [nothing]
 verdict: >-
-  Nothing extra: ADS-B is an open, published broadcast; decoding it needs no key and no licence.
+  Nothing extra: ADS-B is an open, published standard broadcast; decoding it needs no key or query.
