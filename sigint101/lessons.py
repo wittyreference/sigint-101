@@ -46,9 +46,9 @@ CHECK_STAGE = "check"
 # The allowed bucket keys on an optional `sort:` card deck (M5's 12-card law sort).
 SORT_ANSWERS = ("legal", "illegal", "depends")
 
-# Keep the why brief enough for the card's feedback area. The browser check measures the full
-# feedback (verdict, why and cite) against the 800x480 viewport.
-SORT_WHY_MAX_CHARS = 90
+# Outer bound on a sort card's why; the browser check judges each card's full feedback
+# (verdict, answer label, why and its own cite) against the 800x480 viewport.
+SORT_WHY_MAX_CHARS = 78
 
 # What a predict asks about, which sets how the explain names its answer. An instrument predict
 # asks what the radio will show or do, so the reveal reads "What the radio does"; a knowledge

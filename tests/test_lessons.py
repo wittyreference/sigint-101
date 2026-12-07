@@ -9,6 +9,7 @@ import yaml
 from sigint101.lessons import (
     DEFAULT_TYPE,
     REQUIRED_STAGES,
+    SORT_WHY_MAX_CHARS,
     LessonError,
     load_lessons,
     parse_lesson,
@@ -698,12 +699,18 @@ def test_a_malformed_sort_block_is_refused(bad_sort, complaint):
 
 # The cap keeps the why brief. The browser checks the rendered feedback with the tag and cite.
 # YAML can fold a long why into one line with no newline, so the loader also checks its length.
-_WHY_AT_CAP = ("Feedback includes the verdict, why, and cite, all within the fixed card area at "
-               "800x480 pixels.")[:90]
+_WHY_AT_CAP = (
+    "Feedback shares the fixed card with the verdict tag, answer label and citation, so the "
+    "on-screen explanation must remain readable without pushing the buttons past the edge."
+)[:SORT_WHY_MAX_CHARS]
+
+
+def test_sort_why_cap_is_78():
+    assert SORT_WHY_MAX_CHARS == 78
 
 
 def test_a_sort_why_at_the_length_cap_still_loads():
-    assert len(_WHY_AT_CAP) == 90
+    assert len(_WHY_AT_CAP) == SORT_WHY_MAX_CHARS
     lesson = parse_lesson(_intro(sort=[{**_SORT_CARD, "why": _WHY_AT_CAP}]))
     assert lesson.sort[0]["why"] == _WHY_AT_CAP
 
@@ -717,3 +724,21 @@ def test_a_sort_why_over_the_length_cap_is_refused(why):
     assert "\n" not in why
     with pytest.raises(LessonError, match=r"'why' is \d+ characters"):
         parse_lesson(_intro(sort=[{**_SORT_CARD, "why": why}]))
+
+
+def test_a_78_character_sort_why_loads():
+    why = "Keep the reason brief so the answer and its citation fit on the feedback card."
+    assert len(why) == 78 and "\n" not in why
+    lesson = parse_lesson(_intro(sort=[{**_SORT_CARD, "why": why}]))
+    assert lesson.sort[0]["why"] == why
+
+
+def test_a_79_character_sort_why_is_refused():
+    why = "Keep the reasons brief so the answer and its citation fit on the feedback card."
+    assert len(why) == 79 and "\n" not in why
+    try:
+        parse_lesson(_intro(sort=[{**_SORT_CARD, "why": why}]))
+    except LessonError as exc:
+        assert "'why' is 79 characters" in str(exc)
+    else:
+        raise AssertionError("a 79-character sort why loaded without LessonError")

@@ -6,7 +6,7 @@ slug: meshtastic
 title: "A Message That Hops"
 type: intro
 concept: >-
-  In Lesson 11 you read one LoRa packet off the air; Meshtastic is the network built on top of that
+  In "Below the Noise Floor" you read one LoRa packet off the air; Meshtastic is the network built on top of that
   radio. Nodes announce themselves, join named channels, and pass short encrypted text to each
   other — and a message hops node to node, each relay knocking down its hop limit, to reach a node
   far beyond your own range. meshtasticd already runs on the Nomad's LoRa radio; the lora panel lists
@@ -18,7 +18,7 @@ panels: [lora]
 
 stages:
   frame: >-
-    After Lesson 11's chirp comes the mesh, comrade. Meshtastic nodes join channels and relay short
+    After the LoRa chirp in "Below the Noise Floor" comes the mesh, comrade. Meshtastic nodes join channels and relay short
     encrypted messages beyond direct range. The box ships with transmit off and the course never
     turns it on. Bench provisioning keeps the Recon on US Long Turbo, 500 kHz in the 902–928 MHz
     band, with an 8 dBm ceiling under the module's FCC grant (Lesson 05). It's licence-free under
@@ -42,7 +42,7 @@ stages:
     Hop by hop: a node in between repeats it, and the far node hears that — the point of a mesh.
     Every relay knocks the hop limit (three by default) down by one; at zero, repeating stops, so
     the flood stays bounded, never an endless storm. A channel is a name and key; Long Turbo's is
-    the public default, readable by anyone. Back to Lesson 11: routing needs no key, so a node
+    the public default, readable by anyone. Back to "Below the Noise Floor": routing needs no key, so a node
     sharing your radio settings relays a packet it cannot read. Takeaway: hearing,
     relaying and reading are three separate things. One node can't show a hop; with a third, a
     packet from beyond direct range is one the mesh relayed.
