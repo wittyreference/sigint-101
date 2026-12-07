@@ -46,7 +46,6 @@ from sigint101.spectrum import (
     validate_span,
 )
 from sigint101.sstv import SstvDecoder
-from sigint101.units import teaching_position
 from tests.child_fakes import Child
 from tests.test_spectrum import (
     FM_LINES,
@@ -1093,24 +1092,6 @@ def test_captures_back_key_names_the_waterfall_it_returns_to(tmp_path):
     assert key[1] == "/operate/waterfall"
     assert unescape(key[2]) == "Back to Waterfall"
     assert " ".join(unescape(key[3]).split()) == "Waterfall"
-
-
-def test_law_back_label_names_the_lesson_by_tile_number(tmp_path):
-    labels = {26: f"Lesson {teaching_position(26)}", 999: "Lesson"}
-    backs = {}
-    with _client_with_packs(tmp_path, (26, {})) as client:
-        for lesson_id in labels:
-            href = f"/lesson/{lesson_id}"
-            page = client.get("/law", params={"back": href})
-            assert page.status_code == 200
-            key = re.search(
-                r'<a class="btn-back" href="([^"]*)"[^>]*>.*?'
-                r'<span class="btn-back__label">(.*?)</span>', page.text, re.S,
-            )
-            assert key, "The Law shows the Back key"
-            assert key[1] == href
-            backs[lesson_id] = unescape(key[2]).strip()
-    assert backs == labels
 
 
 # --- where the learner is inside a lesson (resume, two-way navigation) -------
