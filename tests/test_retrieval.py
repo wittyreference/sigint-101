@@ -19,6 +19,7 @@ from sigint101.events import read_events
 from sigint101.hardware import RadioProbe
 from sigint101.migrations import migrate_store_copy
 from sigint101.progress import Progress
+from sigint101.units import teaching_position
 
 pytestmark = pytest.mark.slow
 
@@ -349,16 +350,43 @@ def test_only_completed_lessons_with_check_feed_cards_and_never_self(tmp_path):
         now[0] += DAY
         self_resp = client.get("/lesson/5")
         assert self_resp.status_code == 200
-        assert "FROM LESSON 5" not in self_resp.text
+        assert f"FROM LESSON {teaching_position(5)}" not in self_resp.text
         assert 'data-stage="recall"' not in self_resp.text
 
         due_resp = client.get("/lesson/6")
         assert due_resp.status_code == 200
         assert 'data-stage="recall"' in due_resp.text
-        assert "RECALL &middot; CARD 1 OF 2 &middot; FROM LESSON 1" in due_resp.text
+        assert (f"RECALL &middot; CARD 1 OF 2 &middot; FROM LESSON {teaching_position(1)}"
+                in due_resp.text)
         assert "Check prompt for lesson 1?" in due_resp.text
         assert "Check prompt for lesson 2?" not in due_resp.text
         assert "Lesson 4" not in due_resp.text
+
+
+def test_recall_eyebrow_names_the_source_by_tile_number(tmp_path):
+    pack_dir = tmp_path / "packs"
+    pack_dir.mkdir()
+    source_id = 26
+    _write_pack(pack_dir, source_id, with_check=True)
+    _write_pack(pack_dir, 27, with_check=False)
+    data_dir = tmp_path / "data"
+    _seed_completed(data_dir, (source_id,))
+    now = [1_700_000_000.0]
+
+    with _recall_client(data_dir, pack_dir, lambda: now[0]) as client:
+        first = client.get("/lesson/27")
+        assert first.status_code == 200
+        assert 'data-stage="recall"' not in first.text
+        now[0] += DAY
+        due = client.get("/lesson/27")
+        assert due.status_code == 200
+        assert 'data-stage="recall"' in due.text
+
+    eyebrow = re.search(r'<div class="stage-panel__eyebrow">([^<]+)</div>', due.text)
+    assert eyebrow, "The due recall card has an eyebrow"
+    label = unescape(eyebrow[1])
+    assert label.endswith(f"FROM LESSON {teaching_position(source_id)}")
+    assert f"FROM LESSON {source_id}" not in label
 
 
 @pytest.mark.parametrize("source_id", range(5, 13))
@@ -376,7 +404,8 @@ def test_completed_m5_to_m12_supply_recall_cards_from_shipped_packs(tmp_path, so
         due = client.get("/lesson/13")
         assert due.status_code == 200
         assert 'data-stage="recall"' in due.text, f"M{source_id} never became due"
-        assert f"RECALL &middot; CARD 1 OF 1 &middot; FROM LESSON {source_id}" in due.text
+        assert (f"RECALL &middot; CARD 1 OF 1 &middot; FROM LESSON {teaching_position(source_id)}"
+                in due.text)
 
 
 def test_saved_stage_or_prediction_never_shows_recall_card(tmp_path):
@@ -445,7 +474,7 @@ def test_two_card_queue_never_serves_third_card_and_feedback_shows_right_and_mis
 
         # Card 1 of 2 (L1): answer wrong (alpha instead of beta).
         c1 = client.get("/lesson/5").text
-        assert "RECALL &middot; CARD 1 OF 2 &middot; FROM LESSON 1" in c1
+        assert f"RECALL &middot; CARD 1 OF 2 &middot; FROM LESSON {teaching_position(1)}" in c1
         assert "/lesson/5?recall=skip" in c1
         post1 = client.post(
             "/api/recall?lesson_id=5&source=1&card=1",
@@ -467,7 +496,7 @@ def test_two_card_queue_never_serves_third_card_and_feedback_shows_right_and_mis
 
         # Reloading card 1 or jumping to card 2 must NOT re-serve missed L1 (waits 1 day).
         c2 = client.get("/lesson/5?recall=card&card=2").text
-        assert "RECALL &middot; CARD 2 OF 2 &middot; FROM LESSON 2" in c2
+        assert f"RECALL &middot; CARD 2 OF 2 &middot; FROM LESSON {teaching_position(2)}" in c2
         assert "Check prompt for lesson 2?" in c2
         assert "Check prompt for lesson 1?" not in c2
 

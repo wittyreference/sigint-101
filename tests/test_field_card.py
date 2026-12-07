@@ -32,7 +32,8 @@ FIELD_HTML = REPO / "sigint101" / "templates" / "field.html"
 PROMPT_LINE = "run it once in the rack to see its command"
 APT_RETIREMENT_SENTENCE = (
     "No command line. NOAA satellites stopped sending APT in August 2025, "
-    "so the console no longer runs it; lesson 24 shows a recorded NOAA-19 image."
+    'so the console no longer runs it; the lesson "A Picture From Space" '
+    "shows a recorded NOAA-19 image."
 )
 SERVICE_STOP = "systemctl --user stop sigint101"
 SERVICE_START = "systemctl --user start sigint101"
