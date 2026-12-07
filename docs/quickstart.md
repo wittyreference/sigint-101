@@ -6,7 +6,7 @@ full-screen on top of it, by itself. Everything is driven by touch. **Back** is 
 the top of every screen except home, and the home screen lists the units in order.
 
 **The check.** Each lesson invites you to predict before you watch, with no score shown for that
-call. Lessons 1–12 end on a scored, one-question **check** about a new situation on the same idea.
+call. Lessons 1–12 and 22 end on a scored, one-question **check** about a new situation on the same idea.
 Your answer shows **Right** or **Missed** with the reason. You can tap **Try another** to see the
 reason for a different choice. Your first answer stays on record. Tap **Complete lesson** to finish.
 
