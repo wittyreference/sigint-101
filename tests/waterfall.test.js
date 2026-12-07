@@ -1078,3 +1078,40 @@ test("a tune confirmation invalidates open choices before an older spectrum repl
     step, ["/api/tune", { center: 101375125, span: 2000000, bin_size: 31250 }],
   ]);
 });
+
+for (const stage of ["Try", "Observe"]) {
+  for (const stale of ["stalled", "resuming"]) {
+    const name = `${stage} dismisses the empty station sheet on a confirmed retune after a ${stale} reply`;
+    test(name, async (t) => {
+      const page = await pickerPage(t, stage.toLowerCase());
+      const old = pickerSweep(1, { 12: -30 });
+      await page.reply(null, [old]);
+      assert.deepStrictEqual(page.open(), [OLD_LABEL]);
+
+      const replay = stale === "stalled" ? [old] : [old, pickerSweep(2, { 22: -12 })];
+      await page.poll(stale, replay);
+      assertEmptyPicker(page);
+      assert.equal(page.dial.getAttribute("aria-expanded"), "true");
+
+      const bandB = { freq_low: 100100125, freq_high: 102100125, center: 101100125, bin_size: 31250 };
+      page.click(page.plus);
+      page.advance(450);
+      assert.deepStrictEqual(page.posts(), [
+        ["/api/tune", { center: bandB.center, span: 2000000, bin_size: bandB.bin_size }],
+      ], "the + tap must request the shifted span");
+      page.requests.find((req) => req.method === "POST").answer({
+        tuned: true, low: bandB.freq_low, high: bandB.freq_high,
+        center: bandB.center, bin_size: bandB.bin_size,
+      });
+      await afterPromises();
+      assert.equal(page.frequency.getAttribute("data-tuned-hz"), String(bandB.center));
+
+      const before = page.paint.length;
+      await page.poll(null, [pickerSweep(3, { 51: -57 }, bandB)], bandB);
+      assert.ok(page.paint.slice(before).includes("row"), "the fresh sweep for the retuned span must paint");
+      assert.strictEqual(page.sheet.hidden, true, "a confirmed retune must hide the empty station sheet");
+      assert.equal(page.dial.getAttribute("aria-expanded"), "false",
+                   "a confirmed retune must mark the station dial collapsed");
+    });
+  }
+}
