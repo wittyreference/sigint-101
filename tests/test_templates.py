@@ -1450,7 +1450,8 @@ def test_exam_results_shows_verdict_passline_and_subelement_breakdown():
     assert "exam-results--pass" in html and "PASS" in html
     assert "30 of 35 correct" in html
     assert "Pass mark: 26 of 35 (74%)" in html
-    assert "By subelement" in html
+    assert "By topic" in html
+    assert "By subelement" not in html
     assert "T1" in html and "6/6" in html
     assert "exam-results__row--weak" in html      # T5 was 2/4, flagged for study
 

@@ -78,6 +78,7 @@ from .exam import (
     load_pool,
     next_sim_question,
     score_exam,
+    study_note,
 )
 from .fieldcard import LESSON_PROMPT_LINE, build_field_rows, field_row_for
 from .flipper import FlipperError, FlipperSelectionError
@@ -2018,7 +2019,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             request=request,
             name="exam.html",
             context={"title": "Exam Trainer", "back_href": "/", "back_label": "Home",
-                     "question": question, "reviewed": True,
+                     "question": question, "reviewed": True, "note": study_note(question.id),
                      "chosen": chosen, "correct": chosen == question.answer},
         )
 
@@ -2144,7 +2145,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             request=request,
             name="exam_sim.html",
             context={"title": "Practice Exam", "back_href": "/exam", "back_label": "Exam",
-                     "question": question, "reviewed": True,
+                     "question": question, "reviewed": True, "note": study_note(question.id),
                      "chosen": chosen, "correct": chosen == question.answer,
                      "position": ids.index(question_id) + 1, "total": len(ids),
                      "score": correct, "answered": len(sim["answers"]), "pass_mark": PASS_MARK,

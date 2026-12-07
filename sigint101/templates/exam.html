@@ -43,6 +43,7 @@
             </div>
           {% endfor %}
         </div>
+        {% if note %}<p class="exam-note">{{ note }}</p>{% endif %}
       {% endif %}
     </div>
   </div>
@@ -56,7 +57,7 @@
   {% else %}
     <div class="exam__foot exam-reveal">
       <p class="exam-result">
-        {% if correct %}Correct.{% else %}Not quite — the answer is {{ question.answer }}.{% endif %}
+        {% if correct %}Correct.{% else %}Not quite. The answer is {{ question.answer }}.{% endif %}
         {% if question.fcc_refs %}<span class="exam-refs">[{{ question.fcc_refs|join(', ') }}]</span>{% endif %}
       </p>
       <a class="btn btn--primary" href="/exam">Next card</a>
@@ -65,4 +66,7 @@
 </section>
 {% endblock %}
 
-{% block scripts %}<script src="/static/lesson-nav.js"></script>{% endblock %}
+{% block scripts %}
+  <script src="/static/lesson-nav.js"></script>
+  {% if question.figure %}<script src="/static/exam-figure.js"></script>{% endif %}
+{% endblock %}

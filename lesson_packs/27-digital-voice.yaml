@@ -27,12 +27,12 @@ stages:
     All unit long you turned energy into meaning — a plane's position, a ham's packet, a
     pager's line, an aircraft's typed note. One kind of meaning is still missing: a human voice. Back
     in the modulation lessons an FM voice was easy — demodulate, and you simply hear it. Tonight the
-    voice is harder, because the radios that carry it went digital. DMR runs business and amateur UHF;
+    voice is harder, because the radios that carry it went digital. DMR runs business and amateur radio.
     P25 runs public safety. Both turn speech into a bitstream before it ever leaves the antenna. You
     cannot just listen to it. You have to decode it.
   demo: >-
-    Watch — hands off. rtl_fm feeds DSD-FME: clear signaling (talkgroup and source IDs) plus
-    vocoded voice. DMR fits two time slots per channel; P25 Phase 1, one.
+    Watch — hands off. A decoder program called DSD-FME splits each call in two: clear IDs
+    (talkgroup and source), and voice packed by a vocoder.
   try: >-
     Give it time: calls arrive as radios key up. Watch the IDs — which talkgroup, which
     radio. With no speaker yet, the voice half is this lesson's question.
@@ -44,8 +44,8 @@ stages:
     speech? A vocoder to rebuild it, and sometimes a lock you don't hold.
   explain: >-
     Every call gave up its IDs, which the network reads to connect it; only some, speech. Voice
-    is compressed: AMBE+2 on DMR and P25 Phase 2, older IMBE on P25 Phase 1 — proprietary,
-    patent-touched codecs DSD-FME rebuilds through mbelib, not a plain demodulation. Many systems
+    is compressed by a proprietary vocoder (a speech codec); rebuilding speech from its data
+    takes more than plain demodulation. Many systems
     encrypt it too (DMR privacy modes, P25 DES or AES), header still clear: IDs scroll on, the
     vocoder gives silence or garble, and a busy channel tells you nothing. The law draws the same
     line: unencrypted public-safety voice is lawful to hear under federal law (18 USC

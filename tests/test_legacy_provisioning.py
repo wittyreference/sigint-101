@@ -94,7 +94,7 @@ LEGACY_INSTALLED_FILES: tuple[tuple[str, str, str, str], ...] = (
         "sigint101/power.py",
         "sysroot",
         "usr/local/lib/sigint101-power/sigint101/power.py",
-        "c3aab992a1149ce7dc8f66e657d7cb2270e060e942b2249bf0756b4d409b841b",
+        "e1365a033af6c9590d43058d7841f9acdc76426e7d59fe744060a2076e138345",
     ),
     # Pin the warning hold (D-276) on top of safe shutdown slice 2c. Slice 2b (round 5 F4) added
     # D-Bus close with retries via gdbus/busctl and retention on AccessDenied or refusal.

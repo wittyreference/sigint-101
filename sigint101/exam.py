@@ -475,3 +475,22 @@ def score_exam(questions, answers: dict) -> ExamResult:
         passed=correct >= PASS_MARK,
         detail=tuple(detail),
     )
+
+
+_STUDY_NOTES = {
+    "T0A01": (
+        "A battery's terminals are its two connection points. Shorting them means joining "
+        "them through a path with almost no resistance, so a very large current flows. "
+        "Protection circuitry is built-in electronics that helps prevent that."
+    ),
+    "T2A10": (
+        "A band plan is a guide to which part of a band to use for each mode or activity, "
+        "such as Morse code, voice or data. A net is an organized on-air meeting, usually "
+        "at a set time and frequency."
+    ),
+}
+
+
+def study_note(question_id: str) -> str | None:
+    """Return the study note for a question id, or None when the question carries none."""
+    return _STUDY_NOTES.get(question_id)
