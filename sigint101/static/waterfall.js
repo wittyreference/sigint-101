@@ -757,7 +757,7 @@
         tuneSeq = pollSeq;
         live = { low: res.low, high: res.high, binSize: res.bin_size, center: res.center };
         tuneNote = null;
-        invalidateStations();
+        invalidateStations(true);
         renderDials();
       } else {
         tuneNote = "not tuned: " + (res.reason || "refused");
@@ -779,10 +779,10 @@
   var closeStationSheets = [];
   var clearStationSheets = [];
 
-  function invalidateStations() {
+  function invalidateStations(dismiss) {
     recentRows = [];
     pickerSpan = null;
-    clearStationSheets.forEach(function (fn) { fn(); });
+    clearStationSheets.forEach(function (fn) { fn(dismiss); });
   }
 
   strips.forEach(function (s) {
@@ -799,16 +799,17 @@
       openBtn.setAttribute("aria-expanded", "false");
     }
 
-    function clearSheet() {
+    function clearSheet(dismiss) {
       var hadChoices = !!(list && list.querySelector("button"));
       if (list) {
         list.innerHTML = "";
         list.hidden = true;
       }
       if (empty) empty.hidden = false;
-      // Only close when withdrawing rendered choices; an already-empty sheet stays open across
-      // repeated stale polls so the tune strip does not jump under the learner's hand.
-      if (hadChoices) closeSheet();
+      // Only close on stale invalidation when withdrawing rendered choices; an already-empty sheet
+      // stays open across repeated stale polls so the tune strip does not jump under the learner's
+      // hand. A confirmed retune always dismisses the sheet so the new waterfall is visible.
+      if (dismiss || hadChoices) closeSheet();
     }
 
     function openSheet() {
