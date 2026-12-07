@@ -28,8 +28,8 @@ stages:
     about a gate change. On the waterfall it is a quarter-second buzz. Decoded, it is the aeroplane
     talking, in words.
   demo: >-
-    Watch — hands off. acarsdec listens on 131.550: tail registration, flight number, message
-    label, and any text — wordless handshakes, ops data or plain English.
+    Watch — hands off. A decoder program called acarsdec listens on 131.550: tail registration,
+    flight number, message label and any text, terse or plain English.
   try: >-
     Give it time: bursts arrive as aircraft pass. Read a row — which tail number, and
     what it said, from terse codes to readable airline text.

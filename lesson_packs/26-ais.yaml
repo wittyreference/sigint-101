@@ -10,7 +10,7 @@ concept: >-
   and which way they are steaming — in the clear, on marine VHF around 162 MHz, to anyone with a
   receiver. AIS rides two channels at once, 161.975 and 162.025 MHz, as 9600-bps GMSK bursts. rtl_ais
   demodulates them into AIVDM sentences; the console sorts the sentences into a roster, one row per
-  vessel, keyed by the ship's MMSI — the sea's twin of the ADS-B radar, keyed by ICAO hex.
+  vessel, keyed by the ship's MMSI — the sea's twin of the ADS-B radar, keyed by the aircraft address.
 requires_tx: false
 hardware: [rtl-sdr]
 panels: [ais]
@@ -27,8 +27,8 @@ stages:
     where it sits, which way it is steaming, several times a minute, in the clear, to anyone listening.
     No permit, no key, no secret. Tonight you build the radar again, this time for the sea.
   demo: >-
-    Watch — hands off. rtl_ais hears 161.975 and 162.025 MHz, turning GMSK into AIVDM sentences.
-    Position and name ride separate messages, yet both land on one row.
+    Watch — hands off. A decoder program called rtl_ais hears both AIS channels.
+    Bursts become AIVDM sentences. Position and name arrive separately but share a row.
   try: >-
     Read a row: the nine-digit MMSI, position, course; the name fills in with the slower
     static message. Empty? Inland, an empty roster is the honest answer.
