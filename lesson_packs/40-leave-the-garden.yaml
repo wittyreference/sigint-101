@@ -15,12 +15,12 @@ field_instrument: ism
 
 stages:
   predict: >-
-    You exit to the desktop, open Terminal, and run Lesson 10's sensor command while the SIGINT 101
-    server is still running. What happens? Lock it in.
+    You exit to the desktop, open Terminal, and run the sensor command from "The Carrier That Shifts"
+    while the SIGINT 101 server is still running. What happens? Lock it in.
   operate: >-
     Exit the course from Home (Exit SIGINT 101) and open Terminal from the desktop menu. On the
     physical keyboard, free the radio first with systemctl --user stop sigint101, then type and run
-    Lesson 10's command shown above. Wait for a sensor on that band to chirp and press Ctrl-C when
+    the sensor command shown above. Wait for a sensor on that band to chirp and press Ctrl-C when
     done. Restart the server with systemctl --user restart sigint101, then reopen SIGINT 101 from
     the desktop.
   observe: >-

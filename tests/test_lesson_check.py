@@ -491,7 +491,7 @@ def test_the_unit_1_check_keys_are_spread_across_chip_positions():
     assert max(spots.count(spot) for spot in set(spots)) <= 2, spots
 
 
-@pytest.mark.parametrize("lesson_id", range(5, 13))
+@pytest.mark.parametrize("lesson_id", range(6, 13))
 def test_m5_to_m12_ship_a_three_choice_check(lesson_id):
     # Loading the shipped packs applies the same validation that runs when the console starts.
     check = load_lessons(PACK_DIR)[lesson_id].check

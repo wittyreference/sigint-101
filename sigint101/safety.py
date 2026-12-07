@@ -19,7 +19,7 @@ ANTENNA_NOTICE = (
 # Lessons where the learner swaps antennas on the SDR jack (M6 Resonance, M7 Build, Aim & Clean Up).
 ANTENNA_LESSONS = frozenset({6, 7})
 _send_surface = ContextVar("lora_send_surface", default=None)
-_SEND_REQUIRED = "Use Send in the LoRa rack or Lesson 28."
+_SEND_REQUIRED = 'Use Send in the LoRa rack or in the lesson "A Message That Hops".'
 
 
 @contextmanager

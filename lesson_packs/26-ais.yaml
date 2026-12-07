@@ -6,7 +6,7 @@ slug: ais
 title: "The Sea Talks"
 type: intro
 concept: >-
-  In Lesson 13 the sky talked; here the sea does. Big ships broadcast who they are, where they sit
+  In "The Sky Talks" the sky talked; here the sea does. Big ships broadcast who they are, where they sit
   and which way they are steaming — in the clear, on marine VHF around 162 MHz, to anyone with a
   receiver. AIS rides two channels at once, 161.975 and 162.025 MHz, as 9600-bps GMSK bursts. rtl_ais
   demodulates them into AIVDM sentences; the console sorts the sentences into a roster, one row per
@@ -21,7 +21,7 @@ tune:
 
 stages:
   frame: >-
-    A cousin of Lesson 13 and the same trick on the water. Up there, airliners shouted their
+    A cousin of "The Sky Talks" and the same trick on the water. Up there, airliners shouted their
     names into the sky; down here every big ship does the same across the harbour. AIS — the sea's own
     collision-avoidance chatter — rides marine VHF around 162 megahertz: a vessel announces who it is,
     where it sits, which way it is steaming, several times a minute, in the clear, to anyone listening.

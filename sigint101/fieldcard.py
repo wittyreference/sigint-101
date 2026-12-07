@@ -44,7 +44,8 @@ PAGER_NOTE = (
 _FIXED_SENTENCES: dict[str, str] = {
     "apt": (
         "No command line. NOAA satellites stopped sending APT in August 2025, "
-        "so the console no longer runs it; lesson 24 shows a recorded NOAA-19 image."
+        'so the console no longer runs it; the lesson "A Picture From Space" '
+        "shows a recorded NOAA-19 image."
     ),
     "rayhunter": (
         "No command line. Rayhunter runs on the Orbic itself; "
