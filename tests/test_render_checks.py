@@ -912,8 +912,18 @@ def test_capture_render_fails_if_the_waterfall_header_does_not_fit(devtools):
     assert proc.returncode == 1, (proc.stdout, proc.stderr)
 
 
-def test_capture_render_fails_if_a_confirm_button_is_under_72_px(devtools):
-    proc, _ = _capture_render_fixture(devtools, confirm_height=71)
+@pytest.mark.parametrize("sizes", [
+    pytest.param({"law_height": 64}, id="law-key"),
+    pytest.param({"confirm_height": 64, "confirm_width": 64}, id="confirm-keys"),
+])
+def test_capture_render_accepts_keys_at_touch_floor(devtools, sizes):
+    proc, _ = _capture_render_fixture(devtools, **sizes)
+    assert _verdicts(proc) == [f"VERDICT: PASS - capture {theme}" for theme in THEMES], proc.stdout
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+
+
+def test_capture_render_fails_if_a_confirm_button_is_under_touch_floor(devtools):
+    proc, _ = _capture_render_fixture(devtools, confirm_height=63)
     assert _verdicts(proc) == [
         f"VERDICT: FAIL - capture {theme}" for theme in ("dark", "sunlight", "red-night")
     ]
@@ -1274,6 +1284,43 @@ def test_replay_check_is_discovered_and_its_pages_are_walked():
     assert not replay.scratch
     assert set(replay.pages) == {"/operate/ism", "/lesson/10", "/logbook"}
     assert set(replay.pages) <= set(RENDER_CHECK_PAGES)
+
+
+def test_replay_render_accepts_the_toggle_at_touch_floor(devtools):
+    base = {"doc": [800, 480], "key": [64, 18], "controls": True, "captionFits": True}
+    states = {
+        "NO RADIO": {"border": "dashed"},
+        "REPLAY": {"border": "double", "contrast": 7, "rows": 2, "marked": True,
+                   "rowsFit": True, "caption": "REPLAY · fixture", "hidden": True},
+        "LIVE": {"border": "solid", "rows": 2, "note": ""},
+        "STARTING": {"border": "solid", "note": "the recording changed since it was listed",
+                     "noteFits": True},
+    }
+
+    def measure_book(_url):
+        calls = devtools.made[-1].calls
+        prefix = "localStorage.setItem('sigint101.theme', "
+        theme = next(json.loads(expr[len(prefix):-1]) for _, params in reversed(calls)
+                     if (expr := params.get("expression", "")).startswith(prefix))
+        html = calls[-1][1]["expression"]
+        marks = ["REPLAY"] if "Not heard live yet" in html else ["STAMP", "REPLAY"]
+        return {"theme": theme, "doc": [800, 480], "back": True, "scrolls": True,
+                "legend": True, "fits": True, "marks": marks, "contrast": [7] * len(marks)}
+
+    pages = {f"measureReplay({json.dumps(theme)}, {json.dumps(pill)},":
+             {**base, **state, "theme": theme, "pill": pill}
+             for theme in THEMES for pill, state in states.items()}
+    pages["label.selectNodeContents(key)"] = {
+        "text": "No recording on this kit yet", "disabled": True, "fits": True,
+    }
+    pages["const fragment = new DOMParser()"] = measure_book
+    proc = run(render_tool("replay"), TEST_CONSOLE, port=devtools(pages))
+    assert _verdicts(proc) == [
+        f"VERDICT: PASS - {label} {theme}"
+        for theme in THEMES
+        for label in ("empty replay key", "replay M10", "replay rack", "replay logbook")
+    ], proc.stdout
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
 
 
 def test_decoder_tune_check_is_discovered_and_walks_all_single_channel_decoders():
@@ -1846,20 +1893,32 @@ def test_the_scratch_console_listens_on_loopback_only_and_has_no_radio(tmp_path,
     assert "render check" in radio["detail"], radio
 
 
+def _rack_status_target():
+    # Non-size scenarios need a valid status key with either set of shell tokens.
+    css = (REPO / "sigint101" / "static" / "app.css").read_text(encoding="utf-8")
+    app = re.search(r"^\.app\s*\{([^{}]*)\}", css, re.M)
+    assert app is not None, "missing standalone .app rule"
+    tokens = {name: int(px) for name, px in re.findall(r"(--bar-h|--touch):\s*(\d+)px\b", app[1])}
+    return [tokens["--touch"], tokens["--bar-h"] - 3]
+
+
 LOGBOOK_FITS = {"back": True, "doc": [800, 480], "scrolls": True, "lastVisible": True,
                 "contrast": [8, 9], "differentMarks": True, "meteorBadge": True}
-RACK_FITS = {"doc": [800, 480], "visible": True, "stripVisible": True, "target": [76, 72]}
+RACK_FITS = {"doc": [800, 480], "visible": True, "stripVisible": True}
 THEMES = ("dark", "sunlight", "red-night")
 
 
-@pytest.mark.parametrize("defect",
-                         [None, "notice", "refusal", "commit", "narration", "hidden send",
-                          "rack legal", "try legal", "rack law link", "try law link",
-                          "rack destination", "try destination"])
-def test_lora_render_checks_send_and_notice_in_all_themes(devtools, defect):
+@pytest.mark.parametrize("defect, send_size", [
+    *(pytest.param(defect, [76, 72], id=str(defect)) for defect in (
+        None, "notice", "refusal", "commit", "narration", "hidden send", "rack legal", "try legal",
+        "rack law link", "try law link", "rack destination", "try destination",
+    )),
+    pytest.param(None, [64, 64], id="send-keys-at-touch-floor"),
+])
+def test_lora_render_checks_send_and_notice_in_all_themes(devtools, defect, send_size):
     answers = {
         f"measureLoRa({json.dumps(theme)}": {
-            "theme": theme, "doc": [800, 480], "send": [76, 72],
+            "theme": theme, "doc": [800, 480], "send": send_size,
             "visible": not (defect == "notice" and theme == "red-night"), "shapes": True,
             "refusalVisible": not (defect == "refusal" and theme == "red-night"),
             "legalVisible": not (defect == "rack legal" and theme == "red-night"),
@@ -1874,7 +1933,7 @@ def test_lora_render_checks_send_and_notice_in_all_themes(devtools, defect):
             "fits": not (defect == "commit" and theme == "red-night"),
         }
         answers[f"measureTry({json.dumps(theme)}"] = {
-            "theme": theme, "doc": [800, 480], "send": [76, 72],
+            "theme": theme, "doc": [800, 480], "send": send_size,
             "visible": True, "refusalVisible": True, "shapes": True,
             "narrationFits": not (defect == "narration" and theme == "red-night"),
             "explicitSendOnly": not (defect == "hidden send" and theme == "red-night"),
@@ -1898,8 +1957,9 @@ def test_lora_render_checks_send_and_notice_in_all_themes(devtools, defect):
 
 def _logbook_pages(*, rack_defect=None, logbook_defect=None):
     pages = {}
+    target = _rack_status_target()
     for theme in THEMES:
-        rack = {**RACK_FITS, "theme": theme}
+        rack = {**RACK_FITS, "theme": theme, "target": target}
         logbook = {**LOGBOOK_FITS, "theme": theme}
         if theme == "red-night":
             rack.update(rack_defect or {})
@@ -1921,6 +1981,13 @@ def test_logbook_render_checks_all_three_themes(devtools):
                                "VERDICT: PASS - logbook red-night"]
 
 
+def test_logbook_render_accepts_log_key_at_status_bar_floor(devtools):
+    port = devtools(_logbook_pages(rack_defect={"target": [64, 53]}))
+    proc = run(render_tool("logbook"), TEST_CONSOLE, port=port)
+    assert "VERDICT: PASS - rack red-night" in _verdicts(proc), proc.stdout
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+
+
 @pytest.mark.parametrize("defect", [
     {"back": False}, {"doc": [801, 480]}, {"doc": [800, 481]}, {"scrolls": False},
     {"lastVisible": False}, {"contrast": [4.49, 9]}, {"differentMarks": False},
@@ -1934,7 +2001,7 @@ def test_logbook_verdict_fails_when_a_later_theme_does_not_fit(devtools, defect)
 
 
 def test_logbook_render_refuses_an_undersized_rack_log_key(devtools):
-    port = devtools(_logbook_pages(rack_defect={"target": [76, 71]}))
+    port = devtools(_logbook_pages(rack_defect={"target": [76, 52]}))
     proc = run(render_tool("logbook"), "http://127.0.0.1:9", port=port)
     assert proc.returncode == 1, (proc.stdout, proc.stderr)
     assert "VERDICT: FAIL - rack red-night" in _verdicts(proc)
@@ -2000,12 +2067,19 @@ def test_card_sort_render_checks_card_screen_and_law_in_all_three_themes(devtool
     ]
 
 
+def test_card_sort_render_accepts_choices_at_touch_floor(devtools):
+    port = devtools(_card_sort_pages(sort_defect={"choiceHeights": [64, 64, 64]}))
+    proc = run(render_tool("card_sort"), TEST_CONSOLE, port=port)
+    assert "VERDICT: PASS - card-sort red-night" in _verdicts(proc), proc.stdout
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+
+
 @pytest.mark.parametrize("defect", [
     {"back": False},
     {"doc": [801, 480]},
     {"doc": [800, 481]},
     {"choicesFit": False},
-    {"choiceHeights": [80, 71, 80]},
+    pytest.param({"choiceHeights": [80, 63, 80]}, id="choice-below-touch-floor"),
     {"footerFit": False},
     {"feedbackFits": False},
     {"cardScrolls": True},
@@ -2639,11 +2713,19 @@ def test_live_find_render_checks_tiles_screens_and_rack_in_all_three_themes(devt
     ]
 
 
+def test_live_find_render_accepts_keys_at_touch_floor(devtools):
+    port = devtools(_live_find_pages(screen_defect={"keyHeights": [64] * 7}))
+    proc = run(render_tool("live_find"), TEST_CONSOLE, port=port)
+    assert "VERDICT: PASS - live-find screen u5 red-night" in _verdicts(proc), proc.stdout
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+
+
 @pytest.mark.parametrize("kind, defect", [
     ("screen", {"doc": [800, 481]}),
     ("screen", {"back": False}),
     ("screen", {"controlsFit": False}),
-    ("screen", {"keyHeights": [76, 71, 74, 74, 74, 74, 74]}),
+    pytest.param("screen", {"keyHeights": [76, 63, 74, 74, 74, 74, 74]},
+                 id="key-below-touch-floor"),
     ("screen", {"keyHeights": [82, 74, 74, 74, 74, 74, 74]}),
     ("screen", {"promptFontPx": 17}),
     ("screen", {"evidenceFontPx": 16}),
@@ -2711,7 +2793,6 @@ def test_recall_render_console_uses_no_radio_probe(tmp_path, monkeypatch):
 
 RACK_FIELD_FITS = {
     "doc": [800, 480],
-    "target": [76, 72],
     "visible": True,
     "titleUnclipped": True,
 }
@@ -2729,8 +2810,9 @@ FIELD_PAGE_FITS = {
 
 def _field_pages(*, page_defect=None, rack_defect=None):
     pages = {}
+    target = _rack_status_target()
     for theme in THEMES:
-        rack = {**RACK_FIELD_FITS, "theme": theme}
+        rack = {**RACK_FIELD_FITS, "theme": theme, "target": target}
         page = {**FIELD_PAGE_FITS, "theme": theme}
         if theme == "red-night":
             rack.update(rack_defect or {})
@@ -2755,6 +2837,14 @@ def test_field_render_checks_rack_and_page_including_no_split_hyphens(devtools):
         "VERDICT: PASS - rack-field-waterfall red-night",
         "VERDICT: PASS - field red-night",
     ]
+
+
+def test_field_render_accepts_field_key_at_status_bar_floor(devtools):
+    port = devtools(_field_pages(rack_defect={"target": [64, 53]}))
+    proc = run(render_tool("field"), TEST_CONSOLE, port=port)
+    for rack in ("ism", "waterfall"):
+        assert f"VERDICT: PASS - rack-field-{rack} red-night" in _verdicts(proc), proc.stdout
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
 
 
 @pytest.mark.parametrize("defect", [
@@ -2833,10 +2923,21 @@ def test_bandmap_render_checks_home_and_bands_in_all_three_themes(devtools):
     ]
 
 
+@pytest.mark.parametrize("fits, label", [
+    pytest.param({"home_defect": {"bandsKey": [64, 53]}}, "bandmap home", id="bands-key"),
+    pytest.param({"page_defect": {"minRowH": 64}}, "bandmap", id="band-rows"),
+])
+def test_bandmap_render_accepts_keys_at_their_floors(devtools, fits, label):
+    port = devtools(_bandmap_pages(**fits))
+    proc = run(render_tool("bandmap"), TEST_CONSOLE, port=port)
+    assert f"VERDICT: PASS - {label} red-night" in _verdicts(proc), proc.stdout
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+
+
 @pytest.mark.parametrize("kind, defect", [
     ("home", {"doc": [800, 481]}),
-    ("home", {"bandsKey": [71, 75]}),
-    ("home", {"bandsKey": [76, 71]}),
+    pytest.param("home", {"bandsKey": [63, 75]}, id="bands-key-below-width-floor"),
+    pytest.param("home", {"bandsKey": [76, 52]}, id="bands-key-below-bar-height-floor"),
     ("home", {"bandsInViewport": False}),
     ("home", {"titleUnclipped": False}),
     ("home", {"exitWhole": False}),
@@ -2849,7 +2950,7 @@ def test_bandmap_render_checks_home_and_bands_in_all_three_themes(devtools):
     ("page", {"overviewBounds": [17, 782]}),
     ("page", {"overviewBounds": [18, 783]}),
     ("page", {"entriesClientH": 279}),
-    ("page", {"minRowH": 71}),
+    pytest.param("page", {"minRowH": 63}, id="row-below-touch-floor"),
     ("page", {"rowsOverlap": True}),
     ("page", {"clippedLines": 1}),
     ("page", {"replayRadius": "16px"}),
@@ -3079,13 +3180,24 @@ def test_solo_render_checks_tile_views_and_rack_in_all_three_themes(devtools):
     ]
 
 
+def test_solo_render_accepts_screen_keys_at_touch_floor(devtools):
+    floors = {key: [64] * len(SOLO_SCREEN_FITS[key]) for key in (
+        "huntKeyHeights", "stepAHeights", "stepBChipHeights", "stepBFootHeights", "resultHeights",
+    )}
+    port = devtools(_solo_pages(screen_defect=floors, capstone_defect=floors))
+    proc = run(render_tool("solo"), TEST_CONSOLE, port=port, fast=False)
+    assert "VERDICT: PASS - solo screen u4 red-night" in _verdicts(proc), proc.stdout
+    assert "VERDICT: PASS - solo capstone leg0 red-night" in _verdicts(proc), proc.stdout
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+
+
 @pytest.mark.parametrize("kind, defect", [
     ("tile", {"tilesWithClippedMeta": 1}),
     ("tile", {"distinctMarks": False}),
     ("screen", {"doc": [800, 481]}),
     ("screen", {"stepBFits": False}),
     ("screen", {"footSameRow": False}),
-    ("screen", {"stepBFootHeights": [70, 74]}),
+    pytest.param("screen", {"stepBFootHeights": [63, 74]}, id="step-b-footer-below-touch-floor"),
     ("screen", {"promptGlow": True}),
     ("screen", {"minFontPx": 17}),
     ("screen", {"distinctResultParts": False}),
@@ -3632,6 +3744,14 @@ def test_bench_render_checks_all_three_pages_in_all_three_themes_with_zero_api_c
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_bench_render_accepts_run_and_chips_at_touch_floor(devtools):
+    floor = {"runHeight": 64, "minChipHeight": 64}
+    port = devtools(_bench_pages(defect_kind="screen", defect=floor))
+    proc = run(render_tool("bench"), TEST_CONSOLE, port=port)
+    assert "VERDICT: PASS - bench screen red-night" in _verdicts(proc), proc.stdout
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
 
 
 @pytest.mark.parametrize(("defect_kind", "defect", "expected_fail"), [

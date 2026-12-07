@@ -1942,7 +1942,7 @@ def test_shared_refusal_badge_reads_on_every_theme_including_the_waterfall():
 def test_status_bar_controls_get_the_full_touch_height_inside_the_bar():
     bar = _css_rule(".statusbar")
     assert _decls(bar)["align-items"] == "stretch"
-    assert _px(_css_decl(".app", "--bar-h")) - _px(_decls(bar)["border-bottom"]) >= 72
+    assert _px(_css_decl(".app", "--bar-h")) - _px(_decls(bar)["border-bottom"]) == 53
     for control in (".btn-back", ".btn-theme", ".btn-exit"):
         assert not re.search(rf"{control}::(?:after|before)\s*\{{", APP_CSS.read_text())
     header = _render("base.html", **_status(exit_to_desktop=True))
@@ -1951,14 +1951,14 @@ def test_status_bar_controls_get_the_full_touch_height_inside_the_bar():
 
 
 @pytest.mark.parametrize("stage", ["predict", "check"])
-def test_lesson_gates_recover_the_header_height_without_shrinking_touch_targets(stage):
+def test_lesson_gates_keep_the_trial_chrome_and_touch_sizes(stage):
     header_and_rail = sum(_px(_css_decl(".app", token)) for token in ("--bar-h", "--rail-h"))
     stage_rule = _decls(_css_rule(f'.stage-panel[data-stage="{stage}"]'))
-    assert header_and_rail > 66 + 40
+    assert header_and_rail == 93
     assert header_and_rail + _px(stage_rule["padding-top"]) + _px(stage_rule["padding-bottom"]) <= (
         66 + 40 + 2 * 6
     )
-    assert _px(_css_decl(".app", "--touch")) >= 72
+    assert _px(_css_decl(".app", "--touch")) == 64
 
 
 def test_rack_picker_selection_uses_the_filled_home_tile_palette():
@@ -2097,7 +2097,7 @@ def test_page_keys_fit_between_stage_actions_and_stay_out_of_occupied_footers():
                 size = next((sizing[prop] for prop in props if prop in sizing), None)
                 if size == "var(--touch)":
                     size = _css_decl(".app", "--touch")
-                assert size == "76px", (key[2], props[0], size)
+                assert size == "64px", (key[2], props[0], size)
 
 
 def test_every_lesson_stage_title_accepts_programmatic_focus():
