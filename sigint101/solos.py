@@ -1,4 +1,4 @@
-# ABOUTME: Tier C solo engine, catalog validator, audit gate, legal-call scorer, and state machine.
+# ABOUTME: Tier C solo engine, catalog validator, audit gate, and reception state machine.
 # ABOUTME: Enforces one instrument per leg, leak-free pre-pass payloads, and US allocation labels.
 
 from __future__ import annotations
@@ -16,18 +16,9 @@ from .challenges import (
     in_window,
     rack_label,
 )
-from .law import LAW_SECTIONS
 from .stamps import STAMP_INSTRUMENTS
 from .units import UNITS
 
-LEGAL_CALLS = ("legal", "illegal", "depends", "not_sure")
-DECISIVE_LEGAL_CALLS = ("legal", "illegal", "depends")
-MAX_WHY_OPTIONS = 3
-MAX_WHY_LABEL_CHARS = 130
-MAX_PROMPT_LINES = 3
-MAX_PROMPT_CHARS = 195
-MAX_FEEDBACK_LINES = 4
-MAX_FEEDBACK_CHARS = 280
 NO_FREQ_INSTRUMENTS = frozenset({"lora"})
 
 # Known non-US / decoder-internal band ranges that must never appear in learner band labels.
@@ -58,28 +49,8 @@ SOLO_KIND = AttemptKind(
 
 
 @dataclass(frozen=True)
-class SoloWhyOption:
-    """One primary-source-backed true statement of law offered on Step B of the call screen."""
-
-    key: str
-    label: str
-    supports: tuple[str, ...]
-    feedback: str
-    cite: str
-    source_url: str
-    read_date: str
-    law_section: str
-    extra_source_urls: tuple[str, ...] = ()
-
-    @property
-    def source_urls(self) -> tuple[str, ...]:
-        """All direct primary-source URLs backing this option's citations."""
-        return (self.source_url, *self.extra_source_urls)
-
-
-@dataclass(frozen=True)
 class SoloBandLeg:
-    """One signal leg of a solo: one instrument, its band clue, and its legal-call item."""
+    """One signal leg of a solo: one instrument, its band clue, and its audit metadata."""
 
     slot: int
     unit_id: int
@@ -88,11 +59,6 @@ class SoloBandLeg:
     instrument: str
     band_hz: tuple[tuple[int, int], ...]
     hardware_note: str
-    legal_prompt: str
-    legal_answers: tuple[str, ...]
-    ambiguous: bool
-    why_options: tuple[SoloWhyOption, ...]
-    sources: tuple[str, ...]
     audit_id: str
     item_revision: str
 
@@ -141,85 +107,6 @@ SOLOS: tuple[Solo, ...] = (
                 instrument="ism",
                 band_hz=((420_000_000, 450_000_000),),
                 hardware_note="Stock kit and whip suffice indoors; no extra antenna needed.",
-                legal_prompt=(
-                    "This 433 MHz sensor broadcasts openly documented, unencrypted "
-                    "framing of environmental readings any compatible receiver can "
-                    "obtain. Is passive reception lawful under US federal law?"
-                ),
-                legal_answers=("legal",),
-                ambiguous=False,
-                why_options=(
-                    SoloWhyOption(
-                        key="readily-accessible",
-                        label=(
-                            "18 USC 2511(2)(g)(i) allows receiving electronic communications "
-                            "configured to be readily accessible to the public."
-                        ),
-                        supports=("legal",),
-                        feedback=(
-                            "18 USC 2511(2)(g)(i) allows receiving openly documented, "
-                            "unencrypted telemetry configured to be readily accessible to "
-                            "the public (2510(16) defines that for radio); 47 USC 605(a) "
-                            "still bars divulging or unauthorized beneficial use of "
-                            "private catches."
-                        ),
-                        cite="18 USC 2511(2)(g)(i); 18 USC 2510(16)",
-                        source_url=(
-                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
-                            "USCODE-2023-title18-partI-chap119-sec2511.htm"
-                        ),
-                        read_date="2026-11-29",
-                        law_section="wiretap-open",
-                        extra_source_urls=(
-                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
-                            "USCODE-2023-title18-partI-chap119-sec2510.htm",
-                        ),
-                    ),
-                    SoloWhyOption(
-                        key="part15-eavesdrop",
-                        label=(
-                            "47 CFR 15.9 bars non-law-enforcement use of a Part 15 device to "
-                            "overhear private conversations without all-party consent."
-                        ),
-                        supports=(),
-                        feedback=(
-                            "47 CFR 15.9 is real law, but it bars using a Part 15 device to "
-                            "overhear private conversations \u2014 it does not bar passively "
-                            "decoding unencrypted environmental sensor telemetry."
-                        ),
-                        cite="47 CFR 15.9",
-                        source_url="https://www.ecfr.gov/current/title-47/section-15.9",
-                        read_date="2026-11-29",
-                        law_section="part15-eavesdrop",
-                    ),
-                    SoloWhyOption(
-                        key="divulge-605",
-                        label=(
-                            "47 USC 605(a) bars divulging or publishing unauthorized private "
-                            "radio catches, or using them for your own benefit."
-                        ),
-                        supports=(),
-                        feedback=(
-                            "47 USC 605(a) is real law, but it bars divulging or publishing "
-                            "unauthorized radio interceptions, or using them for his own "
-                            "benefit or for the benefit of another not entitled thereto "
-                            "\u2014 not passive reception alone."
-                        ),
-                        cite="47 USC 605(a)",
-                        source_url=(
-                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title47/html/"
-                            "USCODE-2023-title47-chap5-subchapVI-sec605.htm"
-                        ),
-                        read_date="2026-11-29",
-                        law_section="divulge-605",
-                    ),
-                ),
-                sources=(
-                    "18 USC 2511(2)(g)(i)",
-                    "18 USC 2510(16)",
-                    "47 CFR 15.9",
-                    "47 USC 605(a)",
-                ),
                 audit_id="audit-u4-0",
                 item_revision="rev-u4-1",
             ),
@@ -244,93 +131,6 @@ SOLOS: tuple[Solo, ...] = (
                 hardware_note=(
                     "Stock kit and extended whip cover VHF air-band; near a window "
                     "or outdoors helps."
-                ),
-                legal_prompt=(
-                    "Aircraft send unencrypted digital text messages over the aeronautical VHF "
-                    "data link. You decode them passively and divulge or use nothing. Lawful "
-                    "under US federal law?"
-                ),
-                legal_answers=("legal",),
-                ambiguous=True,
-                why_options=(
-                    SoloWhyOption(
-                        key="aeronautical-system",
-                        label=(
-                            "18 USC 2511(2)(g)(ii)(IV) excepts intercepting radio communications "
-                            "sent by any marine or aeronautical communications system."
-                        ),
-                        supports=("legal",),
-                        feedback=(
-                            "18 USC 2511(2)(g)(ii)(IV) excepts intercepting radio communications "
-                            "from an aeronautical communications system. Not sure also passes: "
-                            "Joffe read 'radio communication' in 2510(16) as a predominantly "
-                            "auditory broadcast, and no court has decided ACARS text."
-                        ),
-                        cite="18 USC 2511(2)(g)(ii)(IV)",
-                        source_url=(
-                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
-                            "USCODE-2023-title18-partI-chap119-sec2511.htm"
-                        ),
-                        read_date="2026-11-29",
-                        law_section="service-aviation-marine",
-                    ),
-                    SoloWhyOption(
-                        key="radio-category-open",
-                        label=(
-                            "Joffe read 18 USC 2510(16) 'radio communication' as predominantly "
-                            "auditory; whether digital aircraft text fits is unsettled."
-                        ),
-                        supports=("not_sure",),
-                        feedback=(
-                            "Joffe read 'radio communication' in 18 USC 2510(16) as a "
-                            "predominantly auditory broadcast; no court has decided ACARS text. "
-                            "Legal also passes: under a broader radio reading, 18 USC "
-                            "2511(2)(g)(ii)(IV) excepts intercepting aeronautical communications "
-                            "systems."
-                        ),
-                        cite="Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013); 18 USC 2510(16)",
-                        source_url=(
-                            "https://cdn.ca9.uscourts.gov/datastore/opinions/2013/12/27/"
-                            "11-17483%20web%20corrected.pdf"
-                        ),
-                        extra_source_urls=(
-                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
-                            "USCODE-2023-title18-partI-chap119-sec2510.htm",
-                        ),
-                        read_date="2026-11-29",
-                        law_section="service-aviation-marine",
-                    ),
-                    SoloWhyOption(
-                        key="divulge-605",
-                        label=(
-                            "47 USC 605(a) bars divulging or publishing unauthorized radio "
-                            "interceptions, or using them for your own benefit."
-                        ),
-                        supports=(),
-                        feedback=(
-                            "47 USC 605(a) is real law: for non-distress aviation traffic, it bars "
-                            "divulging or publishing unauthorized interceptions, or using them for "
-                            "his own benefit or for the benefit of another not entitled thereto "
-                            "\u2014 not passive decoding alone."
-                        ),
-                        cite="47 USC 605(a)",
-                        source_url=(
-                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title47/html/"
-                            "USCODE-2023-title47-chap5-subchapVI-sec605.htm"
-                        ),
-                        read_date="2026-11-29",
-                        law_section="divulge-605",
-                    ),
-                ),
-                sources=(
-                    "18 USC 2511(2)(g)(ii)(IV)",
-                    "18 USC 2510(16)",
-                    "Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013)",
-                    "47 USC 605(a)",
-                    "47 CFR 87.261",
-                    "47 CFR 87.263",
-                    "47 CFR 87.287",
-                    "47 CFR 2.106",
                 ),
                 audit_id="audit-u5-0",
                 item_revision="rev-u5-2",
@@ -357,105 +157,6 @@ SOLOS: tuple[Solo, ...] = (
                     "Needs a 70 cm band antenna tuned for 420\u2013450 MHz; clear sky outdoors "
                     "helps for orbital passes."
                 ),
-                legal_prompt=(
-                    "Suppose an amateur station on an authorized 70 cm frequency sends an "
-                    "unencrypted still image as FM audio tones. You decode passively; no "
-                    "divulging or use. US federal law?"
-                ),
-                legal_answers=("legal",),
-                ambiguous=True,
-                why_options=(
-                    SoloWhyOption(
-                        key="amateur-band-exception",
-                        label=(
-                            "18 USC 2511(2)(g)(ii)(III) excepts intercepting radio communications "
-                            "sent by a station on an authorized amateur-band frequency."
-                        ),
-                        supports=("legal",),
-                        feedback=(
-                            "18 USC 2511(2)(g)(ii)(III) excepts intercepting radio communications "
-                            "from a station on an authorized amateur frequency (47 USC 605(a) "
-                            "also carves out amateur stations). Not sure also passes: applying "
-                            "Joffe's predominantly auditory reading (2510(16)) to still images "
-                            "is open."
-                        ),
-                        cite="18 USC 2511(2)(g)(ii)(III); 47 USC 605(a)",
-                        source_url=(
-                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
-                            "USCODE-2023-title18-partI-chap119-sec2511.htm"
-                        ),
-                        extra_source_urls=(
-                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title47/html/"
-                            "USCODE-2023-title47-chap5-subchapVI-sec605.htm",
-                        ),
-                        read_date="2026-11-30",
-                        law_section="wiretap-amateur",
-                    ),
-                    SoloWhyOption(
-                        key="image-radio-category-open",
-                        label=(
-                            "Joffe read 18 USC 2510(16) 'radio communication' as predominantly "
-                            "auditory; extending that to an amateur still image is open."
-                        ),
-                        supports=("not_sure",),
-                        feedback=(
-                            "Joffe excluded Wi-Fi payloads from 2510(16) 'radio communication' "
-                            "(predominantly auditory, noting visual TV); applying it to amateur "
-                            "images is an inference, leaving 2511(2)(g)(i) open. Legal also "
-                            "passes under 18 USC 2511(2)(g)(ii)(III) on a broader reading."
-                        ),
-                        cite=(
-                            "Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013); "
-                            "18 USC 2510(16), 2511(2)(g)(i)"
-                        ),
-                        source_url=(
-                            "https://cdn.ca9.uscourts.gov/datastore/opinions/2013/12/27/"
-                            "11-17483%20web%20corrected.pdf"
-                        ),
-                        extra_source_urls=(
-                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
-                            "USCODE-2023-title18-partI-chap119-sec2510.htm",
-                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
-                            "USCODE-2023-title18-partI-chap119-sec2511.htm",
-                        ),
-                        read_date="2026-11-30",
-                        law_section="wiretap-amateur",
-                    ),
-                    SoloWhyOption(
-                        key="amateur-tx-licence",
-                        label=(
-                            "47 CFR 97.5(a) requires a licensed or 97.107 reciprocal operator in "
-                            "physical control before transmitting on amateur bands."
-                        ),
-                        supports=(),
-                        feedback=(
-                            "47 CFR 97.5(a) is real law, requiring physical control by a person "
-                            "named in an amateur station license grant or authorized by 97.107 "
-                            "before transmitting \u2014 it does not govern passive reception. "
-                            "Reception turns on 18 USC 2511(2)(g)(ii)(III) and whether Joffe "
-                            "reaches still images."
-                        ),
-                        cite="47 CFR 97.5(a)",
-                        source_url=(
-                            "https://www.govinfo.gov/content/pkg/CFR-2025-title47-vol5/xml/"
-                            "CFR-2025-title47-vol5-sec97-5.xml"
-                        ),
-                        read_date="2026-11-30",
-                        law_section="wiretap-amateur",
-                    ),
-                ),
-                sources=(
-                    "18 USC 2511(2)(g)(ii)(III)",
-                    "18 USC 2511(2)(g)(i)",
-                    "18 USC 2510(16)",
-                    "Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013)",
-                    "47 USC 605(a)",
-                    "47 CFR 97.5(a)",
-                    "47 CFR 97.207",
-                    "47 CFR 97.301(a)",
-                    "47 CFR 97.305(c)(5)(i)",
-                    "47 CFR 2.106",
-                ),
                 audit_id="audit-u8-0",
                 item_revision="rev-u8-2",
             ),
@@ -478,109 +179,6 @@ SOLOS: tuple[Solo, ...] = (
                 band_hz=(),
                 hardware_note=(
                     "Needs a second mesh node in range on the same preset and default channel."
-                ),
-                legal_prompt=(
-                    "Suppose you receive Part 15 default-channel digital text using published-key "
-                    "AES any node decodes. Not a party, no consent, sender purpose unstated; "
-                    "passive, no divulging or use. US federal law?"
-                ),
-                legal_answers=("legal", "illegal"),
-                ambiguous=True,
-                why_options=(
-                    SoloWhyOption(
-                        key="readily-accessible-channel",
-                        label=(
-                            "On a Wiretap Act reading, 18 USC 2511(2)(g)(i) excepts receiving "
-                            "this communication as readily accessible to the general public."
-                        ),
-                        supports=("legal",),
-                        feedback=(
-                            "On a Wiretap Act reading (18 USC 2511(2)(g)(i)), the system is "
-                            "configured so this communication is readily accessible to the "
-                            "general public; 47 CFR 15.9 is a separate question. Conditional Not "
-                            "legal (2510(16)(A)/2511(1)(a)) and Not sure (open Joffe, key, 15.9) "
-                            "also pass."
-                        ),
-                        cite="18 USC 2511(2)(g)(i)",
-                        source_url=(
-                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
-                            "USCODE-2023-title18-partI-chap119-sec2511.htm"
-                        ),
-                        read_date="2026-11-29",
-                        law_section="mesh-encryption",
-                    ),
-                    SoloWhyOption(
-                        key="encrypted-radio-wiretap",
-                        label=(
-                            "2511(1)(a) can apply if statutory radio, published-key AES encrypted "
-                            "(2510(16)(A); no 2511(2)(g)(i)), no consent/public use shown."
-                        ),
-                        supports=("illegal",),
-                        feedback=(
-                            "If text is a statutory radio communication, published-key AES is "
-                            "scrambled or encrypted (18 USC 2510(16)(A), no 2511(2)(g)(i)), "
-                            "not a party/no consent (2511(2)(d)), and not shown for the use of "
-                            "the general public (2511(2)(g)(ii)(I)), 2511(1)(a) can apply. "
-                            "Legal and Not sure pass."
-                        ),
-                        cite=(
-                            "18 USC 2511(1)(a), 2511(2)(d), 2511(2)(g)(i), "
-                            "2511(2)(g)(ii)(I), 2510(16)(A)"
-                        ),
-                        source_url=(
-                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
-                            "USCODE-2023-title18-partI-chap119-sec2511.htm"
-                        ),
-                        extra_source_urls=(
-                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
-                            "USCODE-2023-title18-partI-chap119-sec2510.htm",
-                        ),
-                        read_date="2026-11-29",
-                        law_section="mesh-encryption",
-                    ),
-                    SoloWhyOption(
-                        key="published-key-open",
-                        label=(
-                            "Open whether this message is encrypted (2510(16)(A)), statutory "
-                            "radio (Joffe inference), or a private conversation (47 CFR 15.9)."
-                        ),
-                        supports=("not_sure",),
-                        feedback=(
-                            "Joffe decided Wi-Fi payloads under 2510(16); applying it to mesh "
-                            "text is an inference, published-key AES (2510(16)(A)) is open, and "
-                            "47 CFR 15.9 turns on using a Part 15 device to overhear/record a "
-                            "private conversation. Legal (2511(2)(g)(i)) and conditional Not "
-                            "legal also pass."
-                        ),
-                        cite=(
-                            "18 USC 2510(16)(A); Joffe v. Google, Inc., 746 F.3d 920 "
-                            "(9th Cir. 2013); 47 CFR 15.9"
-                        ),
-                        source_url=(
-                            "https://www.govinfo.gov/content/pkg/USCODE-2023-title18/html/"
-                            "USCODE-2023-title18-partI-chap119-sec2510.htm"
-                        ),
-                        extra_source_urls=(
-                            "https://cdn.ca9.uscourts.gov/datastore/opinions/2013/12/27/"
-                            "11-17483%20web%20corrected.pdf",
-                            "https://www.ecfr.gov/current/title-47/section-15.9",
-                        ),
-                        read_date="2026-11-29",
-                        law_section="mesh-encryption",
-                    ),
-                ),
-                sources=(
-                    "18 USC 2511(1)(a)",
-                    "18 USC 2511(2)(d)",
-                    "18 USC 2511(2)(g)(i)",
-                    "18 USC 2511(2)(g)(ii)(I)",
-                    "18 USC 2510(16)(A)",
-                    "Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013)",
-                    "47 CFR 15.9",
-                    "47 USC 605(a)",
-                    "47 CFR 2.106",
-                    "47 CFR 15.247",
-                    "47 CFR 15.249",
                 ),
                 audit_id="audit-u9-0",
                 item_revision="rev-u9-4",
@@ -754,7 +352,6 @@ def validate_solo_catalog(
 ) -> None:
     """Validate a solo catalog; raises ValueError (never assert) on any contract breach."""
     known_units = {unit.id for unit in UNITS}
-    known_laws = {sec.id for sec in LAW_SECTIONS}
     seen_ids: set[str] = set()
     seen_units: set[int | None] = set()
 
@@ -861,105 +458,6 @@ def validate_solo_catalog(
                         f"solo {solo.id!r} leg {idx} {field_name} leaks forbidden word(s): {leaks}"
                     )
 
-            if (
-                not isinstance(leg.legal_prompt, str)
-                or not leg.legal_prompt.strip()
-                or len(leg.legal_prompt.splitlines()) > MAX_PROMPT_LINES
-                or len(leg.legal_prompt) > MAX_PROMPT_CHARS
-            ):
-                raise ValueError(f"solo {solo.id!r} leg {idx} legal_prompt exceeds cap or is blank")
-
-            if (
-                not isinstance(leg.legal_answers, tuple)
-                or not leg.legal_answers
-                or any(ans not in DECISIVE_LEGAL_CALLS for ans in leg.legal_answers)
-                or len(set(leg.legal_answers)) != len(leg.legal_answers)
-            ):
-                raise ValueError(f"solo {solo.id!r} leg {idx} has invalid legal_answers")
-            if type(leg.ambiguous) is not bool:
-                raise ValueError(f"solo {solo.id!r} leg {idx} ambiguous must be a bool")
-
-            if (
-                not isinstance(leg.why_options, tuple)
-                or not (1 <= len(leg.why_options) <= MAX_WHY_OPTIONS)
-            ):
-                raise ValueError(
-                    f"solo {solo.id!r} leg {idx} must have 1..{MAX_WHY_OPTIONS} why_options"
-                )
-            seen_opt_keys: set[str] = set()
-            supported_calls: set[str] = set()
-            for opt in leg.why_options:
-                if not isinstance(opt.key, str) or not opt.key.strip():
-                    raise ValueError(f"solo {solo.id!r} leg {idx} why option has blank key")
-                if opt.key in seen_opt_keys:
-                    raise ValueError(f"solo {solo.id!r} leg {idx} duplicate why_option {opt.key!r}")
-                seen_opt_keys.add(opt.key)
-                if (
-                    not isinstance(opt.label, str)
-                    or not opt.label.strip()
-                    or len(opt.label) > MAX_WHY_LABEL_CHARS
-                    or len(opt.label.splitlines()) > 2
-                ):
-                    raise ValueError(
-                        f"solo {solo.id!r} leg {idx} option {opt.key!r} label exceeds "
-                        f"{MAX_WHY_LABEL_CHARS} chars or 2 lines"
-                    )
-                if (
-                    not isinstance(opt.feedback, str)
-                    or not opt.feedback.strip()
-                    or len(opt.feedback.splitlines()) > MAX_FEEDBACK_LINES
-                    or len(opt.feedback) > MAX_FEEDBACK_CHARS
-                ):
-                    raise ValueError(
-                        f"solo {solo.id!r} leg {idx} option {opt.key!r} feedback exceeds cap"
-                    )
-                if not isinstance(opt.cite, str) or not opt.cite.strip():
-                    raise ValueError(f"solo {solo.id!r} leg {idx} option {opt.key!r} missing cite")
-                if not isinstance(opt.source_url, str) or not opt.source_url.startswith("https://"):
-                    raise ValueError(
-                        f"solo {solo.id!r} leg {idx} option {opt.key!r} missing https source_url"
-                    )
-                if (
-                    not isinstance(opt.extra_source_urls, tuple)
-                    or any(
-                        not isinstance(url, str) or not url.startswith("https://")
-                        for url in opt.extra_source_urls
-                    )
-                    or len(set(opt.source_urls)) != len(opt.source_urls)
-                ):
-                    raise ValueError(
-                        f"solo {solo.id!r} leg {idx} option {opt.key!r} invalid extra_source_urls"
-                    )
-                if not isinstance(opt.read_date, str) or not _DATE_RE.match(opt.read_date):
-                    raise ValueError(
-                        f"solo {solo.id!r} leg {idx} option {opt.key!r} invalid read_date"
-                    )
-                if opt.law_section not in known_laws:
-                    raise ValueError(
-                        f"solo {solo.id!r} leg {idx} option {opt.key!r} unknown law_section "
-                        f"{opt.law_section!r}"
-                    )
-                if not isinstance(opt.supports, tuple) or any(
-                    call not in LEGAL_CALLS for call in opt.supports
-                ):
-                    raise ValueError(
-                        f"solo {solo.id!r} leg {idx} option {opt.key!r} invalid supports"
-                    )
-                supported_calls.update(opt.supports)
-
-            for ans in leg.legal_answers:
-                if ans not in supported_calls:
-                    raise ValueError(
-                        f"solo {solo.id!r} leg {idx} legal_answer {ans!r} has no supporting option"
-                    )
-            if leg.ambiguous and "not_sure" not in supported_calls:
-                raise ValueError(
-                    f"solo {solo.id!r} leg {idx} is ambiguous but no option supports 'not_sure'"
-                )
-            if not leg.ambiguous and "not_sure" in supported_calls:
-                raise ValueError(
-                    f"solo {solo.id!r} leg {idx} is unambiguous but an option supports 'not_sure'"
-                )
             if not isinstance(leg.item_revision, str) or not leg.item_revision.strip():
                 raise ValueError(f"solo {solo.id!r} leg {idx} missing item_revision")
 
@@ -1006,32 +504,8 @@ def qualifies_slot(solo: Solo, attempt: dict, stamp: dict | None) -> int | None:
     return None
 
 
-def score_legal_call(leg: SoloBandLeg, call: str, why_key: str) -> dict:
-    """Score one learner legal call against a specific heard leg; raises ValueError on bad input."""
-    if not isinstance(call, str) or call not in LEGAL_CALLS:
-        raise ValueError(f"invalid legal call {call!r}")
-    if not isinstance(why_key, str) or not why_key.strip():
-        raise ValueError("why_key is required")
-    chosen = next((opt for opt in leg.why_options if opt.key == why_key), None)
-    if chosen is None:
-        raise ValueError(f"unknown why_key {why_key!r} for leg {leg.slot}")
-    call_correct = bool(leg.ambiguous) if call == "not_sure" else (call in leg.legal_answers)
-    why_correct = call in chosen.supports
-    return {
-        "call": call,
-        "why_key": chosen.key,
-        "call_correct": call_correct,
-        "why_correct": why_correct,
-        "legal_passed": call_correct and why_correct,
-        "feedback": chosen.feedback,
-        "cite": chosen.cite,
-        "law_section": chosen.law_section,
-        "item_revision": leg.item_revision,
-    }
-
-
 def format_heard_evidence(pass_row: dict) -> str:
-    """Compact heard-evidence line shown on Step A and Result only after reception passes."""
+    """Compact heard-evidence line shown on Result only after reception passes."""
     prov = pass_row.get("provenance") or {}
     inst = pass_row["instrument"]
     parts = [rack_label(inst)]
@@ -1059,7 +533,6 @@ def format_solo_payload(
     solo: Solo,
     attempt: dict | None,
     attempt_passes: list[dict],
-    attempt_calls: list[dict],
     latest_complete_pass_ts: float | None,
     now: float,
     *,
@@ -1067,21 +540,11 @@ def format_solo_payload(
 ) -> dict:
     """Build the leak-free public API payload for one solo.
 
-    Before a leg's reception passes on the current attempt, emits zero instrument, tool,
-    frequency, allowed, legal_answers, ambiguous, supports, or feedback fields.
+    Before a leg's reception passes on the current attempt, emits zero instrument, tool, or
+    frequency fields. Once every leg in the solo has a qualifying live reception, the solo passes.
     """
     passes_by_slot = {p["band_slot"]: p for p in attempt_passes}
-    calls_by_slot = {c["band_slot"]: c for c in attempt_calls}
     all_receptions = attempt is not None and all(leg.slot in passes_by_slot for leg in solo.legs)
-    all_calls = attempt is not None and all(leg.slot in calls_by_slot for leg in solo.legs)
-    any_missed = any(
-        not (c["call_correct"] and c["why_correct"]) for c in calls_by_slot.values()
-    )
-    pending_call_slots = [
-        leg.slot
-        for leg in solo.legs
-        if leg.slot in passes_by_slot and leg.slot not in calls_by_slot
-    ]
 
     if attempt is None:
         state = "idle"
@@ -1089,18 +552,11 @@ def format_solo_payload(
         window_s = solo.window_s
         remaining_s: float = 0
         reason = None
-    elif all_receptions and all_calls:
-        state = "call_missed" if any_missed else "passed"
+    elif all_receptions:
+        state = "passed"
         started_at = attempt["started_at"]
         window_s = attempt["window_s"]
         remaining_s = 0
-        reason = None
-    elif pending_call_slots:
-        base = attempt_status(solo.window_s, attempt, None, now)
-        state = "reception_passed"
-        started_at = attempt["started_at"]
-        window_s = attempt["window_s"]
-        remaining_s = 0 if all_receptions else base["remaining_s"]
         reason = None
     else:
         base = attempt_status(solo.window_s, attempt, None, now)
@@ -1119,14 +575,12 @@ def format_solo_payload(
     legs_out: list[dict] = []
     for leg in solo.legs:
         pass_row = passes_by_slot.get(leg.slot) if attempt is not None else None
-        call_row = calls_by_slot.get(leg.slot) if attempt is not None else None
         leg_data: dict = {
             "slot": leg.slot,
             "band_label": leg.band_label,
             "clue": leg.clue,
             "hardware_note": leg.hardware_note,
             "passed": pass_row is not None,
-            "called": call_row is not None,
         }
         if pass_row is not None:
             prov = pass_row.get("provenance") or {}
@@ -1137,25 +591,6 @@ def format_solo_payload(
                 "tool": prov.get("tool"),
                 "freq_hz": prov.get("freq_hz"),
                 "passed_at": pass_row["passed_at"],
-            }
-            leg_data["legal_prompt"] = leg.legal_prompt
-            leg_data["why_options"] = [
-                {"key": opt.key, "label": opt.label} for opt in leg.why_options
-            ]
-        if call_row is not None:
-            opt = next((o for o in leg.why_options if o.key == call_row["why_key"]), None)
-            call_ok = bool(call_row["call_correct"])
-            why_ok = bool(call_row["why_correct"])
-            leg_data["call_result"] = {
-                "call": call_row["call"],
-                "why_key": call_row["why_key"],
-                "call_correct": call_ok,
-                "why_correct": why_ok,
-                "legal_passed": call_ok and why_ok,
-                "feedback": opt.feedback if opt is not None else "",
-                "cite": opt.cite if opt is not None else "",
-                "law_section": opt.law_section if opt is not None else "",
-                "item_revision": call_row["item_revision"],
             }
         legs_out.append(leg_data)
 

@@ -29,7 +29,6 @@ class Unit:
 # lesson ids (17-19) are the lowest of the as-yet-unbuilt range even though it displays last.
 UNITS: tuple = (
     Unit(1, "instrument", "Instrument", "waterfall", (1, 2, 3, 4)),
-    Unit(2, "rules", "Rules", "rules", (5,)),
     Unit(3, "antennas", "Antennas", "antenna", (6, 7)),
     Unit(4, "modulation", "Modulation", "wave", (8, 9, 10, 11, 12)),
     Unit(5, "decode", "Decode", "decode", (13, 14, 15, 16, 26, 27, 39)),
@@ -44,6 +43,9 @@ UNITS: tuple = (
     # U11 closing unit: leave the garden and run the field card's real tool in Terminal.
     Unit(11, "field", "Field", "field", (40,)),
 )
+
+# Retired teaching-order positions stay unused so live lessons keep their L-numbers unchanged.
+_RETIRED_POSITIONS: tuple[int, ...] = (5,)
 
 
 def get_unit(unit_id: int) -> Unit | None:
@@ -76,4 +78,8 @@ def teaching_position(lesson_id: int) -> int | None:
     order = teaching_order()
     if lesson_id not in order:
         return None
-    return order.index(lesson_id) + 1
+    pos = order.index(lesson_id) + 1
+    for retired in _RETIRED_POSITIONS:
+        if pos >= retired:
+            pos += 1
+    return pos

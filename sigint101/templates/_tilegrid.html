@@ -5,8 +5,6 @@
 {% macro glyph(name) %}
   {% if name == 'waterfall' %}
     <svg class="tile__glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V11M8 20V5M13 20v-8M18 20V8"/></svg>
-  {% elif name == 'rules' %}
-    <svg class="tile__glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M6 20h12M5 8h14M5 8l-2.5 5a3 3 0 0 0 5 0zM19 8l-2.5 5a3 3 0 0 0 5 0z"/></svg>
   {% elif name == 'antenna' %}
     <svg class="tile__glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M12 7v14M8 21h8M7.5 9a6 6 0 0 1 9 0M9.5 11a3 3 0 0 1 5 0"/></svg>
   {% elif name == 'wave' %}
@@ -33,7 +31,7 @@
 {% if tiles or track_tiles %}
   {% set FIND_MARKS = {'idle': 'READY', 'active': 'HUNTING', 'passed': 'FOUND', 'expired': 'TIME UP', 'unreadable': 'UNREADABLE'} %}
   {% set BENCH_MARKS = {'idle': 'READY', 'no_clip': 'NO CLIP', 'passed': 'PRACTICE', 'unreadable': 'UNREADABLE'} %}
-  {% set SOLO_MARKS = {'idle': 'READY', 'active': 'HUNTING', 'reception_passed': 'CALL', 'passed': 'PASSED', 'call_missed': 'MISSED', 'expired': 'TIME UP', 'unreadable': 'UNREADABLE'} %}
+  {% set SOLO_MARKS = {'idle': 'READY', 'active': 'HUNTING', 'passed': 'PASSED', 'expired': 'TIME UP', 'unreadable': 'UNREADABLE'} %}
   <div class="tiles">
     {% for t in tiles %}
       {% if t.kind == 'find' %}

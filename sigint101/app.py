@@ -92,8 +92,7 @@ from .hardware import (
     select_rtlsdr_index,
 )
 from .kiosk import KioskExitBlocked, legacy_exit_gate, request_exit
-from .law import LAW_CAUTION, LAW_SECTIONS
-from .lessons import CHECK_STAGE, COMMIT_STAGE, SORT_ANSWERS, load_lessons, sort_choice_is_correct
+from .lessons import CHECK_STAGE, COMMIT_STAGE, load_lessons
 from .lora import LoRaListener, LoRaSendLost, LoRaTxDisabled, LoRaUnavailable
 from .meteor import MeteorDecoder, MeteorUnavailable
 from .operate import (
@@ -166,7 +165,6 @@ from .solos import (
     SOLO_KIND,
     SOLOS,
     format_solo_payload,
-    score_legal_call,
     solo_is_audited,
     validate_solo_catalog,
 )
@@ -855,6 +853,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         except sqlite3.Error as exc:
             logging.getLogger(__name__).error("progress store id: %s", exc)
         try:
+            state.progress.archive_retired_lessons(state.lessons, now=clock())
+        except sqlite3.Error as exc:
+            logging.getLogger(__name__).error("retired lesson archive: %s", exc)
+        try:
             state.progress.archive_retired_answers(state.lessons, now=clock())
         except sqlite3.Error as exc:
             logging.getLogger(__name__).error("retired answer archive: %s", exc)
@@ -1366,15 +1368,12 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         latest_prediction = None
         has_any = False
         answered_check = None
-        sort_answers = {}
         try:
             saved_stage = app.state.progress.get_effective_stage(lesson)
-            latest_prediction = app.state.progress.get_latest_prediction(lesson_id)
+            latest_prediction = app.state.progress.get_latest_prediction(lesson_id, lesson=lesson)
             has_any = app.state.progress.has_any_response(lesson_id)
             if lesson.check:
                 answered_check = app.state.progress.get_latest_check(lesson_id)
-            if lesson.sort:
-                sort_answers = app.state.progress.get_sort_answers(lesson_id)
             if allow_recall and saved_stage is None and not has_any:
                 # Read-only: completed check lessons enrol on /api/complete, /api/check, or startup.
                 sources = _recall_sources()
@@ -1387,7 +1386,6 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             saved_stage = None
             latest_prediction = None
             answered_check = None
-            sort_answers = {}
 
         if forced_stage is not None and forced_stage in lesson.stage_order:
             current = forced_stage
@@ -1447,8 +1445,6 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             context["check_feedback"] = (
                 lesson.check_feedback(check_answer) if check_answer is not None else None
             )
-        if lesson.sort:
-            context["sort_answers"] = sort_answers
         if lesson.field_instrument:
             events, earned, field_error = _read_field_sources()
             context["field_row"] = field_row_for(
@@ -1517,6 +1513,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 correct=correct,
                 predict_position=predict_idx,
                 exposure_unverified=exposure_unverified,
+                lesson=lesson,
+                archive_now=clock(),
             )
         except ValueError as exc:
             log_event(app.state.events_path, "prediction_refused",
@@ -1715,56 +1713,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "recorded": False, "reason": f"event log sync failed: {exc}"})
         return RedirectResponse(feedback_url, status_code=303)
 
-    @app.post("/api/sort")
-    async def sort_answer(lesson_id: int, request: Request):
-        """Record one card-sort answer (M5's 12-card law sort) and return its why and citation.
-
-        Law is taught as knowledge, never a lockout (D16): any card may be sorted or re-sorted
-        freely, and the score never gates moving on or completing the lesson.
-        """
-        _require_lesson(lesson_id)
-        lesson = app.state.lessons[lesson_id]
-        if not lesson.sort:
-            return JSONResponse(status_code=404, content={
-                "recorded": False, "reason": f"lesson {lesson_id} has no card sort"})
-        card = (await _field(request, "card")).strip()
-        choice = (await _field(request, "choice")).strip()
-        known_cards = {c["key"] for c in lesson.sort}
-        if card not in known_cards:
-            return JSONResponse(status_code=400, content={
-                "recorded": False, "reason": f"'{card}' is not one of the sort cards"})
-        if choice not in SORT_ANSWERS:
-            return JSONResponse(status_code=400, content={
-                "recorded": False, "reason": f"'{choice}' is not a valid sort answer"})
-        fb = lesson.sort_feedback(card, choice)
-        app.state.progress.record_sort_answer(lesson_id, card, choice, correct=fb["correct"])
-        try:
-            log_event(
-                app.state.events_path,
-                "sort_answer",
-                {"lesson": lesson_id, "card": card, "choice": choice, "correct": fb["correct"]},
-                sync=managed,
-            )
-        except OSError as exc:
-            if not managed:
-                raise
-            return JSONResponse(status_code=500, content={
-                "recorded": False, "reason": f"event log sync failed: {exc}"})
-        saved = app.state.progress.get_sort_answers(lesson_id)
-        answered = sum(1 for c in lesson.sort if c["key"] in saved)
-        score = sum(
-            1 for c in lesson.sort if c["key"] in saved
-            and sort_choice_is_correct(c["answer"], saved[c["key"]]["choice"])
-        )
-        if "application/json" in request.headers.get("accept", "") or (
-            "application/json" in request.headers.get("content-type", "")
-        ):
-            return {"recorded": True, **fb, "answered": answered, "score": score,
-                    "total": len(lesson.sort)}
-        return RedirectResponse(f"/lesson/{lesson_id}", status_code=303)
-
     def _safe_back(back: str | None) -> tuple[str, str]:
-        """Resolve an optional internal back path for /law and /operate, refusing external URLs."""
+        """Resolve an optional internal back path for /operate, refusing external URLs."""
         if back == "/capture":
             return back, "Capture"
         if back == "/operate/lora":
@@ -1784,24 +1734,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
     @app.get("/capture", response_class=HTMLResponse)
     def capture_view(request: Request):
-        law = {section.id: section for section in LAW_SECTIONS}
         return templates.TemplateResponse(request=request, name="capture.html", context={
             "capture_status": capture_status(),
             "back_href": "/operate/waterfall", "back_label": "Waterfall",
-            "wiretap_cite": "18 USC " + law["wiretap-limits"].cite.rsplit(", ", 1)[1],
-            "disclosure_cite": law["divulge-605"].cite,
         })
-
-    @app.get("/law", response_class=HTMLResponse)
-    def law_reference(request: Request, back: str | None = None):
-        """Show me the law: a scrolling quick-reference citing each authority behind the rules."""
-        back_href, back_label = _safe_back(back)
-        return templates.TemplateResponse(
-            request=request,
-            name="law.html",
-            context={"title": "The Law", "back_href": back_href, "back_label": back_label,
-                     "caution": LAW_CAUTION, "sections": LAW_SECTIONS},
-        )
 
     @app.get("/api/tuning")
     def lesson_tuning_state():
@@ -3948,7 +3884,6 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     def _solo_payload(solo) -> dict:
         read_error = None
         saved = None
-        calls: list[dict] = []
         passed_before_ts = None
         if (reason := app.state.progress.quarantined_reason) is not None:
             read_error = f"the solo state could not be read: {reason}"
@@ -3957,18 +3892,11 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         else:
             try:
                 saved = app.state.progress.attempt(SOLO_KIND, solo.id)
-                attempt = saved["attempt"]
-                calls = (
-                    app.state.progress.solo_calls(solo.id, attempt["attempt_id"])
-                    if attempt is not None
-                    else []
-                )
                 passed_before_ts = app.state.progress.latest_solo_complete_pass_ts(
                     solo.id, len(solo.legs)
                 )
             except (OSError, sqlite3.Error) as exc:
                 saved = None
-                calls = []
                 passed_before_ts = None
                 read_error = f"the solo state could not be read: {exc}"
         error = (
@@ -3996,7 +3924,6 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                         "clue": leg.clue,
                         "hardware_note": leg.hardware_note,
                         "passed": False,
-                        "called": False,
                     }
                     for leg in solo.legs
                 ],
@@ -4006,7 +3933,6 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             solo,
             saved["attempt"],
             saved.get("attempt_passes", []),
-            calls,
             passed_before_ts,
             now,
             error=error,
@@ -4996,135 +4922,6 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         if start_error is not None:
             payload["error"] = start_error
             return JSONResponse(status_code=500, content=payload)
-        return payload
-
-    @app.post("/api/solos/{solo_id}/call")
-    def solo_call(solo_id: str, body: dict = Body(default={})):
-        """Score and record one learner legal call for a heard leg of the active attempt."""
-        solo = _audited_solo_by_id(solo_id)
-        if solo is None:
-            raise HTTPException(status_code=404, detail=f"solo {solo_id!r} not found")
-        if not isinstance(body, dict):
-            return JSONResponse(status_code=400, content={"recorded": False, "reason": "bad body"})
-        band_slot = body.get("band_slot")
-        if type(band_slot) is not int:
-            return JSONResponse(
-                status_code=400, content={"recorded": False, "reason": "band_slot must be an int"}
-            )
-        leg = next((item for item in solo.legs if item.slot == band_slot), None)
-        if leg is None:
-            return JSONResponse(
-                status_code=400,
-                content={"recorded": False, "reason": f"unknown band_slot {band_slot}"},
-            )
-        attempt_id = body.get("attempt_id")
-        if not isinstance(attempt_id, str) or not attempt_id.strip():
-            return JSONResponse(
-                status_code=400,
-                content={"recorded": False, "reason": "attempt_id is required"},
-            )
-        call_val = body.get("call")
-        why_key = body.get("why_key")
-        try:
-            scored = score_legal_call(leg, call_val, why_key)
-        except ValueError as exc:
-            return JSONResponse(status_code=400, content={"recorded": False, "reason": str(exc)})
-
-        with app.state.reception_lock:
-            if (reason := app.state.progress.quarantined_reason) is not None:
-                return JSONResponse(
-                    status_code=500,
-                    content={"recorded": False, "reason": f"the solo store is unusable: {reason}"},
-                )
-            if app.state.progress.closed:
-                return JSONResponse(
-                    status_code=500,
-                    content={"recorded": False, "reason": "the solo store is closed"},
-                )
-            try:
-                saved = app.state.progress.attempt(SOLO_KIND, solo.id)
-            except (OSError, sqlite3.Error) as exc:
-                return JSONResponse(
-                    status_code=500,
-                    content={
-                        "recorded": False,
-                        "reason": f"the solo state could not be read: {exc}",
-                    },
-                )
-            attempt = saved["attempt"]
-            if attempt is None or attempt["attempt_id"] != attempt_id:
-                return JSONResponse(
-                    status_code=409,
-                    content={
-                        "recorded": False,
-                        "reason": "stale solo attempt — reload before submitting",
-                    },
-                )
-            passed_slots = {p["band_slot"] for p in saved.get("attempt_passes", [])}
-            if band_slot not in passed_slots:
-                return JSONResponse(
-                    status_code=409,
-                    content={
-                        "recorded": False,
-                        "reason": "hear a qualifying live reception before submitting the call",
-                    },
-                )
-            answered_at = round(clock(), 3)
-            try:
-                inserted = app.state.progress.record_solo_call(
-                    solo.id,
-                    attempt_id,
-                    float(attempt["started_at"]),
-                    band_slot,
-                    call=scored["call"],
-                    why_key=scored["why_key"],
-                    call_correct=scored["call_correct"],
-                    why_correct=scored["why_correct"],
-                    answered_at=answered_at,
-                    item_revision=scored["item_revision"],
-                )
-            except (OSError, sqlite3.Error) as exc:
-                return JSONResponse(
-                    status_code=500,
-                    content={
-                        "recorded": False,
-                        "reason": f"the solo call could not be saved: {exc}",
-                    },
-                )
-            if not inserted:
-                return JSONResponse(
-                    status_code=409,
-                    content={"recorded": False, "reason": "legal call already submitted"},
-                )
-            call_warning = None
-            try:
-                log_event(
-                    app.state.events_path,
-                    "solo_call",
-                    {
-                        "solo_id": solo.id,
-                        "attempt_id": attempt_id,
-                        "started_at": float(attempt["started_at"]),
-                        "band_slot": band_slot,
-                        "answered_at": answered_at,
-                        "call": scored["call"],
-                        "why_key": scored["why_key"],
-                        "call_correct": scored["call_correct"],
-                        "why_correct": scored["why_correct"],
-                        "legal_passed": scored["legal_passed"],
-                        "item_revision": scored["item_revision"],
-                        **SOLO_KIND.replay_flags(),
-                    },
-                    sync=managed,
-                )
-            except OSError as exc:
-                call_warning = f"legal call saved, but its journal entry failed: {exc}"
-                _set_attempt_error(SOLO_KIND, call_warning)
-            else:
-                _set_attempt_error(SOLO_KIND, None)
-        payload = _solo_payload(solo)
-        if call_warning is not None:
-            payload["warning"] = call_warning
         return payload
 
     @app.get("/unit/{unit_id}/solo", response_class=HTMLResponse)

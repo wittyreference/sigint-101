@@ -6,7 +6,7 @@
 {% import "_panels.html" as panels %}
 
 {# Headings per stage, by lesson type: hardware lessons put the learner in front of a live
-   instrument, while no-hardware lessons (5, 17, 20-23) walk through ideas and scenarios in text. #}
+   instrument, while no-hardware lessons (17, 20-23, 40) walk through ideas and scenarios in text. #}
 {% set HEADINGS = {
   'frame': 'The setup',
   'demo': 'Watch it happen' if lesson.needs_hardware else 'The idea',
@@ -79,7 +79,7 @@
        data-prediction-committed="{{ '1' if prediction_committed else '0' }}"
        data-reveal-exposed="{{ '1' if reveal_exposed|default(false) else '0' }}"{% if exposure_unverified|default(false) %} data-exposure-unverified="1"{% endif %}{% if record_id|default('') %} data-record-id="{{ record_id }}"{% endif %}>
     {% for stage in lesson.stage_order %}
-      <section class="stage-panel{% if stage in INSTRUMENT and lesson.needs_hardware %} stage-panel--instrument{% endif %}{% if stage == 'try' and lesson.sort %} stage-panel--sort{% endif %}" data-stage="{{ stage }}"{% if stage == 'try' and lesson.sort %} data-sort-panel data-lesson-id="{{ lesson.id }}"{% endif %}{% if stage != cur %} hidden{% endif %}>
+      <section class="stage-panel{% if stage in INSTRUMENT and lesson.needs_hardware %} stage-panel--instrument{% endif %}" data-stage="{{ stage }}"{% if stage != cur %} hidden{% endif %}>
           {# The eyebrow is the step and stage only. Reprinting the concept here squeezed the
              frame/explain bodies to a few px on the long-concept lessons and ate the instrument
              narration band, and on the frame it gave away the predict answer. The concept is the
@@ -379,34 +379,6 @@
               </div>
             </form>
 
-          {% elif stage == 'try' and lesson.sort %}
-            {# ---- One-card-at-a-time legal card sort (M5): three 80 px buttons, instant why +
-                 citation, and Show me the law one tap away. Score never gates Next or Complete. ---- #}
-            <div class="sort-head" tabindex="-1">
-              <span class="sort-head__counter" data-sort-counter>Card 1 of {{ lesson.sort|length }}</span>
-              <span class="sort-head__score" data-sort-score>Score 0/0 (0/{{ lesson.sort|length }})</span>
-              <span class="sort-head__unsaved" data-sort-unsaved hidden>not saved</span>
-            </div>
-            <p class="sort-intro" data-sort-intro>{{ lesson.stages['try'] }}</p>
-            <div class="sort-card">
-              <p class="sort-card__text" data-sort-text>{{ lesson.sort[0].text }}</p>
-              <div class="sort-feedback verdict" data-sort-feedback hidden>
-                <div class="verdict__why">
-                  <span class="verdict__tag" data-sort-tag></span>
-                  <b data-sort-answer></b>
-                  <span data-sort-why></span>
-                  <code class="sort-feedback__cite" data-sort-cite></code>
-                </div>
-              </div>
-            </div>
-            <div class="sort-choices" role="group" aria-label="Sort this situation">
-              <button class="btn sort-btn" type="button" data-sort-choice="legal" aria-pressed="false"><span data-sort-mark aria-hidden="true"></span>Legal</button>
-              <button class="btn sort-btn" type="button" data-sort-choice="illegal" aria-pressed="false"><span data-sort-mark aria-hidden="true"></span>Illegal</button>
-              <button class="btn sort-btn" type="button" data-sort-choice="depends" aria-pressed="false"><span data-sort-mark aria-hidden="true"></span>Depends</button>
-            </div>
-            <script type="application/json" data-sort-deck>{{ lesson.sort|tojson }}</script>
-            <script type="application/json" data-sort-saved>{{ (sort_answers|default({}))|tojson }}</script>
-
           {% elif stage in INSTRUMENT and lesson.needs_hardware %}
             <h1 class="stage-panel__title" tabindex="-1">{{ HEADINGS[stage] }}</h1>
             {% if stage == 'observe' %}
@@ -437,7 +409,7 @@
             <div class="instrument instrument--decode{% if send_in_try %} instrument--lora-send{% endif %}">
               {% if send_in_try %}
               {{ panels.lora() }}
-              {{ panels.lora_send(lora_send_permit, safety_notice, '/lesson/' ~ lesson.id, prev_step(loop.first)) }}
+              {{ panels.lora_send(lora_send_permit, safety_notice, prev_step(loop.first)) }}
               {% else %}
               {{ panels.lora(safety_notice) }}
               <div class="tune tune--fixed">
@@ -759,22 +731,12 @@
              theirs in their own action row; every other stage (the text stages, and the no-hardware
              instrument stages that render as text) keeps the footer. #}
           {% if stage not in ('predict', 'check') and not (stage in INSTRUMENT and lesson.needs_hardware) %}
-            <footer class="stage-foot{% if loop.last %} predict__actions{% endif %}{% if stage == 'try' and lesson.sort %} sort-foot{% endif %}">
+            <footer class="stage-foot{% if loop.last %} predict__actions{% endif %}">
               {{ prev_step(loop.first) }}
-              {% if stage == 'try' and lesson.sort %}
-              {# The card steps are one joined, dashed pair labelled "Card", kept apart from the
-                 stage steps ("‹ Prev", "Next step") by the law link, so a tap meant for the next
-                 card cannot land on Next step and leave the sort. #}
-              <div class="sort-step" role="group" aria-label="Step through the cards" data-sort-step>
-                <button class="btn sort-step__btn" type="button" data-sort-prev aria-label="Previous card">&lsaquo; Card</button>
-                <button class="btn sort-step__btn" type="button" data-sort-next aria-label="Next card">Card &rsaquo;</button>
-              </div>
-              <a class="btn btn--secondary sort-law-link" href="/law?back=/lesson/{{ lesson.id }}" data-sort-law>Show me the law</a>
-              {% endif %}
               {% if safety_notice and not lesson.uses_lora %}
               {{ panels.safety_notice(safety_notice) }}
               {% endif %}
-              {% if not (stage == 'try' and lesson.sort) and not (safety_notice and not lesson.uses_lora) %}
+              {% if not (safety_notice and not lesson.uses_lora) %}
               <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>
               <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
               {% endif %}
@@ -859,5 +821,4 @@
 <!-- Stage navigation: Next and Previous; each step is remembered server-side so a
      reload resumes in place, and Complete leads on to the next lesson or back to the unit. -->
 <script src="/static/lesson-nav.js"></script>
-<script src="/static/card-sort.js"></script>
 {% endblock %}

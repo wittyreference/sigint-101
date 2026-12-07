@@ -53,38 +53,24 @@ function measureStrip(root, panel, refusal, nav = [], narration = null) {
   const readout = strip?.querySelector('.lora-send__readout');
   const outcome = strip?.querySelector('[data-lora-outcome]');
   const notice = strip?.querySelector('.safety-notice');
-  const legal = strip?.querySelector('[data-lora-legal]');
-  const lawLink = legal?.querySelector('a');
   const destination = strip?.querySelector('[data-lora-destination]');
   const back = document.querySelector('.btn-back');
-  if (!button || !readout || !outcome || !notice || !legal || !destination ||
+  if (!button || !readout || !outcome || !notice || !destination ||
       !panel || !back || nav.includes(null)) {
     return {};
-  }
-
-  function lawLinkFits() {
-    if (lawLink?.getAttribute('href') !== `/law?back=${location.pathname}#part15-ism` ||
-        !visible(lawLink)) return false;
-    const r = lawLink.getBoundingClientRect();
-    const x = r.left + r.width / 2;
-    const y = r.top + r.height / 2;
-    return r.width >= 72 && [-35.5, 0, 35.5].every(offset =>
-      lawLink.contains(document.elementFromPoint(x, y + offset)));
   }
 
   function stripFits() {
     const antenna = notice.getBoundingClientRect();
     const send = button.getBoundingClientRect();
-    const readoutAboveLegal = readout.getBoundingClientRect().bottom <=
-      legal.getBoundingClientRect().top;
     return [readout, notice, panel].every(visible) &&
       [back, button, destination, ...nav].every(el => hit(el)) &&
-      (nav.length === 0 || readoutAboveLegal) &&
       (antenna.bottom <= send.top || antenna.left >= send.right) &&
-      root.querySelectorAll('.safety-notice').length === 1;
+      root.querySelectorAll('.safety-notice').length === 1 &&
+      root.querySelectorAll('[data-lora-legal], a[href^="/law"]').length === 0;
   }
   const states = {idle: stripFits()};
-  const parts = {panel: bounds(panel), notice: bounds(notice), legal: legal && bounds(legal),
+  const parts = {panel: bounds(panel), notice: bounds(notice),
                  input: destination && bounds(destination)};
   const settings = readout.querySelector('[data-lora-radio]');
   const noRepeat = strip.querySelector('[data-lora-no-repeat]');
@@ -132,10 +118,6 @@ function measureStrip(root, panel, refusal, nav = [], narration = null) {
     parts,
     states,
     visible: Object.values(states).every(Boolean),
-    legalVisible: visible(legal) && !button.disabled &&
-      legal.getBoundingClientRect().bottom <= button.getBoundingClientRect().top &&
-      root.querySelectorAll('[data-lora-legal]').length === 1,
-    legalLink: lawLinkFits(),
     refusalVisible: states.absent,
     shapes: shapes.size === 3,
     narration: narrationSizes,
@@ -241,7 +223,6 @@ window.fetch = (input, init) => {{
 def send_fits(measures):
     size = measures.get("send", [])
     return (measures.get("visible") and measures.get("refusalVisible") and measures.get("shapes")
-            and measures.get("legalVisible") and measures.get("legalLink")
             and measures.get("destinationSend")
             and len(size) == 2 and all(72 <= dimension <= 80 for dimension in size))
 

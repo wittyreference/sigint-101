@@ -20,6 +20,7 @@ _ATTEMPT_SEQ_PLACE = "__attempt_seq__"
 _ATTEMPT_ID_PLACE_PREFIX = "__attempt_id__"
 _STORE_ID_PLACE = "__store_id__"
 _RETIRED_ANSWER_PLACE_PREFIX = "__retired_answer__"
+_RETIRED_LESSON_PLACE_PREFIX = "__retired_lesson__"
 STAGE_LAYOUT_PLACE_PREFIX = "__stage_layout__"
 _UNSET = object()
 
@@ -224,6 +225,23 @@ CHECK = "check"
 # Subsequent check answers, stored separately so the learner's first scored check row stays intact.
 CHECK_RETRY = "check_retry"
 
+# Whole lessons retired from the course: active learner rows for a listed lesson are archived into
+# `places` once the lesson pack is no longer shipped, while preserving the v1 SQLite schema.
+RETIRED_LESSONS: frozenset[int] = frozenset({5})
+_RETIRED_LESSON_TABLES: tuple[tuple[str, str], ...] = (
+    ("progress", "lesson_id"),
+    ("stages", "lesson_id"),
+    ("responses", "lesson_id, kind"),
+    ("sort_answers", "lesson_id, card_key"),
+    ("retrieval", "lesson_id"),
+)
+
+
+def is_retired_lesson(lessons, lesson_id: int) -> bool:
+    """True when `lesson_id` is a named retired lesson absent from the loaded `lessons`."""
+    return lesson_id in RETIRED_LESSONS and lesson_id not in lessons
+
+
 # Answer keys retired by lesson-pack updates: (lesson_id, kind, key). A saved answer is retired
 # only when listed here AND the loaded lesson pack no longer offers that key.
 RETIRED_ANSWER_KEYS: frozenset[tuple[int, str, str]] = frozenset(
@@ -244,6 +262,10 @@ RETIRED_ANSWER_KEYS: frozenset[tuple[int, str, str]] = frozenset(
         (4, CHECK_RETRY, "dial"),
         (4, CHECK_RETRY, "clock"),
         (4, CHECK_RETRY, "station"),
+        (13, PREDICTION, "licence"),
+        (13, PREDICTION_AFTER_REVEAL, "licence"),
+        (15, PREDICTION, "law"),
+        (15, PREDICTION_AFTER_REVEAL, "law"),
     }
 )
 
@@ -448,6 +470,8 @@ class Progress:
         correct=None,
         predict_position: int | None = None,
         exposure_unverified: bool = False,
+        lesson=None,
+        archive_now: float | None = None,
         clock=None,
     ) -> dict:
         """Store a learner's prediction with atomic four-case freshness classification.
@@ -484,6 +508,16 @@ class Progress:
             self._require_usable_unlocked()
             self._begin_immediate_clean_unlocked()
             try:
+                if lesson is not None:
+                    archived_at = float(
+                        archive_now if archive_now is not None
+                        else (updated if updated is not None else time.time())
+                    )
+                    self._archive_retired_responses_unlocked(
+                        lesson,
+                        kinds=(PREDICTION, PREDICTION_AFTER_REVEAL),
+                        archived_at=archived_at,
+                    )
                 stage_row = self._conn.execute(
                     "SELECT furthest FROM stages WHERE lesson_id=?",
                     (lesson_id,),
@@ -713,7 +747,7 @@ class Progress:
             return None
         return bool(row["correct"])
 
-    def get_latest_prediction(self, lesson_id: int):
+    def get_latest_prediction(self, lesson_id: int, *, lesson=None):
         """Latest prediction for display, whether fresh or after-reveal, plus fresh provenance."""
         with self._lock:
             rows = {
@@ -726,6 +760,13 @@ class Progress:
             }
         fresh = rows.get(PREDICTION)
         late = rows.get(PREDICTION_AFTER_REVEAL)
+        if lesson is not None:
+            if fresh is not None and is_retired_answer(lesson, PREDICTION, fresh["body"]):
+                fresh = None
+            if late is not None and is_retired_answer(
+                lesson, PREDICTION_AFTER_REVEAL, late["body"]
+            ):
+                late = None
         if late is not None:
             return {
                 "choice": late["body"],
@@ -749,6 +790,117 @@ class Progress:
     @staticmethod
     def _retired_answer_place_key(lesson_id: int, kind: str, body: str) -> str:
         return f"{_RETIRED_ANSWER_PLACE_PREFIX}:{lesson_id}:{kind}:{body}"
+
+    @staticmethod
+    def _retired_lesson_place_key(lesson_id: int) -> str:
+        return f"{_RETIRED_LESSON_PLACE_PREFIX}:{lesson_id}"
+
+    def _archive_retired_responses_unlocked(
+        self,
+        lesson,
+        *,
+        kinds: tuple[str, ...],
+        archived_at: float,
+    ) -> list[dict]:
+        """Archive retired response rows for one loaded lesson inside an active transaction."""
+        placeholders = ",".join("?" for _ in kinds)
+        rows = self._conn.execute(
+            "SELECT lesson_id, kind, body, updated, correct FROM responses "
+            f"WHERE lesson_id=? AND kind IN ({placeholders}) ORDER BY kind",
+            (lesson.id, *kinds),
+        ).fetchall()
+        moved: list[dict] = []
+        for row in rows:
+            lid, kind, body = row["lesson_id"], row["kind"], row["body"]
+            if not is_retired_answer(lesson, kind, body):
+                continue
+            record = {
+                "lesson_id": lid,
+                "kind": kind,
+                "body": body,
+                "updated": row["updated"],
+                "correct": row["correct"],
+                "archived": archived_at,
+            }
+            place_name = self._retired_answer_place_key(lid, kind, body)
+            self._conn.execute(
+                "INSERT INTO places(name, value, updated) VALUES(?, ?, ?) "
+                "ON CONFLICT(name) DO NOTHING",
+                (place_name, json.dumps(record, sort_keys=True), archived_at),
+            )
+            self._conn.execute(
+                "DELETE FROM responses WHERE lesson_id=? AND kind=? AND body=?",
+                (lid, kind, body),
+            )
+            moved.append(record)
+        return moved
+
+    def archive_retired_lessons(self, lessons, *, now: float | None = None) -> list[dict]:
+        """Archive every active row for named retired lessons into `places` in one transaction.
+
+        Only lessons named in `RETIRED_LESSONS` and absent from `lessons` are archived. Writes
+        each lesson's archive into `places` before deleting active rows so a write fault rolls
+        back cleanly with all original rows intact and no partial archive.
+        """
+        target_ids = sorted(lid for lid in RETIRED_LESSONS if lid not in lessons)
+        if not target_ids:
+            return []
+        archived_at = float(time.time() if now is None else now)
+
+        def _collect_unlocked(lid: int) -> dict[str, list[dict]]:
+            return {
+                table: [
+                    dict(row)
+                    for row in self._conn.execute(
+                        f"SELECT * FROM {table} WHERE lesson_id=? ORDER BY {order_by}",
+                        (lid,),
+                    ).fetchall()
+                ]
+                for table, order_by in _RETIRED_LESSON_TABLES
+            }
+
+        with self._lock:
+            self._require_usable_unlocked()
+            if self._closed:
+                return []
+            pending = [lid for lid in target_ids if any(_collect_unlocked(lid).values())]
+            if not pending:
+                return []
+            archived: list[dict] = []
+            self._begin_immediate_clean_unlocked()
+            try:
+                for lid in pending:
+                    tables = _collect_unlocked(lid)
+                    if not any(tables.values()):
+                        continue
+                    record = {
+                        "lesson_id": lid,
+                        "archived": archived_at,
+                        "tables": tables,
+                    }
+                    place_name = self._retired_lesson_place_key(lid)
+                    existing = self._conn.execute(
+                        "SELECT 1 FROM places WHERE name=?",
+                        (place_name,),
+                    ).fetchone()
+                    if existing is not None:
+                        place_name = f"{place_name}:{uuid4().hex[:8]}"
+                    self._conn.execute(
+                        "INSERT INTO places(name, value, updated) VALUES(?, ?, ?)",
+                        (place_name, json.dumps(record, sort_keys=True), archived_at),
+                    )
+                    for table, _ in _RETIRED_LESSON_TABLES:
+                        if tables[table]:
+                            self._conn.execute(
+                                f"DELETE FROM {table} WHERE lesson_id=?",
+                                (lid,),
+                            )
+                    archived.append(record)
+                self._conn.commit()
+            except BaseException as exc:
+                self._rollback_or_quarantine_unlocked(exc)
+                raise
+        return archived
 
     def archive_retired_answers(self, lessons, *, now: float | None = None) -> list[dict]:
         """Move every retired answer out of `responses` into `places` in one transaction.
@@ -1970,7 +2122,7 @@ class Progress:
         return [dict(row) for row in rows]
 
     def latest_solo_complete_pass_ts(self, solo_id: str, leg_count: int) -> float | None:
-        """Newest answered_at where all `leg_count` legs passed both reception and legal call."""
+        """Newest passed_at where all `leg_count` legs passed reception."""
         if leg_count <= 0:
             return None
         with self._lock:
@@ -1978,15 +2130,11 @@ class Progress:
             if self._closed:
                 return None
             row = self._conn.execute(
-                "SELECT MAX(c.answered_at) AS done_at "
-                "FROM solo_calls c "
-                "JOIN solo_passes p "
-                "  ON p.solo_id = c.solo_id "
-                " AND p.attempt_id = c.attempt_id "
-                " AND p.band_slot = c.band_slot "
-                "WHERE c.solo_id=? AND c.call_correct=1 AND c.why_correct=1 "
-                "GROUP BY c.attempt_id "
-                "HAVING COUNT(DISTINCT c.band_slot) >= ? "
+                "SELECT MAX(passed_at) AS done_at "
+                "FROM solo_passes "
+                "WHERE solo_id=? "
+                "GROUP BY attempt_id "
+                "HAVING COUNT(DISTINCT band_slot) >= ? "
                 "ORDER BY done_at DESC LIMIT 1",
                 (solo_id, int(leg_count)),
             ).fetchone()

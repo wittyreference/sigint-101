@@ -1,4 +1,4 @@
-# ABOUTME: Check Tier C solo unit tiles, Hunt/Step A/Step B/Result views, and rack Back at 800x480.
+# ABOUTME: Check Tier C solo unit tiles, Hunt/Result views, and rack Back at 800x480.
 # ABOUTME: Runs an isolated no-radio scratch console seeded with shipped solos and local audits.
 
 import json
@@ -21,7 +21,7 @@ from render_scroll import connect, fence, leave_page  # noqa: E402
 from sigint101.app import PACK_DIR, create_app  # noqa: E402
 from sigint101.challenges import rack_label  # noqa: E402
 from sigint101.hardware import RadioProbe  # noqa: E402
-from sigint101.solos import SOLOS, Solo, SoloAuditRecord, score_legal_call  # noqa: E402
+from sigint101.solos import SOLOS, Solo, SoloAuditRecord  # noqa: E402
 
 RENDER_CHECK = {
     "name": "solo",
@@ -74,7 +74,7 @@ function measureSoloTile(expectedTheme) {
   const ui = window.SoloUI;
   if (!app || !tiles || !soloTile || !mark || !clk || !ui) return null;
 
-  const states = ['idle', 'active', 'reception_passed', 'passed', 'call_missed', 'expired'];
+  const states = ['idle', 'active', 'passed', 'expired', 'unreadable'];
   const seenText = new Set();
   const seenShape = new Set();
   let clipped = 0;
@@ -109,7 +109,7 @@ function measureSoloTile(expectedTheme) {
     doc: [maxDocW, maxDocH],
     overflowY: getComputedStyle(tiles).overflowY,
     tilesWithClippedMeta: clipped,
-    distinctMarks: seenText.size === 6 && seenShape.size === 6,
+    distinctMarks: seenText.size === 5 && seenShape.size === 5,
   };
 }
 """
@@ -161,8 +161,9 @@ function measureSoloHome(expectedTheme) {
     return true;
   };
 
-  // Snapshot the initial load geometry before any state toggle or scroll: rows 1-3 (U1-U9, U1
-  // active) must sit wholly inside the visible grid client box without scrolling.
+  // Snapshot initial load geometry before any state toggle or scroll: rows 1-3 (first 9 live
+  // units, U1 active, retired U2 omitted) must sit wholly inside the visible grid.
+  const firstNineIds = [1, 3, 4, 5, 6, 7, 8, 9, 10];
   const allTiles = [...tiles.querySelectorAll('.tile')];
   const loadGridBox = clientBox(tiles);
   let firstThreeRowsWhole = (
@@ -174,11 +175,12 @@ function measureSoloHome(expectedTheme) {
   if (firstThreeRowsWhole) {
     for (let i = 0; i < 9; i++) {
       const t = allTiles[i];
+      const uid = firstNineIds[i];
       const code = t.querySelector('.tile__code');
       const name = t.querySelector('.tile__name');
       const meta = t.querySelector('.tile__meta');
-      if (!code || code.textContent.trim() !== `U${i + 1}` ||
-          t.getAttribute('href') !== `/unit/${i + 1}` ||
+      if (!code || code.textContent.trim() !== `U${uid}` ||
+          t.getAttribute('href') !== `/unit/${uid}` ||
           !name || !name.textContent.trim() || !meta || !meta.textContent.trim() ||
           !tileVisibleIn(t, loadGridBox)) {
         firstThreeRowsWhole = false;
@@ -200,7 +202,7 @@ function measureSoloHome(expectedTheme) {
     }
   }
 
-  const states = ['idle', 'active', 'reception_passed', 'passed', 'call_missed', 'expired'];
+  const states = ['idle', 'active', 'passed', 'expired', 'unreadable'];
   const seenText = new Set();
   const seenShape = new Set();
   let clipped = 0;
@@ -259,7 +261,7 @@ function measureSoloHome(expectedTheme) {
     doc: [maxDocW, maxDocH],
     overflowY: getComputedStyle(tiles).overflowY,
     tilesWithClippedMeta: clipped,
-    distinctMarks: seenText.size === 6 && seenShape.size === 6,
+    distinctMarks: seenText.size === 5 && seenShape.size === 5,
     capstoneHref: soloTile.getAttribute('href'),
     trackTilesLastReachable,
     firstThreeRowsWhole,
@@ -367,139 +369,77 @@ function measureSoloScreen(expectedTheme, payloads) {
     ? [...legBandEls, ...legClueEls, ...legNoteEls].some(hasGlow)
     : (hasGlow(bandEl) || hasGlow(clueEl));
 
-  // 2. Step A
-  apply(payloads.reception_passed, { step: 'a' });
-  trackDoc();
-  const viewA = screen.querySelector('[data-solo-view="call-a"]');
-  const heardEl = screen.querySelector('[data-solo-heard]');
-  const promptEl = screen.querySelector('[data-solo-legal-prompt]');
-  const choiceBtns = [...screen.querySelectorAll('[data-solo-call-choice]')];
-  const stepAFits = (
-    !viewA.hidden &&
-    viewA.scrollHeight <= viewA.clientHeight + 1 &&
-    inViewport(heardEl) && unclipped(promptEl) &&
-    choiceBtns.length === 3 && choiceBtns.every(inViewport)
-  );
-  const stepAHeights = choiceBtns.map(e => Math.round(e.getBoundingClientRect().height));
-  const stepAGlow = hasGlow(promptEl);
-
-  // 3. Step B (longest 3 why chips + Change call beside Submit call in one 74 px foot row)
-  const callSlot = ui.activeCallLeg(payloads.reception_passed).slot;
-  const passedCall = payloads.passed.legs.find(l => l.slot === callSlot).call_result;
-  apply(payloads.reception_passed, {
-    step: 'b', call: passedCall.call, whyKey: passedCall.why_key,
-  });
-  trackDoc();
-  const viewB = screen.querySelector('[data-solo-view="call-b"]');
-  const pickedEl = screen.querySelector('[data-solo-picked-call]');
-  const whyChips = [...screen.querySelectorAll('.solo-why-chip')];
-  const changeBtn = screen.querySelector('[data-solo-change-call]');
-  const submitBtn = screen.querySelector('[data-solo-submit]');
-  const cr = changeBtn.getBoundingClientRect();
-  const sr = submitBtn.getBoundingClientRect();
-  const footSameRow = Math.abs(cr.top - sr.top) <= 2 && cr.right < sr.left;
-  const stepBFits = (
-    !viewB.hidden &&
-    viewB.scrollHeight <= viewB.clientHeight + 1 &&
-    inViewport(pickedEl) &&
-    whyChips.length === 3 && whyChips.every(unclipped) &&
-    inViewport(changeBtn) && inViewport(submitBtn) &&
-    footSameRow
-  );
-  const stepBChipHeights = whyChips.map(e => Math.round(e.getBoundingClientRect().height));
-  const stepBFootHeights = [Math.round(cr.height), Math.round(sr.height)];
-  const stepBBottom = Math.round(Math.max(cr.bottom, sr.bottom));
-
-  // 4. Result (PASSED and MISSED)
+  // 2. Result (PASSED)
   const viewRes = screen.querySelector('[data-solo-view="result"]');
   const reading = screen.querySelector('[data-solo-result-reading]');
   const resMark = screen.querySelector('[data-solo-result-mark]');
   const resHeard = screen.querySelector('[data-solo-result-heard]');
   const partRx = screen.querySelector('[data-solo-part-rx]');
-  const partLaw = screen.querySelector('[data-solo-part-law]');
-  const fbEl = screen.querySelector('[data-solo-feedback]');
-  const citeEl = screen.querySelector('[data-solo-cite]');
   const summary = [...viewRes.querySelectorAll('.solo-result__head [data-solo-result-summary]')];
   const retryBtn = screen.querySelector('[data-solo-retry]');
-  const lawBtn = screen.querySelector('[data-solo-law]');
-  let resultFits = true;
+  const retiredLawCount = screen.querySelectorAll(
+    '[data-solo-call-choice], [data-solo-legal-prompt], [data-solo-law], a[href^="/law"]'
+  ).length;
+  apply(payloads.passed);
+  trackDoc();
+  let resultFits = (
+    retiredLawCount === 0 &&
+    !viewRes.hidden &&
+    viewRes.scrollHeight <= viewRes.clientHeight + 1 &&
+    [resMark, partRx, retryBtn].every(inViewport)
+  );
   let resultReadingFits = Boolean(reading);
   let resultLegsMatch = Boolean(reading);
   let resultSummaryFits = Boolean(reading);
   let resultScrollWorks = Boolean(reading);
   let resultReadingPx = [];
-  let resultHeights = [];
-  const partShapes = new Set();
-  for (const st of ['passed', 'call_missed']) {
-    apply(payloads[st]);
-    trackDoc();
-    if (viewRes.hidden || viewRes.scrollHeight > viewRes.clientHeight + 1) resultFits = false;
-    if (![resMark, partRx, retryBtn, lawBtn].every(inViewport)) {
+  if (reading) {
+    const cards = [...reading.querySelectorAll('[data-solo-result-leg]')];
+    const actualLegs = payloads.passed.legs;
+    const rect = reading.getBoundingClientRect();
+    resultSummaryFits = summary.length === actualLegs.length && summary.every((mark, i) => {
+      const leg = actualLegs[i];
+      return mark.dataset.soloResultSummary === String(leg.slot) &&
+        mark.textContent === leg.band_label + '\nHEARD' &&
+        unclipped(mark) && mark.getBoundingClientRect().bottom <= rect.top;
+    });
+    resultLegsMatch = cards.length === actualLegs.length && cards.every((card, i) => {
+      const leg = actualLegs[i];
+      const mark = card.querySelector('[data-solo-leg-rx]');
+      return card.dataset.soloResultLeg === String(leg.slot) &&
+        card.querySelector('h2').textContent === leg.band_label &&
+        mark && mark.textContent === 'HEARD' &&
+        card.querySelector('[data-solo-result-heard]').textContent === (leg.evidence || '');
+    });
+    const overflow = reading.scrollHeight - reading.clientHeight;
+    resultReadingFits = inViewport(reading) && reading.clientHeight >= 72 &&
+      rect.top >= resMark.getBoundingClientRect().bottom &&
+      rect.bottom <= retryBtn.getBoundingClientRect().top &&
+      reading.scrollWidth <= reading.clientWidth + 1 &&
+      ['auto', 'scroll'].includes(getComputedStyle(reading).overflowY);
+    resultScrollWorks = overflow > 1 ? readingScrollWorks(reading) : true;
+    if (overflow > 1 && cards.length) {
+      reading.scrollTop = reading.scrollHeight;
+      resultReadingFits &&= reading.scrollTop >= overflow - 1 &&
+        cards.at(-1).getBoundingClientRect().bottom <= rect.bottom + 1 &&
+        [back, retryBtn].every(inViewport);
+      reading.scrollTop = 0;
+    }
+    resultReadingPx = [reading.clientHeight, reading.scrollHeight];
+  } else {
+    if (!resHeard || !unclipped(resHeard)) {
       resultFits = false;
     }
-    if (reading) {
-      const cards = [...reading.querySelectorAll('[data-solo-result-leg]')];
-      const actualLegs = payloads[st].legs;
-      const rect = reading.getBoundingClientRect();
-      resultSummaryFits &&= summary.length === actualLegs.length && summary.every((mark, i) => {
-        const leg = actualLegs[i];
-        const result = leg.call_result;
-        const outcome = result.legal_passed ? 'RIGHT' :
-          (result.call_correct && !result.why_correct ? 'WHY MISSED' : 'CALL MISSED');
-        return mark.dataset.soloResultSummary === String(leg.slot) &&
-          mark.textContent === leg.band_label + '\n' + outcome &&
-          unclipped(mark) && mark.getBoundingClientRect().bottom <= rect.top;
-      });
-      resultLegsMatch &&= cards.length === actualLegs.length && cards.every((card, i) => {
-        const leg = actualLegs[i];
-        const result = leg.call_result;
-        const mark = card.querySelector('[data-solo-part-law]');
-        const call = card.querySelector('[data-solo-result-call]');
-        const whyMissed = result.call_correct && !result.why_correct;
-        const expectedMark = result.legal_passed ? 'LEGAL CALL: RIGHT' :
-          (whyMissed ? 'CALL RIGHT · WHY MISSED' : 'LEGAL CALL: MISSED');
-        const expectedCite = result.cite ? 'Authority: ' + result.cite : '';
-        const cs = getComputedStyle(mark);
-        partShapes.add([cs.borderTopStyle, cs.borderTopWidth, cs.backgroundColor].join('|'));
-        return card.dataset.soloResultLeg === String(leg.slot) &&
-          card.querySelector('h2').textContent === leg.band_label &&
-          call.textContent === 'Your call: ' + ui.callLabel(result.call) &&
-          mark.textContent === expectedMark &&
-          card.querySelector('[data-solo-result-heard]').textContent === (leg.evidence || '') &&
-          card.querySelector('[data-solo-feedback]').textContent === result.feedback &&
-          card.querySelector('[data-solo-cite]').textContent === expectedCite;
-      });
-      const overflow = reading.scrollHeight - reading.clientHeight;
-      resultReadingFits &&= inViewport(reading) && reading.clientHeight >= 72 &&
-        rect.top >= resMark.getBoundingClientRect().bottom &&
-        rect.bottom <= retryBtn.getBoundingClientRect().top &&
-        reading.scrollWidth <= reading.clientWidth + 1 &&
-        ['auto', 'scroll'].includes(getComputedStyle(reading).overflowY);
-      resultScrollWorks &&= readingScrollWorks(reading);
-      if (overflow > 1 && cards.length) {
-        reading.scrollTop = reading.scrollHeight;
-        resultReadingFits &&= reading.scrollTop >= overflow - 1 &&
-          cards.at(-1).getBoundingClientRect().bottom <= rect.bottom + 1 &&
-          [back, retryBtn, lawBtn].every(inViewport);
-        reading.scrollTop = 0;
-      }
-      resultReadingPx = [reading.clientHeight, reading.scrollHeight];
-    } else {
-      if (![resHeard, partLaw].every(inViewport) || !unclipped(fbEl) || !unclipped(citeEl)) {
-        resultFits = false;
-      }
-      const csLaw = getComputedStyle(partLaw);
-      partShapes.add(
-        [partLaw.textContent.trim(), csLaw.borderTopStyle, csLaw.backgroundColor].join('|')
-      );
-    }
-    resultHeights = [retryBtn, lawBtn].map(e => Math.round(e.getBoundingClientRect().height));
   }
+  const resultHeights = [Math.round(retryBtn.getBoundingClientRect().height)];
 
   const backRect = back.getBoundingClientRect();
   const briefFonts = legEls.length
     ? [...legBandEls, ...legTagEls, ...legClueEls, ...legNoteEls].map(fontPx)
     : [fontPx(bandEl), fontPx(clueEl), ...(hwEl ? [fontPx(hwEl)] : [])];
+  const resultFonts = reading
+    ? [...reading.querySelectorAll('h2, p, span')].map(fontPx)
+    : [fontPx(resHeard)];
   return {
     theme: app.dataset.theme,
     doc: [maxDocW, maxDocH],
@@ -509,13 +449,6 @@ function measureSoloScreen(expectedTheme, payloads) {
     huntCluePx: legClueEls.length ? Math.min(...legClueEls.map(fontPx)) : null,
     huntBottom: Math.ceil(huntBottom),
     huntKeyHeights,
-    stepAFits,
-    stepAHeights,
-    stepBFits,
-    footSameRow,
-    stepBChipHeights,
-    stepBFootHeights,
-    stepBBottom,
     resultFits,
     resultReadingFits,
     resultLegsMatch,
@@ -523,13 +456,8 @@ function measureSoloScreen(expectedTheme, payloads) {
     resultScrollWorks,
     resultReadingPx,
     resultHeights,
-    distinctResultParts: partShapes.size === 2,
-    promptGlow: huntGlow || stepAGlow,
-    minFontPx: Math.min(
-      ...briefFonts,
-      fontPx(evEl), fontPx(heardEl), fontPx(promptEl),
-      fontPx(pickedEl), ...whyChips.map(fontPx), fontPx(fbEl), fontPx(citeEl),
-    ),
+    promptGlow: huntGlow,
+    minFontPx: Math.min(...briefFonts, fontPx(evEl), ...resultFonts),
   };
 }
 function measureCapstoneScreen(expectedTheme, slot, payloads) {
@@ -582,7 +510,6 @@ def _base_leg_dict(leg) -> dict:
         "clue": leg.clue,
         "hardware_note": leg.hardware_note,
         "passed": False,
-        "called": False,
     }
 
 
@@ -593,84 +520,16 @@ def _heard_leg_dict(leg) -> dict:
         "evidence": _SAMPLE_EVIDENCE.get(
             leg.instrument, f"{rack_label(leg.instrument)} · 2026-11-29 12:02:11 UTC"
         ),
-        "legal_prompt": leg.legal_prompt,
-        "why_options": [{"key": o.key, "label": o.label} for o in leg.why_options],
     }
 
 
-def _capstone_result_leg(leg, *, passed: bool) -> dict:
-    # Use actual score combinations and stress each card with its longest available feedback.
-    scores = [
-        score_legal_call(leg, call, option.key)
-        for option in leg.why_options
-        for call in ("legal", "illegal", "not_sure")
-    ]
-    result = max(
-        (score for score in scores if score["legal_passed"] == passed),
-        key=lambda score: len(score["feedback"]),
-    )
-    return {**_heard_leg_dict(leg), "called": True, "call_result": result}
-
-
 def _screen_payloads(solo: Solo, leg_index: int = 0) -> dict:
-    leg = solo.legs[leg_index]
     base_legs = [_base_leg_dict(item) for item in solo.legs]
-    heard_leg = _heard_leg_dict(leg)
-    opt_ok = next((o for o in leg.why_options if "legal" in o.supports), leg.why_options[0])
-    distractors = [o for o in leg.why_options if o.key != opt_ok.key]
-    opt_miss = max(distractors or [opt_ok], key=lambda o: len(o.feedback))
-
-    reception_legs = [
-        (
-            heard_leg
-            if i == leg_index
-            else ({**item, "passed": True, "called": True} if i < leg_index else item)
-        )
-        for i, item in enumerate(base_legs)
-    ]
-    passed_legs = [
-        (
-            {
-                **heard_leg,
-                "called": True,
-                "call_result": {
-                    "call": "legal", "why_key": opt_ok.key,
-                    "call_correct": True, "why_correct": True, "legal_passed": True,
-                    "feedback": opt_ok.feedback, "cite": opt_ok.cite,
-                    "law_section": opt_ok.law_section, "item_revision": leg.item_revision,
-                },
-            }
-            if i == leg_index
-            else {**item, "passed": True, "called": True}
-        )
-        for i, item in enumerate(base_legs)
-    ]
-    missed_legs = [
-        (
-            {
-                **heard_leg,
-                "called": True,
-                "call_result": {
-                    "call": "legal", "why_key": opt_miss.key,
-                    "call_correct": True, "why_correct": False, "legal_passed": False,
-                    "feedback": opt_miss.feedback, "cite": opt_miss.cite,
-                    "law_section": opt_miss.law_section, "item_revision": leg.item_revision,
-                },
-            }
-            if i == leg_index
-            else {**item, "passed": True, "called": True}
-        )
-        for i, item in enumerate(base_legs)
-    ]
+    passed_legs = [_heard_leg_dict(item) for item in solo.legs]
     active_legs = base_legs
     if len(solo.legs) > 1:
-        passed_legs = [_capstone_result_leg(item, passed=True) for item in solo.legs]
-        missed_legs = [
-            _capstone_result_leg(item, passed=i == leg_index)
-            for i, item in enumerate(solo.legs)
-        ]
         active_legs = [
-            item if i == leg_index else {**item, "passed": True, "called": True}
+            item if i == leg_index else _heard_leg_dict(solo.legs[i])
             for i, item in enumerate(base_legs)
         ]
     rem_active = max(0, solo.window_s - 25)
@@ -693,23 +552,11 @@ def _screen_payloads(solo: Solo, leg_index: int = 0) -> dict:
             "remaining_s": 0, "reason": "clock_moved", "error": None,
             "passed_before_date": None, "legs": base_legs,
         },
-        "reception_passed": {
-            "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
-            "state": "reception_passed", "window_s": solo.window_s,
-            "started_at": 1_764_330_000.0, "remaining_s": 0, "reason": None, "error": None,
-            "passed_before_date": None, "legs": reception_legs,
-        },
         "passed": {
             "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
             "state": "passed", "window_s": solo.window_s, "started_at": 1_764_330_000.0,
             "remaining_s": 0, "reason": None, "error": None,
             "passed_before_date": "2026-11-28", "legs": passed_legs,
-        },
-        "call_missed": {
-            "id": solo.id, "unit_id": solo.unit_id, "title": solo.title,
-            "state": "call_missed", "window_s": solo.window_s, "started_at": 1_764_330_000.0,
-            "remaining_s": 0, "reason": None, "error": None,
-            "passed_before_date": None, "legs": missed_legs,
         },
     }
 
@@ -781,15 +628,8 @@ def _screen_measures_ok(screen: dict, theme: str) -> bool:
         and screen.get("back") is True
         and screen.get("huntFits") is True
         and _heights_ok(screen.get("huntKeyHeights"))
-        and screen.get("stepAFits") is True
-        and _heights_ok(screen.get("stepAHeights"))
-        and screen.get("stepBFits") is True
-        and screen.get("footSameRow") is True
-        and _heights_ok(screen.get("stepBChipHeights"), lo=72, hi=84)
-        and _heights_ok(screen.get("stepBFootHeights"))
         and screen.get("resultFits") is True
         and _heights_ok(screen.get("resultHeights"))
-        and screen.get("distinctResultParts") is True
         and screen.get("promptGlow") is False
         and screen.get("minFontPx", 0) >= 18
     )

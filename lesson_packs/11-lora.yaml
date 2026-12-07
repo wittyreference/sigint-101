@@ -40,9 +40,8 @@ stages:
     sweeping across the band, multiplied by a reference down-chirp. De-chirping collapses the
     symbol into one tone; unmatched noise stays spread thin. That processing gain lets packets
     decode at minus ten, even about minus seventeen dB SNR on Long Turbo (SF11, 500 kHz), where a
-    waterfall shows nothing. The bench's 8 dBm power cap sits below the module's FCC grant.
-    Lesson 05 covers the bandwidth. You read these because the sender shares your channel's key;
-    another channel lands as "encrypted", its SNR just as real: received, not readable.
+    waterfall shows nothing. Bench provisioning caps transmit power at 8 dBm on this preset. You
+    read these because the sender shares your channel's key; another channel lands as "encrypted", its SNR just as real: received, not readable.
     Takeaway: hearing a signal and reading it are two different things.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
