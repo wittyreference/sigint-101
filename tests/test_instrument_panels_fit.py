@@ -287,7 +287,8 @@ def _assert_stalled_fit(rects, where):
     _, inside, badge, key, axis = rects
     assert inside.contains(badge), (where, "STALLED badge clipped", badge, inside)
     assert inside.contains(key), (where, "Restart sweep key clipped", key, inside)
-    assert key.bottom - key.top >= 76, (where, "Restart sweep key too short", key)
+    touch_height = _px_decl(".app", "--touch")
+    assert key.bottom - key.top >= touch_height, (where, "Restart sweep key too short", key)
     assert not badge.overlaps(axis), (where, "STALLED badge covers labelled axis", badge, axis)
     assert not key.overlaps(axis), (where, "Restart sweep covers labelled axis", key, axis)
     assert not badge.overlaps(key), (where, "STALLED badge and Restart sweep overlap", badge, key)

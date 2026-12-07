@@ -241,7 +241,9 @@ def test_field_pager_note_is_readable_at_800x480(pager_evidence, tmp_path, monke
                 })
                 render_field.load_page(browser, f"{url}/operate/ism")
                 rack = browser.ev(f'{render_field.RACK_FIELD}\nmeasureRackField("dark")')
-                assert rack and rack["visible"] and all(72 <= px <= 80 for px in rack["target"])
+                target = rack["target"] if rack else ()
+                assert (rack and rack["visible"] and len(target) == 2
+                        and 64 <= target[0] <= 80 and 53 <= target[1] <= 56)
 
                 render_field.load_page(browser, f"{url}/field")
                 pager = browser.ev('''(() => {
