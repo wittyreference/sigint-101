@@ -233,6 +233,84 @@ test("the dial reads MHz to the kHz", () => {
   assert.equal(panel.formatTuneMHz(91515625), "91.516");
 });
 
+// Synthetic 2 MHz sweep in 25 kHz bins; no captured stations or receiver data.
+function stationSweep(readings, { low = 100e6, step = 25000, bins = 80, floor = -92 } = {}) {
+  const dbm = Array(bins).fill(floor);
+  for (const [index, level] of Object.entries(readings)) dbm[index] = level;
+  return { freq_low: low, freq_high: low + bins * step, freq_step: step, dbm, floor_db: floor };
+}
+
+test("the station list keeps the three strongest peaks at their measured bin frequencies", () => {
+  assert.equal(typeof panel.strongestStations, "function");
+  const row = stationSweep({ 16: -68, 36: -61, 52: -73, 68: -77 });
+  assert.deepStrictEqual(panel.strongestStations([row]), [
+    { hz: 100900000, db: -61, overFloor: 31 },
+    { hz: 100400000, db: -68, overFloor: 24 },
+    { hz: 101300000, db: -73, overFloor: 19 },
+  ]);
+});
+
+test("only strict peaks at least 6 dB above the floor qualify as stations", () => {
+  assert.equal(typeof panel.strongestStations, "function");
+  const row = stationSweep({ 12: -87, 30: -86, 47: -74, 48: -74 });
+  assert.deepStrictEqual(panel.strongestStations([row]), [
+    { hz: 100750000, db: -86, overFloor: 6 },
+  ]);
+  assert.deepStrictEqual(panel.strongestStations([stationSweep({ 12: -87 })]), []);
+});
+
+test("the stronger of peaks 150 kHz apart wins and a peak 200 kHz away stays", () => {
+  assert.equal(typeof panel.strongestStations, "function");
+  const row = stationSweep({ 12: -69, 18: -60, 26: -75 });
+  assert.deepStrictEqual(panel.strongestStations([row]), [
+    { hz: 100450000, db: -60, overFloor: 32 },
+    { hz: 100650000, db: -75, overFloor: 17 },
+  ]);
+});
+
+test("the station list averages levels and floors across matching sweeps", () => {
+  assert.equal(typeof panel.strongestStations, "function");
+  const first = stationSweep({ 16: -70, 42: -64 }, { floor: -96 });
+  const newest = stationSweep({ 16: -62, 42: -84 }, { floor: -88 });
+  assert.deepStrictEqual(panel.strongestStations([first, newest]), [
+    { hz: 100400000, db: -66, overFloor: 26 },
+    { hz: 101050000, db: -74, overFloor: 18 },
+  ]);
+});
+
+test("unmeasured bins never become stations or count toward a bin's mean", () => {
+  assert.equal(typeof panel.strongestStations, "function");
+  const first = stationSweep({ 20: -70, 21: null, 22: -78, 50: -82 });
+  const newest = stationSweep({ 20: -62, 21: null, 22: -78, 50: null });
+  assert.deepStrictEqual(panel.strongestStations([first, newest]), [
+    { hz: 100500000, db: -66, overFloor: 26 },
+    { hz: 101250000, db: -82, overFloor: 10 },
+  ]);
+});
+
+test("rows that differ in low edge, step or bin count do not belong to the newest span", () => {
+  assert.equal(typeof panel.strongestStations, "function");
+  const first = stationSweep({ 16: -70 });
+  const newest = stationSweep({ 16: -62 });
+  for (const otherSpan of [{ low: 102e6 }, { step: 50000 }, { bins: 40 }]) {
+    const other = stationSweep({ 14: -20, 30: -25 }, { floor: -75, ...otherSpan });
+    assert.deepStrictEqual(panel.strongestStations([first, other, newest]), [
+      { hz: 100400000, db: -66, overFloor: 26 },
+    ]);
+  }
+});
+
+test("no spectrum rows means no stations", () => {
+  assert.equal(typeof panel.strongestStations, "function");
+  assert.deepStrictEqual(panel.strongestStations([]), []);
+});
+
+test("a station label uses the dial precision and rounds dB over the floor", () => {
+  assert.equal(typeof panel.stationLabel, "function");
+  const station = { hz: 100350000, db: -68.4, overFloor: 23.6 };
+  assert.equal(panel.stationLabel(station), "100.350 MHz · +24 dB");
+});
+
 // --- the tuner coalesces taps into one /api/tune request at a time ------------------------------
 
 function harness(t, confirmed) {
