@@ -21,20 +21,20 @@ stages:
     the lower difference frequency the sampler can read. To change stations, move the LO: tuning
     is sliding the LO.
   try: >-
-    The mixer is blunt: it keeps only the difference, which carries no sign. Park the LO at
-    100.0 and a station at 100.1 lands at 0.1. Is 100.1 really the only signal that would land on that
-    same spot?
+    Work one case: LO at 433.0 MHz. A sensor at 433.3 lands at 0.3, and one at 433.5 lands at 0.5.
+    The mixer keeps only each one's distance from the LO.
   predict: >-
     LO parked at 100.0 MHz. A station at 100.1 lands at 0.1. Is a SECOND frequency landing on that
     same spot? Lock it in.
   observe: >-
-    Hold your guess against what the mixer keeps: the distance from the LO. The LO sits at 100.0,
-    and 100.1 is a tenth above. What else sits a tenth away — and could a blunt
-    mixer tell them apart?
+    The distances from an LO at 100.0: 100.1 sits 0.1 above, 99.9 sits 0.1 below, 100.2 sits 0.2 above.
+    The mixer keeps each distance and drops above or below.
   explain: >-
     Yes — the image. A station at 99.9 is also a tenth from the LO, so it lands on 0.1 too,
     stacked under your signal: an unwanted ghost. The fix runs two mixers a quarter-turn apart —
     quadrature, I and Q — the next lesson.
+    The LO is the dial's clock. If it runs a little fast or slow, every station lands a little off
+    the dial: that is the dial's own error.
 
 # Keyboard-free predict chips: each a {key, label} — the key is what the commit records, the label is
 # what the learner reads. Keys are quoted so a YAML-boolean word stays text, never True/False. Labels

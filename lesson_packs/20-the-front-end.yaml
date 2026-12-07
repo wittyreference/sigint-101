@@ -22,16 +22,15 @@ stages:
     lifts that whisper. Each stage adds hiss — its noise figure — but the FIRST stage's does most to
     set sensitivity.
   try: >-
-    Reason it through. Two amplifiers go behind the antenna — one quiet, one ordinary and
-    hissy. One meets the bare whisper first; the other sees a signal already lifted. Which position
-    does more to decide what you can hear?
+    Work one case. Say an amp adds 1 unit of hiss. On a whisper of 2 units, that hiss is half the
+    signal. On a signal of 20 units, the same hiss is a twentieth.
   predict: >-
     Two amplifiers go behind the antenna: one quiet, one ordinary. To hear the faintest signal, what
     order do they go in? Lock it in.
   observe: >-
-    Hold your guess against the chain. The first amplifier is the only one that meets the signal
-    while it is still a bare whisper, and whatever hiss it adds no later stage can undo. So whose hiss
-    matters most?
+    The numbers: the quiet amp adds 1 unit of hiss, the ordinary one 5, and each lifts ten times.
+    Quiet one in front: its 1 lands on the whisper of 2, and the 5 lands on 20. Ordinary one in front:
+    its 5 lands on the bare 2.
   explain: >-
     The quiet one first — always. Its hiss lands on the bare whisper and rides forever; a
     noisy amp there poisons the well. That is why the first stage's noise figure sets sensitivity. But

@@ -21,17 +21,17 @@ stages:
     against two references a quarter-cycle apart. The pair gives phase. Picture a clock hand — I its
     shadow on the floor, Q on the wall. One shadow cannot tell which way it spins; two can, telling
     above from below.
+    A second clock times the samples: the sample clock. The ppm you measured against the FM pilot
+    is the sample clock's error; the dial's LO has an error of its own.
   try: >-
-    Your turn. Each complex pair lets the radio separate frequencies above and below where
-    you tuned. The dongle takes 2.4 million pairs a second. So how wide a slice can it watch at once —
-    and how does that compare to the waterfall?
+    Work one case: a plain stream of 2 million single numbers a second shows a slice only 1 million
+    hertz wide, because it cannot tell above from below.
   predict: >-
     Your dongle samples at 2.4 MSPS of I/Q. Tuned to 100 MHz, how wide a slice can you watch at
     once? Lock it in.
   observe: >-
-    Hold your guess against what the complex pair bought you. A real-only stream wastes half its
-    width on a mirror image it cannot read; I and Q together keep both halves. So ask yourself: does
-    the slice reach only above the centre, or the same distance below it too?
+    Count it: 2.4 million I/Q pairs a second, and each pair tells above from below. Up to 1.2 MHz
+    above your tuning and 1.2 MHz below, each frequency lands on its own spot.
   explain: >-
     2.4 MHz — the full rate, not half. A plain stream folds half back as a mirror, giving
     only 1.2 MHz; your complex I/Q pair resolves that mirror. So the slice runs the full 2.4 MHz, 1.2
@@ -50,3 +50,18 @@ choices:
 answer: ["full"]
 verdict: >-
   2.4 MHz: complex I/Q keeps both halves, 1.2 MHz above your tuning and 1.2 below.
+
+check:
+  prompt: >-
+    Your panel measured the FM pilot and read a clock error in ppm. Which clock was off by that much?
+  choices:
+    - key: lo
+      label: The dial's LO
+      why: The dial's LO has an error of its own, and the pilot's figure leaves it out.
+    - key: sample
+      label: The sample clock
+      why: The pilot's tone is timed by the samples, so the figure is the sample clock's error.
+    - key: both
+      label: Both, equally
+      why: They are separate clocks with separate errors; the pilot's figure measures only the sample clock.
+  answer: sample
