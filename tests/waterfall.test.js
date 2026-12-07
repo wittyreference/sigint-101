@@ -1,5 +1,5 @@
-// ABOUTME: Tests the waterfall panel's pure scalers — the dB→colour map and the unit formatters.
-// ABOUTME: Uses node's built-in runner; the canvas drawing is deliberately not exercised here.
+// ABOUTME: Tests the waterfall's scalers, tuning and station picker with node's built-in runner.
+// ABOUTME: Browser-entry tests observe canvas history without comparing pixel colours.
 
 // The waterfall's colour is the whole point of the panel: a bin's dB level, normalised to 0..1
 // against the smoothed floor/ceiling, becomes a pixel colour. That mapping is pure arithmetic, so
@@ -9,6 +9,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
+const { readFileSync } = require("node:fs");
+const vm = require("node:vm");
 const panel = require("../sigint101/static/waterfall.js");
 
 test("the colour scale runs blue at the floor and red at the ceiling", () => {
@@ -710,4 +712,318 @@ test("a sweep tap carries the stamp of its tap through the debounce and a reques
   t.mock.timers.tick(400);
   assert.deepEqual(sent.map(([, stamp]) => stamp.at), [2000, 2005]);
   assert.equal(JSON.parse(panel.tuneRequest(sent[1][0], sent[1][1]).body).at, 2005);
+});
+
+// Run the browser entry point against one Try stage. The fixture supplies DOM, canvas, clock
+// and fetch, without importing the panel's test exports or simulating any picker behavior.
+class PageElement extends EventTarget {
+  constructor(tag, attributes = {}) {
+    super();
+    this.tagName = tag.toUpperCase();
+    this.attributes = new Map(Object.entries(attributes));
+    this.children = [];
+    this.parentElement = null;
+    this.textContent = "";
+    this.hidden = false;
+    this.disabled = false;
+    this.style = {};
+    this.observers = [];
+  }
+
+  getAttribute(name) { return this.attributes.get(name) ?? null; }
+  setAttribute(name, value) {
+    this.attributes.set(name, String(value));
+    for (const { callback, attributeFilter } of this.observers) {
+      if (!attributeFilter || attributeFilter.includes(name)) {
+        queueMicrotask(() => callback([{ type: "attributes", attributeName: name, target: this }]));
+      }
+    }
+  }
+  removeAttribute(name) { this.attributes.delete(name); }
+  get className() { return this.getAttribute("class") || ""; }
+  set className(value) { this.setAttribute("class", value); }
+  get classList() {
+    const names = new Set(this.className.split(/\s+/).filter(Boolean));
+    const update = () => { this.className = [...names].join(" "); };
+    return {
+      contains: (name) => names.has(name),
+      add: (name) => { names.add(name); update(); },
+      remove: (name) => { names.delete(name); update(); },
+    };
+  }
+  get innerHTML() { return this.html || ""; }
+  set innerHTML(value) {
+    this.html = value;
+    for (const child of this.children) child.parentElement = null;
+    this.children = [];
+    this.textContent = "";
+  }
+  appendChild(child) { child.parentElement = this; this.children.push(child); return child; }
+  matches(selector) {
+    const [, tag, cls, attr, value] = /^(\w+)?(?:\.([\w-]+))?(?:\[([\w-]+)(?:="([^"]*)")?\])?$/
+      .exec(selector) || [];
+    assert.ok(tag || cls || attr, `unsupported fixture selector: ${selector}`);
+    return (!tag || tag.toUpperCase() === this.tagName) &&
+      (!cls || this.classList.contains(cls)) &&
+      (!attr || (attr === "hidden" ? this.hidden : this.attributes.has(attr))) &&
+      (value === undefined || this.getAttribute(attr) === value);
+  }
+  closest(selector) {
+    return this.matches(selector) ? this : this.parentElement?.closest(selector) || null;
+  }
+  querySelectorAll(selector) {
+    return this.children.flatMap((child) =>
+      [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]);
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+}
+
+const waterfallSource = readFileSync(require.resolve("../sigint101/static/waterfall.js"), "utf8");
+const STATION_BAND = { freq_low: 100000125, freq_high: 102000125,
+                       center: 101000125, bin_size: 31250 };
+const OLD_LABEL = "100.300 MHz · +62 dB";
+const FRESH_LABEL = "101.325 MHz · +36 dB";
+const afterPromises = () => new Promise((resolve) => setImmediate(resolve));
+
+function pickerSweep(ts, readings, band = STATION_BAND) {
+  const row = stationSweep(readings, { low: band.freq_low });
+  const peak = Math.max(...row.dbm);
+  return { ...row, ts: String(ts), peak_db: peak, snr_db: peak - row.floor_db,
+           peak_hz: row.freq_low + row.dbm.indexOf(peak) * row.freq_step };
+}
+
+async function pickerPage(t) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const document = new PageElement("document");
+  document.createElement = (tag) => new PageElement(tag);
+  const add = (parent, tag, attrs) => parent.appendChild(new PageElement(tag, attrs));
+  const app = add(document, "div", { class: "app", "data-theme": "dark" });
+  const stage = add(app, "section", { class: "stage-panel", "data-stage": "try" });
+  const instrument = add(stage, "div", { class: "instrument" });
+  const wrap = add(instrument, "div", { class: "waterfall-wrap" });
+  const canvas = add(wrap, "canvas", { class: "waterfall", "data-tune": "" });
+  const paint = [];
+  let width = 300;
+  Object.defineProperty(canvas, "width", {
+    get: () => width,
+    set: (value) => { width = value; paint.push("clear"); },
+  });
+  canvas.height = 120;
+  canvas.getContext = () => ({
+    drawImage: () => paint.push("row"),
+    clearRect: () => paint.push("clear"),
+    fillRect: (x, y, w, h) => {
+      if (x === 0 && y === 0 && w === canvas.width && h === canvas.height) paint.push("clear");
+    },
+  });
+  const strip = add(instrument, "div", { "data-tune-strip": "", "data-step-hz": "100000" });
+  const plus = add(strip, "button", { "data-tune-step": "1" });
+  const dial = add(strip, "button", { "data-stations-open": "", "aria-expanded": "false" });
+  const frequency = add(dial, "span", { "data-freq": "" });
+  add(dial, "span", { "data-tune-caption": "" }).textContent = "Tap: stations";
+  const sheet = add(instrument, "div", { "data-stations-sheet": "" });
+  sheet.hidden = true;
+  add(sheet, "div", { "data-stations-list": "" }).hidden = true;
+  const empty = add(sheet, "p", { "data-stations-empty": "" });
+  empty.textContent = "No strong station in view";
+  const cancel = add(sheet, "button", { "data-stations-cancel": "" });
+
+  const requests = [];
+  const context = vm.createContext({
+    document, setTimeout, clearTimeout,
+    MutationObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe(element, options) { element.observers.push({ callback: this.callback, ...options }); }
+    },
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    fetch(url, options) {
+      const method = options.method || "GET";
+      return new Promise((resolve) => requests.push({
+        url, method, body: options.body && JSON.parse(options.body),
+        answer: (body) => resolve({ ok: true, status: 200, json: async () => structuredClone(body) }),
+      }));
+    },
+  });
+  context.window = context;
+  vm.runInContext(waterfallSource, context, { filename: "waterfall.js" });
+  await afterPromises();
+
+  const visible = (el) => el.closest("document") === document && !el.closest("[hidden]");
+  const selectable = (el) => visible(el) && !el.disabled && !el.closest("[inert]");
+  const click = (el) => {
+    assert.ok(selectable(el), "cannot tap a hidden, disabled or detached control");
+    el.dispatchEvent(new Event("click"));
+  };
+  const rows = () => sheet.querySelectorAll("button.stations__row");
+  const labels = () => rows().filter(selectable).map((el) => el.textContent);
+  const posts = () => requests.filter((req) => req.method === "POST")
+    .map(({ url, body }) => [url, body]);
+  let answeredPolls = 0;
+  const pendingPoll = () => {
+    const gets = requests.filter((req) => req.method === "GET");
+    assert.equal(gets.length, answeredPolls + 1, "one spectrum GET must be awaiting its reply");
+    assert.equal(gets[answeredPolls].url, "/api/spectrum?limit=40");
+    return gets[answeredPolls];
+  };
+  return {
+    paint, sheet, dial, empty, plus, cancel, frequency, requests, rows, labels, click, posts,
+    visible, selectable, pendingPoll,
+    advance: (ms) => t.mock.timers.tick(ms),
+    async reply(stale, rows, band = STATION_BAND) {
+      pendingPoll().answer({ ...band, available: true, gain: null, command: "rtl_power",
+                             stale, rows });
+      answeredPolls++;
+      await afterPromises();
+    },
+    async poll(stale, rows, band) {
+      this.advance(900);
+      await this.reply(stale, rows, band);
+    },
+    open() {
+      if (visible(sheet)) click(cancel);
+      click(dial);
+      assert.ok(visible(sheet), "the dial must open the station sheet");
+      return labels();
+    },
+    async changeTheme() {
+      app.setAttribute("data-theme", "red-night");
+      await afterPromises();
+    },
+  };
+}
+
+function assertEmptyPicker(page) {
+  assert.deepStrictEqual(page.open(), [], "reopening must not offer an invalid peak");
+  assert.equal(page.rows().filter(page.visible).length, 0);
+  assert.ok(page.visible(page.empty));
+  assert.equal(page.empty.textContent, "No strong station in view");
+}
+
+test("a stalled 200 invalidates an open picker without clearing or repainting history", async (t) => {
+  const page = await pickerPage(t);
+  const old = pickerSweep(1, { 12: -30 });
+  await page.reply(null, [old]);
+  assert.deepStrictEqual(page.open(), [OLD_LABEL]);
+  const previouslyOffered = page.rows()[0];
+  const history = [...page.paint];
+  assert.ok(history.includes("row"), "the original sweep must be painted");
+  await page.poll("stalled", [old]);
+  assert.ok(!page.selectable(previouslyOffered) && page.labels().length === 0,
+            "a stalled HTTP 200 leaves the old station button actionable");
+  assert.deepStrictEqual(page.paint, history, "replaying the same timestamp must not repaint or clear");
+  assertEmptyPicker(page);
+  page.click(page.cancel);
+  assert.ok(!page.visible(page.sheet));
+  page.advance(450);
+  assert.deepStrictEqual(page.posts(), [], "open and Cancel must not tune");
+});
+
+test("both resuming passes paint but cannot offer stations even without a stalled poll", async (t) => {
+  const page = await pickerPage(t);
+  const old = pickerSweep(1, { 12: -30 });
+  await page.reply(null, [old]);
+  assert.deepStrictEqual(page.open(), [OLD_LABEL]);
+  const previouslyOffered = page.rows()[0];
+  const history = [old];
+  for (const row of [pickerSweep(2, { 22: -12 }), pickerSweep(3, { 42: -16 })]) {
+    const before = page.paint.length;
+    history.push(row);
+    await page.poll("resuming", history);
+    assert.ok(!page.selectable(previouslyOffered) && page.labels().length === 0,
+              "a resuming HTTP 200 leaves the old station button actionable");
+    assert.deepStrictEqual(page.paint.slice(before), ["row"], "the resuming pass must still paint");
+    assertEmptyPicker(page);
+  }
+  page.click(page.cancel);
+  page.advance(450);
+  assert.deepStrictEqual(page.posts(), [], "opening and dismissing stale choices must not tune");
+});
+
+for (const alreadyPainted of [false, true]) {
+  const route = alreadyPainted ? "the fresh tail painted during resuming" : "unseen retained passes";
+  test(`recovery seeds only the confirmed fresh peak after ${route}`, async (t) => {
+    const page = await pickerPage(t);
+    const old = pickerSweep(1, { 12: -30 });
+    const firstPass = pickerSweep(2, { 22: -12 });
+    const secondPass = pickerSweep(3, { 42: -16 });
+    const fresh = pickerSweep(4, { 53: -56 });
+    const history = [old, firstPass, secondPass, fresh];
+    await page.reply(null, [old]);
+    assert.deepStrictEqual(page.open(), [OLD_LABEL]);
+    page.click(page.cancel);
+    await page.poll("stalled", [old]);
+    if (alreadyPainted) {
+      const before = page.paint.length;
+      await page.poll("resuming", [old, firstPass]);
+      // newest() sampled the second resuming pass before rows() also included the fresh tail.
+      await page.poll("resuming", history);
+      assert.deepStrictEqual(page.paint.slice(before), ["row", "row", "row"]);
+    }
+    const beforeRecovery = page.paint.length;
+    await page.poll(null, history);
+    assert.deepStrictEqual(page.open(), [FRESH_LABEL],
+                           "recovery must offer only the confirmed fresh peak, not retained history");
+    assert.deepStrictEqual(page.paint.slice(beforeRecovery),
+                           alreadyPainted ? [] : ["row", "row", "row"]);
+
+    const beforeTheme = page.paint.length;
+    await page.changeTheme();
+    assert.deepStrictEqual(page.paint.slice(beforeTheme), ["clear"]);
+    await page.poll(null, history);
+    assert.deepStrictEqual(page.paint.slice(beforeTheme + 1), ["row", "row", "row", "row"]);
+    assert.deepStrictEqual(page.open(), [FRESH_LABEL], "a theme replay must not backfill the picker");
+
+    const later = pickerSweep(5, { 53: -72, 69: -48 });
+    await page.poll(null, [...history, later]);
+    assert.deepStrictEqual(page.open(), ["101.325 MHz · +28 dB", "101.725 MHz · +22 dB"],
+                           "only eligible sweeps should accumulate after a theme repaint");
+    assert.deepStrictEqual(page.posts(), []);
+    page.click(page.rows().find((row) => row.textContent === "101.325 MHz · +28 dB"));
+    assert.ok(!page.visible(page.sheet), "selecting a recovered station must close the sheet");
+    page.advance(450);
+    assert.deepStrictEqual(page.posts(), [
+      ["/api/tune", { center: 101325125, span: 2000000, bin_size: 31250 }],
+    ], "one tune must use the measured bin, not the rounded label or the measured bin spacing");
+  });
+}
+
+test("a tune confirmation invalidates open choices before an older spectrum reply", async (t) => {
+  const page = await pickerPage(t);
+  const old = pickerSweep(1, { 12: -30 });  // In both A and B, so a range check cannot reject it.
+  await page.reply(null, [old]);
+  const bandB = { freq_low: 100100125, freq_high: 102100125, center: 101100125, bin_size: 31250 };
+  const step = ["/api/tune", { center: bandB.center, span: 2000000, bin_size: bandB.bin_size }];
+  page.advance(600);
+  page.click(page.plus);
+  page.advance(300);
+  const olderGet = page.pendingPoll();
+  page.advance(150);
+  assert.deepStrictEqual(page.posts(), [step], "the debounce must have sent the + POST");
+  assert.deepStrictEqual(page.open(), [OLD_LABEL], "A is still confirmed while + is in flight");
+  const aButton = page.rows()[0];
+  const requestCount = page.requests.length;
+  page.requests.find((req) => req.method === "POST").answer({
+    tuned: true, low: bandB.freq_low, high: bandB.freq_high,
+    center: bandB.center, bin_size: bandB.bin_size,
+  });
+  await afterPromises();
+  assert.equal(page.frequency.getAttribute("data-tuned-hz"), String(bandB.center));
+  assert.equal(page.requests.length, requestCount, "no poll ran after confirmation");
+  assert.equal(page.pendingPoll(), olderGet, "the pre-confirmation GET is still in flight");
+  assert.ok(!page.selectable(aButton) && page.labels().length === 0,
+            "the A station button remains selectable immediately after B confirms");
+
+  await page.reply(null, [old, pickerSweep(2, { 28: -18 })]);
+  assertEmptyPicker(page);
+  await page.poll("waiting", [], bandB);
+  assertEmptyPicker(page);
+  await page.poll(null, [pickerSweep(3, { 51: -57 }, bandB)], bandB);
+  assert.deepStrictEqual(page.open(), ["101.375 MHz · +35 dB"]);
+  assert.deepStrictEqual(page.posts(), [step], "no tune besides + before a valid selection");
+  page.click(page.rows().find((row) => row.textContent === "101.375 MHz · +35 dB"));
+  assert.ok(!page.visible(page.sheet));
+  page.advance(450);
+  assert.deepStrictEqual(page.posts(), [
+    step, ["/api/tune", { center: 101375125, span: 2000000, bin_size: 31250 }],
+  ]);
 });
