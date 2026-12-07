@@ -186,11 +186,9 @@ def test_default_pocsag_frequency_is_an_assigned_paging_channel():
 
 
 # --- framing live, text hidden, on every frequency (M15) ----------------------
-# A page carried by a paging company is not "readily accessible to the general public" (18 USC
-# 2510(16)(D)), so reading its words is interception (2511(1)(a)). Carriers page on VHF and UHF as
-# well as on 929-932 MHz (47 CFR 22.531, 22.561), and a page does not say who carried it. So the
-# words are dropped at parse time wherever the decoder is tuned — never stored, logged or served —
-# and the panel shows the framing: cap code, function, kind, baud and message length.
+# The console is a framing display, not a message reader. On any channel it drops the words
+# at parse time, before storage, logging or serving, and keeps cap code, function, kind, baud
+# and message length.
 
 SECRET = "CALL EXT 2210 URGENT"
 

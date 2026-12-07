@@ -1,14 +1,14 @@
-# ABOUTME: Lesson pack M15 "Not Meant for You" — POCSAG paging: the framing (cap code, kind, length,
-# ABOUTME: baud) decoded live, the words withheld, and the federal law that puts them out of reach.
+# ABOUTME: Lesson pack M15 "The Envelope Only" — POCSAG paging: the framing (cap code, kind,
+# ABOUTME: length, baud) decoded live while this console drops the payload text at parse time.
 
 id: 15
 slug: pocsag
-title: "Not Meant for You"
+title: "The Envelope Only"
 type: intro
 concept: >-
   POCSAG (in the US often its cousin FLEX) sends each page unencrypted: a cap code, then text or
-  digits. On the commercial paging band federal law puts the words out of reach, so this console
-  shows the framing live and withholds the text. Can versus may.
+  digits. This console decodes the framing live — cap code, kind, speed and length — and drops the
+  payload text at parse time.
 requires_tx: false
 hardware: [rtl-sdr]
 panels: [pocsag]
@@ -37,32 +37,28 @@ stages:
     The waterfall showed a burst near 929.6; the decoder names the cap code and twenty characters.
     Was anything cryptographic in the way? If not, what is?
   explain: >-
-    What keeps the words from you is federal law. POCSAG, from the 1980s, has no cipher:
-    multimon-ng recovers the cap code, function code and every payload character, which is how
-    the row knows the length. In the US a page is an "electronic communication" (18 USC
-    2510(12)); only tone-only pages are carved out (2510(12)(B)). A page carried by a paging
-    company does not count as "readily accessible to the general public" (2510(16)(D)), so the
-    exception for listening to open radio does not reach it, and intentionally intercepting it —
-    decoding the words — is itself the federal offence, up to five years in prison (2511(1)(a),
-    2511(4)(a)). Passing on or using what you heard is a separate offence under the Communications
-    Act (47 USC 605). That is why this console decodes the framing live and drops the text before
-    it is stored, logged or shown. Takeaway: can versus may. Easy to decode says
-    nothing about whether you may read; study the cap code and timing, the words are not yours.
-    Next, back to the sky: ACARS, aircraft that send words.
+    What stands between you and the words is this console, not a cipher. POCSAG, from the 1980s,
+    has no encryption: multimon-ng recovers the cap code, function code, bit rate and every payload
+    character, which is how the row counts the length. A tone-only page carries no text at all; an
+    alpha or numeric page carries characters that this console's parser drops at parse time, before
+    anything is stored, logged or shown. Every row stays framing-only by design: cap code, function,
+    kind, speed and character count. Takeaway: a protocol's framing tells you who was paged, when
+    and how much was sent without showing the text. Next, back to the sky: ACARS, aircraft that
+    send words.
 # The closing line sets up M16 (ACARS aircraft text).
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
 # (yes/no/on/off/true/false), so they load as plain strings without needing quotes.
 choices:
   - {key: encryption, label: "Encryption"}
-  - {key: law, label: "The law"}
+  - {key: console, label: "This console"}
   - {key: signal, label: "A weak signal"}
 
 # The predict asks what is true, not what the radio will show, so the reveal reads "In fact".
 predict_kind: knowledge
 
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
-answer: [law]
+answer: [console]
 verdict: >-
-  The law: POCSAG carries no encryption, but intercepting a carrier's page is a federal offence
-  (18 USC 2511).
+  This console: POCSAG carries no encryption; the parser drops the payload text and shows only
+  framing and length.

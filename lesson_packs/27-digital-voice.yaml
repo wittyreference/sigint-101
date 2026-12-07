@@ -47,11 +47,8 @@ stages:
     is compressed by a proprietary vocoder (a speech codec); rebuilding speech from its data
     takes more than plain demodulation. Many systems
     encrypt it too (DMR privacy modes, P25 DES or AES), header still clear: IDs scroll on, the
-    vocoder gives silence or garble, and a busy channel tells you nothing. The law draws the same
-    line: unencrypted public-safety voice is lawful to hear under federal law (18 USC
-    2511(2)(g)(ii)(II)), decrypting what was encrypted is not, and some states restrict scanners in
-    cars. Takeaway: digital voice adds stages: demodulate, frame, de-interleave,
-    vocoder.
+    vocoder gives silence or garble, and a busy channel tells you nothing. Takeaway: digital voice
+    adds stages: demodulate, frame, de-interleave, vocoder.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text; none of
 # these are booleans, but the quotes keep the whole set consistent and safe to extend.

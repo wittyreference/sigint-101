@@ -607,7 +607,12 @@ def test_m39_pack_is_a_valid_unit_5_intro_lesson_with_survey_panel():
 
 
 def test_m39_renders_predict_then_survey_panel_without_payload_field(tmp_path):
-    with _client(tmp_path, pack_dir=PACK_M39.parent) as client:
+    scanner = WifiSurvey(
+        spawn=_fake_nmcli_spawn(),
+        which=lambda name: "/usr/bin/nmcli",
+        radio_present=lambda: True,
+    )
+    with _client(tmp_path, pack_dir=PACK_M39.parent, survey_factory=lambda: scanner) as client:
         unit_html = client.get("/unit/5").text
         assert 'href="/lesson/39"' in unit_html
         assert re.search(rf'tile__code">\s*L{teaching_position(39)}\s*<', unit_html)
@@ -621,7 +626,8 @@ def test_m39_renders_predict_then_survey_panel_without_payload_field(tmp_path):
         assert 'data-stage="explain" hidden' in first
         assert "data-survey-panel" in first
         assert "data-survey-payload" not in first
-        assert "746 F.3d 920" in first
+        assert "An open network has no password." in first
+        assert "No, metadata only" in first
 
         commit = client.post(
             "/api/predict?lesson_id=39",
@@ -637,157 +643,23 @@ def test_m39_renders_predict_then_survey_panel_without_payload_field(tmp_path):
         assert 'src="/static/survey.js"' in open_html
         assert 'class="waterfall"' not in open_html
         assert "data-survey-payload" not in open_html
-        assert "746 F.3d 920" in open_html
+        assert "No, metadata only" in open_html
+        assert client.app.state.progress.get_correct(39) is True
+        census = client.get("/api/survey")
+        assert census.status_code == 200
+        data = census.json()
+        assert data["cached"] is True
+        assert data["channels"] and all(set(row) == set(CENSUS_FIELDS) for row in data["channels"])
+        assert "payload" not in json.dumps(data).lower()
 
 
-# --- V1: Joffe v. Google amended-opinion legal-claim guard (both directions) -------------------
+# --- Technical census copy, not legal instruction --------------------------------------------
 
-_JOFFE_CASE = re.compile(r"\bjoffe\s+v\.?\s+google\b", re.I)
-_JOFFE_CITE = re.compile(r"\b746\s+F\.?3d\s+920\b")
-_NINTH_CIRCUIT = re.compile(r"\bninth\s+circuit\b|\b9th\s+cir\.?\b", re.I)
-_STATUTE_2510 = re.compile(r"\b2510\(16\)")
-_STATUTE_2511 = re.compile(r"\b2511\(2\)\(g\)\(i\)")
-_STATUTE_2511_DEFAULT = re.compile(r"\b2511\(1\)\(a\)")
-_INTENTIONALLY_INTERCEPT = re.compile(
-    r"\b2511\(1\)\(a\)[^.?!]*\bintentionally\s+intercept\w*\b"
-    r"|\bintentionally\s+intercept\w*[^.?!]*\b2511\(1\)\(a\)",
-    re.I,
-)
-_OUTSIDE_PAYLOAD_OPEN = re.compile(
-    r"\b(?:outside\s+(?:the\s+)?(?:ninth|9th)\s+circuit|elsewhere)\b[^.?!]*\bpayload\b"
-    r"[^.?!]*\b(?:open|unsettled|undecided)\b",
-    re.I,
-)
-_RADIO_COMM_HOLDING = re.compile(r"radio\s+communication", re.I)
-_DENIAL_MOTION_TO_DISMISS = re.compile(
-    r"\breviewed\s+the\s+denial\s+of\b[^.?!]*\bmotion\s+to\s+dismiss\b"
-    r"|\bdenial\s+of\b[^.?!]*\bmotion\s+to\s+dismiss\b",
-    re.I,
-)
-_ONE_CIRCUIT = re.compile(
-    r"\bbinds?\s+(?:only\s+)?(?:the\s+)?(?:ninth|9th)\s+circuit\b"
-    r"|\bone\s+circuit\b|\bno\s+other\s+(?:federal\s+)?(?:court\s+of\s+appeals|circuit)\b",
-    re.I,
-)
-_AS_OF_2026 = re.compile(r"\bnone\s+had\s+ruled\s+as\s+of\s+2026\b|\bas\s+of\s+2026\b", re.I)
-_BEACON_SILENT = re.compile(
-    r"\b(?:never\s+decided|did\s+not\s+decide|left\s+[^.?!]*undecided|silent)\b"
-    r"[^.?!]*\b(?:beacon|metadata|ssid|header)\b"
-    r"|\b(?:beacon|metadata)\b[^.?!]*\b(?:undecided|not\s+decided|never\s+decided)\b",
-    re.I,
-)
-
-# Defects that must NEVER appear anywhere in lesson 39 learner text:
-_OVERSTATES_VIOLATION = re.compile(
-    r"\b(?:violates?|breaks?|broke)\s+the\s+wiretap\s+act\b"
-    r"|\bfound\s+(?:google\s+)?(?:liable|in\s+violation)\b"
-    r"|\bpayload\b[^.?!]*\bis\s+(?:illegal|unlawful|a\s+crime)\b",
-    re.I,
-)
-_DELETED_SEPT_HOLDING = re.compile(
-    r"\bnor\s+[\"']?readily\s+accessible\b"
-    r"|\bnot\s+[\"']?readily\s+accessible[^.?!]*ordinary\s+meaning\b"
-    r"|\b330\s*feet\b",
-    re.I,
-)
-_NATIONWIDE_OVERCLAIM = re.compile(
-    r"\bfederal\s+law\s+(?:protects|forbids|bars|prohibits)\b"
-    r"|\bwhere\s+does\s+federal\s+law\s+draw\b"
-    r"|\b(?:illegal|unlawful|a\s+crime)\s+(?:everywhere|nationwide)\b"
-    r"|\b(?:everywhere|nationwide)\b[^.?!]*\b(?:illegal|unlawful|a\s+crime)\b",
-    re.I,
-)
-_FALSE_BEACON_HOLDING = re.compile(
-    r"\b(?:held|ruled)\s+(?:that\s+)?(?:collecting\s+|reading\s+|scanning\s+)?"
-    r"(?:wi-?fi\s+)?(?:beacons?|metadata|headers?)\b[^.?!;]*\b(?:lawful|legal)\b",
-    re.I,
-)
-# F7: Wi-Fi payload IS carried by radio; Joffe's point is the statute's term "radio communication"
-# (18 USC 2510(16)). A bare "not radio" is false as physics; a quoted "radio" or the full term
-# is not.
+# Wi-Fi payload is still carried by radio even though this panel never reads or shows it.
 _BARE_NOT_RADIO = re.compile(
     r"\b(?:not|isn['’]t|aren['’]t|never)\s+(?:an?\s+)?radio\b(?!\s*-|\s+communications?\b)",
     re.I,
 )
-
-
-def _check_joffe_explain(explain: str) -> list[str]:
-    """Check that explain states the amended Joffe holding accurately without overclaiming."""
-    issues = []
-    if not _JOFFE_CASE.search(explain):
-        issues.append("missing Joffe v. Google")
-    if not _JOFFE_CITE.search(explain):
-        issues.append("missing 746 F.3d 920 citation")
-    if not _NINTH_CIRCUIT.search(explain):
-        issues.append("missing Ninth Circuit attribution")
-    if not _STATUTE_2510.search(explain) or not _RADIO_COMM_HOLDING.search(explain):
-        issues.append("missing 18 USC 2510(16) 'radio communication' holding")
-    if not _STATUTE_2511.search(explain):
-        issues.append("missing 18 USC 2511(2)(g)(i) exemption reference")
-    if not _STATUTE_2511_DEFAULT.search(explain):
-        issues.append("missing 18 USC 2511(1)(a) Wiretap Act default rule")
-    if not _INTENTIONALLY_INTERCEPT.search(explain):
-        issues.append("2511(1)(a) default rule must specify 'intentionally' intercepting")
-    if not _OUTSIDE_PAYLOAD_OPEN.search(explain):
-        issues.append("outside-Ninth-Circuit clause must name the payload question as open")
-    if not _DENIAL_MOTION_TO_DISMISS.search(explain):
-        issues.append("missing denial-of-motion-to-dismiss posture")
-    if not _ONE_CIRCUIT.search(explain):
-        issues.append("missing one-circuit scope")
-    if not _AS_OF_2026.search(explain):
-        issues.append("missing 'as of 2026' time-bounded circuit count")
-    if not _BEACON_SILENT.search(explain):
-        issues.append("missing statement that Joffe left beacon metadata undecided")
-    return issues
-
-
-def _check_joffe_overstatements(all_text: str) -> list[str]:
-    """Check all learner-visible prose for the legal overstatements."""
-    issues = []
-    if _OVERSTATES_VIOLATION.search(all_text):
-        issues.append("overstates motion-to-dismiss ruling as a Wiretap Act violation")
-    if _DELETED_SEPT_HOLDING.search(all_text):
-        issues.append("teaches the deleted September ordinary-meaning holding")
-    if _NATIONWIDE_OVERCLAIM.search(all_text):
-        issues.append("presents one circuit's ruling as nationwide settled federal law")
-    if _FALSE_BEACON_HOLDING.search(all_text):
-        issues.append("claims Joffe held beacon metadata lawful")
-    if _BARE_NOT_RADIO.search(all_text):
-        issues.append("says payload is not radio (false as physics); name the statute's term")
-    return issues
-
-
-def test_payload_radio_guard_rejects_bare_not_radio_and_accepts_the_statutory_term():
-    # F7: restatements of the defect must fail.
-    for defect in (
-        "Payload is not radio; scan metadata",
-        "Open Wi-Fi payload isn't radio, so a survey may read it.",
-        "Wi-Fi data is not a radio signal under Joffe.",
-        "Payload: not radio. This panel reads metadata.",
-    ):
-        assert _check_joffe_overstatements(defect), defect
-    # Fair wordings that mark or name the statute's term must pass.
-    for fair in (
-        'Not "radio communication"; metadata only',
-        'Payload is not "radio"; scan metadata',
-        "Payload is not a radio communication under 18 USC 2510(16); this panel stops at metadata.",
-        'Wi-Fi payload rides on radio waves, but it is not a "radio communication" (9th Cir.).',
-    ):
-        assert _check_joffe_overstatements(fair) == [], fair
-
-
-def _unquoted_radio_chips(labels) -> list[str]:
-    """Chips that use "radio" outside quote marks."""
-    return [label for label in labels
-            if re.search(r"\bradio\b", re.sub(r"\"[^\"]*\"|“[^”]*”", "", label), re.I)]
-
-
-def test_m39_chips_that_use_the_statutory_term_all_quote_it():
-    # Quote marks on the statute's term must not single out the scored chip: every chip that says
-    # "radio" quotes it, the distractors as much as the answer, and so does the predict's question.
-    lesson = load_lesson_file(PACK_M39)
-    labels = [c["label"] for c in lesson.choices]
-    assert _unquoted_radio_chips([*labels, lesson.stages["predict"]]) == []
 
 
 # The scored chip scopes the panel to metadata; it must not say reading metadata is lawful,
@@ -1275,18 +1147,15 @@ def _m39_assert_first_call_is_fresh(client, generation):
     ]
 
 
-def test_m39_upgrade_retries_after_startup_disk_full(
-    tmp_path, m39_consolidation_packs, monkeypatch
-):
-    generation = _m39_generation(tmp_path)
-    with _m39_managed(generation, m39_consolidation_packs) as old:
+def _m39_save_old_exposure(generation, pack_dir):
+    with _m39_managed(generation, pack_dir) as old:
         _m39_skip(old)
         for stage in ("observe", "explain", "observe", "operate"):
             _m39_step(old, stage)
         _m39_saved(old, generation, "operate", 3)
-    before_stages = _m39_sql(generation, "SELECT * FROM stages")
-    before_places = _m39_sql(generation, "SELECT * FROM places ORDER BY name")
 
+
+def _m39_startup_disk_full(generation, monkeypatch):
     open_store = storage.open_managed_sqlite
     faults = []
     connections = []
@@ -1313,11 +1182,8 @@ def test_m39_upgrade_retries_after_startup_disk_full(
         return conn
 
     monkeypatch.setattr(storage, "open_managed_sqlite", open_full_store)
-    with _m39_managed(generation) as intro:
-        assert _m39_sql(generation, "SELECT * FROM stages") == before_stages
-        assert _m39_sql(generation, "SELECT * FROM places ORDER BY name") == before_places
-        assert _m39_responses(generation) == []
-        _m39_resume(intro, "observe", 5, exposed=True)
+
+    def restore_space():
         assert faults == ["SQLITE_FULL"], "startup must attempt the translation once"
 
         [(conn, limit)] = connections
@@ -1325,6 +1191,25 @@ def test_m39_upgrade_retries_after_startup_disk_full(
         for action in ("UPDATE", "INSERT"):
             conn.execute(f"DROP TRIGGER m39_full_{action}")
         conn.execute(f"PRAGMA max_page_count={limit}")
+        monkeypatch.setattr(storage, "open_managed_sqlite", open_store)
+
+    return restore_space
+
+
+def test_m39_upgrade_retries_after_startup_disk_full(
+    tmp_path, m39_consolidation_packs, monkeypatch
+):
+    generation = _m39_generation(tmp_path)
+    _m39_save_old_exposure(generation, m39_consolidation_packs)
+    before_stages = _m39_sql(generation, "SELECT * FROM stages")
+    before_places = _m39_sql(generation, "SELECT * FROM places ORDER BY name")
+    restore_space = _m39_startup_disk_full(generation, monkeypatch)
+    with _m39_managed(generation) as intro:
+        assert _m39_sql(generation, "SELECT * FROM stages") == before_stages
+        assert _m39_sql(generation, "SELECT * FROM places ORDER BY name") == before_places
+        assert _m39_responses(generation) == []
+        _m39_resume(intro, "observe", 5, exposed=True)
+        restore_space()
 
         _m39_step(intro, "predict", furthest=5, exposed=True)
         _m39_saved(intro, generation, "predict", 5)
@@ -1339,6 +1224,61 @@ def _m39_archived_bytes(generation):
     return _m39_sql(generation,
                     "SELECT name, CAST(value AS BLOB), updated FROM places "
                     "WHERE name GLOB '__retired_answer__:*' ORDER BY name")
+
+
+def test_m39_upgrade_retries_on_prediction_after_startup_disk_full(
+    tmp_path, m39_consolidation_packs, monkeypatch, caplog
+):
+    generation = _m39_generation(tmp_path)
+    with closing(Progress(generation / "progress.db", managed=True)) as progress:
+        progress.record_prediction(1, "wider", correct=True, clock=lambda: 1.0)
+    _m39_save_old_exposure(generation, m39_consolidation_packs)
+    archive = _m39_archived_bytes(generation)
+    assert len(archive) == 1 and json.loads(archive[0][1])["body"] == "wider"
+    stages = "SELECT * FROM stages ORDER BY lesson_id"
+    places = "SELECT name, CAST(value AS BLOB), updated FROM places ORDER BY name"
+    marker_query = "SELECT * FROM places WHERE name='__stage_layout__:39'"
+    before_stages = _m39_sql(generation, stages)
+    before_places = _m39_sql(generation, places)
+    before_responses = _m39_responses(generation)
+    assert before_responses == []
+    assert _m39_sql(generation, marker_query) == []
+    restore_space = _m39_startup_disk_full(generation, monkeypatch)
+
+    def assert_late_only(client):
+        assert [row[:4] for row in _m39_responses(generation)] == [
+            (39, "prediction_after_reveal", "envelope-only", 1)
+        ]
+        assert client.app.state.progress.get_prediction(39) is None
+        assert client.app.state.progress.get_correct(39) is None
+        assert _m39_archived_bytes(generation) == archive
+
+    with _m39_managed(generation) as intro:
+        assert "stage layout migration: database or disk is full" in caplog.messages
+        _m39_resume(intro, "observe", 5, exposed=True)
+        assert _m39_sql(generation, stages) == before_stages
+        assert _m39_sql(generation, places) == before_places
+        assert _m39_responses(generation) == before_responses
+        restore_space()
+
+        # Do not post /api/stage first: this write must translate the stage before classifying.
+        _m39_call(intro, generation, "envelope-only", after_reveal=True)
+        _m39_saved(intro, generation, "observe", 5)
+        [marker] = _m39_sql(generation, marker_query)
+        assert marker[:2] == ("__stage_layout__:39", "intro")
+        assert_late_only(intro)
+
+        _m39_call(intro, generation, "envelope-only", after_reveal=True, revised=True)
+        _m39_saved(intro, generation, "observe", 5)
+        assert _m39_sql(generation, marker_query) == [marker]
+        assert_late_only(intro)
+        response_rows = _m39_responses(generation)
+
+    with _m39_managed(generation) as reopened:
+        _m39_saved(reopened, generation, "observe", 5)
+        assert _m39_sql(generation, marker_query) == [marker]
+        assert _m39_responses(generation) == response_rows
+        assert_late_only(reopened)
 
 
 def test_m39_upgrade_preserves_an_existing_archive_and_moves_a_pending_answer(
@@ -1400,84 +1340,29 @@ def test_m39_upgrade_preserves_an_existing_archive_and_moves_a_pending_answer(
     assert _m39_responses(generation) == [saved_call]
 
 
-def test_joffe_claim_probe_rejects_round1_overstatements_and_accepts_accurate_rewordings():
-    round1_explain = (
-        "In Joffe v. Google, Inc., 746 F.3d 920 (9th Cir. 2013), the Ninth Circuit held that "
-        "unencrypted Wi-Fi payload data is neither a 'radio communication' under 18 USC 2510(16) "
-        "nor 'readily accessible to the general public' under 18 USC 2511(2)(g)(i), so "
-        "intercepting it violates the Wiretap Act."
-    )
-    assert _check_joffe_explain(round1_explain)
-    assert len(_check_joffe_overstatements(round1_explain)) == 2
-
-    beacon_overclaim = (
-        "Joffe v. Google (746 F.3d 920, 9th Cir.) held beacon metadata lawful while denying "
-        "Google's motion to dismiss on payload under 2510(16) radio communication and "
-        "2511(2)(g)(i), binding only the Ninth Circuit."
-    )
-    assert _check_joffe_overstatements(beacon_overclaim)
-
-    # F6: surviving mutation M8 must be rejected.
-    nationwide_everywhere = (
-        "So capturing open Wi-Fi payload is illegal everywhere."
-    )
-    assert _check_joffe_overstatements(nationwide_everywhere)
-    assert _check_joffe_overstatements("Federal law forbids capturing open Wi-Fi payload.")
-
-    # F3 round 3 defects: ambiguous antecedent ("Elsewhere the question") and no "intentionally".
-    ambiguous_elsewhere = (
-        "In Joffe v. Google, 746 F.3d 920 (9th Cir. 2013), the Ninth Circuit reviewed the denial "
-        "of Google's motion to dismiss and held that Wi-Fi payload is not a 'radio communication' "
-        "under 18 USC 2510(16), so the unencrypted-radio rule does not reach 18 USC 2511(2)(g)(i). "
-        "It binds only the Ninth Circuit (no other circuit had ruled as of 2026) and never decided "
-        "whether reading beacon metadata is lawful. Elsewhere the question is open, not cleared: "
-        "the Act's default, 18 USC 2511(1)(a), forbids intercepting an electronic communication "
-        "unless an exemption applies."
-    )
-    ambiguous_issues = _check_joffe_explain(ambiguous_elsewhere)
-    assert any("intentionally" in issue for issue in ambiguous_issues), ambiguous_issues
-    assert any("payload question" in issue for issue in ambiguous_issues), ambiguous_issues
-
-    missing_intentionally = ambiguous_elsewhere.replace(
-        "Elsewhere the question is open",
-        "Outside the Ninth Circuit the payload question is open",
-    )
-    assert any("intentionally" in issue for issue in _check_joffe_explain(missing_intentionally))
-
-    accurate_rewording = (
-        "In the amended opinion in Joffe v. Google, 746 F.3d 920 (9th Cir. 2013), the Ninth "
-        "Circuit reviewed the denial of Google's motion to dismiss and held that Wi-Fi payload "
-        "is not a 'radio communication' under 18 USC 2510(16), so the unencrypted-radio rule does "
-        "not reach 18 USC 2511(2)(g)(i). The ruling binds only the Ninth Circuit (no other circuit "
-        "had ruled as of 2026), decided no liability, and left beacon metadata undecided. Outside "
-        "the Ninth Circuit the payload question is open: the Act's default, 18 USC 2511(1)(a), "
-        "forbids intentionally intercepting an electronic communication unless an exemption "
-        "applies."
-    )
-    assert _check_joffe_explain(accurate_rewording) == []
-    assert _check_joffe_overstatements(accurate_rewording) == []
-
-
-def test_m39_legal_text_matches_amended_joffe_opinion_and_cites_primary_sources():
+@pytest.mark.parametrize("field", ["concept", "explain"])
+def test_m39_residual_copy_teaches_cached_metadata_not_a_court_case(field):
     lesson = load_lesson_file(PACK_M39)
-    all_prose = " ".join([
-        lesson.concept,
-        *lesson.stages.values(),
-        lesson.verdict,
-        *(c["label"] for c in lesson.choices),
-    ])
-    assert _check_joffe_explain(lesson.stages["explain"]) == []
-    assert _check_joffe_overstatements(all_prose) == []
+    copy = lesson.concept if field == "concept" else lesson.stages[field]
+    assert re.search(r"\bcach(?:e|ed)\b", copy, re.I), copy
+    assert re.search(r"\b(?:metadata|beacons?|counts?)\b", copy, re.I), copy
+    assert re.search(r"\b(?:payload|what people send|traffic)\b", copy, re.I), copy
+    assert not _BARE_NOT_RADIO.search(copy), copy
+    assert not re.search(
+        r"\b(?:joffe|wiretap|2510|2511|(?:9th|ninth)\s+circuit)\b|\b18\s+u\.?s\.?c\.?",
+        copy, re.I,
+    ), copy
 
+
+def test_m39_keeps_the_nmcli_source_not_legal_citations():
     raw = yaml.safe_load(PACK_M39.read_text(encoding="utf-8"))
-    sources = [s for s in (raw.get("sources") or []) if isinstance(s, dict)]
-    urls = [str(s.get("url", "")) for s in sources]
-    titles = [str(s.get("title", "")) for s in sources]
-    assert any("cdn.ca9.uscourts.gov" in u and "11-17483_opinion122713.pdf" in u for u in urls), (
-        urls
+    sources = raw["sources"]
+    assert any("networkmanager.dev" in s["url"] and "nmcli" in s["title"].lower()
+               for s in sources), sources
+    legal_hosts = re.compile(
+        r"\b(?:uscourts\.gov|supremecourt\.gov|uscode\.house\.gov|govinfo\.gov|law\.cornell\.edu)\b",
+        re.I,
     )
-    # 2510(16) is cited from the official U.S. Code (govinfo or the House's uscode site).
-    assert any(("govinfo.gov" in u or "uscode.house.gov" in u) and "2510" in u for u in urls), urls
-    assert any("law.cornell.edu" in u and "/18/2511" in u for u in urls), urls
-    assert any("2511(1)(a)" in t for t in titles), titles
-    assert any("supremecourt.gov" in u and "13-1181" in u for u in urls), urls
+    legal_only = [s["title"] for s in sources
+                  if _CASE_COURT_OR_STATUTE.search(s["title"]) or legal_hosts.search(s["url"])]
+    assert not legal_only, legal_only

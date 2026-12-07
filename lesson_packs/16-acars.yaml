@@ -43,10 +43,9 @@ stages:
     Reporting System, is a 1970s VHF data link whose common form is not encrypted. Each message
     holds a registration, a label naming its type, a block and sequence number, and often a body: a
     position or weather report, an engine or fuel reading, an ops notice, sometimes plain English to
-    the crew. acarsdec recovers and checks each burst; listening to an aeronautical system is lawful
-    (18 USC 2511(2)(g)(ii)(IV)). Terse isn't secret: not every row reads as a sentence.
-    Takeaway: a receiver hears energy; a decoder that knows the format turns it into meaning,
-    with can-versus-may riding along. Next: ships, then digital voice.
+    the crew. acarsdec recovers and checks each burst. Terse isn't secret: not every row reads as
+    a sentence. Takeaway: a receiver hears energy; a decoder that knows the format turns it into
+    meaning. Next: ships, then digital voice.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
 # (yes/no/on/off/true/false), so they load as plain strings without needing quotes.

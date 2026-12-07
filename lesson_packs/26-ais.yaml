@@ -25,7 +25,7 @@ stages:
     names into the sky; down here every big ship does the same across the harbour. AIS — the sea's own
     collision-avoidance chatter — rides marine VHF around 162 megahertz: a vessel announces who it is,
     where it sits, which way it is steaming, several times a minute, in the clear, to anyone listening.
-    No permit, no key, no secret. Tonight you build the radar again, this time for the sea.
+    No key, no secret. Tonight you build the radar again, this time for the sea.
   demo: >-
     Watch — hands off. A decoder program called rtl_ais hears both AIS channels.
     Bursts become AIVDM sentences. Position and name arrive separately but share a row.
