@@ -656,14 +656,17 @@
               <div class="tune{% if stage == 'demo' %} tune--fixed{% endif %}" data-tune-strip
                    data-step-hz="{{ step_hz|default(100000) }}">
                 {% if stage != 'demo' %}
-                <button class="tune-btn" type="button" data-tune-step="-1" aria-label="Tune down">&minus;</button>
-                {% endif %}
+                <button class="tune-btn" type="button" data-tune-step="-1" aria-label="Tune down {{ ((step_hz|default(100000)) / 1000)|int }} kHz">&minus;</button>
+                <button class="tune__dial" type="button" data-stations-open aria-expanded="false">
+                  <span class="tune__freq tune__freq--pending" data-freq>{{ "%.3f"|format(mhz) }}<span>MHz</span></span>
+                  <span class="tune__caption" data-tune-caption>Tap: stations</span>
+                </button>
+                <button class="tune-btn" type="button" data-tune-step="1" aria-label="Tune up {{ ((step_hz|default(100000)) / 1000)|int }} kHz">+</button>
+                {% else %}
                 <div class="tune__dial">
                   <div class="tune__freq tune__freq--pending" data-freq>{{ "%.3f"|format(mhz) }}<span>MHz</span></div>
-                  <div class="tune__caption" data-tune-caption>{% if stage == 'demo' %}Watch the waterfall{% else %}Tap to tune &middot; {{ ((step_hz|default(100000)) / 1000)|int }} kHz{% endif %}</div>
+                  <div class="tune__caption" data-tune-caption>Watch the waterfall</div>
                 </div>
-                {% if stage != 'demo' %}
-                <button class="tune-btn" type="button" data-tune-step="1" aria-label="Tune up">+</button>
                 {% endif %}
                 {# Next-step rides on the tune strip here (not a separate footer) so the fixed 800x480
                    instrument stage keeps a scrollable band for the narration below. #}
@@ -671,6 +674,16 @@
                 <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
+              {% if stage != 'demo' %}
+              <div class="stations" data-stations-sheet hidden role="dialog" aria-label="Strongest stations">
+                <div class="stations__body">
+                  <div class="stations__title">Strongest stations</div>
+                  <div class="stations__list" data-stations-list hidden></div>
+                  <p class="stations__empty" data-stations-empty>No strong station in view</p>
+                </div>
+                <button class="btn btn--secondary stations__cancel" type="button" data-stations-cancel>Cancel</button>
+              </div>
+              {% endif %}
             </div>
             {% endif %}
 
