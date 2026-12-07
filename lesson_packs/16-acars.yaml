@@ -6,7 +6,7 @@ slug: acars
 title: "What the Aircraft Says"
 type: intro
 concept: >-
-  In Lesson 13 you watched aircraft broadcast where they are. ACARS is how they broadcast what they
+  In "The Sky Talks" you watched aircraft broadcast where they are. ACARS is how they broadcast what they
   are saying: a VHF data link, around 131 MHz, carrying typed messages between the plane and its
   airline — position and weather reports, fuel and engine data, gate and delay notices, even free
   text to the crew. acarsdec demodulates the burst and reads the fields, and the console lists each
@@ -21,7 +21,7 @@ tune:
 
 stages:
   frame: >-
-    Another signal, and it adds words to the story. Back in Lesson 13 the aircraft told you
+    Another signal, and it adds words to the story. Back in "The Sky Talks" the aircraft told you
     where they were. Tonight they tell you what they are saying. ACARS is the airlines' own
     text-message system, sent over VHF around 131 megahertz: short typed bursts between an aircraft
     and its company — a position report, a weather readback, an engine reading, a note to the crew
