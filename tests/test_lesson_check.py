@@ -301,7 +301,7 @@ def test_check_retry_leaves_recall_scoring_and_retrieval_unchanged(tmp_path):
     pack_dir.mkdir(parents=True)
     for data in (
         _pack(id=1, slug="lesson-one", title="Lesson One"),
-        _pack(id=5, slug="lesson-five", title="Lesson Five", check=None),
+        _pack(id=6, slug="lesson-six", title="Lesson Six", check=None),
     ):
         (pack_dir / f"{data['id']:02d}-pack.yaml").write_text(
             yaml.safe_dump(data), encoding="utf-8"
@@ -319,10 +319,10 @@ def test_check_retry_leaves_recall_scoring_and_retrieval_unchanged(tmp_path):
         assert prog.get_retrieval([1])[1]["box"] == 1
         assert prog.get_retrieval([1])[1]["seen"] == 0
 
-        # One day later, answer lesson 1's recall card on lesson 5 -> advances to box 2.
+        # One day later, answer lesson 1's recall card on lesson 6 -> advances to box 2.
         now[0] += 86400
         recall_resp = client.post(
-            "/api/recall?lesson_id=5&source=1&card=1",
+            "/api/recall?lesson_id=6&source=1&card=1",
             data={"choice": "hd"},
             follow_redirects=False,
         )

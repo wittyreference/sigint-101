@@ -249,7 +249,6 @@ def _seed_valid_saved_state(gen_dir: Path) -> None:
         prog.record_prediction(1, predict_key)
         prog.record_stage(1, "observe", 4)
         prog.record_check(1, check_key, correct=True)
-        prog.record_sort_answer(5, "aircraft-am", "legal", correct=True)
         prog.record_place("rack", "waterfall")
     finally:
         prog.close()
@@ -316,12 +315,12 @@ def _corrupt_saved_state(gen_dir: Path, case: str) -> None:
         elif case == "sort_unknown_card":
             p_conn.execute(
                 "INSERT INTO sort_answers(lesson_id, card_key, choice, correct) "
-                "VALUES(5, 'deleted-card', 'legal', 1)"
+                "VALUES(1, 'deleted-card', 'legal', 1)"
             )
         elif case == "sort_bad_choice":
             p_conn.execute(
                 "INSERT INTO sort_answers(lesson_id, card_key, choice, correct) "
-                "VALUES(5, 'aircraft-am', 'maybe', 0)"
+                "VALUES(1, 'multi-bucket', 'maybe', 0)"
             )
         elif case == "sort_lesson_without_deck":
             p_conn.execute(
@@ -419,7 +418,7 @@ def test_readiness_rejects_incomplete_content_and_every_saved_reference(tmp_path
 
     incomplete_packs = tmp_path / "incomplete_packs"
     shutil.copytree(PACK_DIR, incomplete_packs)
-    (incomplete_packs / "05-the-rules.yaml").unlink()
+    (incomplete_packs / "01-see-the-invisible.yaml").unlink()
     with TestClient(
         create_trial_app(
             pack_dir=incomplete_packs,
@@ -432,7 +431,7 @@ def test_readiness_rejects_incomplete_content_and_every_saved_reference(tmp_path
     ) as c_inc:
         r = c_inc.get(TRIAL_READY_PATH)
         assert r.status_code == 503
-        assert any("lesson 5" in e.lower() or "missing" in e.lower() for e in r.json()["errors"])
+        assert any("missing required lesson packs: lesson 1" in e for e in r.json()["errors"])
 
     broken_tpl = tmp_path / "broken_templates"
     shutil.copytree(REPO_ROOT / "sigint101" / "templates", broken_tpl)
@@ -499,8 +498,10 @@ def test_readiness_rejects_incomplete_content_and_every_saved_reference(tmp_path
 def test_readiness_rejects_every_unsupported_saved_reference(tmp_path, case):
     gen = _make_managed_generation(tmp_path, f"gen_{case}")
     _corrupt_saved_state(gen, case)
+    packs = (_packs_with_sort_fixture(tmp_path)
+             if case in {"sort_unknown_card", "sort_bad_choice"} else PACK_DIR)
     trial_app = create_trial_app(
-        pack_dir=PACK_DIR,
+        pack_dir=packs,
         data_dir=gen,
         pool_path=POOL_PATH,
         release_root=REPO_ROOT,
@@ -513,6 +514,12 @@ def test_readiness_rejects_every_unsupported_saved_reference(tmp_path, case):
         body = res.json()
         assert body["ready"] is False
         assert body["errors"], f"{case} reported no error detail"
+        if case == "sort_unknown_card":
+            assert body["errors"] == ["sort_answers for lesson 1 references unknown card_key "
+                                      "'deleted-card'"]
+        if case == "sort_bad_choice":
+            assert body["errors"] == ["sort_answers for lesson 1 card 'multi-bucket' "
+                                      "has invalid choice 'maybe'"]
 
 
 def test_readiness_accepts_v1_saved_state_with_old_and_new_response_kinds(tmp_path):
@@ -595,21 +602,28 @@ def test_readiness_passes_on_saved_data_with_recorded_check_retry(tmp_path):
         assert res.json()["ready"] is True
 
 
-@pytest.mark.parametrize("unknown_card", [False, True], ids=["saved-depends", "unknown-card"])
-def test_managed_readiness_validates_saved_keys_with_a_multi_answer_card(tmp_path, unknown_card):
+def _packs_with_sort_fixture(tmp_path):
     packs = tmp_path / "packs"
     shutil.copytree(PACK_DIR, packs)
-    path = packs / "05-the-rules.yaml"
+    path = packs / "01-see-the-invisible.yaml"
     pack = yaml.safe_load(path.read_text(encoding="utf-8"))
-    aircraft = next(card for card in pack["sort"] if card["key"] == "aircraft-am")
-    aircraft["answer"] = ["legal", "depends"]
+    pack["sort"] = [
+        {"key": "multi-bucket", "text": "Existing v1 card", "answer": ["legal", "depends"],
+         "why": "Fixture with two accepted buckets.", "cite": "Fixture source"},
+    ]
     path.write_text(yaml.safe_dump(pack), encoding="utf-8")
+    return packs
+
+
+@pytest.mark.parametrize("unknown_card", [False, True], ids=["saved-depends", "unknown-card"])
+def test_managed_readiness_validates_saved_keys_with_a_multi_answer_card(tmp_path, unknown_card):
+    packs = _packs_with_sort_fixture(tmp_path)
 
     gen = _make_managed_generation(tmp_path)
     _seed_valid_saved_state(gen)
     progress = Progress(gen / "progress.db", managed=True)
     try:
-        progress.record_sort_answer(5, "aircraft-am", "depends", correct=False)
+        progress.record_sort_answer(1, "multi-bucket", "depends", correct=False)
     finally:
         progress.close()
     if unknown_card:
@@ -628,7 +642,7 @@ def test_managed_readiness_validates_saved_keys_with_a_multi_answer_card(tmp_pat
         assert response.status_code == (503 if unknown_card else 200), body
         assert body["ready"] is (not unknown_card)
         assert body["errors"] == (
-            ["sort_answers for lesson 5 references unknown card_key 'deleted-card'"]
+            ["sort_answers for lesson 1 references unknown card_key 'deleted-card'"]
             if unknown_card else []
         )
 

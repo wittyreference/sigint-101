@@ -29,6 +29,9 @@ LIVE_DOC_CLAUSES = {
     "STATUS.md": ("Part 15 asks more than a power limit", "teach the statute", "Part 15 conditions",
                   "show me the law"),
     ".claude/learnings.md": ("a named allowance for M5/M15's law",),
+    "docs/audit/2026-11-02-curriculum.md": (
+        "US devices run under 15.231", "No permit, no key, no secret",
+    ),
 }
 
 

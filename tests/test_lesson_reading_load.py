@@ -17,10 +17,6 @@ LESSONS = load_lessons(PACK_DIR)
 # lines of why and one line to carry out the door fit in about 120.
 EXPLAIN_MAX_WORDS = 120
 
-# M5, M15, and M39 teach the law, and their legal sentences stay exact to the statute and opinion
-# rather than trimmed into overstatement, so their explains get room for the citations and limits.
-LAW_EXPLAIN_MAX_WORDS = {5: 165, 15: 185, 39: 175}
-
 # An instrument stage's narration reads in a thin band under the live panel while the learner is
 # told to watch it: split attention. About 60 words keeps the instruction and drops the lecture.
 NARRATION_MAX_WORDS = 60
@@ -34,7 +30,7 @@ def _words(text: str) -> int:
 @pytest.mark.parametrize("lesson_id", sorted(LESSONS))
 def test_every_explain_fits_a_short_reveal(lesson_id):
     words = _words(LESSONS[lesson_id].stages["explain"])
-    limit = LAW_EXPLAIN_MAX_WORDS.get(lesson_id, EXPLAIN_MAX_WORDS)
+    limit = EXPLAIN_MAX_WORDS
     assert words <= limit, f"lesson {lesson_id} explain is {words} words; keep it to {limit}"
 
 
