@@ -681,7 +681,7 @@ and red-night) measured the reading space. Under a live instrument the narration
 because the verdict box and the concept paragraph ride in the same scroll.
 **How to apply.**
 - Narration stays at 60 words or fewer and the explain at 120 or fewer.
-  `tests/test_lesson_reading_load.py` enforces both, with a named allowance for M5/M15's law.
+  `tests/test_lesson_reading_load.py` enforces both.
 - Put the one thing the learner must do in a narration's first ~30 words, where it shows without
   scrolling.
 

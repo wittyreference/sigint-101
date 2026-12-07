@@ -35,7 +35,7 @@ and spare-SD provision are still open (`docs/audit/2026-11-27-hil/SUMMARY.md:146
 | #111 | Settled. On 11-27 a failed Complete lesson save showed Retry save, which returned to the unit (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/r18/results-dark.json`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r18/L04-dark-00-check-after-retry.png`). On 11-30 both exam screens had one emblem, active tile codes aligned left, the Unit 4 grid had no phantom scroll and the rack picker scrolled by key (`docs/audit/2026-11-27-hil/bench-20261130/f.jsonl:1-7`). |
 | #112 | Partly settled. The 11-27 headless walk ran in dark, sunlight and red-night. The 11-30 larger-text clips were informational (R15 out of scope [owner]). The on-panel read and live ADS-B labels remain open (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/themes.log`, `docs/audit/2026-11-27-hil/SUMMARY.md:89`, `docs/audit/2026-11-27-hil/SUMMARY.md:134,149`). |
 | #113 | R17 settled for exam and practice exam. Browser validation fired in the 11-27 Predict and Check walk. On 11-30 the exam and practice exam had Commit disabled before a choice and zero invalid events. It enabled after a choice with “Choice set. Ready to commit.” [owner], wording that differs from #113's PR text (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/r13-dark.log:6,10`, `docs/audit/2026-11-27-hil/bench-20261130/f.jsonl:2,4`, `docs/audit/2026-11-27-hil/SUMMARY.md:135`). #99 covers the R19 API result. R16, the Predict and Check re-run, and the remaining receiver and badge checks stay open. |
-| #114 | Partly settled at 800x480. The 11-27 headless R13 walk covered 182 screens per theme (`docs/audit/2026-11-27-hil/SUMMARY.md:89`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r13-dark.log`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r13-sunlight.log`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r13-red-night.log`). The 11-28 L05/L39 walk covered 10 screens and C59 Exit/reopen has no recorded verdict (`docs/audit/2026-11-27-hil/kiosk-checks-20261128/drive.log`, `docs/audit/2026-11-27-hil/SUMMARY.md:110`). The 11-29 set reached 253/253 render checks. All seven L1 stages opened before prediction and showed the nudge [owner], with no output kept (`docs/audit/2026-11-27-hil/kiosk-checks-20261129/render_check-30bf7cd.txt`, `docs/audit/2026-11-27-hil/SUMMARY.md:120-122`). R16 and live ADS-B labels remain open. |
+| #114 | Partly settled at 800x480. The 11-27 headless R13 walk covered 182 screens per theme (`docs/audit/2026-11-27-hil/SUMMARY.md:89`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r13-dark.log`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r13-sunlight.log`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r13-red-night.log`). The 11-28 lesson walk covered 10 screens and C59 Exit/reopen has no recorded verdict (`docs/audit/2026-11-27-hil/kiosk-checks-20261128/drive.log`, `docs/audit/2026-11-27-hil/SUMMARY.md:110`). The 11-29 set reached 253/253 render checks. All seven L1 stages opened before prediction and showed the nudge [owner], with no output kept (`docs/audit/2026-11-27-hil/kiosk-checks-20261129/render_check-30bf7cd.txt`, `docs/audit/2026-11-27-hil/SUMMARY.md:120-122`). R16 and live ADS-B labels remain open. |
 
 The provision fix (`8b47053`) is test-only. Its check is `tests/test_provision.py`, including the
 pipe-drain regression.
@@ -49,7 +49,7 @@ The L2, L7 and L8 re-render at 800x480 is still open with those captures.
 **Outside review of main (2026-11-15):** 70 findings. By #15's merge message (`02c2095`), 37 of
 the 67 that could be ruled on were already fixed on ux-polish, by the verifiers' reading of the
 code, and reached main with it. The remaining fixes are being merged as small pull requests.
-Merged 2026-11-16 (UTC): #47 (lesson 5: Part 15 asks more than a power limit), #48 (a caution on
+Merged 2026-11-16 (UTC): #47 (superseded), #48 (a caution on
 the ledger's antenna-off record) and #49 (lessons 11 and 28: what a second node needs before it
 sends). Also merged that day, as separate requests rather than review findings: #50 (the owner's
 name, tailnet addresses and home paths out of the tree; its guard test covers the addresses and
@@ -63,7 +63,7 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
 - **MC's decisions, verbatim (2026-11-02):**
   - Gift box: "Their own Recon (Recommended)".
   - M15 pagers: "Framing live, text hidden (Recommended)". Show cap code, rate and length live
-    on 929–932, mask the text, teach the statute.
+    on 929–932 and withhold the text.
   - Cut line: **"1–19 plus operator mode"**. That is triage items 1–19 (all S0 plus the cheap
     S1s, item 8 being real tuning and gain) plus `/operate` v1, all before 11-08.
 - **Sprint base:** `ux-polish` with main merged in. Sprint branches stacked on it. ux-polish
@@ -218,7 +218,6 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
 | Unit | Lessons | Key commits |
 |---|---|---|
 | U1 Instrument | M1–M4 | `e22c289` M1, `592bf84` gain meter, `53b0e79` provenance, `cdbfb53` ppm |
-| U2 Rules | M5 | `bceb085` |
 | U3 Antennas | M6–M7 | `b383cbb` |
 | U4 Modulation | M8–M12 | `8ed4c3e` M9 + tune band, `c72a395` M10, `7a8015d` M11, `e390c5c` M12 |
 | U5 Decode | M13–M16, M26, M27 | M13–M16 squash-merged 10-28, `c8aaa62` M26/M27 |
@@ -229,7 +228,6 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
 | Exam trainer | — | `aa2cc5a` card, `32ec4a0` sim, `84bd0b1` home CTA, `71ad24a` diagrams |
 | Platform | — | `a8bfef8` Phosphor restyle, `0e2fc54` units nav, `6b23996` `claim()` arbitration, `11defa4` kiosk autostart |
 | ux-polish sprint | M1–M29 | `02c2095` #15 (squash-merged 11-16 UTC) |
-| Review burn-down | M5 | `e6b77c3` #47 Part 15 conditions |
 | Review burn-down | — | `dc9a2c6` #48 ledger caution on the antenna-off record |
 | Review burn-down | M11, M28 | `b2beb4e` #49 what a second node needs |
 | Review burn-down | Waterfall | `95bfee8` #88 (C24) A Restart sweep key recovers a stalled `rtl_power` and keeps the measured rows. |
@@ -313,7 +311,6 @@ Sources are the owner's private plan, CLAUDE.md and the triage record.
 | SigMF recorded walkthroughs R1–R6, sample recording | plan curriculum | Local SigMF capture and replay are on main (`sigint101/app.py:3074`, `sigint101/app.py:2635`). On 11-30 the 433.92 MHz learner capture failed on `2226fbf` and saved 4.5 MB on `6508196` [owner]. The evidence carries the metadata. The IQ file is excluded (`docs/audit/2026-11-27-hil/SUMMARY.md:130`, `docs/audit/2026-11-27-hil/bench-20261130/data8064/events.jsonl:4,36-38`, `docs/audit/2026-11-27-hil/bench-20261130/data8064/captures/c-20261130t221840z-9f6ba262452349d4b751a0d288162887/c-20261130t221840z-9f6ba262452349d4b751a0d288162887.sigmf-meta`). | R1–R6 and sample recording still absent |
 | Retrieval cards, challenge tiers, solo capstone | plan assessment | Pre-lesson retrieval (`sigint101/app.py:1193`), Tier A bench practice, Tier B live finds, Tier C solos and a three-band solo capstone (`b9c2d9e`, `88d4170`, `f0b21d3`, `456c532`). | triage |
 | "First 15 minutes" boot flow + band map | plan | `/bands` shows the course band map (`sigint101/app.py:996`). The boot flow remains open. | triage |
-| M5 12-card sort + "show me the law" | plan | M5 has a 12-card sort and Show me the law (`lesson_packs/05-the-rules.yaml:89`, `sigint101/templates/console.html:770`). | built (#157) |
 | GPS + Wi-Fi/BLE survey lessons | plan U5 | M39 adds a Wi-Fi metadata survey (`02d7fc2`, #161). It worked with real `nmcli` on 11-28 and showed one cached AP (`docs/audit/2026-11-27-hil/kiosk-checks-20261128/nmcli-real.txt:1`, `docs/audit/2026-11-27-hil/kiosk-checks-20261128/drive.log:11-12`). GPS and BLE survey lessons remain open (`sigint101/units.py:35`). | triage |
 | Flock passive BLE scan | plan CS | Wi-Fi only | triage |
 | Flock provisioning (tcpdump caps, wlan1 monitor) | CS2 HIL | caps in `provision.sh`; the dongle browns out USB, so monitor mode is opt-in (#29); Marauder devboard is the replacement radio (#30) | capture source built (#40); RESET and live bridge proof still to check |

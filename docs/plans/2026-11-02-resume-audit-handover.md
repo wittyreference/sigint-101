@@ -50,8 +50,8 @@ Flipper Phase 2 waits behind them (recommendation below).
 updater; provisioning + scrub + recipient quick-start; safe-shutdown + real battery; `safety.py`
 antenna-before-TX guard + any TX path (CLAUDE.md calls it "the one retained guard" — it guards
 nothing); reception badges / replay marks (CLAUDE.md invariant with no code); SigMF walkthroughs
-R1–R6; retrieval cards, challenge tiers, capstone, "first 15 minutes", band map, M5 card sort +
-"show me the law"; GPS + Wi-Fi/BLE survey lessons silently replaced; BLE Flock scan; DS3231/
+R1–R6; retrieval cards, challenge tiers, capstone, "first 15 minutes", band map;
+GPS + Wi-Fi/BLE survey lessons silently replaced; BLE Flock scan; DS3231/
 nRF52840 kit; cold-boot panel + LoRa pin fixes (status unknown); your 11-01 written feedback list
 (only 2 items made it into the record). Also: the 3 NCVEC figures were never extracted — they
 live only in another session's /tmp (`…/ncvec_feb2026/pool.docx`); the render
@@ -148,8 +148,8 @@ Your 11-01 notes go in as input.
 
 **1c Curriculum.** First write the target competency map (what "can operate this kit in the field"
 means: sanity-check the instrument; find + identify an unknown signal; pick/aim an antenna; decode
-the common services; judge legality; record + log with provenance; counter-surveillance
-epistemics; mesh ops; Flipper capture; troubleshoot via internals; licence path), then trace each
+the common services; record + log with provenance; counter-surveillance
+epistemics; mesh ops; Flipper capture; troubleshoot via internals; Technician exam), then trace each
 outcome to lessons as taught / practised / assessed, and practised at which layer (garden /
 rack / real tool) — the transfer gap MC raised is a first-class finding, not a footnote. Prerequisite check: concept first-use vs.
 first-definition (dB used in M2 before defined; phase in M12, defined M22; front-end overload in M7,
