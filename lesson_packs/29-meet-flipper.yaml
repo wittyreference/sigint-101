@@ -16,14 +16,15 @@ panels: [flipper]
 stages:
   frame: >-
     New unit, comrade. Set the SDR down — tonight you pick up a different instrument, one that fits in
-    a pocket. The Flipper Zero is a small orange-and-white slab with a screen, a d-pad, and a cartoon
+    a pocket. The Flipper Zero is a small orange-and-white slab with a screen, a d-pad (a four-way
+    button), and a cartoon
     dolphin that lives inside it. Where your dongle listens to radio you cannot touch, the Flipper
     reaches the signals right next to you: the fob on your keyring, the remote for the gate, the card
     in your wallet, the TV across the room.
     First, meet the device — and see what changes the moment you set it next to the nomad.
   demo: >-
-    Watch — hands off. Over USB, the nomad reads the Flipper's model, firmware, region, and
-    whether its Bluetooth radio is alive. Empty? Unplugged — it invents nothing.
+    Watch — hands off. Over USB, the nomad reads the Flipper's model, software (firmware), region
+    and whether its Bluetooth is alive. Empty? Unplugged — it invents nothing.
   try: >-
     Read the device and radio state in words. You know what the Flipper does alone in the
     field — what does plugging it into the nomad buy you?

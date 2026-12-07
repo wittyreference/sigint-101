@@ -26,6 +26,7 @@ stages:
   frame: >-
     Tonight, comrade, you learn to read a signal's modulation — the trick it uses to carry a message — straight
     off its shape on the waterfall, so you can call AM from FM on sight, with no speaker at all.
+    AM writes the message in the wave's height, its amplitude; FM writes it in the wave's pitch, its frequency.
   demo: >-
     Watch — hands off. Airband AM is one still line under ten kHz, flickering in brightness
     (height). Broadcast FM is a 200 kHz block that writhes (pitch).

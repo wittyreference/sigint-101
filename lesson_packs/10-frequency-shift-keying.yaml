@@ -24,17 +24,17 @@ stages:
     this one never switches off. Its trick sits too fine to tell by eye on this screen, so tonight
     you meet a new instrument: a decoder that reads it for you.
   demo: >-
-    Watch — hands off. rtl_433 prints each device's make, reading and modulation: ASK, one
-    frequency, or FSK, two. You're reading a signal you cannot see.
+    Watch — hands off. A decoder program, rtl_433, lists each sensor's make, reading and
+    modulation: OOK (it prints ASK), one frequency, or FSK, two.
   try: >-
-    Watch the list — sensors chirp every minute or two. Sort reads by ASK or FSK, and
-    note an FSK read's tone gap. All ASK is normal at 433 MHz.
+    Watch the list — sensors send every minute or two. Sort the readings into OOK and FSK. A list
+    of only OOK is normal at 433 MHz.
   predict: >-
     An FSK sensor sends a bit, but unlike last lesson's OOK its carrier never switches off. So how
     does it carry that bit? Lock it in.
   observe: >-
-    Check an FSK read's two frequencies and how far apart they sit. If tones sit tens of kHz
-    apart, could a waterfall whose bins are 125 kHz wide ever show them as two?
+    Check an FSK reading's two frequencies and how far apart they sit. Each waterfall column,
+    called a bin, is 125 kHz wide: could tones tens of kHz apart ever show as two?
   explain: >-
     A second frequency, carrier lit: which tone is sounding, mark or space, carries the bits.
     Nothing switches off, so FSK beats OOK in noise: interference can fake a blink, but hardly a
