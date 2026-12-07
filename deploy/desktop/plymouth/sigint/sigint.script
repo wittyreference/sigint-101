@@ -1,0 +1,15 @@
+screen_width = Window.GetWidth();
+screen_height = Window.GetHeight();
+
+theme_image = Image("splash.png");
+image_width = theme_image.GetWidth();
+image_height = theme_image.GetHeight();
+
+image_x = (screen_width - image_width) / 2;
+image_y = (screen_height - image_height) / 2;
+
+if (Plymouth.GetMode() != "shutdown")
+{
+	sprite = Sprite(theme_image);
+	sprite.SetPosition(image_x, image_y, -100);
+}
