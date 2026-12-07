@@ -207,8 +207,9 @@ def test_c92_valid_power_conf_arms_with_empty_reason_and_refusals_still_disarm(
         encoding="utf-8",
     )
     tv, reason, recover, diags = load_power_config(conf)
-    assert tv is None and "outside" in reason, reason
-    assert recover == 0.0 and diags == [reason], diags
+    assert tv == pytest.approx(9.50) and reason == "", (tv, reason, diags)
+    assert recover == 0.0 and len(diags) == 1, (recover, diags)
+    assert "outside" in diags[0] and "0.0 V" in diags[0], diags
 
     auth_calls = 0
 
@@ -2708,3 +2709,577 @@ def test_r5_f4_access_denied_close_refusal_keeps_id_and_retries_for_both_transpo
         assert notifier._notify_id == 0
         assert mon.tick() == "INACTIVE"
         assert close_attempts == [40, 40, 41]
+
+
+# --- Chain P2: fail-safe recovery-line fallback and precedence ------------------
+
+
+@pytest.mark.parametrize(
+    "case,recover_line,expect_fragments",
+    [
+        pytest.param(
+            "zero_int", "SIGINT101_POWER_RECOVER_V=0", ("outside", "0.0 v"), id="zero_int"
+        ),
+        pytest.param(
+            "zero_one_dp", "SIGINT101_POWER_RECOVER_V=0.0", ("outside", "0.0 v"), id="zero_one_dp"
+        ),
+        pytest.param(
+            "zero_two_dp", "SIGINT101_POWER_RECOVER_V=0.00", ("outside", "0.0 v"), id="zero_two_dp"
+        ),
+        pytest.param("blank", "SIGINT101_POWER_RECOVER_V=", (), id="blank"),
+        pytest.param("leading_dot", "SIGINT101_POWER_RECOVER_V=.10", (), id="leading_dot"),
+        pytest.param("trailing_space", "SIGINT101_POWER_RECOVER_V=0.10 ", (), id="trailing_space"),
+        pytest.param(
+            "inline_comment", "SIGINT101_POWER_RECOVER_V=0.10 # comment", (), id="inline_comment"
+        ),
+        pytest.param(
+            "above_max_1_5",
+            "SIGINT101_POWER_RECOVER_V=1.5",
+            ("outside", "0.0 v"),
+            id="above_max_1_5",
+        ),
+        pytest.param(
+            "above_max_1_01",
+            "SIGINT101_POWER_RECOVER_V=1.01",
+            ("outside", "0.0 v"),
+            id="above_max_1_01",
+        ),
+        pytest.param("negative", "SIGINT101_POWER_RECOVER_V=-0.10", (), id="negative"),
+        pytest.param("quoted", 'SIGINT101_POWER_RECOVER_V="0.10"', (), id="quoted"),
+        pytest.param("non_numeric", "SIGINT101_POWER_RECOVER_V=abc", (), id="non_numeric"),
+    ],
+)
+def test_load_power_config_refused_recovery_line_falls_back_to_zero(
+    tmp_path, case, recover_line, expect_fragments
+):
+    """Exact-prefix recovery refusals fall back to 0.0 V and keep a valid 9.9 V threshold armed."""
+    from sigint101.power import load_power_config
+
+    for order, body in (
+        ("threshold_first", f"SIGINT101_POWER_THRESHOLD_V=9.9\n{recover_line}\n"),
+        ("recover_first", f"{recover_line}\nSIGINT101_POWER_THRESHOLD_V=9.9\n"),
+    ):
+        conf = tmp_path / f"{case}-{order}.conf"
+        conf.write_text(body, encoding="utf-8")
+        tv, reason, recover_v, diags = load_power_config(conf)
+        assert tv == pytest.approx(9.9), (case, order, tv, reason, diags)
+        assert reason == "", (case, order, reason, diags)
+        assert recover_v == 0.0, (case, order, recover_v, diags)
+        assert diags and all(isinstance(d, str) and d for d in diags), (case, order, diags)
+        assert any("recover" in d.lower() for d in diags), (case, order, diags)
+        joined = " ".join(diags).lower()
+        for fragment in expect_fragments:
+            assert fragment in joined, (case, order, fragment, diags)
+
+
+@pytest.mark.parametrize(
+    "case,recover_lines",
+    [
+        pytest.param(
+            "identical_valid",
+            ("SIGINT101_POWER_RECOVER_V=0.10", "SIGINT101_POWER_RECOVER_V=0.10"),
+            id="identical_valid",
+        ),
+        pytest.param(
+            "conflicting_valid",
+            ("SIGINT101_POWER_RECOVER_V=0.10", "SIGINT101_POWER_RECOVER_V=0.20"),
+            id="conflicting_valid",
+        ),
+        pytest.param(
+            "valid_then_invalid_syntax",
+            ("SIGINT101_POWER_RECOVER_V=0.10", "SIGINT101_POWER_RECOVER_V=abc"),
+            id="valid_then_invalid_syntax",
+        ),
+        pytest.param(
+            "invalid_syntax_then_valid",
+            ("SIGINT101_POWER_RECOVER_V=abc", "SIGINT101_POWER_RECOVER_V=0.10"),
+            id="invalid_syntax_then_valid",
+        ),
+        pytest.param(
+            "valid_then_out_of_range",
+            ("SIGINT101_POWER_RECOVER_V=0.10", "SIGINT101_POWER_RECOVER_V=0.0"),
+            id="valid_then_out_of_range",
+        ),
+        pytest.param(
+            "out_of_range_then_valid",
+            ("SIGINT101_POWER_RECOVER_V=0.0", "SIGINT101_POWER_RECOVER_V=0.10"),
+            id="out_of_range_then_valid",
+        ),
+    ],
+)
+def test_load_power_config_duplicate_recovery_lines_fall_back_to_zero(
+    tmp_path, case, recover_lines
+):
+    """Duplicate exact-prefix recovery lines never adopt a valid entry and fall back to 0.0 V."""
+    from sigint101.power import load_power_config
+
+    conf = tmp_path / f"dup-recover-{case}.conf"
+    conf.write_text(
+        "SIGINT101_POWER_THRESHOLD_V=9.9\n" + "\n".join(recover_lines) + "\n",
+        encoding="utf-8",
+    )
+    tv, reason, recover_v, diags = load_power_config(conf)
+    assert tv == pytest.approx(9.9), (case, tv, reason, diags)
+    assert reason == "", (case, reason, diags)
+    assert recover_v == 0.0, (case, recover_v, diags)
+    assert diags and any(
+        "duplicate" in d.lower() and "recover" in d.lower() for d in diags
+    ), (case, diags)
+
+
+def test_load_power_config_file_level_refusals_take_precedence_over_recovery_fallback(tmp_path):
+    """File-level refusals stay disarmed even with a valid 9.9 V threshold; CRLF still parses."""
+    from sigint101.power import load_power_config
+
+    # Positive controls: valid LF, boundary max 1.0 V, and standard CRLF.
+    for label, payload, expected_recover in (
+        ("valid_lf", b"SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=0.10\n", 0.10),
+        ("valid_max", b"SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=1.0\n", 1.0),
+        (
+            "valid_crlf",
+            b"SIGINT101_POWER_THRESHOLD_V=9.9\r\nSIGINT101_POWER_RECOVER_V=0.10\r\n",
+            0.10,
+        ),
+    ):
+        conf = tmp_path / f"{label}.conf"
+        conf.write_bytes(payload)
+        assert load_power_config(conf) == (
+            pytest.approx(9.9),
+            "",
+            pytest.approx(expected_recover),
+            [],
+        ), label
+
+    # Unchanged file-level refusal controls: BOM, embedded U+FEFF, control chars / Unicode
+    # separators on a recovery line, and key-whitespace / export prefix on a recovery line.
+    byte_refusals: list[tuple[str, bytes, str]] = [
+        (
+            "bom_leading_with_refused_recover",
+            b"\xef\xbb\xbfSIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=0.0\n",
+            "bom",
+        ),
+        (
+            "bom_on_comment_line",
+            (
+                b"SIGINT101_POWER_THRESHOLD_V=9.9\n"
+                b"\xef\xbb\xbf# comment\n"
+                b"SIGINT101_POWER_RECOVER_V=0.0\n"
+            ),
+            "bom",
+        ),
+        (
+            "bom_on_recover_line",
+            b"SIGINT101_POWER_THRESHOLD_V=9.9\n\xef\xbb\xbfSIGINT101_POWER_RECOVER_V=0.10\n",
+            "bom",
+        ),
+        (
+            "embedded_ufeff_in_recover",
+            b"SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=0.\xef\xbb\xbf10\n",
+            "bom",
+        ),
+        (
+            "nul_on_recover_line",
+            b"SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=0.10\x00\n",
+            "control",
+        ),
+        (
+            "tab_on_recover_line",
+            b"SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=0.10\t\n",
+            "control",
+        ),
+        (
+            "interior_cr_on_recover_line",
+            b"SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=0.\r10\n",
+            "control",
+        ),
+        (
+            "double_cr_before_lf_on_recover_line",
+            b"SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=0.10\r\r\n",
+            "control",
+        ),
+        (
+            "u2028_on_recover_line",
+            "SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=0.10\u2028\n".encode("utf-8"),
+            "control",
+        ),
+        (
+            "u2029_on_recover_line",
+            "SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=0.10\u2029\n".encode("utf-8"),
+            "control",
+        ),
+        (
+            "leading_space_before_recover_key",
+            b"SIGINT101_POWER_THRESHOLD_V=9.9\n SIGINT101_POWER_RECOVER_V=0.10\n",
+            "invalid line",
+        ),
+        (
+            "space_before_equals_on_recover_key",
+            b"SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V =0.10\n",
+            "invalid line",
+        ),
+        (
+            "export_prefix_on_recover_key",
+            b"SIGINT101_POWER_THRESHOLD_V=9.9\nexport SIGINT101_POWER_RECOVER_V=0.10\n",
+            "invalid line",
+        ),
+        (
+            "file_refusal_after_refused_recover",
+            (
+                b"SIGINT101_POWER_THRESHOLD_V=9.9\n"
+                b"SIGINT101_POWER_RECOVER_V=0.0\n"
+                b"export SIGINT101_POWER_RECOVER_V=0.10\n"
+            ),
+            "invalid line",
+        ),
+    ]
+    for label, payload, expect in byte_refusals:
+        conf = tmp_path / f"refuse-{label}.conf"
+        conf.write_bytes(payload)
+        tv, reason, recover_v, diags = load_power_config(conf)
+        assert tv is None, (label, tv, reason)
+        assert recover_v == 0.0, (label, recover_v)
+        assert expect in reason.lower(), (label, reason)
+        assert diags == [reason], (label, diags)
+
+    # Symlinks (live target and dangling) stay disarmed.
+    target = tmp_path / "real-target.conf"
+    target.write_text(
+        "SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=0.0\n",
+        encoding="utf-8",
+    )
+    live_link = tmp_path / "live-link.conf"
+    live_link.symlink_to(target)
+    dangling_link = tmp_path / "dangling-link.conf"
+    dangling_link.symlink_to(tmp_path / "missing-target.conf")
+    for label, link in (("live_symlink", live_link), ("dangling_symlink", dangling_link)):
+        tv, reason, recover_v, diags = load_power_config(link)
+        assert tv is None and recover_v == 0.0, (label, tv, recover_v)
+        assert "cannot read config" in reason.lower(), (label, reason)
+        assert diags == [reason], (label, diags)
+
+    # Unreadable regular file (mode 0000) stays disarmed (skip only under root).
+    if os.geteuid() != 0:
+        unreadable = tmp_path / "unreadable.conf"
+        unreadable.write_text("SIGINT101_POWER_THRESHOLD_V=9.9\n", encoding="utf-8")
+        unreadable.chmod(0o000)
+        try:
+            tv, reason, recover_v, diags = load_power_config(unreadable)
+        finally:
+            unreadable.chmod(0o644)
+        assert tv is None and recover_v == 0.0
+        assert "cannot read config" in reason.lower(), reason
+        assert diags == [reason], diags
+
+    # Paired CRLF fallback: valid 9.9 V threshold with a refused recovery line arms at 0.0 V.
+    crlf_fallback = tmp_path / "crlf-fallback.conf"
+    crlf_fallback.write_bytes(
+        b"SIGINT101_POWER_THRESHOLD_V=9.9\r\nSIGINT101_POWER_RECOVER_V=0.0\r\n"
+    )
+    tv, reason, recover_v, diags = load_power_config(crlf_fallback)
+    assert tv == pytest.approx(9.9), (tv, reason, diags)
+    assert reason == "", (reason, diags)
+    assert recover_v == 0.0, (recover_v, diags)
+    assert diags and any("recover" in d.lower() for d in diags), diags
+
+
+def test_load_power_config_threshold_refusals_disarm_and_preserve_diagnostics(tmp_path):
+    """Refused thresholds stay disarmed; well-framed threshold refusals keep recovery warnings."""
+    from sigint101.power import ENV_THRESHOLD_V, load_power_config
+
+    # Unchanged controls: syntax-invalid thresholds return (None, msg, 0.0, [msg]) in either order.
+    syntax_cases = (
+        ("syntax_alone", "SIGINT101_POWER_THRESHOLD_V=abc\n"),
+        (
+            "syntax_then_oor_recover",
+            "SIGINT101_POWER_THRESHOLD_V=abc\nSIGINT101_POWER_RECOVER_V=0.0\n",
+        ),
+        (
+            "oor_recover_then_syntax",
+            "SIGINT101_POWER_RECOVER_V=0.0\nSIGINT101_POWER_THRESHOLD_V=abc\n",
+        ),
+        (
+            "syntax_then_bad_recover",
+            "SIGINT101_POWER_THRESHOLD_V=abc\nSIGINT101_POWER_RECOVER_V=abc\n",
+        ),
+        (
+            "bad_recover_then_syntax",
+            "SIGINT101_POWER_RECOVER_V=abc\nSIGINT101_POWER_THRESHOLD_V=abc\n",
+        ),
+    )
+    for label, body in syntax_cases:
+        conf = tmp_path / f"{label}.conf"
+        conf.write_text(body, encoding="utf-8")
+        tv, reason, recover_v, diags = load_power_config(conf)
+        assert tv is None and recover_v == 0.0, (label, tv, recover_v)
+        assert "invalid line" in reason.lower(), (label, reason)
+        assert diags == [reason], (label, diags)
+
+    # Unchanged controls: out-of-range and duplicate thresholds alone.
+    for label, body, expect in (
+        ("oor_alone", "SIGINT101_POWER_THRESHOLD_V=7.5\n", "outside"),
+        (
+            "dup_alone",
+            "SIGINT101_POWER_THRESHOLD_V=9.5\nSIGINT101_POWER_THRESHOLD_V=9.9\n",
+            "duplicate",
+        ),
+    ):
+        conf = tmp_path / f"{label}.conf"
+        conf.write_text(body, encoding="utf-8")
+        tv, reason, recover_v, diags = load_power_config(conf)
+        assert tv is None and recover_v == 0.0, (label, tv, recover_v)
+        assert ENV_THRESHOLD_V in reason and expect in reason.lower(), (label, reason)
+        assert diags == [reason], (label, diags)
+
+    # Well-framed out-of-range or duplicate thresholds paired with refused recovery lines must
+    # disarm with the threshold reason and retain both diagnostics.
+    paired_cases = (
+        (
+            "oor_thresh_and_zero_recover",
+            "SIGINT101_POWER_THRESHOLD_V=7.5\nSIGINT101_POWER_RECOVER_V=0.0\n",
+            "outside",
+        ),
+        (
+            "zero_recover_and_oor_thresh",
+            "SIGINT101_POWER_RECOVER_V=0.0\nSIGINT101_POWER_THRESHOLD_V=7.5\n",
+            "outside",
+        ),
+        (
+            "oor_thresh_and_bad_recover",
+            "SIGINT101_POWER_THRESHOLD_V=12.6\nSIGINT101_POWER_RECOVER_V=abc\n",
+            "outside",
+        ),
+        (
+            "dup_thresh_and_zero_recover",
+            (
+                "SIGINT101_POWER_THRESHOLD_V=9.5\n"
+                "SIGINT101_POWER_THRESHOLD_V=9.9\n"
+                "SIGINT101_POWER_RECOVER_V=0.0\n"
+            ),
+            "duplicate",
+        ),
+        (
+            "dup_thresh_and_blank_recover",
+            (
+                "SIGINT101_POWER_THRESHOLD_V=9.5\n"
+                "SIGINT101_POWER_THRESHOLD_V=9.9\n"
+                "SIGINT101_POWER_RECOVER_V=\n"
+            ),
+            "duplicate",
+        ),
+        (
+            "dup_thresh_and_dup_recover",
+            (
+                "SIGINT101_POWER_THRESHOLD_V=9.5\n"
+                "SIGINT101_POWER_THRESHOLD_V=9.9\n"
+                "SIGINT101_POWER_RECOVER_V=0.10\n"
+                "SIGINT101_POWER_RECOVER_V=0.20\n"
+            ),
+            "duplicate",
+        ),
+    )
+    for label, body, expect in paired_cases:
+        conf = tmp_path / f"{label}.conf"
+        conf.write_text(body, encoding="utf-8")
+        tv, reason, recover_v, diags = load_power_config(conf)
+        assert tv is None and recover_v == 0.0, (label, tv, recover_v, reason, diags)
+        assert ENV_THRESHOLD_V in reason and expect in reason.lower(), (label, reason, diags)
+        assert len(diags) >= 2, (label, diags)
+        assert reason in diags, (label, reason, diags)
+        assert any("recover" in d.lower() for d in diags), (label, diags)
+
+
+def test_load_power_config_absent_threshold_with_refused_recovery_stays_unset_with_warning(
+    tmp_path,
+):
+    """Absent threshold keeps valid recovery as-is, and reports unset + warning on bad recovery."""
+    from sigint101.power import load_power_config
+
+    # Unchanged positive control: valid recovery without a threshold stays unset with recover_v.
+    valid_only = tmp_path / "valid-recover-only.conf"
+    valid_only.write_text("SIGINT101_POWER_RECOVER_V=0.10\n", encoding="utf-8")
+    assert load_power_config(valid_only) == (None, "unset", pytest.approx(0.10), [])
+
+    # Refused recovery without a threshold returns (None, "unset", 0.0, [recovery_warning]).
+    refused_cases = (
+        ("zero", "SIGINT101_POWER_RECOVER_V=0.0\n"),
+        ("blank", "SIGINT101_POWER_RECOVER_V=\n"),
+        ("above_max", "SIGINT101_POWER_RECOVER_V=1.5\n"),
+        ("non_numeric", "SIGINT101_POWER_RECOVER_V=abc\n"),
+        ("duplicate", "SIGINT101_POWER_RECOVER_V=0.10\nSIGINT101_POWER_RECOVER_V=0.20\n"),
+    )
+    for label, body in refused_cases:
+        conf = tmp_path / f"unset-{label}.conf"
+        conf.write_text(body, encoding="utf-8")
+        tv, reason, recover_v, diags = load_power_config(conf)
+        assert tv is None, (label, tv, reason, diags)
+        assert reason == "unset", (label, reason, diags)
+        assert recover_v == 0.0, (label, recover_v, diags)
+        assert diags and any("recover" in d.lower() for d in diags), (label, diags)
+
+
+def test_power_watcher_cancellation_compares_loader_fallback_zero_and_valid_hysteresis(tmp_path):
+    """Fallback 0.0 V cancels NOTICE at 9.90 V; valid 0.10 V holds at 9.90 V, cancels at 10.00 V."""
+    from sigint101.power import load_power_config
+
+    # 1) Valid 0.10 V config loaded via load_power_config: holds at 9.90 V, cancels at 10.00 V.
+    valid_conf = tmp_path / "valid.conf"
+    valid_conf.write_text(
+        "SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=0.10\n",
+        encoding="utf-8",
+    )
+    tv_v, reason_v, rec_v, diags_v = load_power_config(valid_conf)
+    assert (tv_v, reason_v, rec_v, diags_v) == (pytest.approx(9.9), "", pytest.approx(0.10), [])
+
+    valid_dir = tmp_path / "valid-run"
+    valid_dir.mkdir()
+    sample_v = [_reading(9.50, current_a=-0.5)]
+    w_v, clk_v, notice_v, po_v, _ = _make_watcher(
+        valid_dir,
+        threshold_v=tv_v,
+        disarmed_reason=reason_v,
+        recover_v=rec_v,
+        reader=lambda: (CFG_DEFAULT, sample_v[0]),
+    )
+    w_v.startup()
+    assert w_v.state == "NORMAL"
+    assert w_v.tick() == "HOLDING"
+    for _ in range(12):
+        clk_v.advance(5.0)
+        w_v.tick()
+    assert w_v.state == "NOTICE" and notice_v.is_file()
+
+    clk_v.advance(2.0)
+    sample_v[0] = _reading(9.90, current_a=-0.4)
+    assert w_v.tick() == "NOTICE" and notice_v.is_file()
+
+    clk_v.advance(2.0)
+    sample_v[0] = _reading(10.00, current_a=-0.4)
+    assert w_v.tick() == "NORMAL"
+    assert not notice_v.exists()
+    assert po_v == []
+
+    # 2) Refused recovery line loaded via load_power_config: armed at 9.9 V with 0.0 V fallback,
+    # cancelling NOTICE immediately at discharging 9.90 V.
+    fallback_conf = tmp_path / "fallback.conf"
+    fallback_conf.write_text(
+        "SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=0.0\n",
+        encoding="utf-8",
+    )
+    tv_f, reason_f, rec_f, diags_f = load_power_config(fallback_conf)
+    assert tv_f == pytest.approx(9.9), (tv_f, reason_f, diags_f)
+    assert reason_f == "", (reason_f, diags_f)
+    assert rec_f == 0.0, (rec_f, diags_f)
+    assert diags_f and any("recover" in d.lower() for d in diags_f), diags_f
+
+    fb_dir = tmp_path / "fallback-run"
+    fb_dir.mkdir()
+    sample_f = [_reading(9.50, current_a=-0.5)]
+    w_f, clk_f, notice_f, po_f, _ = _make_watcher(
+        fb_dir,
+        threshold_v=tv_f,
+        disarmed_reason=reason_f,
+        recover_v=rec_f,
+        reader=lambda: (CFG_DEFAULT, sample_f[0]),
+    )
+    w_f.startup()
+    assert w_f.state == "NORMAL"
+    assert w_f.tick() == "HOLDING"
+    for _ in range(12):
+        clk_f.advance(5.0)
+        w_f.tick()
+    assert w_f.state == "NOTICE" and notice_f.is_file()
+
+    clk_f.advance(2.0)
+    sample_f[0] = _reading(9.90, current_a=-0.4)
+    assert w_f.tick() == "NORMAL"
+    assert not notice_f.exists()
+    assert po_f == []
+
+
+def test_installed_launcher_disarms_on_file_refusals_and_arms_on_refused_recovery_fallback(
+    tmp_path,
+):
+    """Installed launcher stays disarmed on file refusals and arms at 0.00 V on bad recovery."""
+    launcher, _ = _stage_installed_power_sysroot(tmp_path / "sysroot")
+    notice_path = tmp_path / "notice.json"
+    result_path = tmp_path / "result.json"
+
+    def _run_case(conf_path: Path) -> tuple[dict, str]:
+        rc, data, combined = _run_installed_power_launcher(
+            launcher,
+            conf_path=conf_path,
+            notice_path=notice_path,
+            result_path=result_path,
+            max_ticks=90,
+        )
+        assert rc == 0, combined
+        assert data["injected_verified"] is True, (data, combined)
+        assert data["unexpected_subprocesses"] == [], (data, combined)
+        return data, combined
+
+    # 1) Unchanged file-level refusals stay disarmed with zero gauge/auth/shutdown calls.
+    valid_target = tmp_path / "target.conf"
+    valid_target.write_text("SIGINT101_POWER_THRESHOLD_V=9.9\n", encoding="utf-8")
+    symlink_conf = tmp_path / "symlink.conf"
+    symlink_conf.symlink_to(valid_target)
+
+    bom_conf = tmp_path / "bom.conf"
+    bom_conf.write_bytes(b"\xef\xbb\xbfSIGINT101_POWER_THRESHOLD_V=9.9\n")
+
+    file_refusals: list[tuple[str, Path]] = [
+        ("symlink", symlink_conf),
+        ("utf8_bom", bom_conf),
+    ]
+    unreadable_conf = tmp_path / "unreadable.conf"
+    if os.geteuid() != 0:
+        unreadable_conf.write_text("SIGINT101_POWER_THRESHOLD_V=9.9\n", encoding="utf-8")
+        unreadable_conf.chmod(0o000)
+        file_refusals.append(("unreadable_0000", unreadable_conf))
+
+    try:
+        for label, conf in file_refusals:
+            data, output = _run_case(conf)
+            assert data["gauge_calls"] == 0, (label, data, output)
+            assert data["auth_calls"] == 0, (label, data, output)
+            assert data["shutdown_calls"] == 0, (label, data, output)
+            assert data["final_state"] == "DISARMED", (label, data, output)
+            assert data["notice_exists"] is False, (label, data, output)
+            assert "armed at" not in output, (label, output)
+            assert "disarmed" in output.lower(), (label, output)
+    finally:
+        if unreadable_conf.exists():
+            unreadable_conf.chmod(0o644)
+
+    # 2) Valid 9.9 V threshold paired with a refused recovery line logs a recovery WARNING,
+    # arms at 9.90 V (recover_v=0.00 V), checks auth once, reads I2C, and powers off on LOW.
+    fallback_cases = (
+        ("zero", "SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=0.0\n"),
+        ("blank", "SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=\n"),
+        (
+            "inline_comment",
+            "SIGINT101_POWER_THRESHOLD_V=9.9\nSIGINT101_POWER_RECOVER_V=0.10 # comment\n",
+        ),
+        (
+            "duplicate",
+            (
+                "SIGINT101_POWER_THRESHOLD_V=9.9\n"
+                "SIGINT101_POWER_RECOVER_V=0.10\n"
+                "SIGINT101_POWER_RECOVER_V=0.20\n"
+            ),
+        ),
+    )
+    for label, body in fallback_cases:
+        conf = tmp_path / f"launcher-fallback-{label}.conf"
+        conf.write_text(body, encoding="utf-8")
+        data, output = _run_case(conf)
+        assert "armed at 9.90 V (recover_v=0.00 V)" in output, (label, output)
+        assert "disarmed" not in output.lower(), (label, output)
+        assert any(
+            "WARNING sigint101.power:" in line and "recover" in line.lower()
+            for line in output.splitlines()
+        ), (label, output)
+        assert data["auth_calls"] == 1, (label, data, output)
+        assert data["gauge_calls"] > 0, (label, data, output)
+        assert data["shutdown_calls"] == 1, (label, data, output)
+        assert data["final_state"] == "POWERING_OFF", (label, data, output)
+        assert data["notice_exists"] is True, (label, data, output)
