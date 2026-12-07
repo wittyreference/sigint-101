@@ -146,7 +146,7 @@ Each is the same shape. **Capability-lesson task template** (instantiate once pe
 - [ ] **Task 9 — M33 Infrared** (`C=infrared`, `.ir`): parse name + protocol + address/command (or raw). Mirror shows protocol + code. HIL: a real TV remote button.
 - [ ] **Task 10 — M34 iButton/1-Wire** (`C=ibutton`, `.ibtn`): parse key family + ID. Mirror shows the key. HIL: a real Dallas key (if available; else honest-empty + fixture-only parser proof).
 - [ ] **Task 11 — M35 GPIO & hardware** (`C=gpio`): no saved-file format — mirror via an idle CLI read (`gpio` read / `i2c` scan). Lesson covers the 18-pin header, 3V3, UART/SPI/I2C, USB-UART bridge. HIL: read a pin / scan I²C.
-- [ ] **Task 12 — M36 BadUSB** (`C=badusb`): parse a DuckyScript `.txt` from `/ext/badusb` and show it; teach HID injection + the authorization/ethics line; a benign demo payload. Mirror shows the payload + (via `loader info`) run state. HIL: show a demo script; run only with explicit authorization note.
+- [ ] **Task 12 — M36 BadUSB** (`C=badusb`): parse a DuckyScript `.txt` from `/ext/badusb` and show it; teach HID injection with a benign demo payload. Mirror shows the payload + (via `loader info`) run state. HIL: show a benign demo script.
 
 Each task ships green; batch into one Phase-2 PR or ship per-lesson (per STATUS cadence).
 

@@ -77,13 +77,13 @@ live-mirrors over the CLI.
 | Lesson | Title | Standalone action | Live mirror (what the console shows) |
 |---|---|---|---|
 | M29 | Meet the Flipper | Orientation: the Dolphin, the radios/coils/GPIO/IR/iButton contact, navigation, the SD | `device_info` live: model, firmware, region, "plugged into the nomad?" |
-| M30 | Sub-GHz | Read a remote (doorbell/garage), save, replay; frequency analyzer; legal note | the capture — frequency, modulation, the decoded/raw signal |
+| M30 | Sub-GHz | Read a remote (doorbell/garage), save, replay; frequency analyzer | the capture — frequency, modulation, the decoded/raw signal |
 | M31 | 125 kHz RFID (LF) | Read an EM4100/HID prox fob, save, emulate | the decoded tag type + ID |
 | M32 | NFC (13.56 MHz) | Read a MIFARE/NTAG card, UID, emulate; crypto limits | UID + tech/type |
 | M33 | Infrared | Capture a TV-remote button, learn, replay; universal remote | the captured protocol + code |
 | M34 | iButton / 1-Wire | Read a Dallas key, save, emulate | the key family + ID |
 | M35 | GPIO & hardware | The 18-pin header, 3V3, UART/SPI/I2C, drive a pin, USB-UART bridge | a pin read / an I²C scan over the CLI |
-| M36 | BadUSB | HID injection, DuckyScript, the authorization/ethics line; a benign demo payload | the payload + run state |
+| M36 | BadUSB | HID injection, DuckyScript, a benign demo payload | the payload + run state |
 | M37 | Console rig: diagnose · restore · update | (see §6) | rig diagnostics: fw version, SD free, services |
 | M38 | The nomad bench (capstone) | Everything together: Flipper as field tool, nomad as analyzer/library | the full live-mirror panel |
 
