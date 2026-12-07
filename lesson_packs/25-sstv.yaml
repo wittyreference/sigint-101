@@ -47,9 +47,9 @@ stages:
     receiver agree on. Each line is a sweep of tones, frequency as brightness, opened by a
     1200-hertz sync tone; the VIS header names the mode — Robot 36, Martin, Scottie are common ham
     ones — so a decoder that knows it lines up timing and colour and repaints the frame. ARISS has
-    sent ISS images on 437.550 MHz FM in Robot36 since 2026, allowing about ±10 kHz of Doppler
-    shift as the station speeds toward you, then away; through 2025, 145.800 FM, often PD120.
-    Takeaway: a receiver
+    sent ISS images on 437.550 MHz FM in Robot36 since 2026, with Doppler shift (about ±10 kHz):
+    the received frequency is higher on approach, lower moving away; through 2025, 145.800 FM,
+    often PD120. Takeaway: a receiver
     hears only energy; a decoder that knows the format turns it into meaning. Receive-only, as ever.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text, and so

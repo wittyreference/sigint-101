@@ -23,12 +23,12 @@ stages:
   frame: >-
     Tonight, the subtlest trick yet. You have read a carrier by its height, its on and
     off, its pitch, its chirp. The last moves the timing of the wave itself, the phase:
-    phase-shift keying, or PSK. And it hides in plain sight: most FM stations you have tuned carry
-    a stream of text, called RDS, in the phase of a quiet subcarrier, a second signal tucked
-    inside the station's own. Tonight you read the words that were there all along.
+    phase-shift keying, or PSK. And it hides in plain sight: many FM stations use RDS, the Radio
+    Data System, to send text and other data in the phase of a quiet subcarrier, a second signal
+    tucked inside the station's own. Tonight you read the words that were there all along.
   demo: >-
-    Watch — hands off. A decoder program, redsea, pulls the hidden 57 kHz PSK subcarrier from the
-    station: its name (the PS, eight characters), programme type, and RadioText.
+    Watch — hands off. A decoder program, redsea, reads the 57 kHz PSK signal for the station name
+    (the PS, eight characters), programme type, and RadioText.
   try: >-
     Give the card a few seconds to assemble: RDS is slow. Read the programme type and the
     RadioText. Empty? Set your strongest station (the quick-start shows how).

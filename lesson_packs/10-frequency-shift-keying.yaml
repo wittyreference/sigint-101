@@ -27,14 +27,14 @@ stages:
     Watch — hands off. A decoder program, rtl_433, lists each sensor's make, reading and
     modulation: OOK (it prints ASK), one frequency, or FSK, two.
   try: >-
-    Watch the list — sensors send every minute or two. Sort the readings into OOK and FSK. A list
-    of only OOK is normal at 433 MHz.
+    Sensors send every minute or two. Sort readings by OOK or FSK and note the gap between FSK
+    frequencies. Only OOK showing at 433 MHz? That's normal.
   predict: >-
     An FSK sensor sends a bit, but unlike last lesson's OOK its carrier never switches off. So how
     does it carry that bit? Lock it in.
   observe: >-
-    Check an FSK reading's two frequencies and how far apart they sit. Each waterfall column,
-    called a bin, is 125 kHz wide: could tones tens of kHz apart ever show as two?
+    Check the gap between the two FSK frequencies. A bin is one waterfall column. If the bins were
+    125 kHz wide, could the two tones show as two columns?
   explain: >-
     A second frequency, carrier lit: which tone is sounding, mark or space, carries the bits.
     Nothing switches off, so FSK beats OOK in noise: interference can fake a blink, but hardly a
