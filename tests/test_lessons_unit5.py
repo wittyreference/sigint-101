@@ -46,6 +46,9 @@ TERMS = PROGRAMS + PROTOCOL_TERMS + CUT_TERMS
 
 AIRCRAFT_ADDRESS_PLACES = ((13, "explain"), (26, "concept"))
 
+# Legal-removal rewrites lessons 15 and 16's explains, so this rule skips them.
+PROGRAM_RULE_SKIPS = {(15, "explain"), (16, "explain")}
+
 PROGRAM_WORD_RE = re.compile(r"\bprograms?\b", re.IGNORECASE)
 ICAO_HEX_RE = re.compile(r"(?<![\w.+-])ICAO[\s-]+hex(?![\w+-])", re.IGNORECASE)
 AIRCRAFT_ADDRESS_RE = re.compile(r"(?<![\w.+-])aircraft\s+address(?![\w+-])", re.IGNORECASE)
@@ -133,7 +136,11 @@ def test_u5_lessons_leave_the_field_card_terms_out(unit5_lessons):
 def test_u5_each_program_is_named_once_as_a_program(unit5_lessons):
     failures = []
     for lesson_id in UNIT5_IDS:
-        stage_sentences = _stage_sentences(unit5_lessons[lesson_id])
+        stage_sentences = [
+            (where, sentence)
+            for where, sentence in _stage_sentences(unit5_lessons[lesson_id])
+            if (lesson_id, where) not in PROGRAM_RULE_SKIPS
+        ]
         decoder = DECODERS[lesson_id]
         for program in PROGRAMS:
             hits = [
