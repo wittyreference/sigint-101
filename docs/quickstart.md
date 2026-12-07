@@ -6,7 +6,7 @@ full-screen on top of it, by itself. Everything is driven by touch. **Back** is 
 the top of every screen except home, and the home screen lists the units in order.
 
 **The check.** Each lesson invites you to predict before you watch, with no score shown for that
-call. Lessons 1–12 end on a scored, one-question **check** about a new situation on the same idea.
+call. Lessons 1–4 and 6–12 end on a scored, one-question **check** about a new situation on the same idea.
 Your answer shows **Right** or **Missed** with the reason. You can tap **Try another** to see the
 reason for a different choice. Your first answer stays on record. Tap **Complete lesson** to finish.
 
@@ -45,9 +45,8 @@ for outdoors. Red-night keeps your night vision. The box remembers your choice.
 
 ## Licence exam trainer
 Tap the **Licence exam** tile (EXAM) on the home screen: it follows the units at the end of the
-tile grid, so scroll the grid down to reach it. It has study cards drawn from the
-Technician question pool, and a 35-question practice exam. Receiving is open to anyone, but
-transmitting on most bands takes a licence, and this is the on-ramp to one.
+tile grid, so scroll the grid down to reach it. It has study cards drawn from the official
+Technician question pool and a 35-question practice exam.
 
 ## Kit pieces some lessons use
 | Piece | Lessons |
