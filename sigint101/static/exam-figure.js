@@ -1,15 +1,29 @@
 // ABOUTME: Focus and Escape-key handling for the NCVEC exam diagram dialog (:target overlay).
 // ABOUTME: Moves focus to Close on open, closes on Escape, and returns focus to the opener.
 
-// Check location.hash: when it names an .exam-figure overlay, remember it and focus its
-// .exam-figure__close key; when the hash clears after a figure was open, return focus to
-// that figure's opener (a[href="#<id>"]). Green wires this to hashchange and runs it on load.
+let examFigureOpener = null;
+
+// Remember the opener when the hash names a figure, then restore focus when it closes.
 function examFigureSync() {
-  throw new Error("not implemented");
+  const figure = document.getElementById(location.hash.slice(1));
+  if (figure && figure.classList.contains("exam-figure")) {
+    examFigureOpener = document.querySelector(`a[href="#${figure.id}"]`);
+    figure.querySelector(".exam-figure__close").focus({ preventScroll: true });
+  } else if (examFigureOpener) {
+    examFigureOpener.focus({ preventScroll: true });
+    examFigureOpener = null;
+  }
 }
 
 // Handle keydown: when Escape is pressed while a figure is open, prevent default and clear
 // location.hash so the overlay closes like the Close key. Ignore other keys and closed state.
 function examFigureKeydown(event) {
-  throw new Error("not implemented");
+  if (event.key === "Escape" && document.querySelector(".exam-figure:target")) {
+    event.preventDefault();
+    location.hash = "";
+  }
 }
+
+window.addEventListener("hashchange", examFigureSync);
+document.addEventListener("keydown", examFigureKeydown);
+window.addEventListener("load", examFigureSync);

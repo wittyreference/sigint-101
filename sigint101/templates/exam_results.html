@@ -12,7 +12,7 @@
   <div class="exam-results__score">{{ result.correct }} of {{ result.total }} correct &middot; {{ pct }}%</div>
   <div class="exam-results__passline">Pass mark: {{ pass_mark }} of {{ total }} ({{ pass_pct }}%)</div>
 
-  <div class="exam-results__breakdown-title">By subelement</div>
+  <div class="exam-results__breakdown-title">By topic</div>
   <ul class="exam-results__breakdown">
     {% for row in breakdown %}
       <li class="exam-results__row{% if row.correct < row.total %} exam-results__row--weak{% endif %}">

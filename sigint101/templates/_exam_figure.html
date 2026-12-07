@@ -1,12 +1,10 @@
 <!-- ABOUTME: The NCVEC diagram a figure question refers to — a tap opens it full-screen.
-     ABOUTME: No JavaScript: the overlay is a :target panel, closed by tapping it or its Close bar. -->
+     ABOUTME: The overlay is a :target panel with a separate Close key below the image. -->
 {% if question.figure %}
   <a class="exam-figure__open btn" href="#figure-{{ question.figure }}">Show diagram {{ question.figure }}</a>
   <div class="exam-figure" id="figure-{{ question.figure }}" role="dialog" aria-label="Figure {{ question.figure }}">
-    <a class="exam-figure__close" href="#" aria-label="Close diagram">
-      <img class="exam-figure__img" src="/static/exam/{{ question.figure }}.jpg" alt="NCVEC Figure {{ question.figure }}">
-      <span class="exam-figure__bar btn">Close diagram</span>
-    </a>
+    <img class="exam-figure__img" src="/static/exam/{{ question.figure }}.jpg" alt="NCVEC Figure {{ question.figure }}">
+    <a class="exam-figure__close btn" href="#">Close diagram</a>
   </div>
   {# Re-ink the black-on-white line art in a phosphor theme's own colour on black: each output
      channel is ink * (1 - input), so white paper goes to black and black lines go to the ink. #}
