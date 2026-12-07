@@ -47,9 +47,8 @@ stages:
     flashlight. So the cheapest hardware uses it: a remote just flicks a transmitter on and off, no
     fine modulation needed. The waterfall drew the blink in frequency, Read RAW as a pulse train in
     time: one event, two windows. Seeing blinks isn't reading them: turning a pattern into "unlock"
-    or "ring the bell" is decoding, the next climb — under Unit 2's rule on whose remote you may
-    lawfully decode. Takeaway: a column blinking clean off is OOK, anywhere on the
-    dial.
+    or "ring the bell" is decoding, the next climb. Takeaway: a column blinking clean off is OOK,
+    anywhere on the dial.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
 # (yes/no/on/off/true/false), so they load as plain strings without needing quotes.
