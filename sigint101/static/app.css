@@ -1206,6 +1206,7 @@ body {
 
 /* ===== Instrument (waterfall + tune) ===================================== */
 .instrument {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2309,6 +2310,92 @@ body {
   min-height: var(--touch);
   padding: 0 18px;
   white-space: nowrap;
+}
+
+button.tune__dial {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  color: inherit;
+  margin: 0;
+  cursor: pointer;
+}
+
+button.tune__dial:active {
+  transform: translateY(1px);
+}
+
+/* Station picker sheet over the lesson waterfall instrument: up to three 76 px measured peaks
+   beside Cancel, keeping every target inside the instrument's 315 px height at 800x480. */
+.stations {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 3px double var(--border-strong);
+}
+
+.stations[hidden] {
+  display: none;
+}
+
+.stations__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+
+.stations__title {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+}
+
+.stations__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stations__list[hidden] {
+  display: none;
+}
+
+.stations__row {
+  width: 100%;
+  min-height: var(--touch);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  justify-content: flex-start;
+  padding: 0 16px;
+}
+
+.stations__empty {
+  margin: 0;
+  font-size: 18px;
+  color: var(--fg-dim);
+  text-align: center;
+}
+
+.stations__empty[hidden] {
+  display: none;
+}
+
+.stations__cancel {
+  flex: none;
+  align-self: center;
+  min-width: 140px;
 }
 
 .stage-foot {

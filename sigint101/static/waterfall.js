@@ -20,7 +20,8 @@
       colour: colour, formatMHz: formatMHz, formatDb: formatDb,
       gainMeterGeometry: gainMeterGeometry, parseTuneBand: parseTuneBand,
       rowBounds: rowBounds, binColour: binColour, parseRamp: parseRamp, rampColour: rampColour,
-      tapToHz: tapToHz, bandRequest: bandRequest, formatTuneMHz: formatTuneMHz,
+      tapToHz: tapToHz, strongestStations: strongestStations, stationLabel: stationLabel,
+      bandRequest: bandRequest, formatTuneMHz: formatTuneMHz,
       makeTuner: makeTuner, nextGain: nextGain, formatGain: formatGain, tuneRequest: tuneRequest,
       makeGainStepper: makeGainStepper, meterReading: meterReading,
       meterLabelTops: meterLabelTops, sweepBadge: sweepBadge, meterState: meterState,
@@ -71,6 +72,80 @@
 
   function formatTuneMHz(hz) {
     return (hz / 1e6).toFixed(3);
+  }
+
+  // Up to three strongest measured peaks across the rows on the newest row's span (same freq_low,
+  // freq_step and bin count). Each bin's level is the mean of its measured values across those
+  // rows — null bins never count and never become stations. The floor is the mean of those rows'
+  // floor_db. A station is a strict local maximum at least 6 dB over the floor; any weaker peak
+  // within 200 kHz of a stronger one is dropped.
+  function strongestStations(rows) {
+    if (!rows || !rows.length) return [];
+    var newest = rows[rows.length - 1];
+    if (!newest || !Array.isArray(newest.dbm) || !newest.dbm.length) return [];
+    var low = newest.freq_low;
+    var step = newest.freq_step;
+    var bins = newest.dbm.length;
+    if (!Number.isFinite(low) || !Number.isFinite(step) || step <= 0) return [];
+
+    var matching = [];
+    for (var r = 0; r < rows.length; r++) {
+      var row = rows[r];
+      if (!row || !Array.isArray(row.dbm)) continue;
+      if (row.freq_low !== low || row.freq_step !== step || row.dbm.length !== bins) continue;
+      if (!Number.isFinite(row.floor_db)) continue;
+      matching.push(row);
+    }
+    if (!matching.length) return [];
+
+    var floorSum = 0;
+    for (var m = 0; m < matching.length; m++) floorSum += matching[m].floor_db;
+    var floor = floorSum / matching.length;
+
+    var means = new Array(bins);
+    for (var i = 0; i < bins; i++) {
+      var sum = 0;
+      var count = 0;
+      for (var k = 0; k < matching.length; k++) {
+        var v = matching[k].dbm[i];
+        if (typeof v === "number" && Number.isFinite(v)) {
+          sum += v;
+          count += 1;
+        }
+      }
+      means[i] = count ? sum / count : null;
+    }
+
+    var candidates = [];
+    for (var j = 0; j < bins; j++) {
+      var level = means[j];
+      if (level === null) continue;
+      var overFloor = level - floor;
+      if (overFloor < 6) continue;
+      if (j > 0 && means[j - 1] !== null && level <= means[j - 1]) continue;
+      if (j < bins - 1 && means[j + 1] !== null && level <= means[j + 1]) continue;
+      candidates.push({ hz: low + j * step, db: level, overFloor: overFloor });
+    }
+
+    candidates.sort(function (a, b) { return b.db - a.db || a.hz - b.hz; });
+
+    var picked = [];
+    for (var c = 0; c < candidates.length && picked.length < 3; c++) {
+      var cand = candidates[c];
+      var tooClose = false;
+      for (var p = 0; p < picked.length; p++) {
+        if (Math.abs(cand.hz - picked[p].hz) < 200000) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (!tooClose) picked.push(cand);
+    }
+    return picked;
+  }
+
+  function stationLabel(station) {
+    return formatTuneMHz(station.hz) + " MHz \u00b7 +" + Math.round(station.overFloor) + " dB";
   }
 
   // Gathers taps on a control into one request to the console at a time. Taps add up steps, or set
@@ -587,6 +662,8 @@
   var span = null;        // "low:high" of the span currently on screen
   var live = null;        // the span the server last confirmed: {low, high, binSize}, or null
   var lastRow = null;     // the newest painted row's own geometry: {low, high, bins}
+  var RECENT_ROWS = 10;   // short window of newest painted rows for the station picker
+  var recentRows = [];    // newest painted rows, newest last
 
   // ---- Tuning: +/- on the tune strip and a tap on the waterfall retune the live sweep ----------
   // Every instrument stage has its own strip; they drive the one radio together, so one tuner
@@ -686,6 +763,59 @@
       });
     });
   });
+
+  // ---- Station sheet: dial tap lists up to three measured stations over the instrument ---------
+  var closeStationSheets = [];
+
+  strips.forEach(function (s) {
+    var openBtn = s.el.querySelector("[data-stations-open]");
+    var instrument = s.el.closest(".instrument");
+    var sheet = instrument && instrument.querySelector("[data-stations-sheet]");
+    if (!openBtn || !sheet) return;
+    var list = sheet.querySelector("[data-stations-list]");
+    var empty = sheet.querySelector("[data-stations-empty]");
+    var cancel = sheet.querySelector("[data-stations-cancel]");
+
+    function closeSheet() {
+      sheet.hidden = true;
+      openBtn.setAttribute("aria-expanded", "false");
+    }
+
+    function openSheet() {
+      collapseCommand();
+      var stations = strongestStations(recentRows);
+      if (list) {
+        list.innerHTML = "";
+        stations.forEach(function (station) {
+          var rowBtn = document.createElement("button");
+          rowBtn.type = "button";
+          rowBtn.className = "btn stations__row";
+          rowBtn.textContent = stationLabel(station);
+          rowBtn.addEventListener("click", function () {
+            closeSheet();
+            if (!live) return;
+            tuneNote = null;
+            tuner.tapTo(station.hz);
+          });
+          list.appendChild(rowBtn);
+        });
+        list.hidden = !stations.length;
+      }
+      if (empty) empty.hidden = !!stations.length;
+      sheet.hidden = false;
+      openBtn.setAttribute("aria-expanded", "true");
+    }
+
+    openBtn.addEventListener("click", openSheet);
+    if (cancel) cancel.addEventListener("click", closeSheet);
+    closeStationSheets.push(closeSheet);
+  });
+
+  if (closeStationSheets.length) {
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") closeStationSheets.forEach(function (fn) { fn(); });
+    });
+  }
 
   // ---- Gain: the M2 panel's -/+ really change the sweep's gain through /api/gain -------------
   var liveGain = null;      // the gain the server last reported: {gain} (null gain = AUTO), or null
@@ -869,6 +999,7 @@
     seen = [];
     total = 0;
     lastRow = null;
+    recentRows = [];
     panels.forEach(function (p) {
       p.floorDbm = null;
       p.ceilDbm = null;
@@ -898,6 +1029,14 @@
   if (appRoot && window.MutationObserver) {
     new MutationObserver(repaintForTheme).observe(appRoot,
       { attributes: true, attributeFilter: ["data-theme"] });
+  }
+
+  function rememberRow(row) {
+    for (var i = 0; i < recentRows.length; i++) {
+      if (row.ts !== undefined && recentRows[i].ts === row.ts) return;
+    }
+    recentRows.push(row);
+    if (recentRows.length > RECENT_ROWS) recentRows = recentRows.slice(-RECENT_ROWS);
   }
 
   // Timestamps of sweeps already painted. Trimmed rather than unbounded because the kiosk runs for
@@ -995,6 +1134,7 @@
         fresh.forEach(function (row) {
           remember(row.ts);
           lastRow = { low: row.freq_low, high: row.freq_high, bins: row.dbm.length };
+          rememberRow(row);
           panels.forEach(function (p) { drawRow(p, row); });
         });
         panels.forEach(function (p) {
