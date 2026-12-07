@@ -145,7 +145,7 @@ ALLOCATIONS: tuple[Allocation, ...] = (
         low_hz=420_000_000,
         high_hz=450_000_000,
         heading="420-450 MHz",
-        plain_name="Radar and amateur radio",
+        plain_name="Radar and ham radio (also used by short-range devices)",
         service="RADIOLOCATION (Federal, primary); amateur (non-Federal, secondary)",
         cite=(
             "NTIA Table of Frequency Allocations, row 420-450 MHz (read 2026-11-28); "
@@ -169,7 +169,7 @@ ALLOCATIONS: tuple[Allocation, ...] = (
         low_hz=929_000_000,
         high_hz=930_000_000,
         heading="929-930 MHz",
-        plain_name="Pagers and two-way radio",
+        plain_name="Paging",
         service=(
             "FIXED, LAND MOBILE (non-Federal, primary); "
             "Federal ship radiolocation offshore (US268)"
@@ -184,7 +184,7 @@ ALLOCATIONS: tuple[Allocation, ...] = (
         low_hz=960_000_000,
         high_hz=1_164_000_000,
         heading="960-1164 MHz",
-        plain_name="Aircraft navigation",
+        plain_name="Aircraft navigation and tracking",
         service="AERONAUTICAL RADIONAVIGATION, AERONAUTICAL MOBILE (R) (both primary)",
         cite=(
             "NTIA Table of Frequency Allocations, row 960-1164 MHz (read 2026-11-28); "

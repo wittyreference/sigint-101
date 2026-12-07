@@ -48,7 +48,7 @@ SORT_ANSWERS = ("legal", "illegal", "depends")
 
 # Outer bound on a sort card's why; the browser check judges each card's full feedback
 # (verdict, answer label, why and its own cite) against the 800x480 viewport.
-SORT_WHY_MAX_CHARS = 100
+SORT_WHY_MAX_CHARS = 78
 
 # What a predict asks about, which sets how the explain names its answer. An instrument predict
 # asks what the radio will show or do, so the reveal reads "What the radio does"; a knowledge
