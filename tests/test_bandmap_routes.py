@@ -258,10 +258,10 @@ def test_bands_headings_name_the_plain_service(tmp_path):
         "137-138 MHz": "Weather and other satellites",
         "144-148 MHz": "Amateur (ham) radio",
         "AIS 1 (161.9625-161.9875 MHz) and AIS 2 (162.0125-162.0375 MHz)": "Ship tracking",
-        "420-450 MHz": "Radar and amateur radio",
+        "420-450 MHz": "Radar and ham radio (also used by short-range devices)",
         "450-454 MHz": "Two-way radio",
-        "929-930 MHz": "Pagers and two-way radio",
-        "960-1164 MHz": "Aircraft navigation",
+        "929-930 MHz": "Paging",
+        "960-1164 MHz": "Aircraft navigation and tracking",
     }
     app = _make_app(tmp_path, [])
     with TestClient(app) as client:
