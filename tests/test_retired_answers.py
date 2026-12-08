@@ -304,6 +304,159 @@ def test_m2_retired_contrast_check_answers_archive_cleanly(pack_dir, generation)
     assert body["retired"] == []
 
 
+def test_m2_mixed_retired_check_and_valid_retry_shows_next_answer_as_retry(pack_dir, generation):
+    db = generation / "progress.db"
+    at = time.time() - 86400
+    with closing(Progress(db, managed=True)) as progress:
+        progress.record_check(2, "contrast", correct=False, clock=lambda: at)
+        progress.record_check(2, "antenna", correct=True, clock=lambda: at + 1)
+    before = _rows(db, "responses")
+    archived_first, surviving_retry = before
+    assert archived_first == {
+        "lesson_id": 2, "kind": "check", "body": "contrast", "correct": 0, "updated": at,
+    }
+    assert surviving_retry == {
+        "lesson_id": 2, "kind": "check_retry", "body": "antenna", "correct": 1, "updated": at + 1,
+    }
+
+    with TestClient(_public_app(pack_dir, generation), headers=KIOSK) as client:
+        progress = client.app.state.progress
+        assert _rows(db, "responses") == [surviving_retry]
+        fields = ("lesson_id", "kind", "body", "correct", "updated")
+        assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == [archived_first]
+        assert progress.get_check(2) is None
+        assert progress.get_latest_check(2) == {
+            "choice": "antenna", "correct": True, "retry": True,
+        }
+
+        initial = client.get("/lesson/2")
+        assert initial.status_code == 200
+        initial_check = initial.text.partition(
+            '<section class="stage-panel" data-stage="check"'
+        )[2].partition("</section>")[0]
+        assert 'data-committed-choice="antenna"' in initial_check
+        assert "Try another" in initial_check
+
+        posted = client.post(
+            "/api/check?lesson_id=2", data={"choice": "gain"}, follow_redirects=False
+        )
+        assert posted.status_code == 303 and posted.headers["location"] == "/lesson/2"
+
+        after = client.get("/lesson/2")
+        assert after.status_code == 200
+        after_check = after.text.partition(
+            '<section class="stage-panel" data-stage="check"'
+        )[2].partition("</section>")[0]
+        assert 'data-committed-choice="gain"' in after_check
+        assert 'data-committed-choice="antenna"' not in after_check
+        assert '<span class="verdict__tag">Missed</span>' in after_check
+        assert "<b>Turning the gain up:</b>" in after_check
+        assert "Try another" in after_check
+
+        assert progress.get_check(2) is None
+        assert progress.get_latest_check(2) == {
+            "choice": "gain", "correct": False, "retry": True,
+        }
+        rows = [row for row in _rows(db, "responses") if row["lesson_id"] == 2]
+        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [
+            ("check_retry", "gain", 0),
+        ]
+        assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == [archived_first]
+        check_event, = (e for e in read_events(generation / "events.jsonl") if e["kind"] == "check")
+        assert check_event["payload"]["lesson"] == 2
+        assert check_event["payload"]["correct"] is False
+        assert check_event["payload"]["retry"] is True
+
+
+def test_m2_check_preserves_both_retired_rows_after_startup_disk_full(
+    pack_dir, generation, monkeypatch, caplog
+):
+    db = generation / "progress.db"
+    at = time.time() - 86400
+    with closing(Progress(db, managed=True)) as progress:
+        progress.ensure_store_id()
+        progress.record_place("__stage_layout__:39", "intro", clock=lambda: at - 3)
+        progress.record_check(2, "contrast", correct=False, clock=lambda: at)
+        progress.record_check(2, "contrast", correct=False, clock=lambda: at + 1)
+    before = _rows(db, "responses")
+    assert before == [
+        {"lesson_id": 2, "kind": "check", "body": "contrast", "correct": 0, "updated": at},
+        {"lesson_id": 2, "kind": "check_retry", "body": "contrast", "correct": 0,
+         "updated": at + 1},
+    ]
+    places = _rows(db, "places")
+    faults, restore_space = _disk_fault(
+        generation, monkeypatch, table="responses", when="OLD.lesson_id = 2"
+    )
+    fields = ("lesson_id", "kind", "body", "correct", "updated")
+
+    with TestClient(_public_app(pack_dir, generation), headers=KIOSK) as client:
+        assert len(faults) == 1 and faults[0] > len(places)
+        assert any("database or disk is full" in message for message in caplog.messages)
+        assert _rows(db, "responses") == before
+        assert _rows(db, "places") == places
+
+        page = client.get("/lesson/2")
+        assert page.status_code == 200
+        check_html = page.text.partition(
+            '<section class="stage-panel" data-stage="check"'
+        )[2].partition("</section>")[0]
+        assert "Commit answer" in check_html
+        assert "data-committed-choice" not in check_html
+        assert "check__result" not in check_html
+
+        restore_space()
+        conn = client.app.state.progress._conn
+        archive_at_save = []
+        conn.create_function("d456_see_archive", 1, archive_at_save.append)
+        for action in ("INSERT", "UPDATE"):
+            conn.execute(f"""
+                CREATE TEMP TRIGGER d456_inspect_{action} BEFORE {action} ON main.responses
+                WHEN NEW.lesson_id = 2 AND NEW.body = 'theme' BEGIN
+                    SELECT d456_see_archive(value) FROM places
+                    WHERE name GLOB '__retired_answer__:2:*';
+                END
+            """)
+
+        posted = client.post(
+            "/api/check?lesson_id=2", data={"choice": "theme"}, follow_redirects=False
+        )
+        assert posted.status_code == 303 and posted.headers["location"] == "/lesson/2"
+
+        archived_before_write = sorted(
+            (json.loads(value) for value in archive_at_save), key=_answer_id
+        )
+        assert [{f: r[f] for f in fields} for r in archived_before_write] == before, (
+            "first /api/check write overwrote retired rows before archiving both original "
+            "contrast rows with their body, correctness, and timestamp"
+        )
+        rows = [row for row in _rows(db, "responses") if row["lesson_id"] == 2]
+        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [("check", "theme", 0)]
+        progress = client.app.state.progress
+        assert progress.get_check(2) == {"choice": "theme", "correct": False}
+        assert progress.get_latest_check(2) == {
+            "choice": "theme", "correct": False, "retry": False,
+        }
+        check_event, = (e for e in read_events(generation / "events.jsonl") if e["kind"] == "check")
+        assert check_event["payload"]["lesson"] == 2
+        assert check_event["payload"]["correct"] is False
+        assert check_event["payload"]["retry"] is False
+
+        after = client.get("/lesson/2")
+        assert after.status_code == 200
+        after_check = after.text.partition(
+            '<section class="stage-panel" data-stage="check"'
+        )[2].partition("</section>")[0]
+        assert 'data-committed-choice="theme"' in after_check
+        assert "<b>Switching screen theme:</b>" in after_check
+
+    with TestClient(_public_app(pack_dir, generation), headers=KIOSK) as restarted:
+        archived = sorted(restarted.app.state.progress.retired_answers(), key=_answer_id)
+        assert [{f: r[f] for f in fields} for r in archived] == before
+        rows = [row for row in _rows(db, "responses") if row["lesson_id"] == 2]
+        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [("check", "theme", 0)]
+
+
 def test_unit1_check_pages_offer_the_refined_chips(generation):
     with TestClient(_public_app(PACK_DIR, generation)) as client:
         pages = {lesson_id: client.get(f"/lesson/{lesson_id}") for lesson_id in (1, 2)}

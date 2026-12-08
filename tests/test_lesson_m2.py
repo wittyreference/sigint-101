@@ -2,8 +2,13 @@
 # ABOUTME: bigger gap (in M7, a fix) only past the widest one, and the gain still set by the gap.
 
 import re
+from html import unescape
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
+from sigint101.app import create_app
+from sigint101.hardware import RadioProbe
 from sigint101.lessons import load_lesson_file
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "02-gain-and-snr.yaml"
@@ -346,6 +351,9 @@ def test_m2_overload_pulled_forward_and_referents_named():
         "Gain lifted the noise floor and peak in the worked case. A live GAIN meter may show "
         "a different SNR gap. Too much gain on a strong station overloads the receiver's front "
         "end, spraying false copies and shrinking the gap between station and noise floor. "
+        "At the same gain, moving the ANT500 can widen the SNR gap: "
+        "position 1 [FLOOR −60 | PEAK −50 | SNR 10 dB]; "
+        "position 2 [FLOOR −60 | PEAK −44 | SNR 16 dB]. "
         "Takeaway: set gain where the SNR gap between station and noise floor is widest. Once "
         "the SNR gap is widest, more gain won't widen it. Try a different ANT500 position and "
         "compare SNR at the same gain."
@@ -407,3 +415,54 @@ def test_m2_and_m3_say_noise_floor_never_grass():
         re.search(r"\bnoise floor\b", _collapse(text), re.I)
         for _, text in _learner_lines(m3)
     ), "M3 must say 'noise floor' in place of 'grass'"
+
+
+_WORKED_GAIN_READING = re.compile(
+    r"\[FLOOR\s*([−-]\d+)\s*\|\s*PEAK\s*([−-]\d+)\s*\|\s*SNR\s*(\d+)\s*dB\]"
+)
+
+
+def _worked_readings(text: str) -> list[tuple[int, int, int]]:
+    readings = []
+    for floor_s, peak_s, snr_s in _WORKED_GAIN_READING.findall(text):
+        floor_db = int(floor_s.replace("−", "-"))
+        peak_db = int(peak_s.replace("−", "-"))
+        snr_db = int(snr_s)
+        readings.append((floor_db, peak_db, snr_db))
+    return readings
+
+
+def test_m2_shows_worked_same_gain_ant500_comparison_before_check_without_sdr(tmp_path):
+    app = create_app(
+        pack_dir=PACK.parent,
+        data_dir=tmp_path / "data",
+        probe=lambda: RadioProbe(present=False, known=True, method="stub", detail="no radio"),
+        list_devices=lambda: [],
+    )
+    with TestClient(app) as client:
+        page = client.get("/lesson/2")
+    assert page.status_code == 200
+    html = page.text
+    explain_marker = '<section class="stage-panel" data-stage="explain"'
+    check_marker = '<section class="stage-panel" data-stage="check"'
+    assert explain_marker in html and check_marker in html
+    assert html.index(explain_marker) < html.index(check_marker)
+
+    explain_section = html.partition(explain_marker)[2].partition("</section>")[0]
+    explain_text = _collapse(unescape(re.sub(r"<[^>]+>", " ", explain_section)))
+    assert re.search(r"\bANT500\b", explain_text)
+    assert re.search(r"\bsame gain\b", explain_text, re.I)
+    readings = _worked_readings(explain_text)
+    assert len(readings) >= 2, (
+        f"Lesson 2 explain must show two worked ANT500 readings at the same gain before Check; "
+        f"got {readings!r} in {explain_text!r}"
+    )
+    for floor_db, peak_db, snr_db in readings:
+        assert peak_db - floor_db == snr_db, (
+            f"worked reading SNR must equal PEAK - FLOOR: {(floor_db, peak_db, snr_db)}"
+        )
+    snrs = {snr_db for _, _, snr_db in readings}
+    assert len(snrs) >= 2, (
+        f"worked same-gain ANT500 comparison must show SNR changing between positions; "
+        f"got SNRs {snrs!r} from {readings!r}"
+    )
