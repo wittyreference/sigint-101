@@ -430,6 +430,140 @@ def test_l7_check_after_one_failed_startup_archive_keeps_both_old_checks(
         assert _rows(db, "progress") == completion
 
 
+@pytest.fixture
+def l7_archive_fault_with_predict_and_recall(generation, monkeypatch):
+    predict = L7_STORES[0][0]
+    first, retry = (L7_STORES[i][1] for i in (0, 1))
+    saved = _seed_l7_store(generation, (
+        ("prediction", predict, 0),
+        ("check", first, 1),
+        ("check_retry", retry, 0),
+    ), completed=True)
+    db = generation / "progress.db"
+    _write(db, "INSERT INTO retrieval VALUES (7, 1, ?, 2, 1, ?)", time.time() - 86400 * 3, first)
+    archive_retired = Progress.archive_retired_answers
+    failures = []
+
+    def disk_full_once(self, lessons, *, now=None):
+        if not failures:
+            failures.append("database or disk is full")
+            raise sqlite3.OperationalError(failures[0])
+        return archive_retired(self, lessons, now=now)
+
+    monkeypatch.setattr(Progress, "archive_retired_answers", disk_full_once)
+    return saved, failures
+
+
+def test_l7_failed_startup_archive_offers_no_recall_card_on_next_lesson(
+    pack_dir, generation, l7_archive_fault_with_predict_and_recall
+):
+    db = generation / "progress.db"
+    saved, failures = l7_archive_fault_with_predict_and_recall
+    before_retrieval = _rows(db, "retrieval")
+    with TestClient(_public_app(pack_dir, generation)) as client:
+        page = client.get("/lesson/8")
+        assert page.status_code == 200
+        assert failures == ["database or disk is full"]
+        assert 'data-stage="recall"' not in page.text
+        assert 'action="/api/recall?' not in page.text
+        assert _rows(db, "retrieval") == before_retrieval
+        assert _rows(db, "responses") == saved
+
+
+def test_l7_failed_startup_archive_rejects_premature_recall_post(
+    pack_dir, generation, l7_archive_fault_with_predict_and_recall
+):
+    db = generation / "progress.db"
+    saved, failures = l7_archive_fault_with_predict_and_recall
+    before_retrieval = _rows(db, "retrieval")
+    with TestClient(_public_app(pack_dir, generation)) as client:
+        posted = client.post(
+            "/api/recall?lesson_id=8&source=7&card=1",
+            data={"choice": "upright"},
+            follow_redirects=False,
+        )
+        assert failures == ["database or disk is full"]
+        assert posted.status_code == 400
+        assert posted.json()["recorded"] is False
+        assert _rows(db, "retrieval") == before_retrieval
+        assert [e for e in read_events(generation / "events.jsonl") if e["kind"] == "recall"] == []
+        assert _rows(db, "responses") == saved
+
+
+def test_l7_failed_startup_archive_skips_startup_recall_backfill_for_retired_check(
+    pack_dir, generation, l7_archive_fault
+):
+    _, failures = l7_archive_fault
+    now = [time.time() - 86400 * 3]
+    app = create_app(
+        pack_dir=pack_dir,
+        data_dir=generation,
+        probe=_absent,
+        list_devices=lambda: [],
+        managed=True,
+        clock=lambda: now[0],
+    )
+    with TestClient(app) as client:
+        assert failures == ["database or disk is full"]
+        now[0] += 86400 * 3
+        posted = client.post(
+            "/api/check?lesson_id=7", data={"choice": "upright"}, follow_redirects=False
+        )
+        assert posted.status_code == 303 and posted.headers["location"] == "/lesson/7"
+        page = client.get("/lesson/8")
+        assert page.status_code == 200
+        assert 'data-stage="recall"' not in page.text
+
+
+def test_l7_failed_startup_archive_check_events_ignore_retired_predict(
+    pack_dir, generation, l7_archive_fault_with_predict_and_recall
+):
+    db = generation / "progress.db"
+    saved, failures = l7_archive_fault_with_predict_and_recall
+    completion = _rows(db, "progress")
+    old_checks = [row for row in saved if row["kind"] in ("check", "check_retry")]
+    with TestClient(_public_app(pack_dir, generation)) as client:
+        page = client.get("/lesson/7")
+        assert page.status_code == 200
+        assert failures == ["database or disk is full"]
+        assert "data-committed-choice" not in _section(page.text, "predict")
+        check = _section(page.text, "check")
+        assert 'action="/api/check?lesson_id=7"' in check
+        assert "data-committed-choice" not in check
+
+        first = client.post(
+            "/api/check?lesson_id=7", data={"choice": "flat"}, follow_redirects=False
+        )
+        assert first.status_code == 303 and first.headers["location"] == "/lesson/7"
+        _assert_l7_archive(db, old_checks)
+        assert client.app.state.progress.get_check(7) == {"choice": "flat", "correct": False}
+
+        retry = client.post(
+            "/api/check?lesson_id=7", data={"choice": "upright"}, follow_redirects=False
+        )
+        assert retry.status_code == 303 and retry.headers["location"] == "/lesson/7"
+        _assert_l7_archive(db, old_checks)
+        assert client.app.state.progress.get_check(7) == {"choice": "flat", "correct": False}
+        assert client.app.state.progress.get_latest_check(7) == {
+            "choice": "upright", "correct": True, "retry": True,
+        }
+        assert _rows(db, "progress") == completion
+
+        events = [
+            event["payload"]
+            for event in read_events(generation / "events.jsonl")
+            if event["kind"] == "check"
+        ]
+        assert events == [
+            {"lesson": 7, "correct": False, "predicted_first": False, "retry": False},
+            {"lesson": 7, "correct": True, "predicted_first": False, "retry": True},
+        ]
+
+    with TestClient(_public_app(pack_dir, generation)):
+        _assert_l7_archive(db, saved)
+        assert _rows(db, "progress") == completion
+
+
 def test_l7_unlisted_key_still_fails_private_trial_readiness(pack_dir, generation):
     _seed_l7_store(generation, (("check", "bogus-chip", 0),), completed=False)
     response = _readiness(pack_dir, generation)
