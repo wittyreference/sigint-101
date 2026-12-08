@@ -5,3 +5,6 @@
 
 # Unified diffs keep the upstream indentation and a leading space on context lines.
 deploy/patches/rtl-ais-companion.patch -whitespace
+
+# Raw IQ samples are binary: no end-of-line conversion and no text diff.
+recordings/*.sigmf-data binary

@@ -23,7 +23,8 @@ from tests.test_theme_accessibility import _decls_for, _font_size_of, _resolve_c
 BENCH_DATA = bytes((127, 129, 130, 126, 128, 127))
 BENCH_SHA512 = hashlib.sha512(BENCH_DATA).hexdigest()
 BENCH_MATCH_LINE = (
-    '{"time":"2026-11-02 07:58:35","model":"Acurite-Tower","id":12345,'
+    '{"time":"2026-11-02 07:58:35","model":"Acurite-Tower",'
+    f'"id":{json.dumps(challenges.bench_for(4).expected_value)},'
     '"channel":"A","temperature_C":16.0,"humidity":42,"mod":"ASK",'
     '"freq":433.952,"snr":30.8}'
 )

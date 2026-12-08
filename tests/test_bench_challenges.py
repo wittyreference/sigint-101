@@ -25,12 +25,14 @@ from sigint101.progress import Progress
 from sigint101.replay import ReplayDecoder
 from sigint101.trial import create_trial_app
 from tests.child_fakes import Child
+from tests.test_recording_asset import _u4_shipped_annotation
 
 BENCH_DATA = bytes((127, 129, 130, 126, 128, 127))
 BENCH_SHA512 = hashlib.sha512(BENCH_DATA).hexdigest()
 BENCH_SHA256 = hashlib.sha256(BENCH_DATA).hexdigest()
 BENCH_MATCH_LINE = (
-    '{"time":"2026-11-02 07:58:35","model":"Acurite-Tower","id":12345,'
+    '{"time":"2026-11-02 07:58:35","model":"Acurite-Tower",'
+    f'"id":{json.dumps(challenges.bench_for(4).expected_value)},'
     '"channel":"A","temperature_C":16.0,"humidity":42,"mod":"ASK",'
     '"freq":433.952,"snr":30.8}'
 )
@@ -204,6 +206,47 @@ def test_bench_catalog_validation_and_exact_type_matching():
     assert not challenges.matches_bench_decode(
         bool_bench, {"model": "Sensor", "readings": {"flag": True}}
     )
+
+
+def test_u4_bench_accepts_shipped_annotation_row(tmp_path):
+    model, annotation_id, id_label = _u4_shipped_annotation()
+    line = json.dumps({"model": model, "id": annotation_id, "mod": "ASK"})
+    app, _, _ = _make_bench_app(
+        tmp_path, spawn_fn=lambda argv, **kwargs: Child(argv, code=0, said=line),
+    )
+    bench = challenges.bench_for(4)
+    # Use the current key's valid slug so the request reaches grading even if the key is wrong.
+    right_id = next(c.id for c in bench.choices if c.value == bench.expected_value)
+
+    with TestClient(app) as client:
+        assert client.get("/unit/4/bench").status_code == 200
+        start = client.post("/api/challenges/4/bench/start")
+        assert start.status_code == 200
+        attempt = start.json()["attempt"]
+        token = {key: attempt[key] for key in ("attempt_id", "run_id", "started_at")}
+
+        body = {}
+
+        def owned_row_visible():
+            nonlocal body
+            response = client.get("/api/challenges/4/bench")
+            assert response.status_code == 200
+            body = response.json()
+            return bool(body["decodes"])
+
+        _wait_until(owned_row_visible)
+        assert {key: body["attempt"][key] for key in token} == token
+        row, = body["decodes"]
+        assert row["model"] == model
+        assert type(row["readings"]["id"]) is int
+        assert row["readings"]["id"] == annotation_id
+
+        answer = client.post("/api/challenges/4/bench/answer", json={"choice": right_id, **token})
+        assert answer.status_code == 200, answer.json()["error"]
+        assert body["can_answer"] is True
+        assert {"id": right_id, "label": id_label} in body["choices"]
+        assert answer.json()["state"] == "passed"
+        assert answer.json()["practice_badge"] == "PRACTICE"
 
 
 # --- F1a: Intervening M10 replay replacement & zero raw-key leak ------------------------------
@@ -1232,7 +1275,7 @@ def test_f4_stale_tap_historical_passes_and_live_stamp_isolation(tmp_path, monke
             {
                 "model": "Acurite-Tower",
                 "mod": "ASK",
-                "readings": {"id": 12345, "channel": "A", "temperature_C": 16.0},
+                "readings": {"id": bench.expected_value, "channel": "A", "temperature_C": 16.0},
             },
             command="rtl_433 -f 433920000 -F json -d 0",
             freq_hz=433_920_000,

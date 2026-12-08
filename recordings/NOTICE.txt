@@ -1,0 +1,17 @@
+u4-ism-bench.sigmf-meta
+u4-ism-bench.sigmf-data
+
+A 433.92 MHz ISM recording of the course author's own sensor, received with the reference Recon;
+receive-only. Captured 2026-12-07 08:34:23 UTC, 9.6 s at 250000 samples per second (cu8).
+It decodes with rtl_433 as model Acurite-Tower, id 16262 (Unit 4's bench key).
+
+License: MIT, the same as this repository (see LICENSE). The course author made this file and offers it under that license.
+
+Changes: the SigMF metadata was written fresh and holds only the core and sigint101 fields the
+replay reader needs. Removed: core:description. Replaced: core:hw (plain make "RTL-SDR", with the
+antenna text dropped), core:license (MIT), sigint101:source, and the capture time (now to the
+second). Added: one annotation, labeled with the decoded model and ID. Cut: the 9.6 s of samples that
+start 17.69 s into a 60 s capture; the one burst group in it is whole, with margins. The sample
+bytes are otherwise unchanged.
+sha256 13a7ed99fb08c75c85275d6acf4aa0dc53d98131d01c2fad17190d887a7ced3f (1,139 bytes) u4-ism-bench.sigmf-meta
+sha256 19359957294f160711e32cae682d73d99a574a70567dad48da9e1c6970fd5787 (4,800,000 bytes) u4-ism-bench.sigmf-data

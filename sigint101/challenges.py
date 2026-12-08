@@ -244,9 +244,9 @@ BENCH_CATALOG: tuple[BenchChallenge, ...] = (
         match_model="Acurite-Tower",
         answer_field="id",
         display_field="id",
-        expected_value=12345,
+        expected_value=16262,
         choices=(
-            BenchChoice(id="id-12345", label="12345", value=12345),
+            BenchChoice(id="id-16262", label="16262", value=16262),
             BenchChoice(id="id-24680", label="24680", value=24680),
             BenchChoice(id="id-54321", label="54321", value=54321),
         ),
