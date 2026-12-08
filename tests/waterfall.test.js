@@ -792,7 +792,7 @@ function pickerSweep(ts, readings, band = STATION_BAND) {
            peak_hz: row.freq_low + row.dbm.indexOf(peak) * row.freq_step };
 }
 
-async function pickerPage(t, stageName = "try") {
+async function pickerPage(t, stageName = "try", withGain = false) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const document = new PageElement("document");
   document.createElement = (tag) => new PageElement(tag);
@@ -825,6 +825,7 @@ async function pickerPage(t, stageName = "try") {
   const frequency = add(dial, "span", { "data-freq": "" });
   add(dial, "span", { "data-tune-caption": "" }).textContent = "Tap: stations";
   const next = add(strip, "button", { class: "tune__next", "data-nav": "next" });
+  const gainPlus = withGain && add(strip, "button", { "data-gain-step": "1" });
   const sheet = add(instrument, "div", { "data-stations-sheet": "" });
   sheet.hidden = true;
   const list = add(sheet, "div", { "data-stations-list": "" });
@@ -834,6 +835,7 @@ async function pickerPage(t, stageName = "try") {
   const cancel = add(sheet, "button", { "data-stations-cancel": "" });
 
   const requests = [];
+  let now = 0;
   const context = vm.createContext({
     document, setTimeout, clearTimeout,
     MutationObserver: class {
@@ -850,6 +852,12 @@ async function pickerPage(t, stageName = "try") {
     },
   });
   context.window = context;
+  if (withGain) {
+    add(document, "meta", { name: "sigint101-clock", content: "abc12345 1000" });
+    context.performance = { timeOrigin: 0, now: () => now };
+    vm.runInContext(readFileSync(require.resolve("../sigint101/static/action-clock.js"), "utf8"),
+                    context);
+  }
   vm.runInContext(waterfallSource, context, { filename: "waterfall.js" });
   await afterPromises();
 
@@ -872,9 +880,9 @@ async function pickerPage(t, stageName = "try") {
   };
   return {
     paint, sheet, dial, empty, plus, cancel, frequency, requests, rows, labels, click, posts,
-    list, minus, next,
+    list, minus, next, gainPlus,
     visible, selectable, pendingPoll,
-    advance: (ms) => t.mock.timers.tick(ms),
+    advance: (ms) => { now += ms; t.mock.timers.tick(ms); },
     async reply(stale, rows, band = STATION_BAND) {
       pendingPoll().answer({ ...band, available: true, gain: null, command: "rtl_power",
                              stale, rows });
@@ -897,6 +905,21 @@ async function pickerPage(t, stageName = "try") {
     },
   };
 }
+
+test("the last coalesced gain tap stamps the POST at tap time", async (t) => {
+  const page = await pickerPage(t, "try", true);
+  await page.reply(false, []);
+  page.advance(20);
+  page.click(page.gainPlus);
+  page.advance(30);
+  page.click(page.gainPlus);
+  assert.deepStrictEqual(page.posts(), [], "quick taps stay coalesced");
+  page.advance(450);
+  await afterPromises();
+  assert.deepStrictEqual(page.posts(), [
+    ["/api/gain", { gain: 7.7, epoch: "abc12345", at: 1050 }],
+  ]);
+});
 
 function assertEmptyPicker(page) {
   assert.deepStrictEqual(page.open(), [], "reopening must not offer an invalid peak");

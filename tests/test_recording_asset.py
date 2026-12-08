@@ -3,12 +3,21 @@
 
 import json
 import re
+import stat
 import subprocess
+from collections import Counter, defaultdict
 from hashlib import file_digest
 from pathlib import Path
 
+import pytest
+from fastapi.testclient import TestClient
+
 from sigint101 import challenges
+from sigint101.app import create_app
+from sigint101.hardware import RadioProbe
 from sigint101.replay import load_recording
+from sigint101.units import teaching_order
+from tests.test_instrument_panels_fit import _LayoutHTML
 from tests.test_public_repo import (
     DOTTED_QUAD,
     foreign_home_lines,
@@ -24,6 +33,7 @@ STEM = "u4-ism-bench"
 META = RECORDINGS / f"{STEM}.sigmf-meta"
 DATA = RECORDINGS / f"{STEM}.sigmf-data"
 NOTICE = RECORDINGS / "NOTICE.txt"
+KNOWN_MISSING_LESSON_RECORDINGS = frozenset()
 META_SHA256 = "13a7ed99fb08c75c85275d6acf4aa0dc53d98131d01c2fad17190d887a7ced3f"
 DATA_SHA256 = "19359957294f160711e32cae682d73d99a574a70567dad48da9e1c6970fd5787"
 MODEL, SENSOR_ID = "Acurite-Tower", "16262"
@@ -168,3 +178,141 @@ def test_git_keeps_the_recording_data_binary():
         capture_output=True, text=True, check=True,
     )
     assert result.stdout.splitlines() == [f"{path}: text: unset", f"{path}: diff: unset"]
+
+
+APT = "static:apt/noaa19-apt-2021-06-18.jpg"
+ISM = f"sigmf:{STEM}"
+RECORDING_STAGES = ("demo", "try", "observe")
+REQUIRED_ROWS = frozenset((lid, stage, asset) for lid, asset in ((10, ISM), (24, APT))
+                          for stage in RECORDING_STAGES)
+
+
+@pytest.fixture
+def lesson_recording_inventory(tmp_path):
+    tracked = frozenset(subprocess.check_output(
+        ["git", "ls-files", "--cached", "-z"], cwd=REPO, text=True,
+    ).rstrip("\0").split("\0"))
+    app = create_app(data_dir=tmp_path, pack_dir=REPO / "lesson_packs",
+                     probe=lambda: RadioProbe(False, "lsusb", "no RTL-SDR"),
+                     list_devices=lambda: ())
+    declared, rendered = set(), []
+    with TestClient(app) as client:
+        lessons = app.state.lessons
+        assert lessons.keys() <= set(teaching_order())
+        for lid in teaching_order():
+            if lid not in lessons:
+                continue
+            rows = getattr(lessons[lid], "recordings", {})
+            declared.update((lid, stage, asset) for stage, asset in rows.items())
+            page = client.get(f"/lesson/{lid}")
+            assert page.status_code == 200, page.text
+            for panel in _LayoutHTML(page.text).root.descendants():
+                if panel.tag != "section" or "stage-panel" not in panel.classes:
+                    continue
+                stage = panel.attrs["data-stage"]
+                for el in panel.descendants():
+                    if "data-replay-toggle" in el.attrs:
+                        stem = el.attrs.get("data-replay-stem")
+                        if stem and lid == 10:
+                            attrs = list(el.attrs)
+                            assert "disabled" in attrs and (
+                                attrs.index("disabled") < attrs.index("data-replay-stem")
+                            ), f"M{lid} {stage} {stem}: lesson replay stem must follow disabled"
+                        rendered.append((lid, stage, f"sigmf:{stem or '<unbound>'}"))
+                    src = el.attrs.get("src", "")
+                    if el.tag == "img" and src.startswith("/static/apt/"):
+                        rendered.append((lid, stage, "static:" + src.removeprefix("/static/")))
+        rack = client.get("/operate/ism")
+        assert rack.status_code == 200, rack.text
+        [key] = [el for el in _LayoutHTML(rack.text).root.descendants()
+                 if "data-replay-toggle" in el.attrs]
+        assert "data-replay-stem" not in key.attrs
+    notice = NOTICE.read_text(encoding="utf-8") if "recordings/NOTICE.txt" in tracked else ""
+    return declared, rendered, tracked, notice
+
+
+def _assert_lesson_recording_inventory(declared, rendered, tracked, notice, *,
+                                       known_missing=KNOWN_MISSING_LESSON_RECORDINGS):
+    def ships(path):
+        if path not in tracked:
+            return False
+        try:
+            info = (REPO / path).stat(follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        return stat.S_ISREG(info.st_mode) and info.st_size > 0
+
+    problems = defaultdict(set)
+    bound = set(rendered)
+    for row in bound - declared:
+        problems[row].add("rendered hook is not declared")
+    for row in declared - bound:
+        problems[row].add("declared asset has no matching rendered hook")
+    for row in REQUIRED_ROWS - (bound & declared):
+        problems[row].add("required lesson binding missing")
+    for row, count in Counter(rendered).items():
+        if count > 1:
+            problems[row].add("duplicate rendered hook")
+        if row[0] in {10, 24} and row not in REQUIRED_ROWS:
+            problems[row].add("unexpected asset or stage")
+
+    missing = set()
+    for row in declared:
+        _, _, asset = row
+        kind, _, name = asset.partition(":")
+        if kind == "sigmf":
+            available = all(ships(f"recordings/{name}.sigmf-{member}")
+                            for member in ("meta", "data"))
+            available = available and ships("recordings/NOTICE.txt") and bool(
+                re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", notice)
+            )
+        elif kind == "static":
+            available = ships(f"sigint101/static/{name}")
+        else:
+            available = False
+        if not available:
+            missing.add(row)
+    for row in missing - known_missing:
+        problems[row].add("asset or provenance missing from checkout")
+    for row in known_missing - missing:
+        problems[row].add("stale known-missing row")
+    assert not problems, "\n".join(
+        f"M{lid} {stage} {asset}: {', '.join(sorted(problems[lid, stage, asset]))}"
+        for lid, stage, asset in sorted(problems)
+    )
+
+
+def test_lesson_recording_dependencies_are_shipped(lesson_recording_inventory):
+    _assert_lesson_recording_inventory(*lesson_recording_inventory)
+
+
+def test_lesson_recording_inventory_rejects_missing_or_wrong_assets(lesson_recording_inventory):
+    declared, rendered, tracked, notice = lesson_recording_inventory
+
+    def rejected(want, why, *, rows=declared, hooks=rendered, files=tracked, provenance=notice,
+                 known_missing=KNOWN_MISSING_LESSON_RECORDINGS):
+        with pytest.raises(AssertionError) as caught:
+            _assert_lesson_recording_inventory(rows, hooks, files, provenance,
+                                               known_missing=known_missing)
+        lines = str(caught.value).splitlines()
+        hits = [line.split(": ", 1)[0] for line in lines if why in line]
+        assert hits == sorted(f"M{lid} {stage} {asset}" for lid, stage, asset in want), lines
+
+    apt_rows = {row for row in declared | REQUIRED_ROWS if row[2] == APT}
+    ism_rows = {row for row in declared | REQUIRED_ROWS if row[2] == ISM}
+    missing = "asset or provenance missing from checkout"
+    rejected(apt_rows, missing, files=tracked - {"sigint101/static/" + APT.split(":", 1)[1]})
+    for path in (META, DATA):
+        rejected(ism_rows, missing, files=tracked - {path.relative_to(REPO).as_posix()})
+    rejected(ism_rows, missing, provenance=notice.replace(STEM, "a-different-stem"))
+    wrong = [(lid, stage, "sigmf:m10-fsk-lesson" if lid == 10 else asset)
+             for lid, stage, asset in rendered]
+    rejected({row for row in REQUIRED_ROWS if row[0] == 10}, "required lesson binding",
+             rows=set(wrong), hooks=wrong)
+
+    row = (24, "demo", APT)
+    rejected({row}, "stale known-missing row", known_missing=frozenset({row}))
+    _assert_lesson_recording_inventory(
+        declared, rendered, tracked - {"sigint101/static/" + APT.split(":", 1)[1]}, notice,
+        known_missing=frozenset(apt_rows),
+    )

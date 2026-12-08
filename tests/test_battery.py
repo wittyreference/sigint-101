@@ -1,6 +1,7 @@
 # ABOUTME: Tests the battery gauge: the vendor's 3S voltage-to-percent curve, charging from the
 # ABOUTME: current's sign, the honest None when nothing measures, and the status bar it feeds.
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,8 @@ from sigint101 import battery
 from sigint101.app import create_app
 from sigint101.battery import BatteryGauge, BatteryReading, percent_from_voltage
 from sigint101.hardware import RadioProbe
+from tests.test_strongest_stations import _browser_value, _wait_for_render
+from tests.test_strongest_stations import station_browser as station_browser
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 FIXTURE_PACKS = FIXTURES / "lesson_packs"
@@ -122,6 +125,123 @@ def test_api_battery_says_absent_with_the_reason(tmp_path):
     with _client(tmp_path, _FixedGauge(None, "INA219 unavailable")) as client:
         body = client.get("/api/battery").json()
     assert body == {"present": False, "reason": "INA219 unavailable"}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("theme", ("dark", "sunlight", "red-night"))
+def test_lesson_stage_live_header_after_delayed_read(tmp_path, station_browser, theme):
+    browser, fenced, pages = station_browser
+    reading = BatteryReading(voltage=12.0, current_a=-0.1, percent=84, charging=False)
+    gauge = _FixedGauge(None)
+    app = create_app(data_dir=tmp_path, battery_gauge=gauge,
+                     probe=lambda: RadioProbe(False, "lsusb", "no RTL2832U"),
+                     list_devices=lambda: ())
+    with TestClient(app) as client:
+        arrival = client.get("/lesson/1")
+        gauge._reading = reading
+        measured = client.get("/api/battery")
+        prerendered = client.get("/lesson/1")
+    assert arrival.is_success and prerendered.is_success
+    assert _batt_value(arrival.text) == "&mdash;"
+    assert _batt_value(prerendered.text) == "84%"
+    assert measured.is_success and measured.json() == reading.as_dict()
+
+    # Only markup and static assets go through the offline render fence. The console stays
+    # in-process; the page's battery reply is released after the initially blank header paints.
+    api = {
+        "/api/opened": {"opened": True},
+        "/api/stage": {"recorded": True},
+        "/api/tuning": {"tuned": True, "lesson_id": 1},
+        "/api/hardware": {"present": False, "state": "absent", "ppm": None},
+        "/api/spectrum": {"available": False, "reason": "no RTL-SDR"},
+        "/api/power": {"active": False},
+    }
+    script = browser.call("Page.addScriptToEvaluateOnNewDocument", {"source": f"""
+      (() => {{
+        localStorage.setItem("sigint101.theme", {json.dumps(theme)});
+        const api = {json.dumps(api)};
+        const json = body => new Response(JSON.stringify(body),
+          {{headers: {{'content-type': 'application/json'}}}});
+        window.batteryGets = [];
+        const delayed = new Promise(resolve => {{
+          window.releaseBattery = () => resolve({json.dumps(measured.json())});
+        }});
+        window.fetch = (input, init) => {{
+          const path = new URL(input.url || input, location.href).pathname;
+          if (path === "/api/battery") {{
+            window.batteryGets.push(init?.method || "GET");
+            return delayed.then(json);
+          }}
+          if (path in api) return Promise.resolve(json(api[path]));
+          return Promise.reject(new Error("Unexpected offline API: " + path));
+        }};
+      }})();
+    """})
+    inspect = """(() => {
+      const panel = document.querySelector(".stage-panel:not([hidden])");
+      const gauge = document.querySelector(".readout--batt");
+      const val = gauge.querySelector(".readout__value");
+      const fit = el => {
+        if (!el?.checkVisibility()) return false;
+        const {left, top, right, bottom} = el.getBoundingClientRect();
+        if (!(0 <= left && left < right && right <= 800 &&
+              0 <= top && top < bottom && bottom <= 480)) return false;
+        return el.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+      };
+      const controls = [...panel.querySelectorAll("[data-nav], [data-complete]")]
+        .filter(el => el.checkVisibility());
+      return {percent: val.textContent.trim(), fill: gauge.querySelector(".batt__fill").style.width,
+        title: gauge.title, count: [...document.querySelectorAll(".readout--batt .readout__value")]
+          .filter(fit).length, visible: fit(gauge) && fit(val),
+        back: fit(document.querySelector(".btn-back")),
+        controls: controls.length > 0 && controls.every(fit),
+        theme: document.querySelector(".app").dataset.theme,
+        stage: panel.dataset.stage, snr: document.querySelector(".readout--snr")?.textContent,
+        gets: window.batteryGets, beforeTick: performance.now() < 30000};
+    })()"""
+
+    def navigate(case, markup):
+        path = f"/lesson/1?case={case}-{theme}"
+        pages[path] = markup.content
+        url = fenced + path
+        reply = browser.call("Page.navigate", {"url": url})
+        assert not reply.get("errorText"), reply
+        _wait_for_render(browser, f"""location.href === {json.dumps(url)} &&
+            document.readyState === 'complete' && !!window.StatusBar""", bool,
+                         "offline lesson did not load its scripts")
+        _browser_value(browser, "document.fonts.ready.then(() => true)")
+        return _browser_value(browser, inspect)
+
+    def assert_measured(view):
+        assert (view["percent"], view["fill"], view["title"]) == ("84%", "84%", "Battery 12.00 V")
+        assert view["theme"] == theme
+        assert view["visible"] and view["count"] == 1 and view["beforeTick"]
+        assert view["back"] and view["controls"]
+
+    try:
+        assert_measured(navigate("ssr", prerendered))
+        initial = navigate("delayed", arrival)
+        assert initial["percent"] == "—" and initial["stage"] == "frame"
+        _browser_value(browser, """new Promise(resolve => {
+          window.releaseBattery();
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+        })""")
+        live = _browser_value(browser, inspect)
+        _browser_value(browser, """document.querySelector(
+          ".stage-panel:not([hidden]) [data-nav='next']").click()""")
+        _wait_for_render(browser,
+                         "document.querySelector('.stage-panel:not([hidden])')?.dataset.stage",
+                         lambda stage: stage == "demo", "Next did not open Demo")
+        _browser_value(browser, "window.StatusBar.setSnr(18.5)")
+        later = _browser_value(browser, inspect)
+        assert later["snr"] == "SNR 18.5 dB" and later["back"] and later["controls"]
+        assert_measured(live)
+        assert live["gets"] == ["GET"]
+        assert_measured(later)
+        assert later["gets"] == ["GET"]
+    finally:
+        browser.call("Page.removeScriptToEvaluateOnNewDocument",
+                     {"identifier": script["identifier"]})
 
 
 # Datasheet-based bytes (TI SBOS448G, sections 8.5.1 and 8.6.3), not bench captures.

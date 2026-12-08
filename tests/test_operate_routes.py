@@ -2,22 +2,25 @@
 # ABOUTME: tune, the decoder frequency overrides with their band limits, and the reception log.
 
 import json
+import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from html import unescape
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from sigint101 import childproc, radio_control
+from sigint101 import childproc, radio_control, replay
 from sigint101.acars import AcarsDecoder
 from sigint101.app import create_app
 from sigint101.aprs import AprsDecoder
+from sigint101.challenges import BENCH_KIND
 from sigint101.decode import Decoder
 from sigint101.dmr import DmrDecoder
 from sigint101.events import log_event, read_events
@@ -29,6 +32,7 @@ from sigint101.rayhunter import ANALYSIS_REPORT_PATH, MANIFEST_PATH, RayhunterMo
 from sigint101.rds import RDSDecoder
 from sigint101.solos import SOLOS, qualifies_leg
 from sigint101.spectrum import (
+    DEFAULT_BIN,
     DEFAULT_HIGH,
     DEFAULT_LOW,
     TUNER_MAX_HZ,
@@ -39,9 +43,10 @@ from sigint101.spectrum import (
     validate_target_span,
 )
 from sigint101.sstv import DEFAULT_SSTV_HZ, SstvDecoder
-from sigint101.units import unit_for_lesson
+from sigint101.units import teaching_order, unit_for_lesson
 from tests.child_fakes import Child, LateProc
 from tests.test_rayhunter import CLEAN_ROW, _report
+from tests.test_replay import DIGEST, _until
 
 FIXTURE_PACKS = Path(__file__).resolve().parent / "fixtures" / "lesson_packs"
 
@@ -1229,6 +1234,384 @@ def _epoch(client):
 def _stamped(client, at):
     """A learner action's stamp as the page sends it: the clock epoch and the action's time."""
     return f"&epoch={_epoch(client)}&at={at}"
+
+
+def _entry(client, lesson_id, at):
+    assert client.get(f"/lesson/{lesson_id}").status_code == 200
+    answer = client.post(f"/api/tuning?lesson_id={lesson_id}" + _stamped(client, at))
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def _complete(client, lesson_id, at):
+    return client.post(f"/api/complete?lesson_id={lesson_id}" + _stamped(client, at))
+
+
+def _settled(client):
+    deadline = time.monotonic() + 3
+    while True:
+        answer = client.get("/api/tuning")
+        assert answer.status_code == 200, answer.text
+        if answer.json()["restoring"] is False:
+            return
+        assert time.monotonic() < deadline, "the lesson boundary did not settle"
+        time.sleep(0.01)
+
+
+def _saved_completion(data_dir, lesson_id):
+    with closing(sqlite3.connect(data_dir / "progress.db")) as db:
+        return db.execute(
+            "SELECT completed FROM progress WHERE lesson_id=?", (lesson_id,),
+        ).fetchone() == (1,)
+
+
+def _sweep_plan(sweeper):
+    return sweeper.low, sweeper.high, sweeper.bin_size, sweeper.target
+
+
+def _decoder_homes(state):
+    receivers = [getattr(state, inst.receiver) for inst in INSTRUMENTS if inst.band]
+    assert all(r.freq_hz == r.home_hz for r in receivers)
+
+
+def test_completion_restores_before_or_independently_of_next_entry(tmp_path):
+    packs = _two_lesson_packs(tmp_path / "packs")
+    sweeps, decodes = [], []
+    release = threading.Event()
+
+    class SlowChild(Child):
+        def terminate(self):
+            # Do not let the receiver's shutdown finish until after the learner's save.
+            assert release.wait(JOIN_S), "the decoder stop was never released"
+            super().terminate()
+
+    def sweep_child(argv):
+        child = Child(argv)
+        sweeps.append(child)
+        return child
+
+    def decoder_child(argv):
+        child = SlowChild(argv)
+        decodes.append(child)
+        return child
+
+    with _client(tmp_path, probe=_present, pack_dir=packs, list_devices=lambda: (),
+                 sweeper_factory=lambda: Sweeper(spawn=sweep_child, radio_present=lambda: True),
+                 decoder_factory=lambda: Decoder(spawn=decoder_child, **_tools())) as client:
+        state = client.app.state
+        _entry(client, 2, 1000)
+        assert client.post("/api/predict?lesson_id=2", data={"prediction": "a"}).is_success
+        assert client.post("/api/stage?lesson_id=2", data={"stage": "operate"}).is_success
+        saved = state.progress.get_prediction(2), state.progress.get_stage(2)
+        assert saved[0] is not None and saved[1]["stage"] == "operate"
+        assert client.post("/api/tune", json={
+            "center": 101_500_000, "span": 4_000_000, "bin_size": 31_250,
+            "epoch": _epoch(client), "at": 1100,
+        }).is_success
+        assert client.post("/api/decode/tune", json={
+            "freq_hz": 434_000_000, "epoch": _epoch(client), "at": 1200,
+        }).is_success
+        assert client.post("/api/gain", json={
+            "gain": 29.7, "epoch": _epoch(client), "at": 1300,
+        }).json() == {"set": True, "gain": 29.7}
+        assert state.sweeper.target == 101_500_000 and state.decoder.freq_hz == 434_000_000
+        assert client.get("/api/decode").is_success
+        [running] = decodes
+        lora = state.lora.send_state()
+
+        completing = _Request(lambda: _complete(client, 2, 1400))
+        completing.start()
+        try:
+            completing.join(3)
+            assert not completing.is_alive(), "completion waited on the receiver stop"
+            answer = completing.response
+            assert answer.status_code == 200 and answer.json() == {"completed": True, "lesson": 2}
+            assert _saved_completion(tmp_path, 2)
+            assert _events(tmp_path, "completed")[-1]["payload"] == {"lesson": 2, "predicted": True}
+            restoring = client.get("/api/tuning").json()["restoring"]
+        finally:
+            release.set()
+            completing.join(JOIN_S)
+        _settled(client)
+        assert (state.progress.get_prediction(2), state.progress.get_stage(2)) == saved
+        assert not sweeps and decodes == [running]
+        assert state.lora.send_state() == lora
+        assert (_sweep_plan(state.sweeper), state.sweeper.gain, state.decoder.freq_hz) == (
+            (DEFAULT_LOW, DEFAULT_HIGH, DEFAULT_BIN, None), None, state.decoder.home_hz,
+        )
+        _decoder_homes(state)
+        assert restoring and running.poll() is not None
+        assert _saved_completion(tmp_path, 2)
+
+
+def _lesson_sweep_plan(lesson):
+    if lesson.tune is None:
+        return DEFAULT_LOW, DEFAULT_HIGH, DEFAULT_BIN, None
+    tune = lesson.tune
+    return (*validate_target_span(tune["center_hz"], tune["high_hz"] - tune["low_hz"],
+                                  tune["bin_hz"]), tune["center_hz"])
+
+
+def test_entry_resets_gain_for_every_loaded_pack(tmp_path):
+    with _client(tmp_path, probe=_present, pack_dir=LESSON_PACKS,
+                 sweeper_factory=_sweeper) as client:
+        state = client.app.state
+        seeded = client.post("/api/stage?lesson_id=1", data={"stage": "frame"})
+        assert seeded.is_success
+        saved = state.progress.get_stage(1)
+        leaked = {}
+        lesson_ids = [lid for lid in teaching_order() if lid in state.lessons]
+        assert set(lesson_ids) == set(state.lessons)
+        for i, lid in enumerate(lesson_ids):
+            at = 1000 + i * 100
+            plan = _lesson_sweep_plan(state.lessons[lid])
+            source = 8 if plan != _lesson_sweep_plan(state.lessons[8]) else 1
+            _entry(client, source, at)
+            assert _sweep_plan(state.sweeper) != plan
+            assert client.post("/api/decode/tune", json={
+                "freq_hz": 434_000_000, "epoch": _epoch(client), "at": at + 10,
+            }).is_success
+            assert client.post("/api/gain", json={
+                "gain": 29.7, "epoch": _epoch(client), "at": at + 20,
+            }).json() == {"set": True, "gain": 29.7}
+            before = _sweep_plan(state.sweeper)
+            assert client.get(f"/lesson/{lid}").status_code == 200
+            assert (_sweep_plan(state.sweeper), state.sweeper.gain, state.decoder.freq_hz) == (
+                before, 29.7, 434_000_000,
+            )
+            _entry(client, lid, at + 30)
+            assert _sweep_plan(state.sweeper) == plan, f"M{lid} inherited the old sweep plan"
+            _decoder_homes(state)
+            if state.sweeper.gain is not None:
+                leaked[lid] = state.sweeper.gain
+        assert state.progress.get_stage(1) == saved
+        assert not state.sstv.running and not _events(tmp_path, "sstv_start")
+        assert leaked == {}, "entered lessons inherited a previous gain"
+
+
+def _carry_packs(folder, setting):
+    packs = _two_lesson_packs(folder)
+    (packs / "03-carry.yaml").write_text(
+        "id: 3\nslug: carry\ntitle: Carry\nconcept: c\ntype: consolidation\n"
+        "hardware: [rtl-sdr]\n"
+        "tune: {center_hz: 101500000, span_hz: 1000000, bin_hz: 12500}\n"
+        f"carries_radio_state: {{from_lesson: 2, settings: [{setting}]}}\n"
+        "stages: {predict: p, operate: o, observe: s, explain: e}\n"
+        "choices: [{key: a, label: A}, {key: b, label: B}]\n", encoding="utf-8",
+    )
+    return packs
+
+
+@pytest.mark.parametrize("setting", ["sweep_center_hz", "sweep_gain"])
+def test_declared_carry_one_setting_only(tmp_path, setting):
+    packs = _carry_packs(tmp_path / "packs", setting)
+    data = tmp_path / "data"
+    with _client(data, probe=_present, pack_dir=packs, sweeper_factory=_sweeper) as client:
+        state = client.app.state
+        _entry(client, 2, 1000)
+        assert client.post("/api/predict?lesson_id=2", data={"prediction": "a"}).is_success
+        assert client.post("/api/tune", json={
+            "center": 102_700_000, "span": 4_000_000, "bin_size": 31_250,
+            "epoch": _epoch(client), "at": 1100,
+        }).is_success
+        assert client.post("/api/gain", json={
+            "gain": 29.7, "epoch": _epoch(client), "at": 1200,
+        }).is_success
+        assert client.post("/api/decode/tune", json={
+            "freq_hz": 434_000_000, "epoch": _epoch(client), "at": 1300,
+        }).is_success
+        prediction = state.progress.get_prediction(2)
+        assert state.progress.record_replay_seen("ism", recording="u4-ism-bench",
+                                                 digest=DIGEST, ts=0)
+        replays = state.progress.replays_seen()
+        assert _complete(client, 2, 1400).is_success
+        assert state.progress.get(2)["completed"]
+        _settled(client)
+        # A rack gain edit after completion must not replace the saved outgoing gain.
+        if setting == "sweep_gain":
+            assert client.post("/api/gain", json={
+                "gain": 14.4, "epoch": _epoch(client), "at": 1500,
+            }).json() == {"set": True, "gain": 14.4}
+        _entry(client, 3, 2000)
+        center = 102_700_000 if setting == "sweep_center_hz" else 101_500_000
+        gain = 29.7 if setting == "sweep_gain" else None
+        assert (_sweep_plan(state.sweeper), state.sweeper.gain) == (
+            (*validate_target_span(center, 1_000_000, 12_500), center), gain,
+        )
+        _decoder_homes(state)
+        assert not state.replay.running
+
+        # A stage change keeps the entry state. A reload or Back is a fresh boundary.
+        prior = _sweep_plan(state.sweeper), state.sweeper.gain
+        assert client.post("/api/stage?lesson_id=3", data={"stage": "operate"}).is_success
+        assert (_sweep_plan(state.sweeper), state.sweeper.gain) == prior
+        default = _lesson_sweep_plan(state.lessons[3]), None
+        _entry(client, 3, 2100)  # reload after consuming the source snapshot
+        assert (_sweep_plan(state.sweeper), state.sweeper.gain) == default
+        _entry(client, 1, 2200)  # wrong source, even after revisiting a prior lesson
+        assert client.post("/api/gain", json={"gain": 7.7,
+                                               "epoch": _epoch(client), "at": 2300}).is_success
+        _entry(client, 3, 2400)  # Back after the intervening lesson
+        assert (_sweep_plan(state.sweeper), state.sweeper.gain) == default
+        assert state.progress.get_prediction(2) == prediction
+        assert state.progress.replays_seen() == replays
+
+        _entry(client, 2, 2500)
+        assert client.post("/api/gain", json={"gain": 29.7,
+                                               "epoch": _epoch(client), "at": 2600}).is_success
+        assert _complete(client, 2, 2700).is_success
+        _settled(client)
+    with _client(data, probe=_present, pack_dir=packs, sweeper_factory=_sweeper) as client:
+        state = client.app.state
+        _entry(client, 3, 3000)
+        assert (_sweep_plan(state.sweeper), state.sweeper.gain) == default
+        assert state.progress.get_prediction(2) == prediction
+        assert state.progress.get(2)["completed"]
+        assert state.progress.replays_seen() == replays
+
+
+def test_an_older_gain_cannot_overtake_entry(tmp_path, monkeypatch):
+    reached, release = threading.Event(), threading.Event()
+    hold = False
+    captures = []
+
+    def probe():
+        nonlocal hold
+        if hold:
+            hold = False
+            reached.set()
+            assert release.wait(JOIN_S), "the gain probe was not released"
+        return _present()
+
+    def sstv_child(freq, device, _output):
+        child = Child(["rtl_fm", "-f", str(freq), "-d", str(device)])
+        captures.append(child)
+        return child
+
+    def sstv_factory():
+        return SstvDecoder(spawn=sstv_child, output_dir=tmp_path / "sstv",
+                           data_dir=tmp_path, **_tools())
+
+    packs = _two_lesson_packs(tmp_path / "packs")
+    with _client(tmp_path, probe=probe, pack_dir=packs, sweeper_factory=_sweeper,
+                 sstv_factory=sstv_factory) as client:
+        state = client.app.state
+        monkeypatch.setattr(state.tuning_gate, "now_ms", lambda: 10_000.0)
+        epoch = _epoch(client)
+        _entry(client, 1, 1000)
+        assert client.post("/api/sstv/tune", json={"freq_hz": 145_800_000}).is_success
+        assert client.get("/api/sstv").is_success
+        [capture] = captures
+        assert state.sstv.running
+
+        hold = True
+        old = _Request(lambda: client.post("/api/gain", json={
+            "gain": 29.7, "epoch": epoch, "at": 1100,
+        }))
+        old.start()
+        try:
+            assert reached.wait(JOIN_S), "the older gain never reached its probe"
+            _entry(client, 2, 2000)
+        finally:
+            release.set()
+        late = old.finish()
+        stale_result = late.status_code, late.json()["set"], state.sweeper.gain
+        assert _on_the_band(state.sweeper)
+
+        assert client.post("/api/gain", json={
+            "gain": 14.4, "epoch": epoch, "at": 2400,
+        }).json() == {"set": True, "gain": 14.4}
+        _entry(client, 2, 2200)  # an earlier restore that arrives after the learner's gain tap
+        assert state.sweeper.gain == 14.4
+        assert _complete(client, 2, 2500).is_success
+        _settled(client)
+        assert state.sstv.running and state.sstv.freq_hz == 145_800_000
+        assert captures == [capture] and not capture.sent
+
+    with _client(tmp_path / "no-radio", pack_dir=packs) as client:
+        assert _complete(client, 2, 1000).json() == {"completed": True, "lesson": 2}
+        assert client.app.state.progress.get(2)["completed"]
+    assert stale_result == (409, False, None)
+
+
+@pytest.mark.parametrize("boundary", ["complete", "entry"])
+def test_lesson_boundary_leaves_replay_mode_without_touching_other_owners(
+        tmp_path, monkeypatch, boundary):
+    stem = "u4-ism-bench"
+    # The real route validates the metadata and identities; the replay child never gets IQ.
+    empty_stdin = tmp_path / "process-input"
+    empty_stdin.touch()
+    monkeypatch.setattr(replay, "digest_of", lambda _recording: DIGEST)
+    monkeypatch.setattr(replay, "open_data", lambda _recording: os.open(empty_stdin, os.O_RDONLY))
+    children = []
+
+    def spawn(argv, **_kwargs):
+        child = Child(argv, said=RTL433_ASK)
+        children.append(child)
+        return child
+
+    path = "/api/replay/ism"
+    with _client(tmp_path, pack_dir=LESSON_PACKS, sweeper_factory=_sweeper,
+                 replay_factory=lambda **deps: replay.ReplayDecoder(
+                     spawn=spawn, which=lambda name: name, **deps)) as client:
+        state = client.app.state
+        progress = state.progress
+
+        def snapshot():
+            return state.replay.snapshot(consume_error=False, include_run_id=True)
+
+        def still_running(run, child):
+            current = snapshot()
+            assert current["run_id"] == run["run_id"] and current["state"] == "replaying"
+            assert not child.sent
+
+        _entry(client, 10, 1000)
+        assert client.post(path + "/start", json={"recording": stem}).is_success
+        rack = snapshot()
+        assert rack["run_id"]
+        assert _complete(client, 10, 1050).is_success
+        _settled(client)
+        _entry(client, 1, 1100)
+        still_running(rack, children[-1])
+        assert client.post(path + "/stop").is_success
+
+        _entry(client, 10, 1200)
+        bench = client.post("/api/challenges/4/bench/start")
+        assert bench.status_code == 200, bench.text
+        owned_by_bench = snapshot()
+        assert owned_by_bench["run_id"] != rack["run_id"]
+        attempt = progress.attempt(BENCH_KIND, 4)
+        assert attempt["attempt"]["replay_run_id"] == owned_by_bench["run_id"]
+        assert _complete(client, 10, 1300).is_success
+        _settled(client)
+        _entry(client, 1, 1400)
+        still_running(owned_by_bench, children[-1])
+        assert progress.attempt(BENCH_KIND, 4) == attempt
+        assert client.post(path + "/stop").is_success
+
+        _entry(client, 10, 1500)
+        started = client.post(path + "/start", json={"recording": stem, "lesson_id": 10})
+        assert started.status_code == 200 and started.json()["state"] == "replaying"
+        lesson_run = snapshot()
+        assert lesson_run["run_id"] not in (None, rack["run_id"], owned_by_bench["run_id"])
+        lesson_child = children[-1]
+        _until(lambda: client.get(path).json()["decodes"])
+        saved = progress.replays_seen()
+        assert saved
+        if boundary == "complete":
+            assert _complete(client, 10, 1600).is_success
+        else:
+            _entry(client, 1, 1600)
+        _settled(client)
+        assert progress.replays_seen() == saved and progress.attempt(BENCH_KIND, 4) == attempt
+        assert client.get("/api/receptions").json()["receptions"] == []
+        assert client.get(path).json()["state"] != "replaying", (
+            f"outgoing lesson left run {lesson_run['run_id']} replaying"
+        )
+        assert lesson_child.sent and lesson_child.poll() is not None
+        _entry(client, 10, 1700)
+        assert client.get(path).json()["state"] != "replaying"
+        assert len(children) == 3
 
 
 class _PausedRegistration:
