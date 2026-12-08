@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from sigint101.lessons import load_lessons
+from sigint101.lessons import load_lesson_file, load_lessons
+from tests.test_lesson_m65 import ORBIC_PACKS
 
 PACK_DIR = Path(__file__).resolve().parent.parent / "lesson_packs"
 
@@ -33,3 +34,14 @@ def test_explain_first_sentence_names_the_key_chip(lesson_id):
         f"lesson {lesson_id} explain must name its keyed chip {key_labels!r} "
         f"in the first sentence; got {first!r}"
     )
+
+
+@pytest.mark.parametrize("lesson_id", ORBIC_PACKS)
+def test_orbic_explains_name_the_key_chip_first(lesson_id):
+    path = ORBIC_PACKS[lesson_id]
+    assert path.is_file(), f"missing pack {path.name}"
+    lesson = load_lesson_file(path)
+    assert len(lesson.answer) == 1
+    key_label = next((c["label"] for c in lesson.choices if c["key"] == lesson.answer[0]), None)
+    assert key_label
+    assert key_label.casefold() in _first_sentence(lesson.stages["explain"]).casefold()

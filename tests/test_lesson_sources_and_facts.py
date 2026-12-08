@@ -2,11 +2,17 @@
 # ABOUTME: Verifies the claims, D16 non-lockout framing, and primary sources in each pack's YAML.
 
 import re
+from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
+import pytest
 import yaml
 
 from sigint101.lessons import load_lesson_file
+from tests.test_lesson_m65 import ORBIC_PACKS
+from tests.test_lesson_m65 import ORBIC_RAYHUNTER_VERSION as ORBIC_DISPLAY_VERSION
+from tests.test_lesson_m69 import ORBIC_RAYHUNTER_VERSION as ORBIC_NOTICE_VERSION
 
 PACK_DIR = Path(__file__).resolve().parent.parent / "lesson_packs"
 PACK_M24 = PACK_DIR / "24-noaa-apt.yaml"
@@ -165,3 +171,43 @@ def test_m24_cites_nesdis_and_meteor_sources():
     assert any("oscar.wmo.int" in u and "meteor_m" in u for u in urls), (
         "L24: missing WMO OSCAR Meteor-M source URL"
     )
+
+
+@pytest.mark.parametrize("lesson_id", ORBIC_PACKS)
+def test_orbic_pack_has_a_primary_source_list(lesson_id):
+    path = ORBIC_PACKS[lesson_id]
+    assert path.is_file(), f"missing pack {path.name}"
+    sources = _raw_pack(path).get("sources")
+    assert isinstance(sources, list) and sources, path.name
+    docs = {"efforg.github.io": "/rayhunter/", "eff.org": "/deeplinks/",
+            "www.eff.org": "/deeplinks/", "github.com": "/efforg/rayhunter/",
+            "ss7.vzw.com": "/is/content/", "www.verizon.com": "/support/"}
+    tags = set()
+    hosts = set()
+    for source in sources:
+        assert isinstance(source, dict)
+        assert isinstance(source.get("title"), str) and source["title"].strip(), source
+        assert isinstance(source.get("url"), str)
+        url = urlsplit(source["url"])
+        assert url.scheme == "https" and url.hostname in docs
+        assert url.username is None and url.password is None and url.port in (None, 443)
+        assert url.path.casefold().startswith(docs[url.hostname].casefold())
+        hosts.add(url.hostname)
+        if url.hostname == "github.com":
+            match = re.match(r"/efforg/rayhunter/(?:releases/tag|blob|tree)/(v\d+\.\d+\.\d+)\b",
+                             url.path, re.I)
+            if match:
+                tags.add(match[1])
+        read = str(source.get("read", ""))
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", read)
+        try:
+            date.fromisoformat(read)
+        except ValueError:
+            pytest.fail(f"not a calendar read date: {read}")
+    assert hosts & {"efforg.github.io", "eff.org", "www.eff.org", "github.com"}
+    if lesson_id == 65:
+        assert ORBIC_DISPLAY_VERSION in tags
+    if lesson_id == 67:
+        assert tags, "the analyzer behavior needs a version-tagged Rayhunter source"
+    if lesson_id == 69:
+        assert ORBIC_NOTICE_VERSION in tags
