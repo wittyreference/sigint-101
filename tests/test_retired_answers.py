@@ -22,11 +22,14 @@ from sigint101.exam import POOL_PATH, ExamStore
 from sigint101.hardware import RadioProbe
 from sigint101.lessons import load_lessons
 from sigint101.migrations import migrate_store_copy, reviewed_signatures
-from sigint101.progress import Progress
+from sigint101.progress import PREDICTION, PREDICTION_AFTER_REVEAL, Progress
 from sigint101.snapshot import GENERATION_MARKER_FILENAME
 from sigint101.storage import schema_signature
 from sigint101.trial import TRIAL_READY_PATH, create_trial_app
 from sigint101.validation import SHIPPED_REQUIRED_LESSONS
+from tests.test_lesson_m25 import M25_CHOICES
+from tests.test_lesson_m27 import M27_CHOICES
+from tests.test_lesson_m28 import M28_CHOICES
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -522,6 +525,79 @@ def _seed_prediction(db, lesson, key, kind, *, at):
         _write(db, "INSERT INTO stages VALUES (?, 'explain', ?, ?)", lesson.id,
                lesson.stage_order.index("explain"), at - 1)
     _write(db, "INSERT INTO responses VALUES (?, ?, ?, ?, 0)", lesson.id, kind, key, at)
+
+
+DECODE_RETIREMENTS = (
+    (25, "25-sstv.yaml", M25_CHOICES, ("photo", "noise", "numbers")),
+    (27, "27-digital-voice.yaml", M27_CHOICES, ("always-voice", "ids-voice-sometimes", "nothing")),
+    (28, "28-meshtastic.yaml", M28_CHOICES, ("relayed", "dies", "direct-only")),
+)
+
+
+@pytest.mark.parametrize("kind", (PREDICTION, PREDICTION_AFTER_REVEAL))
+@pytest.mark.parametrize(
+    ("lid", "filename", "choices", "old_key"),
+    [(lid, filename, choices, key) for lid, filename, choices, keys in DECODE_RETIREMENTS
+     for key in keys],
+    ids=[f"m{lid}-{key}" for lid, _, _, keys in DECODE_RETIREMENTS for key in keys],
+)
+def test_decode_retirement_is_read_only_until_public_start(
+    pack_dir, generation, kind, lid, filename, choices, old_key
+):
+    fixture_pack = pack_dir / filename
+    raw = yaml.safe_load(fixture_pack.read_text(encoding="utf-8"))
+    raw["choices"] = [{"key": key, "label": label} for key, label in choices]
+    answer = choices[0][0]
+    raw["answer"] = [answer]
+    fixture_pack.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    lessons = load_lessons(pack_dir)
+    assert old_key not in {chip["key"] for chip in lessons[lid].choices}
+
+    db = generation / "progress.db"
+    at = time.time() - 86400
+    # Use a separately seeded store for each key/kind, even when the prior answer was incorrect.
+    saved_correct = int(old_key in ("photo", "ids-voice-sometimes", "relayed"))
+    _write(db, "INSERT INTO responses VALUES (?, ?, ?, ?, ?)",
+           lid, kind, old_key, at, saved_correct)
+    with closing(Progress(db, managed=True)) as progress:
+        progress.mark_completed(lid, clock=lambda: at)
+        reveal = lessons[lid].stage_order.index("explain")
+        progress.record_stage(lid, "explain", reveal, clock=lambda: at)
+        progress.record_prediction(2, lessons[2].answer[0], correct=True, clock=lambda: at)
+    obsolete, = [row for row in _rows(db, "responses") if row["lesson_id"] == lid]
+    kept, = [row for row in _rows(db, "responses") if row["lesson_id"] == 2]
+    tables = {table: _rows(db, table) for table in ("stages", "progress", "sort_answers")}
+    before = _store_snapshot(generation)
+
+    trial = _readiness(pack_dir, generation)
+    assert _store_snapshot(generation) == before, "readiness modified the learner's store"
+    ready = trial.json()
+    assert (trial.status_code, ready.get("ready"), ready.get("retired")) == (
+        200, True, [{"lesson_id": lid, "kind": kind, "key": old_key}],
+    ), (f"readiness must report m{lid} {kind} {old_key} as a named retirement "
+        f"without errors, got {ready.get('errors')}")
+
+    with TestClient(_public_app(pack_dir, generation)) as client:
+        assert _rows(db, "responses") == [kept]
+        archived, = client.app.state.progress.retired_answers()
+        assert {field: archived[field] for field in obsolete} == obsolete
+        assert {table: _rows(db, table) for table in tables} == tables
+
+        saved = client.post(f"/api/predict?lesson_id={lid}", data={"prediction": answer},
+                            follow_redirects=False)
+        assert saved.status_code == 303 and saved.headers["location"] == f"/lesson/{lid}"
+        practice, = [row for row in _rows(db, "responses") if row["lesson_id"] == lid]
+        assert (practice["kind"], practice["body"], practice["correct"]) == (
+            PREDICTION_AFTER_REVEAL, answer, 1,
+        )
+        assert [row for row in _rows(db, "responses") if row["lesson_id"] != lid] == [kept]
+        after_practice = _rows(db, "progress")
+        completed = itemgetter("lesson_id", "completed")
+        assert list(map(completed, after_practice)) == list(map(completed, tables["progress"]))
+        assert [row for row in after_practice if row["lesson_id"] != lid] == [
+            row for row in tables["progress"] if row["lesson_id"] != lid
+        ]
+        assert client.app.state.progress.retired_answers() == [archived]
 
 
 @pytest.mark.parametrize("kind", ["prediction", "prediction_after_reveal"], ids=["fresh", "late"])
