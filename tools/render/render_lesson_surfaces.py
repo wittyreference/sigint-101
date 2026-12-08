@@ -109,6 +109,14 @@ function measureUncommittedSurfaces(expectedTheme, longReason, unscoredNotice) {
     }
     return true;
   }
+  function statusClearsControls(status, controls) {
+    const s = status.getBoundingClientRect();
+    return controls.every(control => {
+      const c = control.getBoundingClientRect();
+      return Math.min(s.right, c.right) <= Math.max(s.left, c.left) ||
+             Math.min(s.bottom, c.bottom) <= Math.max(s.top, c.top);
+    });
+  }
   function visibleButtons(panel) {
     return [...panel.querySelectorAll('.predict__actions button')].filter(b =>
       b.getClientRects().length && getComputedStyle(b).visibility === 'visible');
@@ -127,7 +135,7 @@ function measureUncommittedSurfaces(expectedTheme, longReason, unscoredNotice) {
     const btnsFit = btns.length >= 3 && btns.every(b =>
       unclipped(b) && b.getBoundingClientRect().height >= 72) && noHorizontalOverlap(btns);
     const statusFits = !!status && inViewport(status.getBoundingClientRect()) &&
-      noHorizontalOverlap([status, ...btns]);
+      statusClearsControls(status, btns);
     const bottom = Math.round(Math.max(...btns.map(b => b.getBoundingClientRect().bottom)));
     let noticeFits = false;
     if (status) {
@@ -146,7 +154,7 @@ function measureUncommittedSurfaces(expectedTheme, longReason, unscoredNotice) {
         inViewport(status.getBoundingClientRect()) &&
         btnsAfter.length >= 3 &&
         btnsAfter.every(b => unclipped(b) && b.getBoundingClientRect().height >= 72) &&
-        noHorizontalOverlap([status, ...btnsAfter]);
+        noHorizontalOverlap(btnsAfter) && statusClearsControls(status, btnsAfter);
       status.textContent = prevText;
     }
     return {chipsFit, btnsFit, statusFits, noticeFits, bottom,
@@ -229,6 +237,14 @@ function measureCommittedSurfaces(expectedTheme, expectedPrefix) {
     }
     return true;
   }
+  function statusClearsControls(status, controls) {
+    const s = status.getBoundingClientRect();
+    return controls.every(control => {
+      const c = control.getBoundingClientRect();
+      return Math.min(s.right, c.right) <= Math.max(s.left, c.left) ||
+             Math.min(s.bottom, c.bottom) <= Math.max(s.top, c.top);
+    });
+  }
 
   // 1. Committed predict row (Prev, note, Update call, Next step).
   document.querySelectorAll('.stage-panel').forEach(p => { p.hidden = (p !== predict); });
@@ -241,7 +257,7 @@ function measureCommittedSurfaces(expectedTheme, expectedPrefix) {
     predBtns.length === 3 &&
     predBtns.every(b => unclipped(b) && b.getBoundingClientRect().height >= 72) &&
     !!predNote && inViewport(predNote.getBoundingClientRect()) &&
-    noHorizontalOverlap([predNote, ...predBtns]);
+    noHorizontalOverlap(predBtns) && statusClearsControls(predNote, predBtns);
   const committedPredictBottom = Math.round(
     Math.max(...predBtns.map(b => b.getBoundingClientRect().bottom))
   );
@@ -280,7 +296,7 @@ function measureCommittedSurfaces(expectedTheme, expectedPrefix) {
       note.textContent.includes('First answer stays on record.') &&
       chkBtns.length === 3 &&
       chkBtns.every(b => unclipped(b) && b.getBoundingClientRect().height >= 72) &&
-      noHorizontalOverlap([note, ...chkBtns]);
+      noHorizontalOverlap(chkBtns) && statusClearsControls(note, chkBtns);
     answeredCheckBottom = Math.round(
       Math.max(...chkBtns.map(b => b.getBoundingClientRect().bottom))
     );
@@ -325,6 +341,14 @@ function measureCheckRetry(expectedTheme) {
     }
     return true;
   }
+  function statusClearsControls(status, controls) {
+    const s = status.getBoundingClientRect();
+    return controls.every(control => {
+      const c = control.getBoundingClientRect();
+      return Math.min(s.right, c.right) <= Math.max(s.left, c.left) ||
+             Math.min(s.bottom, c.bottom) <= Math.max(s.top, c.top);
+    });
+  }
 
   const chips = [...check.querySelectorAll('.predict-chip')];
   const radios = [...check.querySelectorAll('input[type="radio"]')];
@@ -354,7 +378,7 @@ function measureCheckRetry(expectedTheme) {
     note.textContent.includes('First answer stays on record.') &&
     btns.length === 3 &&
     btns.every(b => unclipped(b) && b.getBoundingClientRect().height >= 72) &&
-    noHorizontalOverlap([note, ...btns]);
+    noHorizontalOverlap(btns) && statusClearsControls(note, btns);
   const checkRetryBottom = btns.length
     ? Math.round(Math.max(...btns.map(b => b.getBoundingClientRect().bottom)))
     : 999;

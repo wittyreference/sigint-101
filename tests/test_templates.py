@@ -14,7 +14,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sigint101 import exam
 from sigint101.lessons import load_lessons, parse_lesson
 from sigint101.operate import INSTRUMENTS, instrument
-from sigint101.safety import notice_for
+from sigint101.safety import ANTENNA_NOTICE
 from sigint101.units import UNITS as CURRICULUM_UNITS
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "sigint101" / "templates"
@@ -2186,19 +2186,22 @@ def test_predict_and_check_hide_the_step_eyebrow_in_css():
 
 
 def test_page_keys_fit_between_stage_actions_and_stay_out_of_occupied_footers():
+    """QA10a: page keys coexist with the antenna notice in an occupied footer."""
     lessons = load_lessons(REAL_PACKS)
 
-    def footer(lesson_id, stage):
+    def footer(lesson_id, stage, safety_notice=None):
         lesson = lessons[lesson_id]
-        html = _console(lesson=lesson, current_stage=stage, safety_notice=notice_for(lesson=lesson))
+        html = _console(lesson=lesson, current_stage=stage, safety_notice=safety_notice)
         panel = _section(html, stage)
         match = re.search(r'<footer class="stage-foot\b[^>]*>.*?</footer>', panel, re.S)
         assert match, (lesson_id, stage)
         return match[0]
 
-    antenna = footer(6, "frame")
-    assert "data-safety-notice" in antenna
-    assert "data-page-key" not in antenna
+    for stage in ("frame", "explain"):
+        antenna = footer(6, stage, safety_notice=ANTENNA_NOTICE)
+        assert "data-safety-notice" in antenna
+        assert 'data-page-key="up"' in antenna, stage
+        assert 'data-page-key="down"' in antenna, stage
 
     rules = _lesson_css_decls()
     for lesson_id, stage in ((1, "explain"), (17, "demo")):

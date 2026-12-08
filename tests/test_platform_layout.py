@@ -1,0 +1,1133 @@
+# ABOUTME: Measures QA05, QA07 and QA10a on the shipped lesson screens in Chromium at 800x480.
+# ABOUTME: Drives isolated lesson routes and rendered controls without running any radio tool.
+
+import json
+import shutil
+import sqlite3
+import threading
+import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from itertools import combinations
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import urlsplit
+
+import pytest
+from fastapi.testclient import TestClient
+
+from sigint101.app import PACK_DIR, create_app
+from sigint101.hardware import RadioProbe
+from sigint101.lessons import load_lessons
+from sigint101.retrieval import DAY_S
+from sigint101.units import teaching_order
+from tools.render.render_check import headless_chromium, render_proxy
+from tools.render.render_scroll import FENCE_ENV, connect, fence, leave_page
+
+pytestmark = pytest.mark.slow
+THEMES = ("dark", "sunlight", "red-night")
+SCREEN = (0, 0, 800, 480)
+STATIC = Path(__file__).resolve().parents[1] / "sigint101" / "static"
+SAVED_NOTICE = "Saved progress unavailable — reading in unscored mode"
+SELECTORS = {
+    "prev": '[data-nav="prev"]',
+    "up": '[data-page-key="up"]',
+    "down": '[data-page-key="down"]',
+    "commit": ".btn-commit",
+    "onward": '[data-nav="next"], [data-complete]',
+}
+OUTCOMES = (
+    ("handed", "Handed to the radio."),
+    ("no-repeat", "Previous send · No node repeated it. A mesh of one hears nothing."),
+    ("relayed", "Relayed. No destination acknowledgement yet."),
+    ("acknowledged", "The destination acknowledged it."),
+    ("no-ack", "No acknowledgement from the destination."),
+    ("error", "The radio reports that transmit is disabled."),
+)
+PAGE_KEYS = (
+    '<button class="stage-page-key" type="button" data-page-key="up" '
+    'aria-label="Page up" hidden>&#9650;</button>',
+    '<button class="stage-page-key" type="button" data-page-key="down" '
+    'aria-label="Page down" hidden>&#9660;</button>',
+)
+
+
+class NoGauge:
+    def read(self):
+        return None
+
+
+def _get(client, lid, query=""):
+    response = client.get(f"/lesson/{lid}{query}")
+    assert response.status_code == 200, (lid, query, response.status_code)
+    return response.text
+
+
+def _post(client, lid, route, *, status=303, **data):
+    response = client.post(f"/api/{route}?lesson_id={lid}", data=data, follow_redirects=False)
+    assert response.status_code == status, (lid, route, response.status_code, response.text)
+    return response
+
+
+@pytest.fixture(scope="module")
+def course(tmp_path_factory):
+    """Render route HTML once, retaining native form states as separate documents."""
+    data = tmp_path_factory.mktemp("platform-data")
+    packs = load_lessons(PACK_DIR)
+    lessons = {lid: packs[lid] for lid in teaching_order() if lid in packs}
+    now = time.time()
+    app = create_app(
+        pack_dir=PACK_DIR, data_dir=data, clock=lambda: now,
+        probe=lambda: RadioProbe(False, "lsusb", "layout test"),
+        list_devices=lambda: (), battery_gauge=NoGauge(),
+        power_notice_path=data / "power-notice",
+    )
+    pages = {}
+    with TestClient(app) as client:
+        untouched = next(lid for lid, item in lessons.items() if not item.check and lid != 10)
+        progress = app.state.progress
+        for lid, lesson in lessons.items():
+            html = {"walk": _get(client, lid)}
+            if lid == 10:
+                _post(client, lid, "stage", status=200, stage="try")
+                html["fsk-try"] = _get(client, lid)
+            _post(client, lid, "stage", status=200, stage="predict")
+            html["predict"] = _get(client, lid)
+            _post(client, lid, "predict", prediction=lesson.choices[0]["key"])
+            html["committed"] = _get(client, lid)
+            if lesson.check:
+                answer = lesson.check["answer"]
+                wrong = sorted((c for c in lesson.check["choices"] if c["key"] != answer),
+                               key=lambda c: len(c["label"]) + len(c["why"]), reverse=True)
+                _post(client, lid, "stage", status=200, stage="check")
+                html["check"] = _get(client, lid)
+                if lid == 8:
+                    saved = progress.get_latest_check
+
+                    def read_fault(check_lid):
+                        if check_lid == lid:
+                            raise sqlite3.OperationalError("layout test read fault")
+                        return saved(check_lid)
+
+                    with patch.object(progress, "get_latest_check", side_effect=read_fault):
+                        html["saved-notice"] = _get(client, lid)
+                    assert SAVED_NOTICE in html["saved-notice"]
+                _post(client, lid, "check", choice=answer)
+                html["right"] = _get(client, lid)
+                # This is an isolated database. Reset just the first answer so a first miss and
+                # a retry are both real route states, not a rewritten verdict.
+                with sqlite3.connect(data / "progress.db") as db:
+                    db.execute("DELETE FROM responses WHERE lesson_id=? AND kind='check'", (lid,))
+                _post(client, lid, "check", choice=wrong[0]["key"])
+                html["missed"] = _get(client, lid)
+                retry = wrong[1]["key"] if len(wrong) > 1 else answer
+                _post(client, lid, "check", choice=retry)
+                assert progress.get_latest_check(lid)["retry"], lid
+                html["retried"] = _get(client, lid)
+            pages[lid] = html
+
+        # Recall needs a fresh opening. The chosen lesson's original GET was already retained.
+        source = max((item for item in lessons.values() if item.check),
+                     key=lambda item: len(item.check["prompt"]))
+        assert untouched != source.id
+        progress.mark_completed(source.id)
+        progress.enroll_recall([source.id], now=now - 2 * DAY_S)
+        # Clear only the target's isolated route state, leaving the source and its due row intact.
+        with sqlite3.connect(data / "progress.db") as db:
+            db.execute("DELETE FROM responses WHERE lesson_id=?", (untouched,))
+            db.execute("DELETE FROM stages WHERE lesson_id=?", (untouched,))
+        app.state.reveal_exposed_lessons.discard(untouched)
+        recall = _get(client, untouched)
+    return lessons, pages, (source, recall)
+
+
+# All fetches are answered here, including writes. There is no fallback to browser fetch.
+# The early script also tracks timers so polling from a discarded document cannot paint a later
+# document.write. Synthetic FSK rows use a made-up pair of tones, never recorded device data.
+FETCH = """
+function layoutFixture(mode, outcome) {
+  if (!window.layoutTimers) {
+    window.layoutTimers = new Set();
+    const schedule = window.setTimeout.bind(window);
+    const cancel = window.clearTimeout.bind(window);
+    window.setTimeout = (fn, delay, ...args) => {
+      const id = schedule(() => { layoutTimers.delete(id); fn(...args); }, delay);
+      layoutTimers.add(id);
+      return id;
+    };
+    window.clearTimeout = id => { layoutTimers.delete(id); cancel(id); };
+  }
+  [...layoutTimers].forEach(id => clearTimeout(id));
+  window.layoutRequests = [];
+  const unavailable = mode === 'tool'
+    ? {available: false, cause: 'missing_tool',
+       reason: 'The reader tool is unavailable. Check the tool and try this reading again.'}
+    : {available: false, cause: 'no_radio', reason: 'Receiver unavailable'};
+  const rows = Array.from({length: 12}, (_, i) => ({
+    model: 'Anonymous sample', mod: 'FSK', freq_hz: 1000000, freq2_hz: 1050000,
+    readings: {sample: i + 1},
+  }));
+  window.fetch = (input, opts) => {
+    const path = new URL(input.url || input, location.href).pathname;
+    const method = opts?.method || input.method || 'GET';
+    layoutRequests.push([method, path]);
+    let body = unavailable, status = 503;
+    if (path === '/api/tuning' || path === '/api/opened' || path === '/api/stage') {
+      body = {tuned: true, recorded: true};
+      status = 200;
+    } else if (path === '/api/replay/recordings' || path === '/api/replay/ism') {
+      body = {recordings: [], state: 'idle'};
+      status = 200;
+    } else if (path === '/api/decode' && (mode === 'fsk' || mode === 'populated')) {
+      body = {available: true, state: 'running', decodes: rows};
+      status = 200;
+    } else if (path === '/api/lora' && outcome) {
+      // A previously observed outcome via the readback route, never a send.
+      body = {...unavailable, sends: [outcome]};
+    } else if (mode === 'normal' && method === 'GET' && path.startsWith('/api/')) {
+      // Read-only, quiet receivers. Empty lists, not invented receptions.
+      body = {available: true, state: 'running', status: 'clean', bins: [], rows: [], decodes: []};
+      status = 200;
+    } else if (path === '/api/rayhunter') {
+      // The Orbic is polled over HTTP. Its absence is not an SDR or a missing executable.
+      body = {available: false, cause: 'unavailable', status: 'off', warnings: [],
+              reason: 'Rayhunter unreachable'};
+    }
+    return Promise.resolve(new Response(JSON.stringify(body), {
+      status, headers: {'Content-Type': 'application/json'},
+    }));
+  };
+}
+"""
+
+
+def _ev(browser, expression, *, wait=False):
+    reply = browser.call("Runtime.evaluate", {
+        "expression": expression, "returnByValue": True, "awaitPromise": wait,
+    })
+    assert "exceptionDetails" not in reply, reply.get("exceptionDetails")
+    return reply["result"].get("value")
+
+
+@pytest.fixture(scope="module")
+def browser(tmp_path_factory, course):
+    chromium = shutil.which("chromium") or shutil.which("chromium-browser")
+    assert chromium, "Chromium is required to render the kiosk layout"
+    _, pages, _ = course
+    boot = pages[10]["fsk-try"].encode()
+
+    class Assets(SimpleHTTPRequestHandler):
+        def __init__(self, *args):
+            super().__init__(*args, directory=str(STATIC.parent))
+
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            path = urlsplit(self.path).path
+            if path == "/lesson/10":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(boot)))
+                self.end_headers()
+                self.wfile.write(boot)
+            elif path.startswith("/static/") and (STATIC.parent / path.lstrip("/")).resolve(
+            ).is_relative_to(STATIC):
+                super().do_GET()
+            else:
+                self.send_error(404)
+
+    alive, held = [], []
+    profile = tmp_path_factory.mktemp("platform-chromium") / "profile"
+    with ThreadingHTTPServer(("127.0.0.1", 0), Assets) as server, pytest.MonkeyPatch.context() as p:
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05},
+                                  daemon=True)
+        thread.start()
+        try:
+            for name in ("NO_PROXY", "no_proxy"):
+                p.setenv(name, "127.0.0.1", prepend=",")
+            origin = f"http://127.0.0.1:{server.server_port}"
+            with render_proxy(origin, alive) as fenced:
+                p.setenv(FENCE_ENV, fenced)
+                with headless_chromium(chromium, profile, alive, held) as port:
+                    tab = connect(port, exit_check=False)
+                    try:
+                        tab.call("Page.enable")
+                        tab.call("Emulation.setDeviceMetricsOverride", {
+                            "width": 800, "height": 480, "deviceScaleFactor": 1, "mobile": False,
+                        })
+                        tab.call("Page.addScriptToEvaluateOnNewDocument", {
+                            "source": FETCH + '\nlayoutFixture("fsk", null);',
+                        })
+                        url = fence(f"{fenced}/lesson/10")
+                        nav = tab.call("Page.navigate", {"url": url})
+                        assert not nav.get("errorText"), nav
+                        _wait(tab, f"location.href === {json.dumps(url)} && "
+                                   "document.readyState === 'complete'")
+                        yield tab
+                    finally:
+                        left = leave_page(tab)
+                        if left == "kept":
+                            held.append(tab.s)
+                        assert left == "blank", left
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)
+            for connection in held:
+                connection.close()
+
+
+def _wait(browser, condition):
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        if _ev(browser, condition):
+            return
+        time.sleep(0.025)
+    assert False, f"fixture did not reach {condition}"
+
+
+def _open(browser, html, theme, mode="unavailable", outcome=None):
+    _ev(browser, FETCH + f"""
+      layoutFixture({json.dumps(mode)}, {json.dumps(outcome)});
+      localStorage.setItem('sigint101.theme', {json.dumps(theme)});
+      document.open(); document.write({json.dumps(html)}); document.close();
+    """)
+    state = _ev(browser, """
+      (async () => {
+        while (document.readyState !== 'complete') await new Promise(requestAnimationFrame);
+        await document.fonts.ready;
+        await new Promise(requestAnimationFrame);
+        return [document.querySelector('.app')?.dataset.theme,
+                [...document.fonts].some(font => font.family.includes('PT Mono') &&
+                                                  font.status === 'loaded')];
+      })()
+    """, wait=True)
+    assert state == [theme, True], state
+
+
+DOM = """
+const $ = (s, p = document) => p.querySelector(s);
+const $$ = (s, p = document) => [...p.querySelectorAll(s)];
+const panel = () => $('.stage-panel:not([hidden])');
+const frame = () => new Promise(requestAnimationFrame);
+const edges = r => [r.left, r.top, r.right, r.bottom];
+const rect = el => edges(el.getBoundingClientRect());
+const w = r => r[2] - r[0], h = r => r[3] - r[1];
+const view = [0, 0, innerWidth, innerHeight];
+const visible = el => !!el && el.getClientRects().length > 0 &&
+  getComputedStyle(el).visibility === 'visible' && !el.closest('[hidden]');
+const inside = (a, b) => a[0] >= b[0] - 0.5 && a[1] >= b[1] - 0.5 &&
+  a[2] <= b[2] + 0.5 && a[3] <= b[3] + 0.5;
+const overlaps = (a, b) => a[0] < b[2] - 0.5 && a[2] > b[0] + 0.5 &&
+  a[1] < b[3] - 0.5 && a[3] > b[1] + 0.5;
+const doc = () => [document.documentElement.scrollWidth, document.documentElement.scrollHeight];
+const isScroll = el => ['auto', 'scroll'].includes(getComputedStyle(el).overflowY);
+const clientBox = el => {
+  const [x, y] = rect(el);
+  return [x + el.clientLeft, y + el.clientTop, x + el.clientLeft + el.clientWidth,
+          y + el.clientTop + el.clientHeight];
+};
+function unclipped(el, r, allowScroll = false) {
+  if (!inside(r, view)) {
+    if (!allowScroll || !isReachableInsideScroller(el, r, view)) return false;
+  }
+  for (let a = el.parentElement; a; a = a.parentElement) {
+    const cs = getComputedStyle(a);
+    if (cs.display === 'contents' || cs.display === 'inline') continue;
+    const b = clientBox(a);
+    if (cs.overflowX !== 'visible' && (r[0] < b[0] - .5 || r[2] > b[2] + .5)) return false;
+    if (cs.overflowY !== 'visible' && (r[1] < b[1] - .5 || r[3] > b[3] + .5) &&
+        !(allowScroll && (isScroll(a) || isReachableInsideScroller(el, r, b)))) return false;
+  }
+  return true;
+}
+function isReachableInsideScroller(el, r, b) {
+  if (r[0] < b[0] - .5 || r[2] > b[2] + .5) return false;
+  for (let a = el.parentElement; a; a = a.parentElement) {
+    const box = clientBox(a);
+    if (isScroll(a) && a.scrollHeight > a.clientHeight + 2 && h(r) <= a.clientHeight + .5 &&
+        r[1] + a.scrollTop >= box[1] - .5 &&
+        r[3] + a.scrollTop <= box[1] + a.scrollHeight + .5) return true;
+  }
+  return false;
+}
+function part(el) {
+  if (!visible(el)) return null;
+  const box = rect(el);
+  const [l, t, r, b] = box;
+  const dx = Math.min(3, w(box) / 4), dy = Math.min(3, h(box) / 4);
+  const points = [[(l + r)/2, (t + b)/2], [l + dx, t + dy], [r - dx, t + dy],
+                  [l + dx, b - dy], [r - dx, b - dy]];
+  return {box, height: h(box), width: w(box), text: el.textContent.trim(),
+          hit: points.every(([x, y]) => el.contains(document.elementFromPoint(x, y))),
+          fits: w(box) > 0 && h(box) > 0 && unclipped(el, box),
+          disabled: el.matches(':disabled'), primary: el.classList.contains('btn--primary')};
+}
+function lineRects(el) {
+  if (!el) return [];
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange(), out = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!n.textContent.trim() || !visible(n.parentElement)) continue;
+    range.selectNodeContents(n);
+    for (const r of range.getClientRects()) {
+      if (r.width > 0 && r.height > 0) out.push({box: edges(r), el: n.parentElement});
+    }
+  }
+  return out;
+}
+function textFits(el, allowScroll = false) {
+  const lines = lineRects(el);
+  return lines.length > 0 && lines.every(l => unclipped(l.el, l.box, allowScroll));
+}
+function activeStage() { return panel()?.dataset.stage; }
+async function step(direction, expected) {
+  const key = $(`[data-nav="${direction}"]`, panel());
+  if (!key) return {expected, stage: activeStage(), missing: direction};
+  key.click();
+  for (let i = 0; i < 5 && activeStage() !== expected; i++) await frame();
+  await frame();
+  return {expected, stage: activeStage()};
+}
+async function seek(stage) {
+  const order = $$('.stage-panel').map(p => p.dataset.stage);
+  const from = order.indexOf(activeStage()), to = order.indexOf(stage);
+  if (from < 0 || to < 0) return {expected: stage, stage: activeStage(), missing: 'stage'};
+  const delta = Math.sign(to - from);
+  for (let i = from + delta; delta && (i - to) * delta <= 0; i += delta) {
+    const reached = await step(delta > 0 ? 'next' : 'prev', order[i]);
+    if (reached.expected !== reached.stage || reached.missing) return reached;
+  }
+  return {expected: stage, stage: activeStage()};
+}
+function choose(key) {
+  const radio = $$('input[type="radio"]', panel()).find(input => input.value === key);
+  if (!radio) return false;
+  radio.closest('label').click();
+  return radio.checked;
+}
+"""
+
+
+def _probe(browser, body):
+    return _ev(browser, f"(async () => {{ {DOM}\n{body} }})()", wait=True)
+
+
+def _seek(browser, stage):
+    result = _probe(browser, f"return await seek({json.dumps(stage)});")
+    assert result == {"expected": stage, "stage": stage}, result
+
+
+PROMPT = r"""
+function wrapRules(rules, title) {
+  const matching = [];
+  for (const rule of rules) {
+    if (rule.cssRules) matching.push(...wrapRules(rule.cssRules, title));
+    if (rule.selectorText && rule.style?.textWrap === 'wrap' && title.matches(rule.selectorText))
+      matching.push(rule.selectorText);
+  }
+  return matching;
+}
+function prompts() {
+  const p = panel(), title = $('.stage-panel__title', p), cs = getComputedStyle(title);
+  const ps = getComputedStyle(p);
+  const width = p.clientWidth - parseFloat(ps.paddingLeft) - parseFloat(ps.paddingRight);
+  const wordLines = [];
+  const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  let spaceWidth;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const words = [...node.textContent.matchAll(/\S+/g)];
+    let last = null;
+    for (const word of words) {
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      const bounds = [...range.getClientRects()];
+      for (const r of bounds) {
+        let line = wordLines.find(line => Math.abs(line.top - r.top) < .5);
+        if (!line) {
+          line = {top: r.top, first: r.width, left: r.left, right: r.right};
+          wordLines.push(line);
+        }
+        line.left = Math.min(line.left, r.left);
+        line.right = Math.max(line.right, r.right);
+      }
+      if (last && bounds.length === 1 && Math.abs(last.top - bounds[0].top) < .5) {
+        range.setStart(node, last.end);
+        range.setEnd(node, word.index);
+        spaceWidth ??= range.getBoundingClientRect().width;
+      }
+      if (bounds.length) last = {top: bounds.at(-1).top, end: word.index + word[0].length};
+    }
+  }
+  if (spaceWidth === undefined && wordLines.length > 1) {
+    const sample = document.createElement('span');
+    Object.assign(sample.style, {position: 'fixed', visibility: 'hidden', whiteSpace: 'pre',
+      font: cs.font, letterSpacing: cs.letterSpacing});
+    sample.textContent = ' ';
+    title.append(sample);
+    range.selectNodeContents(sample);
+    spaceWidth = range.getBoundingClientRect().width;
+    sample.remove();
+  }
+  const underfilled = wordLines.slice(0, -1).map((line, i) =>
+    line.right - line.left + spaceWidth + wordLines[i + 1].first)
+    .filter(withNext => withNext <= title.clientWidth - 0.5);
+  const chips = $$('.predict-chip', p);
+  const labels = $$('.predict-chip__label', p);
+  return {
+    stage: p.dataset.stage, text: title.textContent.trim(),
+    doc: doc(), viewport: [innerWidth, innerHeight], width, titleWidth: w(rect(title)),
+    wrap: cs.textWrap, mode: cs.textWrapMode, style: cs.textWrapStyle,
+    rules: [...document.styleSheets].flatMap(sheet => wrapRules(sheet.cssRules, title)),
+    underfilled, lines: wordLines.length, promptPx: parseFloat(cs.fontSize),
+    labelPx: labels.map(c => parseFloat(getComputedStyle(c).fontSize)),
+    chipPx: chips.map(c => parseFloat(getComputedStyle(c).minHeight)),
+    labels: labels.map(label => {
+      const clone = label.cloneNode(true);
+      $('.predict-chip__mark', clone)?.remove();
+      return clone.textContent.trim();
+    }),
+    committed: !!$('.predict--committed', p),
+    clips: [title, ...chips, ...$$('.verdict__why', p)].filter(el => !textFits(el, true))
+      .map(el => el.className),
+    skip: part($('.recall__skip', p)),
+  };
+}
+"""
+
+
+def _prompt_errors(snap, lesson, stage, answered=False):
+    prompt = lesson.stages["predict"] if stage == "predict" else lesson.check["prompt"]
+    choices = lesson.choices if stage == "predict" else lesson.check["choices"]
+    count = len(choices)
+    size = (24, 21, 76 if answered else 96) if stage == "check" else (20, 19, 76)
+    problems = []
+    if snap["wrap"] != "wrap" or snap.get("mode", "wrap") != "wrap" or (
+        snap.get("style", "auto") != "auto"
+    ):
+        problems.append(f"computed wrap is {snap['wrap']!r}, expected greedy wrap")
+    if snap["underfilled"]:
+        problems.append(f"next word fits on preceding line: {snap['underfilled']}")
+    if abs(snap["width"] - snap["titleWidth"]) > 2:
+        problems.append(f"prompt width {snap['titleWidth']} is not content width {snap['width']}")
+    if (snap["promptPx"], snap["labelPx"], snap["chipPx"]) != (
+        size[0], [size[1]] * count, [size[2]] * count,
+    ):
+        problems.append(f"wrong prompt/choice/chip sizes: {snap['promptPx']}, "
+                        f"{snap['labelPx']}, {snap['chipPx']}")
+    if snap["text"].removeprefix("☭ ").split() != prompt.split() or (
+        [s.split() for s in snap["labels"]] != [c["label"].split() for c in choices]
+    ):
+        problems.append("render did not use the shipped prompt and choices")
+    if snap["doc"] != [800, 480] or snap["viewport"] != [800, 480] or snap["clips"]:
+        problems.append(f"prompt screen clips at 800x480: {snap['doc']}, {snap['clips']}")
+    if stage == "check" and snap["committed"] != answered:
+        problems.append("did not exercise the requested Check commit state")
+    if stage == "recall" and not _touch(snap["skip"]):
+        problems.append("Recall Skip does not fit")
+    return problems
+
+
+def _touch(part, min_height=72):
+    return part is not None and part["fits"] and part["hit"] and part["height"] >= min_height
+
+
+def _report_errors(errors):
+    assert not errors, f"{len(errors)} violations\n" + "\n".join(errors[:12])
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_qa05_prompts_wrap_greedily_at_full_width(course, browser, theme):
+    lessons, pages, (source, recall) = course
+    errors = []
+    rules = []
+
+    def measure(lid, stage, state, *, chosen=None, answered=False):
+        _open(browser, pages[lid][state], theme)
+        _seek(browser, stage)
+        if chosen:
+            assert _probe(browser, f"return choose({json.dumps(chosen)});"), (lid, stage)
+        snap = _probe(browser, PROMPT + SCROLL + """
+          const prompt = prompts();
+          const p = panel();
+          const paging = await pageAll(p, scrollables(p));
+          return {...prompt, paging};
+        """)
+        rules.append(set(snap["rules"]))
+        errors.extend(f"{lid}:{stage}:{state}: {e}"
+                      for e in _prompt_errors(snap, lessons[lid], stage, answered) + snap["paging"])
+
+    for lid, lesson in lessons.items():
+        measure(lid, "predict", "predict")
+        measure(lid, "predict", "committed", answered=True)
+        if lesson.check:
+            measure(lid, "check", "check")
+            measure(lid, "check", "check", chosen=lesson.check["choices"][0]["key"])
+            for state in ("right", "missed", "retried"):
+                measure(lid, "check", state, answered=True)
+    _open(browser, recall, theme)
+    _seek(browser, "recall")
+    snap = _probe(browser, PROMPT + "return prompts();")
+    errors.extend(f"recall:{source.id}: {e}" for e in _prompt_errors(snap, source, "recall"))
+    if not set(snap["rules"]).intersection(*rules):
+        errors.append("Predict, Check and Recall do not share a greedy wrap rule")
+    _report_errors(errors)
+
+
+# Measure roles from the active panel, not from the proposed footer, so a misplaced control is
+# reported rather than disappearing from the reference comparison.
+CONTROLS = f"const selectors = {json.dumps(SELECTORS)};" + """
+function metrics() {
+  const p = panel(), feet = $$('.stage-foot', p), foot = feet[0];
+  const byRole = Object.fromEntries(Object.entries(selectors).map(([role, selector]) => [
+    role, $$(selector, p).map(el => ({
+      part: part(el), inFooter: !!foot?.contains(el),
+      primary: el.classList.contains('btn--primary'), tuneNext: el.classList.contains('tune__next'),
+      aria: el.getAttribute('aria-label'), type: el.getAttribute('type'),
+      glyph: el.textContent.trim(), order: $$('*', p).indexOf(el),
+    })),
+  ]));
+  const controls = Object.values(byRole).flat().map(c => c.part?.box).filter(Boolean);
+  const statuses = $$('[data-choice-status], [data-complete-status]', p)
+    .filter(el => visible(el) && el.textContent.trim()).map(el => {
+      const lines = lineRects(el);
+      const obstacles = [...controls, ...$$('.predict-chip, .check__result', p)
+        .filter(visible).map(rect)];
+      const cs = getComputedStyle(el);
+      const automatic = el.parentElement === foot && getComputedStyle(foot).display === 'grid' &&
+        cs.position === 'static' && cs.gridRowStart === 'auto' && cs.gridColumnStart === 'auto';
+      return {text: el.textContent.trim(), role: el.getAttribute('role'), automatic,
+              whole: lines.length > 0 && lines.every(l => unclipped(l.el, l.box)),
+              above: controls.length > 0 && lines.every(l =>
+                controls.every(c => l.box[3] <= c[1] + .5)),
+              clear: lines.every(l => obstacles.every(b => !overlaps(l.box, b)))};
+    });
+  return {stage: activeStage(), doc: doc(), count: feet.length, foot: foot && rect(foot), byRole,
+          footerMarkup: foot?.matches('footer.stage-foot') ||
+            foot?.getAttribute('class').startsWith('predict__actions stage-foot'),
+          columns: foot && getComputedStyle(foot).gridTemplateColumns, statuses,
+          instrument: p.classList.contains('stage-panel--instrument')};
+}
+function narration() {
+  const band = $('.instrument .stage-panel__body', panel());
+  const copy = band && $('.scroll-copy', band);
+  if (!band || !copy) return null;
+  const lines = lineRects(copy);
+  const whole = line => inside(line.box, clientBox(band)) && unclipped(line.el, line.box);
+  const cs = getComputedStyle(band);
+  const lineHeight = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.45;
+  return {view: band.clientHeight, line: lineHeight, firstWhole: lines.some(whole),
+          lastWhole: !!lines.length && whole(lines.at(-1)), text: copy.textContent.trim()};
+}
+"""
+
+
+SCROLL = """
+const unready = () => ({up: part($('[data-page-key="up"]', panel())),
+                        down: part($('[data-page-key="down"]', panel()))});
+const overflow = el => el.scrollHeight > el.clientHeight + 2;
+const scrollables = p => [p, ...$$('*', p)].filter(el =>
+  visible(el) && el.clientHeight > 0 && overflow(el) && isScroll(el));
+function gutter(el) {
+  const css = getComputedStyle(el);
+  return {width: el.offsetWidth - el.clientWidth -
+      parseFloat(css.borderLeftWidth) - parseFloat(css.borderRightWidth), css: css.scrollbarWidth};
+}
+function boxName(el) {
+  return el.tagName.toLowerCase() + '.' + String(el.className).replaceAll(' ', '.');
+}
+function wholeOverflowContent(p) {
+  return $$('*', p).filter(visible).flatMap(el => {
+    const decoration = 'canvas, svg, svg *, img, .sr-only, .sr-only *, [aria-hidden="true"]';
+    if (el.matches(decoration)) return [];
+    const css = getComputedStyle(el);
+    // Whole-line clipPath on .scroll-copy only masks a partial line, and does not remove its
+    // parent's scroll range. UI ellipses are also intentional, except for required lesson copy.
+    const required = el.matches('.scroll-copy, .stage-panel__body, .decoder__empty, ' +
+      '.decoder__list, .stage-panel__title, .predict-chip__label, .check__result');
+    const direct = [...el.childNodes].some(n =>
+      n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+    if (!required && (!direct || css.textOverflow === 'ellipsis')) return [];
+    if (!el.textContent.trim()) return [];
+    if (el.clientHeight === 0 && css.display !== 'inline' && css.display !== 'contents')
+      return ['unreadable zero-height ' + boxName(el)];
+    if (overflow(el) && !isScroll(el) && ['hidden', 'clip'].includes(css.overflowY))
+      return ['unreadable clipped ' + boxName(el)];
+    if (required && !textFits(el, true)) return ['unreachable copy ' + boxName(el)];
+    return [];
+  });
+}
+function hasKey(key, pixels) {
+  return !!key && key.hit && key.fits &&
+    (pixels ? Math.abs(key.height - pixels) < .5 && Math.abs(key.width - pixels) < .5
+      : key.height >= 72 && key.width >= 72);
+}
+async function pageAll(p, regions, pixels = 0) {
+  const failures = [];
+  if (!regions.length) return failures;
+  const name = i => boxName(regions[i]);
+  const max = el => el.scrollHeight - el.clientHeight;
+  const keys = unready();
+  if (!hasKey(keys.up, pixels) || !hasKey(keys.down, pixels)) {
+    failures.push('missing, clipped or undersized page keys');
+    return failures;
+  }
+  for (const el of regions) el.scrollTop = 0;
+  await frame();
+  const maxTaps = 2 + regions.reduce((n, el) => n + Math.ceil(max(el) / 10), 0);
+  for (const direction of ['down', 'up']) {
+    for (let taps = 0; taps < maxTaps; taps++) {
+      const before = regions.map(el => el.scrollTop);
+      const eligible = regions.map((el, i) => ({el, i})).filter(({el}) =>
+        direction === 'down' ? max(el) - el.scrollTop > .5 : el.scrollTop > .5);
+      if (!eligible.length) break;
+      const {el, i} = direction === 'down' ? eligible[0] : eligible.at(-1);
+      const key = $(`[data-page-key="${direction}"]`, p);
+      if (!hasKey(part(key), pixels) || key.disabled)
+        return [`${direction} key is not tappable for ${name(i)}`];
+      const style = getComputedStyle(el);
+      const line = parseFloat(style.lineHeight) || 1.45 * parseFloat(style.fontSize);
+      const distance = Math.max(1, Math.floor(el.clientHeight / line) - 1) * line;
+      const expected = direction === 'down' ? Math.min(max(el), before[i] + distance)
+        : Math.max(0, before[i] - distance);
+      key.click();
+      await frame();
+      await frame();
+      const after = regions.map(el => el.scrollTop);
+      if (Math.abs(after[i] - expected) > 1 || after.some((y, j) =>
+          j !== i && Math.abs(y - before[j]) > .5))
+        return [`${direction} tap did not move ${name(i)} by one step: ${before} -> ${after}, ` +
+                `expected ${expected}`];
+    }
+    if (regions.some(el => direction === 'down' ? max(el) - el.scrollTop > 1 : el.scrollTop > 1))
+      failures.push(`${direction} end is unreachable`);
+  }
+  return failures;
+}
+async function scrollAudit(p, exact = false, only = null) {
+  const regions = scrollables(p);
+  const failures = only ? [] : wholeOverflowContent(p);
+  const active = only ? regions.filter(el => el === only) : regions;
+  if (only && !active.length) failures.push('the decode list is not readable by scrolling');
+  for (const el of active) {
+    const actual = gutter(el);
+    if (actual.css !== 'none' || actual.width !== 0)
+      failures.push(`native scrollbar on ${boxName(el)}: ${JSON.stringify(actual)}`);
+  }
+  if (failures.length === 0) failures.push(...await pageAll(p, regions, exact ? 76 : 0));
+  return {failures, count: active.length, requests: layoutRequests};
+}
+// Reach the final narration line with the same controls a learner uses. The inner narration can
+// be moved by an ancestor scroller even when it has no scroll range itself.
+async function narrationEnd() {
+  const p = panel(), regions = scrollables(p);
+  const button = $('[data-page-key="down"]', p);
+  let end = narration();
+  const bound = 2 + regions.reduce((n, el) => n + Math.ceil(el.scrollHeight / 10), 0);
+  for (let i = 0; end && !end.lastWhole && i < bound; i++) {
+    if (!hasKey(part(button), 0) || button.disabled) break;
+    const before = regions.map(el => el.scrollTop);
+    button.click();
+    await frame();
+    await frame();
+    if (regions.every((el, j) => Math.abs(el.scrollTop - before[j]) < .5)) break;
+    end = narration();
+  }
+  return end;
+}
+"""
+
+
+def _overlap(a, b):
+    return all(min(a[i + 2], b[i + 2]) - max(a[i], b[i]) > 0.5 for i in (0, 1))
+
+
+def _check_controls(facts, lesson, stage, state, reference):
+    order = lesson.stage_order
+    label = f"{lesson.id}:{stage}:{state}"
+    errors = []
+
+    def require(condition, message):
+        if not condition:
+            errors.append(f"{label}: {message}")
+
+    require(facts["stage"] == stage and facts["doc"] == [800, 480], "stage missing or overflows")
+    require(facts["count"] == 1, "expected one fixed .stage-foot")
+    require(facts.get("footerMarkup"), "missing the stage's fixed footer markup")
+    if facts.get("foot"):
+        box = facts["foot"]
+        require(abs(box[3] - box[1] - 76) <= 1 and 0 <= SCREEN[3] - box[3] <= 8,
+                f"not a fixed 76px bottom row: {box}")
+        require(len(facts["columns"].split()) == 4, f"not four columns: {facts['columns']}")
+    gated = stage in ("predict", "check")
+    expected = {"prev": int(stage != order[0]), "commit": int(gated),
+                "onward": 1, "up": 1, "down": 1}
+    for role, nodes in facts["byRole"].items():
+        require(len(nodes) == expected[role],
+                f"{role}: expected {expected[role]}, found {len(nodes)}")
+        for item in nodes:
+            require(item["inFooter"], f"{role} lies outside the fixed footer")
+            seen = item["part"]
+            if role in ("up", "down"):
+                glyph = {"up": "▲", "down": "▼"}[role]
+                require((item["glyph"], item["type"], item["aria"]) == (
+                    glyph, "button", "Page " + role,
+                ), f"{role} changed its page-key hook")
+                if not seen:
+                    continue  # Keys stay hidden only if no content is scrollable (QA10a).
+                require(abs(seen["width"] - 76) <= 1 and abs(seen["height"] - 76) <= 1,
+                        f"{role} is not 76x76")
+            require(_touch(seen), f"{role} is clipped, too small or fails hit testing")
+            if not seen:
+                continue
+            box = seen["box"]
+            if facts.get("foot"):
+                require(not _overlap(box, (0, 0, 800, facts["foot"][1])) and
+                        box[3] <= facts["foot"][3] + 0.5, f"{role} is outside the bottom row")
+            # Compare min/max of each edge, not just a midpoint reference (1px total tolerance).
+            low, high = reference.setdefault(role, (box[:], box[:]))
+            for i, edge in enumerate(box):
+                low[i] = min(low[i], edge)
+                high[i] = max(high[i], edge)
+            require(all(b - a <= 1 for a, b in zip(low, high, strict=True)),
+                    f"{role} box moved more than 1px: {box}; range {low} to {high}")
+            if role == "onward":
+                text = "Next step" if stage != order[-1] else (
+                    "Retry save" if state == "completion-retry" else "Complete lesson")
+                require(seen["text"] == text, f"missing {text!r} onward role")
+                if stage != order[-1]:
+                    require(item["primary"], "Next step is not primary")
+                    if facts["instrument"]:
+                        require(item["tuneNext"], "instrument Next step lost its tune__next hook")
+            if role == "prev":
+                require(seen["text"] == "‹ Prev", "Previous step label changed")
+            if role == "commit":
+                text = ("Update call" if state == "committed" else "Lock it in") if (
+                    stage == "predict") else (
+                    "Try another" if state in ("right", "missed", "retried") else "Commit answer")
+                require(seen["text"] == text, f"missing {text!r} commit action")
+    ordered = [facts["byRole"][role][0]["order"] for role in ("prev", "up", "down", "onward")
+               if len(facts["byRole"][role]) == 1]
+    require(ordered == sorted(ordered), "Prev, ▲, ▼ and onward are out of DOM order")
+    commit, onward = (facts["byRole"][role] for role in ("commit", "onward"))
+    if commit and onward:
+        require(commit[0]["order"] < onward[0]["order"], "commit and onward are swapped in the DOM")
+    previous = facts["byRole"]["prev"]
+    if previous and previous[0]["part"]:
+        edge = previous[0]["part"]["box"][2]
+        neighbours = [item["part"]["box"][0] for role, nodes in facts["byRole"].items()
+                      if role != "prev" for item in nodes if item["part"]]
+        require(not neighbours or min(neighbours) - edge >= 23.5,
+                "Prev has less than 24px clearance from its neighbouring control")
+    visible_boxes = [item["part"]["box"] for nodes in facts["byRole"].values()
+                     for item in nodes if item["part"]]
+    require(not any(_overlap(a, b) for a, b in combinations(visible_boxes, 2)),
+            "control boxes overlap")
+    for status in facts["statuses"]:
+        require(status["role"] == "status" and status["whole"] and status["above"] and
+                status["clear"] and not status["automatic"],
+                f"status not whole and separate: {status}")
+    if gated or state == "completion-retry":
+        require(bool(facts["statuses"]), "expected a rendered status line")
+    return errors
+
+
+def _narration_errors(snap, lesson, stage):
+    label = f"{lesson.id}:{stage}"
+    at_start, at_end = snap["start"], snap["end"]
+    if not at_start or not at_end:
+        return [f"{label}: missing instrument narration viewport"]
+    if at_start["view"] + 0.5 < at_start["line"] or not at_start["firstWhole"]:
+        return [f"{label}: instrument narration has less than one whole visible line"]
+    if not at_end["lastWhole"]:
+        return [f"{label}: page keys cannot reach the last complete narration line"]
+    expected = lesson.stages[stage].split()
+    if at_end["text"].split()[-len(expected):] != expected:
+        return [f"{label}: narration did not use shipped stage text"]
+    return []
+
+
+def _walk(browser, order, visit):
+    return _probe(browser, f"""
+      const order = {json.dumps(order)}, visits = [], navigation = [];
+      let reached = await seek(order[0]);
+      if (reached.missing || reached.stage !== reached.expected)
+        return {{visits, navigation: [reached]}};
+      for (let i = 0; i < order.length; i++) {{
+        if (i) {{
+          reached = await step('next', order[i]);
+          navigation.push(reached);
+          if (reached.missing || reached.stage !== reached.expected) break;
+          if (i === 1) {{
+            navigation.push(await step('prev', order[0]), await step('next', order[1]));
+          }}
+        }}
+        visits.push(await (async () => {{ {visit} }})());
+      }}
+      return {{visits, navigation}};
+    """)
+
+
+def _check_walk(lesson, result):
+    faults = [f"{lesson.id}: navigation did not reach stage: {s}" for s in result["navigation"]
+              if s.get("missing") or s["stage"] != s["expected"]]
+    if len(result["visits"]) != len(lesson.stage_order):
+        faults.append(f"{lesson.id}: missing stage measurements in route walk")
+    return faults
+
+
+def _qa07_visit():
+    return """
+      const facts = metrics();
+      const start = facts.instrument ? narration() : null;
+      const end = facts.instrument ? await narrationEnd() : null;
+      return {facts, start, end, after: metrics()};
+    """
+
+
+def _measure_controls(browser):
+    return _probe(browser, CONTROLS + SCROLL + _qa07_visit())
+
+
+def _send_errors(browser, pages, theme, lesson, reference):
+    errors = []
+    for state, label in OUTCOMES:
+        _open(browser, pages[28]["walk"], theme, outcome={"status": state, "reason": label})
+        _seek(browser, "try")
+        # Exercise the existing readout with exactly the outcome strings the other fit gate uses.
+        # This changes only its displayed fixture text and never taps Send or makes a write.
+        snap = _probe(browser, CONTROLS + f"""
+          const p = panel();
+          const root = $('[data-lora-send-permit]', p);
+          const outcome = $('[data-lora-outcome]', root);
+          const readback = visible(outcome) && outcome.dataset.state === {json.dumps(state)};
+          outcome.textContent = {json.dumps(label)};
+          const els = {{
+            receiver: $('[data-lora-panel]', p), narration: $('.stage-panel__body', p),
+            destination: $('.lora-send__destination', root), send: $('[data-lora-send]', root),
+            antenna: $('[data-safety-notice]', root), readout: $('.lora-send__readout', root),
+          }};
+          const parts = Object.fromEntries(
+            Object.entries(els).map(([name, el]) => [name, part(el)]));
+          const copy = ['narration', 'antenna', 'readout'].map(name => textFits(els[name], true));
+          const input = part($('[data-lora-destination]', root));
+          return {{parts, copy, input, readback, controls: metrics(), requests: layoutRequests}};
+        """)
+        errors.extend(_check_controls(snap["controls"], lesson, "try", state, reference))
+        for key, item in snap["parts"].items():
+            if not item or (key in ("destination", "send", "antenna") and
+                            (not item["fits"] or not item["hit"])):
+                errors.append(f"28:try:{state}: {key} clipped, missing or covered")
+        boxes = {key: part["box"] for key, part in snap["parts"].items() if part}
+        for a, b in combinations(boxes, 2):
+            if _overlap(boxes[a], boxes[b]):
+                errors.append(f"28:try:{state}: {a} overlaps {b}")
+        if not all(snap["copy"]) or not snap["readback"] or not _touch(snap["input"], 1):
+            errors.append(f"28:try:{state}: unreadable notice, narration, destination or readout")
+        if any(path == "/api/lora/send" for _, path in snap["requests"]):
+            errors.append(f"28:try:{state}: navigation requested a send")
+    return errors
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_qa07_controls_keep_fixed_boxes_on_every_stage(course, browser, theme):
+    lessons, pages, _ = course
+    reference, errors = {}, []
+
+    def check(lesson, stage, state, snap):
+        errors.extend(_check_controls(snap["facts"], lesson, stage, state, reference))
+        if snap["facts"]["instrument"]:
+            errors.extend(_narration_errors(snap, lesson, stage))
+        for role in SELECTORS:
+            if ([node["part"]["box"] if node["part"] else None
+                 for node in snap["facts"]["byRole"][role]] !=
+                [node["part"]["box"] if node["part"] else None
+                 for node in snap["after"]["byRole"][role]]):
+                errors.append(f"{lesson.id}:{stage}:{state}: {role} shifted while paging narration")
+
+    def visit(lid, stage, state, *, mode="unavailable", chosen=None):
+        _open(browser, pages[lid][state], theme, mode)
+        _seek(browser, stage)
+        if chosen:
+            assert _probe(browser, f"return choose({json.dumps(chosen)});"), (lid, stage)
+        check(lessons[lid], stage, state, _measure_controls(browser))
+
+    for lid, lesson in lessons.items():
+        _open(browser, pages[lid]["walk"], theme, "normal")
+        result = _walk(browser, lesson.stage_order, CONTROLS + SCROLL + _qa07_visit())
+        errors.extend(_check_walk(lesson, result))
+        for stage, snap in zip(lesson.stage_order, result["visits"]):
+            check(lesson, stage, "walk", snap)
+        for key in PAGE_KEYS:
+            if pages[lid]["walk"].count(key) != len(lesson.stage_order):
+                errors.append(f"{lid}: page-key markup is not present verbatim on every stage")
+        if lesson.needs_hardware:
+            for mode in ("unavailable", "tool"):
+                _open(browser, pages[lid]["walk"], theme, mode)
+                result = _walk(browser, lesson.stage_order, CONTROLS + SCROLL + _qa07_visit())
+                errors.extend(_check_walk(lesson, result))
+                for stage, snap in zip(lesson.stage_order, result["visits"]):
+                    if snap["facts"]["instrument"]:
+                        check(lesson, stage, mode, snap)
+        visit(lid, "predict", "predict", chosen=lesson.choices[0]["key"])
+        visit(lid, "predict", "committed")
+        if lesson.check:
+            visit(lid, "check", "check", chosen=lesson.check["choices"][0]["key"])
+            for state in ("right", "missed", "retried"):
+                visit(lid, "check", state)
+
+    _open(browser, pages[8]["saved-notice"], theme)
+    _seek(browser, "check")
+    snap = _measure_controls(browser)
+    check(lessons[8], "check", "saved-notice", snap)
+    if SAVED_NOTICE not in [s["text"] for s in snap["facts"]["statuses"]]:
+        errors.append("8:check: saved-progress status lost after a read fault")
+
+    # Completion retry uses the real click and renders the endpoint's failure message. A long
+    # shipped Explain gives the page keys and status an opportunity to coexist.
+    last = max((lesson for lesson in lessons.values() if lesson.stage_order[-1] == "explain"),
+               key=lambda lesson: len(lesson.stages["explain"]) + len(lesson.concept))
+    _open(browser, pages[last.id]["walk"], theme)
+    _seek(browser, "explain")
+    retry = _probe(browser, CONTROLS + """
+      const button = $('[data-complete]', panel());
+      button?.click();  // the fetch fixture returns a single failed save, with no live request
+      await frame();
+      return {ready: button?.textContent.trim() === 'Retry save',
+              reached: layoutRequests.some(([method, path]) =>
+                method === 'POST' && path === '/api/complete')};
+    """)
+    if retry != {"ready": True, "reached": True}:
+        errors.append(f"{last.id}:explain: did not render the completion retry: {retry}")
+    snap = _measure_controls(browser)
+    check(last, "explain", "completion-retry", snap)
+    if "Progress couldn't be saved" not in [s["text"] for s in snap["facts"]["statuses"]]:
+        errors.append(f"{last.id}:explain: retry status did not report the failed save")
+    if not all(snap["facts"]["byRole"][d] and snap["facts"]["byRole"][d][0]["part"]
+               for d in ("up", "down")):
+        errors.append(f"{last.id}:explain: retry status not exercised with both page keys visible")
+
+    errors.extend(_send_errors(browser, pages, theme, lessons[28], reference))
+    for mode, badge in (("normal", "LIVE"), ("unavailable", "UNAVAILABLE")):
+        _open(browser, pages[65]["walk"], theme, mode)
+        _seek(browser, "demo")
+        snap = _measure_controls(browser)
+        check(lessons[65], "demo", mode, snap)
+        observed = _probe(browser, """
+          const badge = $('[data-rayhunter-badge]', panel());
+          return visible(badge) && badge.textContent.trim();
+        """)
+        if observed != badge:
+            errors.append(f"65:demo:{mode}: expected Orbic state {badge!r}, got {observed!r}")
+    _report_errors(errors)
+
+
+POPULATE = """
+function populate() {
+  // Append anonymous geometry-only rows to every decoder's actual list, not a stand-in container.
+  // The dedicated FSK check leaves this alone and exercises the shipped decoder fetch/render path.
+  for (const list of $$('.stage-panel .decoder__list')) {
+    const receiver = list.closest('.decoder') || list.parentElement;
+    const badge = $('.decoder__status', receiver);
+    if (badge) DecoderPanel.showLive(badge, {state: 'running'});
+    for (const empty of $$('.decoder__empty', receiver)) empty.hidden = true;
+    list.hidden = false;
+    list.replaceChildren(...Array.from({length: 12}, (_, i) => {
+      const row = document.createElement(list.matches('ul, ol') ? 'li' : 'div');
+      row.className = 'decoder__item';
+      const label = document.createElement('span');
+      label.className = 'decoder__model';
+      label.textContent = 'Sample ' + (i + 1);
+      row.append(label);
+      return row;
+    }));
+  }
+}
+"""
+
+
+def _fsk_screen(browser, pages, theme):
+    _open(browser, pages[10]["fsk-try"], theme, "fsk")
+    _wait(browser, """(() => {
+      const active = document.querySelector('.stage-panel:not([hidden])');
+      const list = active?.querySelector('[data-decode-list]');
+      return active?.dataset.stage === 'try' && list?.children.length === 12 &&
+             list.scrollHeight > list.clientHeight + 2 && list.clientHeight > 0;
+    })()""")
+    # The decoder polls again in normal operation. Once the rows have landed, freeze this
+    # particular fixture response so a poll cannot replace the rows halfway through a page tap.
+    _ev(browser, "[...layoutTimers].forEach(id => clearTimeout(id));")
+
+
+def test_qa10a_lesson_10_decode_list_pages_with_keys_and_no_native_scrollbar(course, browser):
+    _, pages, _ = course
+    _fsk_screen(browser, pages, "dark")
+    audited = _probe(browser, SCROLL + """
+      const p = panel();
+      return await scrollAudit(p, true, $('[data-decode-list]', p));
+    """)
+    assert audited["count"] == 1, "the rendered FSK list must actually overflow"
+    _report_errors(audited["failures"])
+    assert {"GET /api/replay/ism", "POST /api/tuning", "GET /api/decode"} <= {
+        f"{method} {path}" for method, path in audited["requests"]
+    }
+
+
+def _scroll_negative_controls(browser, pages, theme):
+    _fsk_screen(browser, pages, theme)
+    results = _probe(browser, SCROLL + """
+      const p = panel(), list = $('[data-decode-list]', p);
+      const measure = () => scrollAudit(p, true, list);
+      const clean = await measure();
+
+      const original = list.style.scrollbarWidth;
+      list.style.scrollbarWidth = 'auto';
+      const native = await measure();
+      list.style.scrollbarWidth = original;
+
+      const down = $('[data-page-key="down"]', p), marker = document.createComment('restore key');
+      down?.before(marker);
+      down?.remove();
+      const missing = await measure();
+      if (down) marker.replaceWith(down);
+      await frame();
+
+      const swallow = event => event.stopImmediatePropagation();
+      p.addEventListener('click', swallow, true);
+      const inert = await measure();
+      p.removeEventListener('click', swallow, true);
+      return {clean, native, missing, inert};
+    """)
+    _report_errors(results["clean"]["failures"])
+    assert any("native scrollbar" in defect for defect in results["native"]["failures"]), results
+    assert any("page keys" in defect for defect in results["missing"]["failures"]), results
+    assert any("did not move" in defect for defect in results["inert"]["failures"]), results
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_qa10a_no_lesson_stage_box_relies_on_a_native_scrollbar(course, browser, theme):
+    lessons, pages, _ = course
+    errors, overflowing = [], 0
+    for lid, lesson in lessons.items():
+        for mode in ("populated", "unavailable"):
+            _open(browser, pages[lid]["walk"], theme, mode)
+            if mode == "populated":
+                _probe(browser, POPULATE + """
+                  [...layoutTimers].forEach(id => clearTimeout(id));
+                  populate();
+                  await frame();
+                """)
+            walked = _walk(browser, lesson.stage_order, SCROLL + """
+              const p = panel(), measured = await scrollAudit(p);
+              return {stage: activeStage(), doc: doc(), count: measured.count,
+                      failures: measured.failures};
+            """)
+            errors.extend(_check_walk(lesson, walked))
+            for expected, actual in zip(lesson.stage_order, walked["visits"]):
+                if actual["stage"] != expected or actual["doc"] != [800, 480]:
+                    errors.append(f"{lid}:{mode}:{expected}: missing or overflowing stage {actual}")
+                overflowing += actual["count"]
+                errors.extend(f"{lid}:{expected}:{mode}: {e}" for e in actual["failures"])
+    assert overflowing > 0, "no actual scrolling boxes exercised"
+    _report_errors(errors)
+    _scroll_negative_controls(browser, pages, theme)
