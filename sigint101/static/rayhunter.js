@@ -4,13 +4,12 @@
 (function () {
   "use strict";
 
-  // The one-glance recording line the device shows: green no warning yet, red warning, grey not-recording.
-  // Recording with no analysis report yet stays grey: no report has been read yet to show the green line.
+  // The console names the report state, without relying on the Orbic's display colours.
   function lineText(status) {
-    if (status === "clean") return "recording · no warning yet";
-    if (status === "warning") return "warning · look closer";
-    if (status === "no-report") return "recording · no report yet";
-    if (status === "off") return "not recording";
+    if (status === "clean") return "Recording · no warning yet";
+    if (status === "warning") return "Warning · look closer";
+    if (status === "no-report") return "Recording · waiting for analysis";
+    if (status === "off") return "Not recording";
     return "—";
   }
 
@@ -45,6 +44,7 @@
     var list = panel.querySelector("[data-rayhunter-list]");
     var empty = panel.querySelector("[data-rayhunter-empty]");
     var badge = panel.querySelector("[data-rayhunter-badge]");
+    var source = panel.querySelector("[data-rayhunter-source]");
     var status = body.status || "off";
     var warnings = body.warnings || [];
     if (line) { line.hidden = false; line.textContent = lineText(status); line.className = lineClass(status); }
@@ -61,10 +61,19 @@
         list.appendChild(li);
       });
     }
-    DecoderPanel.showLive(badge, body);
+    if (status === "clean" || status === "warning") {
+      DecoderPanel.showLive(badge, body);
+    } else if (badge) {
+      badge.textContent = "CONNECTED";
+      badge.className = "decoder__status";
+    }
+    if (source) {
+      source.hidden = !(status === "off" && body.recording_source === "last" && warnings.length);
+      source.textContent = source.hidden ? "" : "Last recording";
+    }
     if (empty) {
-      empty.hidden = warnings.length > 0;
-      if (!warnings.length) empty.textContent = "no findings — a quiet line never proves no catcher";
+      empty.hidden = status !== "clean" || warnings.length > 0;
+      empty.textContent = empty.hidden ? "" : "No warnings in this report";
     }
   }
 
@@ -73,7 +82,9 @@
     var list = panel.querySelector("[data-rayhunter-list]");
     var empty = panel.querySelector("[data-rayhunter-empty]");
     var badge = panel.querySelector("[data-rayhunter-badge]");
-    if (line) line.hidden = true;
+    var source = panel.querySelector("[data-rayhunter-source]");
+    if (line) { line.hidden = true; line.textContent = ""; line.className = lineClass(); }
+    if (source) { source.hidden = true; source.textContent = ""; }
     if (list) list.innerHTML = "";
     DecoderPanel.showDown(panel, badge, empty, body);
   }

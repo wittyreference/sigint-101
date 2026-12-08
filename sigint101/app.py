@@ -2437,6 +2437,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
     def _receiver_cause(kind, exc, reason):
         """Classify the refusal that actually fired, without polling hardware again."""
+        if kind == "rayhunter":
+            return {"cause": "unavailable", "next_step": "Check the Orbic's power and Wi-Fi."}
         if reason == REPLAY_RUNNING:
             return {"cause": "replaying"}
         if reason.startswith("no RTL-SDR on the USB bus"):
@@ -2757,22 +2759,22 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         a clean line pretending the air was checked — a quiet line never proves no catcher was near.
         """
         monitor = app.state.rayhunter
+        was_running = monitor.running
         try:
-            if not monitor.running:
-                monitor.start()
-                _started("rayhunter", {"base_url": monitor.base_url})
-            status = monitor.status()
-            warnings = monitor.warnings(limit)
+            snapshot = monitor.snapshot(limit)
         except RayhunterUnavailable as exc:
+            if not was_running and monitor.running:
+                _started("rayhunter", {"base_url": monitor.base_url})
             return _refused("rayhunter", exc, {"status": "off", "warnings": []})
+        if not was_running and monitor.running:
+            _started("rayhunter", {"base_url": monitor.base_url})
         return {
             "available": True,
             # The Orbic is polled over HTTP, not run as a tool: no command line.
             "command": None,
             "host": monitor.host,
             "port": monitor.port,
-            "status": status,
-            "warnings": warnings,
+            **snapshot,
         }
 
     @app.get("/api/flipper")

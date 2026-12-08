@@ -209,36 +209,35 @@ def _report_objects(raw: bytes):
             yield obj
 
 
-def _is_report(raw: bytes) -> bool:
-    """True when a body holds a line parse_analysis reads as part of a Rayhunter analysis report.
-
-    That is the metadata line (its `analyzers` list), which Rayhunter writes as a recording starts,
-    or an analysis row (an `events` list, or the legacy `analysis` list). A report that found
-    nothing still has them; a body with none (empty, a web page, an error object) is no report.
-    """
-    return any(isinstance(obj.get(key), list)
-               for obj in _report_objects(raw) for key in ("analyzers", "events", "analysis"))
-
-
-def parse_analysis(raw: bytes) -> list[RayhunterWarning]:
-    """Parse a /api/analysis-report/{name} body (newline-delimited JSON) to warnings, newest first.
+def _parse_report(raw: bytes) -> tuple[list[RayhunterWarning], int] | None:
+    """Read warnings, newest first, and count analyzed rows from the same report.
 
     The first line is the report metadata, whose `analyzers` list names each heuristic; every later
     line is an AnalysisRow whose `events` align by index to that list, so a non-null event's name is
     `analyzers[index].name`. Only Low/Medium/High events become warnings — Informational diagnostic
-    events are not alerts. A line that does not parse is skipped rather than failing the report.
+    events are not alerts. A header or skipped row is readable but not evidence of analysis.
+    Return None only when no recognizable report lines were read.
     """
     analyzer_names: list[str] = []
     warnings: list[RayhunterWarning] = []
+    readable = False
+    analyzed_rows = 0
 
     for obj in _report_objects(raw):
         # The metadata line carries the analyzer roster; capture the names and move on.
         if isinstance(obj.get("analyzers"), list):
+            readable = True
             analyzer_names = [
                 a.get("name", "") for a in obj["analyzers"] if isinstance(a, dict)
             ]
             continue
 
+        if not (isinstance(obj.get("events"), list) or isinstance(obj.get("analysis"), list)):
+            continue
+        readable = True
+        if obj.get("skipped_message_reason") is not None:
+            continue
+        analyzed_rows += 1
         for index, event, ts in _events_of(obj):
             if not isinstance(event, dict):
                 continue
@@ -258,7 +257,21 @@ def parse_analysis(raw: bytes) -> list[RayhunterWarning]:
             ))
 
     warnings.reverse()  # rows are in capture order, so the panel wants the latest finding first
-    return warnings
+    return (warnings, analyzed_rows) if readable else None
+
+
+def parse_analysis(raw: bytes) -> list[RayhunterWarning]:
+    """Parse a newline-delimited Rayhunter analysis report to warnings, newest first."""
+    report = _parse_report(raw)
+    return report[0] if report is not None else []
+
+
+def _recording_status(active: bool, warnings: list[RayhunterWarning], analyzed_rows: int) -> str:
+    if not active:
+        return "off"
+    if not analyzed_rows:
+        return "no-report"
+    return "warning" if warnings else "clean"
 
 
 def _default_fetch(url: str, timeout: float) -> tuple[int, bytes]:
@@ -320,7 +333,7 @@ class RayhunterMonitor:
 
     @property
     def running(self) -> bool:
-        """True once the Orbic has been reached by start()."""
+        """True once start() or snapshot() has read a valid manifest."""
         return self._running
 
     def start(self) -> None:
@@ -337,6 +350,20 @@ class RayhunterMonitor:
         """Stop polling. Nothing on the Orbic is touched — the console only ever read from it."""
         self._running = False
 
+    def snapshot(self, limit: int | None = None) -> dict:
+        """One poll selects a recording once and describes that recording's report."""
+        manifest = self._manifest()
+        self._running = True
+        recording = self._subject(manifest)
+        active = manifest.current is not None
+        warnings, analyzed_rows = self._analysis_for(recording.name) if recording else ([], 0)
+        return {
+            "status": _recording_status(active, warnings, analyzed_rows),
+            "warnings": [warning.as_dict() for warning in warnings[:limit]],
+            "recording_source": "current" if active else ("last" if recording else None),
+            "analyzed_rows": analyzed_rows,
+        }
+
     def status(self) -> str:
         """The green/red/white line: 'warning', 'clean', 'no-report' or 'off'.
 
@@ -349,10 +376,8 @@ class RayhunterMonitor:
         manifest = self._manifest()
         if manifest.current is None:
             return "off"
-        warnings = self._warnings_for(manifest.current.name)
-        if warnings is None:
-            return "no-report"
-        return "warning" if warnings else "clean"
+        warnings, analyzed_rows = self._analysis_for(manifest.current.name)
+        return _recording_status(True, warnings, analyzed_rows)
 
     def warnings(self, limit: int | None = None) -> list[dict]:
         """Heuristic findings for the active (or, when stopped, the most recent) recording.
@@ -360,23 +385,21 @@ class RayhunterMonitor:
         Newest first, as plain dicts for the API. An empty list is the honest answer when nothing is
         flagged or nothing is recorded — it is never dressed up as 'all clear'.
         """
-        recording = self._subject()
+        recording = self._subject(self._manifest())
         if recording is None:
             return []
-        rows = self._warnings_for(recording.name) or []
-        if limit is not None:
-            rows = rows[:limit]
-        return [w.as_dict() for w in rows]
+        rows, _ = self._analysis_for(recording.name)
+        return [w.as_dict() for w in rows[:limit]]
 
     def recording(self) -> dict | None:
         """The active recording, or the most recent completed one, as a dict — or None if there is
         no recording at all."""
-        recording = self._subject()
+        recording = self._subject(self._manifest())
         return recording.as_dict() if recording is not None else None
 
-    def _subject(self) -> RayhunterRecording | None:
+    @staticmethod
+    def _subject(manifest: RayhunterManifest) -> RayhunterRecording | None:
         """The recording the panel reports on: the active one, else the most recent completed."""
-        manifest = self._manifest()
         if manifest.current is not None:
             return manifest.current
         if manifest.recordings:
@@ -399,24 +422,25 @@ class RayhunterMonitor:
             raise self._unreadable(f"{where} answered HTTP {status}, not Rayhunter's manifest")
         raise self._unreadable(f"{where} answered with a page that is not Rayhunter's")
 
-    def _warnings_for(self, name: str) -> list[RayhunterWarning] | None:
-        """Fetch and parse one recording's analysis report; None while there is no report (404).
+    def _analysis_for(self, name: str) -> tuple[list[RayhunterWarning], int]:
+        """Read one report and log its warnings; a 404 has no warnings or analyzed rows.
 
-        Any other failed answer, or a 200 whose body holds no report line (_is_report), is an
+        Any other failed answer, or a 200 whose body holds no recognizable report line, is an
         analysis the console could not read, never an empty one, so it raises RayhunterUnavailable
         rather than let the line read clean. The Orbic itself was reached, so it stays running.
         """
         status, body = self._get(ANALYSIS_REPORT_PATH.format(name=name))
         if status == 404:
-            return None
+            return [], 0
         if status != 200:
             raise self._unreadable(
                 f"Rayhunter answered, but its analysis report gave HTTP {status}")
-        if not _is_report(body):
+        report = _parse_report(body)
+        if report is None:
             raise self._unreadable("Rayhunter answered, but its analysis report could not be read")
-        warnings = parse_analysis(body)
+        warnings, _ = report
         self._report_new(name, warnings)
-        return warnings
+        return report
 
     def _unreadable(self, reason: str) -> RayhunterUnavailable:
         """Note in `error` what was answered instead, and return the refusal to raise.
