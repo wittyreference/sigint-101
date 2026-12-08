@@ -55,9 +55,14 @@ Technician question pool and a 35-question practice exam.
 | RTL-SDR Blog V3 (1 ppm clock) | Optional. M4 measures the clock error of the built-in radio against a stereo FM pilot |
 | Flipper Zero (use a **data** USB cable) | M9 on-off keying |
 | USB Wi-Fi adapter (RTL8821CU) + a **self-powered USB hub** | M18 Flock detector. Plug the adapter into the powered hub, never straight into the Recon: the Recon's own ports can't feed it in monitor mode and brown out, which resets the touch panel too. Then run `provision.sh --with-flock-adapter` once, and it switches to listen-only monitor mode by itself |
-| Orbic hotspot running Rayhunter | M19 IMSI-catcher detection. Power it on and join the box's Wi-Fi to the Orbic's network; the lesson reads its report from there |
+| Orbic hotspot running Rayhunter | Lesson 19 and Unit 15's live panels. Power it from its own battery or a separate charger. Join the Orbic's Wi-Fi to read its reports. You can finish the lessons without pairing. |
 | A second Meshtastic node | M11 LoRa and M28 Meshtastic need someone to hear. Attach the antenna before powering it and leave it on. Match the box's region, Long Turbo preset and default primary channel |
 | An antenna for the band | ADS-B (1090 MHz), APRS (2 m), ISS SSTV (437.550 MHz), Meteor-M LRPT (137.9 MHz), AIS (marine VHF), pager framing (929 MHz). A lesson says when it needs one |
+
+**Tower clues.** The Rayhunter panel only reads reports. Use Rayhunter's own web page to stop or
+start recordings or export files. In the panel, **CONNECTED** can mean waiting for analysis or
+not recording. Stopped warnings, if shown, say **Last recording**. A quiet report does not prove
+there is no catcher.
 
 ## Set it up for your site
 A few lessons need facts about where the box lives. Set them once, at provisioning. Each one has a

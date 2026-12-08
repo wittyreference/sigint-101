@@ -10,6 +10,7 @@ from sigint101.app import create_app
 from sigint101.hardware import RadioProbe
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
 from sigint101.rayhunter import RayhunterMonitor
+from tests.test_templates import _section
 
 PACK = (Path(__file__).resolve().parent.parent / "lesson_packs" / "19-catch-the-catcher.yaml")
 
@@ -245,3 +246,31 @@ def test_no_rayhunter_caption_calls_the_orbic_link_receive_only(tmp_path):
     labelled = [f"{where}: {c}" for where, found in captions.items() for c in found
                 if RECEIVE_ONLY.search(c)]
     assert not labelled, f"a Rayhunter caption calls the Orbic link receive-only: {labelled}"
+
+
+def test_m19_live_stages_keep_navigation_with_rayhunter_refusal_fit(tmp_path):
+    app = create_app(pack_dir=PACK.parent, data_dir=tmp_path, recordings_dir=tmp_path / "empty",
+                     probe=lambda: RadioProbe(False, "lsusb", "none"),
+                     rayhunter_factory=lambda: RayhunterMonitor(fetch=_no_orbic))
+    with TestClient(app) as client:
+        page = client.get("/lesson/19")
+        assert page.status_code == 200
+        assert 'href="/unit/7"' in page.text
+        for stage in ("demo", "try", "observe"):
+            section = _section(page.text, stage)
+            panel = re.search(r'<div\b[^>]*\bdata-rayhunter-panel\b[^>]*>', section)
+            assert panel is not None, stage
+            assert "decoder--fits-refusal" in panel[0], stage
+            assert 'aria-label="Rayhunter recording status and warnings"' in panel[0]
+            assert 'data-nav="prev"' in section and 'data-nav="next"' in section
+        predict = _section(page.text, "predict")
+        assert "decoder--frozen" in predict and "FINDINGS HIDDEN" in predict
+        assert "data-rayhunter-panel" not in predict
+        poll = client.get("/api/rayhunter?limit=20")
+        assert poll.status_code == 503
+        assert poll.json().get("next_step") == "Check the Orbic's power and Wi-Fi."
+        assert client.post("/api/stage?lesson_id=19", json={"stage": "observe"}).status_code == 200
+        assert client.post("/api/stage?lesson_id=19", json={"stage": "explain"}).status_code == 200
+        completed = client.post("/api/complete?lesson_id=19")
+        assert completed.status_code == 200
+        assert completed.json()["completed"] is True

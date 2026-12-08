@@ -25,6 +25,7 @@ from sigint101.flock import FLOCK_SOURCE_ENV, FLOCK_SOURCE_MARAUDER, MarauderFlo
 from sigint101.hardware import RadioProbe
 from sigint101.operate import INSTRUMENTS
 from sigint101.pocsag import PocsagDecoder
+from sigint101.rayhunter import ANALYSIS_REPORT_PATH, MANIFEST_PATH, RayhunterMonitor
 from sigint101.rds import RDSDecoder
 from sigint101.solos import SOLOS, qualifies_leg
 from sigint101.spectrum import (
@@ -40,6 +41,7 @@ from sigint101.spectrum import (
 from sigint101.sstv import DEFAULT_SSTV_HZ, SstvDecoder
 from sigint101.units import unit_for_lesson
 from tests.child_fakes import Child, LateProc
+from tests.test_rayhunter import CLEAN_ROW, _report
 
 FIXTURE_PACKS = Path(__file__).resolve().parent / "fixtures" / "lesson_packs"
 
@@ -216,6 +218,76 @@ def test_rack_picker_groups_every_instrument_with_a_short_description(tmp_path):
 def test_each_view_draws_the_same_panel_the_lessons_do(tmp_path, key, hook):
     with _client(tmp_path) as client:
         assert hook in client.get(f"/operate/{key}").text
+
+
+def test_rayhunter_rack_reports_retained_rows_and_keeps_the_sdr_free(tmp_path, monkeypatch):
+    packet_time = CLEAN_ROW["packet_timestamp"]
+    message = "Synthetic retained warning (packet 9)"
+    report = _report({**CLEAN_ROW, "packet_timestamp": packet_time,
+                      "events": [{"event_type": "Low", "message": message}]})
+    paths = []
+    report_path = ANALYSIS_REPORT_PATH.format(name="fixture-completed")
+
+    def fetch(url, timeout):
+        if url.endswith(MANIFEST_PATH):
+            paths.append(MANIFEST_PATH)
+            return 200, b'{"entries":[{"name":"fixture-completed"}],"current_entry":null}'
+        assert url.endswith(report_path)
+        paths.append(report_path)
+        return 200, report
+
+    sweep = _sweeper()
+    activity = []
+    for method in ("start", "start_owned", "retune", "release", "release_for_claim"):
+        original = getattr(sweep, method)
+
+        def track(*args, method=method, original=original, **kwargs):
+            activity.append(method)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(sweep, method, track)
+
+    with _client(tmp_path, probe=_present, sweeper_factory=lambda: sweep,
+                 recordings_dir=tmp_path / "empty",
+                 rayhunter_factory=lambda: RayhunterMonitor(fetch=fetch)) as client:
+        assert _pick(client, "rayhunter").status_code == 200
+        tower = client.get("/operate/rayhunter")
+        assert tower.status_code == 200
+        assert "Tower clues" in tower.text and "Band sweep" in tower.text
+        assert 'data-rack-log data-instrument="rayhunter"' in tower.text
+        assert '<span class="rack__log-tag">LOG</span>' in tower.text
+        assert 'class="waterfall"' not in tower.text
+        activity.clear()
+        before = time.time()
+        for _ in range(2):
+            poll = client.get("/api/rayhunter?limit=20")
+            assert poll.status_code == 200
+            body = poll.json()
+            assert body.get("recording_source") == "last"
+            assert body.get("status") == "off" and body.get("analyzed_rows") == 1
+            assert [item["description"] for item in body["warnings"]] == [message]
+        after = time.time()
+        assert paths == [MANIFEST_PATH, report_path] * 2
+        assert activity == [], "polling Tower clues must not touch the RTL-SDR"
+        panel = re.search(r'<div\b[^>]*\bdata-rayhunter-panel\b[^>]*>', tower.text)
+        assert panel is not None and "decoder--fits-refusal" in panel[0]
+        latest = client.get("/api/receptions?instrument=rayhunter&limit=1")
+        all_rows = client.get("/api/receptions?instrument=rayhunter")
+        assert latest.status_code == all_rows.status_code == 200
+        row, = latest.json()["receptions"]
+        assert all_rows.json()["receptions"] == [row]
+        assert before - 0.001 <= row["ts"] <= after + 0.001
+        assert row["payload"]["item"]["timestamp"] == packet_time
+        assert row["payload"]["summary"] == "IMSI Requested · low"
+        stamps = client.get("/api/stamps")
+        assert stamps.status_code == 200
+        assert all(item["instrument"] != "rayhunter" for item in stamps.json()["stamps"])
+        assert not client.app.state.progress.stamps()
+
+        band = client.get("/operate/waterfall")
+        assert band.status_code == 200
+        assert 'data-instrument="waterfall"' in band.text and 'class="waterfall"' in band.text
+        assert "data-rayhunter-panel" not in band.text
 
 
 def test_apt_rack_is_labelled_replay_and_cannot_start_live_apt(tmp_path, monkeypatch):

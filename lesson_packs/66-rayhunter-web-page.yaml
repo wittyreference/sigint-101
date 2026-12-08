@@ -1,0 +1,61 @@
+# ABOUTME: Lesson M66 separates Rayhunter's web controls from the read-only console panel.
+# ABOUTME: The prediction teaches what the panel shows between Stop and Start.
+
+id: 66
+slug: rayhunter-web-page
+title: Rayhunter's Web Page
+type: intro
+concept: >-
+  Rayhunter's local web page on port 8080 lets a phone or desktop browser stop and start recordings,
+  inspect the analysis log, and locate QMDL, PCAP, ZIP, and delete controls. The console panel only
+  reads reports.
+requires_tx: false
+hardware: [orbic-rayhunter]
+panels: [rayhunter]
+predict_kind: knowledge
+stages:
+  frame: >-
+    The Orbic screen shows one status line. Join its Wi-Fi in your phone's Wi-Fi settings with the
+    network name and password on the Orbic screen. Find the gateway in that Wi-Fi's network details
+    and open it in your browser over HTTP on port 8080. Using the Recon instead? In optional bench
+    setup, exit from Home (Exit SIGINT 101, then Tap again), join that Wi-Fi on the desktop, open
+    the desktop browser, then reopen SIGINT 101 and tap this lesson tile to resume. Your browser
+    may show Not Secure because the page sends data without scrambling it. The analysis log lists
+    what Rayhunter found. QMDL holds raw modem data. PCAP opens in network analysis programs. ZIP
+    bundles files together. No live connection? Tap Next step.
+  demo: >-
+    Watch the panel. It checks every few seconds and shows if the Orbic is recording. It cannot
+    start or stop one.
+  try: >-
+    Open the web page. Find the analysis log, QMDL, PCAP, ZIP, and finished-row delete. Leave Stop
+    and Start for Observe. No Orbic? Tap Next step.
+  predict: >-
+    You stop a recording on the web page. What state should the monitor show before you start
+    another? Lock it in.
+  observe: >-
+    If recording, tap Stop. Read Not recording, then Start. If stopped, tap Start. The panel may
+    show waiting for analysis. No Orbic? Tap Next step.
+  explain: >-
+    Paused now is the state between stopping and starting a recording. Rayhunter's web page shows
+    one action button for the current state (Stop while recording, Start while stopped). When
+    stopped, the Orbic line turns white (if enabled) and a connected panel shows Not recording on
+    the next successful refresh. After Start, it may show waiting for analysis until rows are read.
+    Delete sits on each finished recording's row. PCAP exports selected cellular modem signalling
+    and diagnostics, not your Wi-Fi browsing or nearby phone calls. Saved files can hold SIM, tower,
+    and location data. Takeaway: read the stopped state before restarting, and use the web page for
+    exports.
+choices:
+  - {key: still-recording, label: "Still recording"}
+  - {key: waiting-report, label: "Waiting for report"}
+  - {key: paused-now, label: "Paused now"}
+answer: [paused-now]
+verdict: >-
+  Paused now: a connected panel shows Not recording after Stop, and the Orbic line turns white if
+  enabled.
+sources:
+  - title: EFF using Rayhunter
+    url: https://efforg.github.io/rayhunter/using-rayhunter.html
+    read: "2026-12-08"
+  - title: EFF Rayhunter FAQ
+    url: https://efforg.github.io/rayhunter/faq.html
+    read: "2026-12-08"

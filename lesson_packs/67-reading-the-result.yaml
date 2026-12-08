@@ -1,0 +1,66 @@
+# ABOUTME: Lesson M67 explains Rayhunter's warnings, false alarms and blind spots.
+# ABOUTME: A prose-only practice example teaches how to read a result without a device.
+
+id: 67
+slug: reading-the-result
+title: Reading the Result
+type: intro
+concept: >-
+  Rayhunter's heuristics flag suspicious IMSI requests, 2G downgrades, and null ciphers, while
+  informational rows add context. Ordinary tower events cause false alarms, and the 4G Orbic has
+  real blind spots.
+requires_tx: false
+hardware: []
+panels: []
+predict_kind: knowledge
+stages:
+  frame: >-
+    In "Catch the Catcher" you saw that a red status line means look closer, never proof. A
+    heuristic is a rule that looks for a pattern. A false alarm is a warning about normal tower
+    activity. Here you learn what Rayhunter's rules flag, common false alarms, and what the Orbic
+    cannot see. Compare with a saved heuristic report if you have one, or read on with no device on.
+  demo: >-
+    Three main warning rules are IMSI Requested (suspicious SIM or device ID requests, such as
+    a request followed by disconnect without authentication. Ordinary requests are diagnostic),
+    2G Downgrade (steering to older 2G), and Null Cipher (messages without scrambling). On analyzer
+    v2, Incomplete SIB notes a short broadcast schedule in SIB1 as informational and leaves the
+    status line unchanged.
+  try: >-
+    If your report has a warning, match its time to where you were. Otherwise use this practice
+    example (not a reception or replay): an ID request after landing. Name an ordinary cause.
+    Reconnects or roaming (another provider's network) can prompt ordinary requests. A misconfigured
+    tower can send a short schedule. Downgrade warnings can be benign. The Orbic is 4G.
+  predict: >-
+    A fake tower uses 5G without 4G (5G standalone). Your 4G Orbic is recording nearby. What shows
+    for it? Lock it in.
+  observe: >-
+    Check what Rayhunter can see. While recording, it logs cellular diagnostics the Orbic's modem
+    reports, including some 4G LTE broadcasts before joining a cell, and flags only patterns its
+    enabled rules recognize. It cannot read user data scrambled by encryption, every nearby tower
+    the modem never hears, or 5G standalone messages.
+  explain: >-
+    Nothing reported. Rayhunter raises no warning from a 5G standalone tower because the Orbic
+    carries a 4G LTE modem and cannot join or read 5G-only traffic. Even on 4G, Rayhunter records
+    only what its own modem reports while recording, and it flags only patterns its enabled rules
+    recognize. Ordinary events can still trigger warnings: EFF has observed false alarms after
+    flight landings, reconnects and roaming can prompt ordinary identity requests, a misconfigured
+    tower can send a short schedule, and downgrade warnings can be benign. Save the report, note
+    time and place, and watch for repeats. Takeaway: a quiet line does not prove there is no
+    catcher, and every warning needs context.
+choices:
+  - {key: nothing-reported, label: "Nothing reported"}
+  - {key: low-finding, label: "Low finding"}
+  - {key: high-finding, label: "High finding"}
+answer: [nothing-reported]
+verdict: >-
+  Nothing reported: the Orbic carries a 4G LTE modem and cannot observe 5G standalone traffic.
+sources:
+  - title: Orbic Speed RC400L user guide
+    url: https://ss7.vzw.com/is/content/VerizonWireless/Catalog%20Assets/Devices/orbic/orbic-speed/ug/orbic-speed-mobile-hotspot-userguide-en_07072020.pdf
+    read: "2026-12-08"
+  - title: EFF Rayhunter heuristics
+    url: https://efforg.github.io/rayhunter/heuristics.html
+    read: "2026-12-08"
+  - title: EFF Incomplete SIB analyzer v2 at v0.13.0
+    url: https://github.com/EFForg/rayhunter/blob/v0.13.0/lib/src/analysis/incomplete_sib.rs
+    read: "2026-12-08"

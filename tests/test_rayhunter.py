@@ -421,15 +421,20 @@ def test_a_200_report_with_nothing_parsable_is_unavailable_never_clean(body):
     assert mon.running is True
 
 
-# A genuine report that parses and holds no finding stays clean: the metadata line Rayhunter
-# writes when a recording starts, with or without rows, or rows alone (the parser reads those too).
+def test_metadata_only_active_report_remains_waiting():
+    mon = RayhunterMonitor(fetch=_answers(report=(200, _report())))
+    mon.start()
+    assert mon.status() == "no-report"
+    assert mon.warnings() == []
+
+
+# A genuine report with analyzed rows and no finding stays clean, even without metadata.
 @pytest.mark.parametrize("report", [
-    _report(),
     REPORT_CLEAN,
     (json.dumps(CLEAN_ROW) + "\n").encode(),
     (json.dumps({"analysis": [{"timestamp": "2026-10-29T11:00:01-07:00",
                                "events": [None]}]}) + "\n").encode(),
-], ids=["metadata-only", "metadata-and-rows", "rows-only", "legacy-row"])
+], ids=["metadata-and-rows", "rows-only", "legacy-row"])
 def test_a_genuine_report_with_no_finding_is_still_clean(report):
     mon = RayhunterMonitor(fetch=_answers(report=(200, report)))
     mon.start()
