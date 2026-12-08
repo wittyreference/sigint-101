@@ -10,19 +10,22 @@ import re
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
+from dataclasses import replace
+from decimal import Decimal
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlencode
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from sigint101 import exam
 from sigint101.acars import AcarsDecoder
 from sigint101.adsb import AdsbDecoder
 from sigint101.ais import AisDecoder
-from sigint101.app import create_app
+from sigint101.app import PACK_DIR, create_app
 from sigint101.aprs import AprsDecoder
 from sigint101.apt import AptDecoder
 from sigint101.childproc import ChildWatch, running_command
@@ -44,8 +47,10 @@ from sigint101.spectrum import (
     Sweeper,
     SweepRow,
     validate_span,
+    validate_target_span,
 )
 from sigint101.sstv import SstvDecoder
+from sigint101.units import get_unit, teaching_position
 from tests.child_fakes import Child
 from tests.test_spectrum import (
     FM_LINES,
@@ -57,7 +62,7 @@ from tests.test_spectrum import (
     _fm_pass,
     wait_for_rows,
 )
-from tests.test_templates import _grid_tiles, _tile_words
+from tests.test_templates import _grid_tiles, _section, _tile_words
 
 # The suite owns its lesson content: the real lesson_packs/ are authored in parallel, so a test
 # that read them would go red on someone else's unfinished pack. These fixtures are stable.
@@ -816,6 +821,168 @@ def test_a_radio_only_lesson_tile_carries_no_badge(tmp_path):
     with _client_with_packs(tmp_path, (13, {"hardware": ["rtl-sdr"]})) as client:
         html = client.get("/unit/5").text
     assert "tile__need" not in html
+
+
+def test_unit14_baofeng_badge_comes_from_declared_hardware(tmp_path):
+    """Unit 14 tiles render 'Baofeng' from declared hardware and omit badges on text lessons."""
+    with _client_with_packs(
+        tmp_path,
+        (57, {"hardware": [], "intro": True}),
+        (59, {"hardware": [], "intro": True}),
+    ) as client:
+        client.app.state.lessons[57] = replace(
+            client.app.state.lessons[57], hardware=["rtl-sdr", "baofeng"]
+        )
+        resp = client.get("/unit/14")
+    assert resp.status_code == 200
+    tiles = {
+        m.group(1): inner
+        for tag, inner in _grid_tiles(resp.text)
+        if (m := re.search(r'\bhref="(/lesson/\d+)"', tag))
+    }
+    assert set(tiles) == {"/lesson/57", "/lesson/59"}
+    needs_59 = re.findall(r'class="tile__need"[^>]*>\s*([^<]*?)\s*<', tiles["/lesson/59"])
+    assert needs_59 == []
+    needs_57 = re.findall(r'class="tile__need"[^>]*>\s*([^<]*?)\s*<', tiles["/lesson/57"])
+    assert needs_57 == ["Baofeng"]
+
+
+def test_unit14_only_loaded_packs_show_with_their_expected_badges(tmp_path):
+    """Unit 14 shows only built lessons 57-62 in order, hiding planned 63-64, badging 57/58/61."""
+    unit14 = get_unit(14)
+    assert unit14 is not None
+    assert (unit14.slug, unit14.title, unit14.glyph) == (
+        "baofeng", "Baofeng Handhelds", "baofeng",
+    )
+    assert unit14.lesson_ids == (57, 58, 59, 60, 61, 62, 63, 64)
+
+    app = create_app(pack_dir=PACK_DIR, data_dir=tmp_path, probe=_absent)
+    with TestClient(app) as client:
+        home = client.get("/")
+        assert home.status_code == 200
+        home_tiles = {
+            m.group(1): inner
+            for tag, inner in _grid_tiles(home.text)
+            if (m := re.search(r'\bhref="(/unit/\d+)"', tag))
+        }
+        assert "/unit/14" in home_tiles
+        assert _tile_words(home_tiles["/unit/14"], "code") == "U14"
+        assert _tile_words(home_tiles["/unit/14"], "name") == "Baofeng Handhelds"
+
+        unit_page = client.get("/unit/14")
+        assert unit_page.status_code == 200
+
+    raw_tiles = _grid_tiles(unit_page.text) if 'class="tiles"' in unit_page.text else []
+    lesson_tiles = [
+        (m.group(1), inner)
+        for tag, inner in raw_tiles
+        if (m := re.search(r'\bhref="(/lesson/\d+)"', tag))
+    ]
+    assert [href for href, _ in lesson_tiles] == [f"/lesson/{lid}" for lid in range(57, 63)]
+    assert "/lesson/63" not in unit_page.text
+    assert "/lesson/64" not in unit_page.text
+    assert _tile_words(home_tiles["/unit/14"], "meta") == "0/6"
+
+    expected_badged = {57, 58, 61}
+    for lid, (href, inner) in zip(range(57, 63), lesson_tiles, strict=True):
+        assert href == f"/lesson/{lid}"
+        assert _tile_words(inner, "code") == f"L{teaching_position(lid)}"
+        needs = re.findall(r'class="tile__need"[^>]*>\s*([^<]*?)\s*<', inner)
+        expected_needs = ["Baofeng"] if lid in expected_badged else []
+        assert needs == expected_needs, f"lesson {lid} tile badges {needs!r} != {expected_needs!r}"
+
+
+@pytest.mark.parametrize("lesson_id", [57, 58, 59, 60, 61, 62])
+def test_unit14_lesson_completes_with_missing_hardware_or_skipped_answers(tmp_path, lesson_id):
+    """Every Unit 14 lesson completes without hardware or skipped answers, and scores checks."""
+    skip_app = create_app(pack_dir=PACK_DIR, data_dir=tmp_path / f"skip-{lesson_id}", probe=_absent)
+    with TestClient(skip_app) as client:
+        resp = client.get(f"/lesson/{lesson_id}")
+        assert resp.status_code == 200, f"GET /lesson/{lesson_id} returned {resp.status_code}"
+        html = resp.text
+        lesson = client.app.state.lessons[lesson_id]
+
+        # Text lessons never render a waterfall; live lessons reuse the waterfall with no new panel.
+        if lesson_id in (59, 60, 62):
+            assert "<canvas" not in html
+            assert "waterfall-wrap" not in html
+            assert "SIGNAL HIDDEN" not in html
+        else:
+            assert '<canvas class="waterfall"' in html
+            assert "waterfall-wrap--frozen" in html
+            for panel_marker in (
+                "data-decode-panel", "data-lora-panel", "data-rds-panel",
+                "data-adsb-panel", "data-aprs-panel", "data-pocsag-panel",
+                "data-acars-panel", "data-ais-panel", "data-dmr-panel",
+                "data-apt-panel", "data-sstv-panel", "data-flock-panel",
+                "data-rayhunter-panel", "data-flipper-panel", "data-survey-panel",
+            ):
+                assert panel_marker not in html
+
+        # Skip path: reach every stage and complete without logging a prediction or check grade.
+        for stage in lesson.stage_order:
+            assert _section(html, stage), f"lesson {lesson_id} missing stage section {stage!r}"
+            step = client.post(f"/api/stage?lesson_id={lesson_id}", data={"stage": stage})
+            assert step.status_code == 200
+            assert step.json()["recorded"] is True
+
+        done = client.post(f"/api/complete?lesson_id={lesson_id}")
+        assert done.status_code == 200
+        assert done.json() == {"completed": True, "lesson": lesson_id}
+        prog = client.app.state.progress
+        assert prog.get(lesson_id)["completed"] == 1
+        assert prog.get_prediction(lesson_id) is None
+        assert prog.get_check(lesson_id) is None
+
+    # Scored path on fresh progress: test every offered check chip (miss, retry key, complete).
+    scored_app = create_app(
+        pack_dir=PACK_DIR, data_dir=tmp_path / f"scored-{lesson_id}", probe=_absent
+    )
+    with TestClient(scored_app) as client:
+        assert client.get(f"/lesson/{lesson_id}").status_code == 200
+        lesson = client.app.state.lessons[lesson_id]
+        assert lesson.check is not None
+        answer_key = lesson.check["answer"]
+        by_key = {c["key"]: c for c in lesson.check["choices"]}
+        wrong_keys = [c["key"] for c in lesson.check["choices"] if c["key"] != answer_key]
+        assert len(wrong_keys) == 2
+
+        first_wrong = wrong_keys[0]
+        for wrong_key in wrong_keys:
+            post = client.post(
+                f"/api/check?lesson_id={lesson_id}",
+                data={"choice": wrong_key},
+                headers={"content-type": "application/x-www-form-urlencoded"},
+                follow_redirects=False,
+            )
+            assert post.status_code == 303
+            check_html = unescape(_section(client.get(f"/lesson/{lesson_id}").text, "check"))
+            assert "Missed" in check_html
+            assert "verdict--miss" in check_html
+            assert by_key[wrong_key]["why"] in check_html
+            assert by_key[answer_key]["why"] in check_html
+            assert "Try another" in check_html
+            assert "data-complete" in check_html
+            assert "First answer stays on record." in check_html
+            assert client.app.state.progress.get_check(lesson_id)["choice"] == first_wrong
+
+        retry = client.post(
+            f"/api/check?lesson_id={lesson_id}",
+            data={"choice": answer_key},
+            headers={"content-type": "application/x-www-form-urlencoded"},
+            follow_redirects=False,
+        )
+        assert retry.status_code == 303
+        retry_html = unescape(_section(client.get(f"/lesson/{lesson_id}").text, "check"))
+        assert "Right" in retry_html
+        assert "verdict--hit" in retry_html
+        assert by_key[answer_key]["why"] in retry_html
+        assert "data-complete" in retry_html
+        assert client.app.state.progress.get_check(lesson_id)["choice"] == first_wrong
+
+        done = client.post(f"/api/complete?lesson_id={lesson_id}")
+        assert done.status_code == 200
+        assert done.json() == {"completed": True, "lesson": lesson_id}
 
 
 def test_unit_page_for_an_unknown_unit_is_404(tmp_path):
@@ -3239,6 +3406,264 @@ def test_an_untuned_lesson_keeps_the_default_fm_band(tmp_path):
         resp = client.get("/lesson/1")
     assert resp.status_code == 200
     assert "data-tune-low" not in resp.text
+
+
+SHIPPED_FROZEN_WATERFALL_IDS = (1, 2, 3, 4, 6, 7, 8, 9)
+SHIPPED_FROZEN_WATERFALL_PLANS = {
+    1: (88_000_000, 98_000_000, 108_000_000),
+    2: (88_000_000, 98_000_000, 108_000_000),
+    3: (88_000_000, 98_000_000, 108_000_000),
+    4: (88_000_000, 98_000_000, 108_000_000),
+    6: (1_089_125_000, 1_090_125_000, 1_091_125_000),
+    7: (1_089_125_000, 1_090_125_000, 1_091_125_000),
+    8: (117_830_360, 127_330_360, 136_830_360),
+    9: (432_982_500, 433_982_500, 434_982_500),
+}
+_OVERLAY_MARKERS = {
+    "gain": "data-gain-meter",
+    "provenance": "data-prov-panel",
+    "ppm": "data-ppm-panel",
+}
+
+
+def _mhz_token_to_hz(text: str) -> int:
+    match = re.search(r"(\d+(?:\.\d+)?)", text)
+    assert match, f"missing numeric MHz token in {text!r}"
+    hz = Decimal(match.group(1)) * Decimal(1_000_000)
+    assert hz == int(hz), f"sub-Hz value in {text!r}"
+    return int(hz)
+
+
+def _assert_planned_sweep_axis(predict_html: str, expected_hz: tuple[int, int, int]) -> None:
+    axis_match = re.search(r'<div class="waterfall__axis"[^>]*>(.*?)</div>', predict_html, re.S)
+    assert axis_match, "expected .waterfall__axis inside frozen Predict frame"
+    parts = re.findall(r"<(span|b)\b[^>]*>(.*?)</\1>", axis_match.group(1), re.S)
+    assert [tag for tag, _ in parts] == ["span", "b", "span"], (
+        f"unexpected frozen axis markup: {parts!r}"
+    )
+    texts = tuple(" ".join(unescape(body).split()) for _, body in parts)
+    ticks = tuple(_mhz_token_to_hz(text) for text in texts)
+    assert ticks == expected_hz, (
+        f"frozen axis ticks {ticks} != planned {expected_hz} (rendered: {texts!r})"
+    )
+    assert ticks[0] < ticks[1] < ticks[2]
+    assert re.fullmatch(r"\d+(?:\.\d+)? MHz", texts[0]), f"left edge missing MHz: {texts[0]!r}"
+    assert re.fullmatch(r"Planned sweep\s*[·•-]\s*\d+(?:\.\d+)? MHz", texts[1]), (
+        f"middle tick must read 'Planned sweep · <mid> MHz': {texts[1]!r}"
+    )
+    assert re.fullmatch(r"\d+(?:\.\d+)? MHz", texts[2]), f"right edge missing MHz: {texts[2]!r}"
+
+
+def _write_planned_sweep_fixture(tmp_path: Path, tune: dict) -> Path:
+    pack_dir = tmp_path / "packs"
+    pack_dir.mkdir(exist_ok=True)
+    data = {
+        "id": 1,
+        "slug": "planned-sweep-fixture",
+        "title": "Planned Sweep Fixture",
+        "concept": "planned sweep axis test fixture",
+        "hardware": ["rtl-sdr"],
+        "panels": [],
+        "tune": tune,
+        "choices": [
+            {"key": "a", "label": "Option A"},
+            {"key": "b", "label": "Option B"},
+        ],
+        "stages": {
+            "predict": "What does the planned sweep cover?",
+            "operate": "Run the sweep on the planned span.",
+            "observe": "Inspect the returned bins.",
+            "explain": "The axis reflects the planned sweep bounds.",
+        },
+    }
+    (pack_dir / "01-planned-sweep-fixture.yaml").write_text(
+        yaml.safe_dump(data, sort_keys=False), encoding="utf-8"
+    )
+    return pack_dir
+
+
+class _CountingSweeper(_StubSweeper):
+    """Records read/tune calls and starts on an unrelated band to prove GET stays read-only."""
+
+    def __init__(self, calls: list):
+        super().__init__([])
+        self._calls = calls
+        self.low, self.high, self.bin_size = 400_000_000, 402_000_000, 50_000
+
+    def start(self):
+        self._calls.append("start")
+        return super().start()
+
+    def start_owned(self, *, name: str = "sweeper"):
+        self._calls.append("start_owned")
+        return super().start_owned(name=name)
+
+    def rows(self, limit=None):
+        self._calls.append("rows")
+        return super().rows(limit=limit)
+
+    def reading(self):
+        self._calls.append("reading")
+        return super().reading()
+
+    def newest(self):
+        self._calls.append("newest")
+        return super().newest()
+
+    def retune(self, low, high, bin_size=None, **kwargs):
+        self._calls.append(("retune", low, high, bin_size))
+        self.low, self.high, self.bin_size = validate_span(low, high, bin_size)
+
+
+@pytest.mark.parametrize("lesson_id", SHIPPED_FROZEN_WATERFALL_IDS)
+def test_frozen_predict_axis_matches_shipped_sweep_plan(tmp_path, lesson_id):
+    """Every shipped frozen-waterfall lesson labels Predict with its real planned sweep."""
+    app = create_app(pack_dir=PACK_DIR, data_dir=tmp_path, probe=_absent)
+    with TestClient(app) as client:
+        resp = client.get(f"/lesson/{lesson_id}")
+        assert resp.status_code == 200
+        lesson = client.app.state.lessons[lesson_id]
+        predict = _section(resp.text, "predict")
+        assert "waterfall-wrap--frozen" in predict
+        assert "SIGNAL HIDDEN" in predict
+        assert "Predict first" in predict
+        assert "<canvas" not in predict
+        assert "data-wf-reason" not in predict
+        assert re.findall(r'name="prediction"\s+value="([^"]+)"', predict) == [
+            c["key"] for c in lesson.choices
+        ]
+        assert 'data-nav="next"' in predict
+
+        # Live stage keeps its tuning target, data-tune attributes, and any declared overlays.
+        observe = _section(resp.text, "observe")
+        assert '<canvas class="waterfall"' in observe
+        expected_dial = (
+            f"{lesson.tune['center_hz'] / 1_000_000:.3f}" if lesson.tune else "100.300"
+        )
+        assert expected_dial in observe
+        if lesson.tune:
+            assert f'data-tune-low="{lesson.tune["low_hz"]}"' in observe
+            assert f'data-tune-high="{lesson.tune["high_hz"]}"' in observe
+        else:
+            assert "data-tune-low=" not in observe
+        for panel in lesson.panels:
+            assert _OVERLAY_MARKERS[panel] in observe
+
+        _assert_planned_sweep_axis(predict, SHIPPED_FROZEN_WATERFALL_PLANS[lesson_id])
+
+        # Stepping to Predict keeps the exact same planned frame.
+        step = client.post(f"/api/stage?lesson_id={lesson_id}", data={"stage": "predict"})
+        assert step.status_code == 200
+        after = client.get(f"/lesson/{lesson_id}")
+        assert after.status_code == 200
+        _assert_planned_sweep_axis(
+            _section(after.text, "predict"), SHIPPED_FROZEN_WATERFALL_PLANS[lesson_id]
+        )
+
+
+@pytest.mark.parametrize(
+    ("center_hz", "span_hz", "bin_hz", "expected_ticks"),
+    [
+        pytest.param(162_475_000, 400_000, 5_000, (162_287_500, 162_487_500, 162_687_500),
+                     id="weather"),
+        pytest.param(146_520_000, 1_000_000, 12_500, (146_051_250, 146_551_250, 147_051_250),
+                     id="calling"),
+        pytest.param(146_520_000, 2_600_000, 12_500, (145_260_625, 146_560_625, 147_860_625),
+                     id="old-width"),
+        pytest.param(146_520_000, 100_001, 5_000, (146_482_500, 146_532_500, 146_582_500),
+                     id="odd-min"),
+        pytest.param(146_520_000, 100_000_000, 125_000, (95_478_348, 145_478_348, 195_478_348),
+                     id="wide"),
+    ],
+)
+def test_frozen_predict_axis_tracks_valid_nondefault_span(
+    tmp_path, center_hz, span_hz, bin_hz, expected_ticks
+):
+    """Frozen Predict axis mirrors the pure target-span planner without touching any receiver."""
+    pack_dir = _write_planned_sweep_fixture(
+        tmp_path, {"center_hz": center_hz, "span_hz": span_hz, "bin_hz": bin_hz}
+    )
+    calls: list = []
+    app = create_app(
+        pack_dir=pack_dir,
+        data_dir=tmp_path / "data",
+        probe=_absent,
+        sweeper_factory=lambda: _CountingSweeper(calls),
+    )
+    with TestClient(app) as client:
+        _tuned_away(client)
+        calls.clear()
+        resp = client.get("/lesson/1")
+        assert resp.status_code == 200
+        assert calls == [], f"GET /lesson/1 touched sweeper: {calls!r}"
+        assert (
+            client.app.state.sweeper.low,
+            client.app.state.sweeper.high,
+            client.app.state.sweeper.bin_size,
+        ) == (400_000_000, 402_000_000, 50_000)
+        assert client.app.state.aprs.freq_hz == RACK_APRS_HZ
+        assert client.app.state.decoder.freq_hz == RACK_ISM_HZ
+
+        lesson = client.app.state.lessons[1]
+        predict = _section(resp.text, "predict")
+        assert "waterfall-wrap--frozen" in predict
+        assert "SIGNAL HIDDEN" in predict
+        assert "Predict first" in predict
+        assert "<canvas" not in predict
+
+        # Dial target and live canvas attributes stay independent of the shifted midpoint.
+        operate = _section(resp.text, "operate")
+        assert f"{center_hz / 1_000_000:.3f}" in operate
+        assert f'data-tune-low="{lesson.tune["low_hz"]}"' in operate
+        assert f'data-tune-high="{lesson.tune["high_hz"]}"' in operate
+        assert center_hz != expected_ticks[1]
+
+        _assert_planned_sweep_axis(predict, expected_ticks)
+
+        # Matches the exact pure helper used by the live restore route.
+        normalised_width = lesson.tune["high_hz"] - lesson.tune["low_hz"]
+        if span_hz == 100_001:
+            assert normalised_width == 100_000
+        lo, hi, _ = validate_target_span(
+            lesson.tune["center_hz"], normalised_width, lesson.tune["bin_hz"]
+        )
+        assert (lo, (lo + hi) // 2, hi) == expected_ticks
+
+        # Same planned frame after POST /api/stage for Predict.
+        assert client.post("/api/stage?lesson_id=1", data={"stage": "predict"}).status_code == 200
+        after = client.get("/lesson/1")
+        assert after.status_code == 200
+        _assert_planned_sweep_axis(_section(after.text, "predict"), expected_ticks)
+
+
+def test_frozen_predict_axis_omits_rejected_plan_and_leaves_lesson_readable(tmp_path):
+    """When the live planner refuses a pack's span, GET renders the sealed frame without an axis."""
+    # Omitted bin_hz lets the parser accept nominal bounds, while the live planner refuses the
+    # default 125 kHz bin against a 100 kHz span.
+    pack_dir = _write_planned_sweep_fixture(
+        tmp_path, {"center_hz": 146_520_000, "span_hz": 100_000}
+    )
+    app = create_app(pack_dir=pack_dir, data_dir=tmp_path / "data", probe=_absent)
+    with TestClient(app) as client:
+        resp = client.get("/lesson/1")
+        assert resp.status_code == 200
+        predict = _section(resp.text, "predict")
+        assert "waterfall-wrap--frozen" in predict
+        assert "SIGNAL HIDDEN" in predict
+        assert "Predict first" in predict
+        assert "<canvas" not in predict
+        assert 'data-nav="next"' in predict
+        for stage in ("operate", "observe", "explain"):
+            assert _section(resp.text, stage)
+
+        assert "waterfall__axis" not in predict, (
+            "rejected sweep plan must omit .waterfall__axis instead of showing wrong edges"
+        )
+
+        # Live tuning route keeps its existing 422 TuneError refusal untouched.
+        tune_resp = client.post("/api/tuning?lesson_id=1")
+        assert tune_resp.status_code == 422
+        assert tune_resp.json()["tuned"] is False
 
 
 # --- tune (fail-closed with the reason) ---------------------------------------

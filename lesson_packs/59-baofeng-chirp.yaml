@@ -1,0 +1,83 @@
+# ABOUTME: Lesson pack M59 "Programming With CHIRP" — text intro covering K1 cable setup, exact
+# ABOUTME: model selection, read-first .img backup scope, editing a copy, and read-back comparison.
+
+id: 59
+slug: baofeng-chirp
+title: "Programming With CHIRP"
+type: intro
+concept: >-
+  CHIRP-next edits saved channels over a two-pin (K1) USB serial cable. Download an untouched .img
+  backup first. Edit a copy, upload to the same radio, then download again and compare.
+requires_tx: false
+hardware: []
+panels: []
+predict_kind: knowledge
+
+stages:
+  frame: >-
+    Typing many channels on a keypad is slow. CHIRP-next edits saved channels on a computer. The K1
+    cable has a USB plug at the computer end and two pins at the radio end. The handheld runs on
+    its own battery. The cable moves serial data.
+  demo: >-
+    Fit the antenna. With the radio off, seat the two-pin K1 plug fully. Connect USB to a computer
+    with CHIRP-next, then power on with the battery charged and volume up. Power off before
+    unplugging. A loose plug can key the radio.
+  try: >-
+    On a computer with CHIRP-next, choose the port for your cable and vendor Baofeng. Choose UV-5R
+    for the classic set, 5RM for the later set or UV-5RM Plus for the Plus. Use a build that lists
+    your model. Think about how to keep your current settings.
+  predict: >-
+    Before editing any channels in CHIRP-next, what saves the handheld's current settings? Lock it
+    in.
+  observe: >-
+    With the app and cable, download the radio, save an untouched .img backup, then edit a copy.
+    Upload to the same radio. Download again and compare the two lists. No app, cable or handheld?
+    Tap Next step and compare the worked rows in Explain.
+  explain: >-
+    Download and save it first. The .img backup holds the radio's current supported channels and
+    settings. It does not reset to factory settings, save firmware or guarantee factory alignment.
+    Keep the .img with the radio it came from. The three model choices use different handshakes and
+    memory layouts. Without a cable, you can tune a frequency with the keypad. Worked rows: Saved:
+    1 CALL2M 146.520 FM Low. Read-back: 1 CALL2M 146.520 FM Low. The fields match. Takeaway: save
+    the original, edit a copy and verify with a fresh download.
+
+choices:
+  - {key: "blank-sheet", label: "Upload a blank sheet"}
+  - {key: "reset-all", label: "Reset all radio data"}
+  - {key: "download-save", label: "Download and save it"}
+
+answer: ["download-save"]
+verdict: >-
+  Download and save it: a .img backup keeps your radio's current supported channels and settings
+  before any edit.
+
+check:
+  prompt: "You have a UV-5R image. How do you start a backup on a UV-5RM or Plus?"
+  choices:
+    - key: "same-img"
+      label: "Upload UV-5R .img"
+      why: "Another model stores settings differently. Its image can fail."
+    - key: "uv5r-model"
+      label: "Pick model UV-5R"
+      why: "The 5RM and Plus have their own model choices."
+    - key: "own-model"
+      label: "Download exact model"
+      why: "Download with the matching model. A CSV is a text table of channels."
+  answer: "own-model"
+
+sources:
+  - title: "CHIRP beginner guide"
+    url: "https://chirpmyradio.com/projects/chirp/wiki/Beginners_Guide"
+    read: "2026-12-08"
+  - title: "CHIRP classic UV-5R driver"
+    url: "https://github.com/kk7ds/chirp/blob/4f2aab8f/chirp/drivers/uv5r.py"
+    read: "2026-12-08"
+  - title: "CHIRP 5RM family driver"
+    url: "https://github.com/kk7ds/chirp/blob/4f2aab8f/chirp/drivers/baofeng_uv17Pro.py"
+    read: "2026-12-08"
+  - title: "CHIRP UV-5RM Plus model addition"
+    url: "https://github.com/kk7ds/chirp/commit/4f2aab8f"
+    read: "2026-12-08"
+  - title: "UV-5R cable notes"
+    url: "https://www.miklor.com/UV5R/UV5R-FAQ.php"
+    read: "2026-12-08"

@@ -1,0 +1,74 @@
+# ABOUTME: Lesson pack M62 "Channels and Firmware" — text consolidation separating saved channel
+# ABOUTME: memory from built-in firmware, with read-only version checks and revision caveats.
+
+id: 62
+slug: baofeng-firmware
+title: "Channels and Firmware"
+type: consolidation
+concept: >-
+  Firmware is the software built into a handheld. Saved channels live separately. This course
+  explains firmware and never installs it.
+requires_tx: false
+hardware: []
+panels: []
+predict_kind: knowledge
+
+stages:
+  predict: >-
+    You edit one saved channel in CHIRP-next. What changes on the radio? Lock it in.
+  operate: >-
+    Read the version without a cable or a write. On a documented UV-5RM, hold 8 at power-on for the
+    read-only ID screen. On some classic UV-5Rs, hold 3 at power-on for a hint. CHIRP's Other
+    Settings shows the firmware message pair. Note the version. No handheld? Tap Next step.
+  observe: >-
+    Compare these examples with your radio if you have it. Version hint: BFB297. Example 5RM
+    hardware ID: 5RHNRFB-YP07. Channel row: 1 CALL2M 146.520 FM Low. Which belongs to the built-in
+    software or hardware ID screen, and which belongs to the saved channel list?
+  explain: >-
+    Only the channel list changes. CHIRP clones supported channels and settings. Firmware is
+    separate. Classic UV-5R firmware memory is written once at the factory and has no documented
+    cable update. A blank flash-mode screen gives no version. The classic startup hint is less
+    reliable than the Firmware Message pair. On the 5RM ID screen, read the VER line for the
+    version. Some 5RM revisions have one-way community firmware that can stop CHIRP working. The
+    kit's stock recovery is unverified, and a file for the wrong internal revision can leave the
+    radio unusable. Takeaway: editing channels leaves firmware alone.
+
+choices:
+  - {key: "version-only", label: "Only the firmware version"}
+  - {key: "both-change", label: "Both version and channels"}
+  - {key: "channels-only", label: "Only the channel list"}
+
+answer: ["channels-only"]
+verdict: >-
+  Only the channel list changes: editing a channel leaves the built-in firmware alone.
+
+check:
+  prompt: "A file says UV-5RM firmware. What hardware detail needs to match?"
+  choices:
+    - key: "csv-list"
+      label: "The CSV channel list"
+      why: "A CSV holds saved channels. It tells you nothing about the board."
+    - key: "just-model"
+      label: "Only the UV-5RM name"
+      why: "Radios with the same case name can have different boards."
+    - key: "hw-rev"
+      label: "Exact internal parts"
+      why: "Match the exact internal revision. Stock recovery is unverified."
+  answer: "hw-rev"
+
+sources:
+  - title: "CHIRP classic UV-5R driver"
+    url: "https://github.com/kk7ds/chirp/blob/4f2aab8f/chirp/drivers/uv5r.py"
+    read: "2026-12-08"
+  - title: "CHIRP 5RM family driver"
+    url: "https://github.com/kk7ds/chirp/blob/4f2aab8f/chirp/drivers/baofeng_uv17Pro.py"
+    read: "2026-12-08"
+  - title: "UV-5R firmware message notes"
+    url: "https://www.miklor.com/UV5R/UV5R-Recovery.php"
+    read: "2026-12-08"
+  - title: "Baofeng stock downloads"
+    url: "https://www.baofengradio.com/pages/download"
+    read: "2026-12-08"
+  - title: "5RM community port identification notes"
+    url: "https://github.com/jakegarrett13-afk/UV-5RM-Radio-Mod/blob/main/FLASHING.md"
+    read: "2026-12-08"
