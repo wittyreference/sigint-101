@@ -99,7 +99,9 @@ def test_real_packs_partition_cleanly_into_the_four_classes():
     )
     assert default_ids == {1, 2, 3, 4, 50, 51, 57}
     assert off_dial_ids == {11, 18, 19, 28, 29, 39, 44, 65, 66, 68, 75}
-    assert no_radio_ids == {17, 20, 21, 22, 23, 40, 41, 43, 49, 53, 54, 59, 60, 62, 67, 69, 73, 74, 76}
+    assert no_radio_ids == {
+        17, 20, 21, 22, 23, 40, 41, 43, 49, 53, 54, 59, 60, 62, 67, 69, 73, 74, 76,
+    }
     assert all("rtl-sdr" in lesson.hardware
                for lesson in lessons.values() if "portapack" in lesson.hardware)
 
