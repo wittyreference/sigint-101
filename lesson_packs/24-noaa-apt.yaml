@@ -17,6 +17,10 @@ concept: >-
 requires_tx: false
 hardware: [rtl-sdr]
 panels: [apt]
+recordings:
+  demo: "static:apt/noaa19-apt-2021-06-18.jpg"
+  try: "static:apt/noaa19-apt-2021-06-18.jpg"
+  observe: "static:apt/noaa19-apt-2021-06-18.jpg"
 tune:
   center_hz: 137500000
   span_hz: 1000000

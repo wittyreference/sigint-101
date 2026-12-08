@@ -96,10 +96,24 @@
   var panels = Array.from(document.querySelectorAll("[data-decode-panel]"));
   if (!panels.length) return;
   var keys = Array.from(document.querySelectorAll("[data-replay-toggle]"));
+  var stageEl = document.querySelector(".stage") || document.querySelector("[data-lesson-id]");
+  var lessonIdRaw = stageEl && stageEl.getAttribute ? stageEl.getAttribute("data-lesson-id") : null;
+  var parsedLessonId = lessonIdRaw ? parseInt(lessonIdRaw, 10) : NaN;
+  var lessonId = isFinite(parsedLessonId) ? parsedLessonId : null;
+  var requiredStem = null;
+  keys.forEach(function (key) {
+    if (!requiredStem && key.getAttribute) {
+      var stem = key.getAttribute("data-replay-stem");
+      if (stem) requiredStem = stem;
+    }
+  });
+  var isLesson = Boolean(requiredStem || lessonId !== null);
   var mode = "live";
   var generation = 0;
   var busy = false;
   var recording = null;
+  var catalogueState = requiredStem ? "loading" : "ready";
+  var catalogueRetryTimer = null;
   var startRefusal = "";
 
   class ConsoleHTTPError extends Error {
@@ -114,9 +128,19 @@
       var replaying = mode === "replay";
       var dial = strip.querySelector("[data-replay-dial]");
       strip.classList.toggle("tune--replay", replaying);
-      key.disabled = busy || (!replaying && !recording);
-      key.textContent = replaying ? "Back to live" :
-        recording ? "Replay" : "No recording on this kit yet";
+      if (replaying) {
+        key.disabled = busy;
+        key.textContent = "Back to live";
+      } else if (requiredStem && catalogueState === "loading") {
+        key.disabled = true;
+        key.textContent = "Checking for replay\u2026";
+      } else if (requiredStem && catalogueState === "unavailable") {
+        key.disabled = true;
+        key.textContent = "Replay unavailable";
+      } else {
+        key.disabled = busy || !recording;
+        key.textContent = recording ? "Replay" : "No recording on this kit yet";
+      }
       if (replaying && body) {
         dial.querySelector("[data-replay-freq]").textContent =
           body.frequency_hz ? formatMHz(body.frequency_hz) + " MHz" : "— MHz";
@@ -150,9 +174,29 @@
     if (!reply.ok) throw new ConsoleHTTPError(reply.status);
     var body = await reply.json();
     recording = (body.recordings || []).find(function (item) {
-      return item.instrument === "ism";
-    });
+      if (item.instrument !== "ism") return false;
+      return requiredStem ? item.stem === requiredStem : true;
+    }) || null;
+    catalogueState = "ready";
+    if (catalogueRetryTimer !== null) {
+      clearTimeout(catalogueRetryTimer);
+      catalogueRetryTimer = null;
+    }
     updateKeys();
+  }
+
+  function checkCatalogue() {
+    listRecordings().catch(function () {
+      if (!requiredStem) return;
+      catalogueState = "unavailable";
+      recording = null;
+      updateKeys();
+      if (catalogueRetryTimer !== null) clearTimeout(catalogueRetryTimer);
+      catalogueRetryTimer = setTimeout(function () {
+        catalogueRetryTimer = null;
+        if (catalogueState === "unavailable") checkCatalogue();
+      }, 5000);
+    });
   }
 
   function replayNote(body) {
@@ -208,7 +252,7 @@
       var result = await read(gen, replaying ? "/api/replay/ism" : "/api/decode?limit=12");
       if (!result) return;
       // Keep a refused start visible until live polling recovers, even if another replay blocks it.
-      if (!replaying && !startRefusal && result.body.cause === "replaying") {
+      if (!replaying && !isLesson && !startRefusal && result.body.cause === "replaying") {
         poll(switchMode("replay"));
         return;
       }
@@ -236,8 +280,10 @@
         poll(switchMode("live"));
         return;
       }
+      var startPayload = { recording: recording.stem };
+      if (lessonId !== null) startPayload.lesson_id = lessonId;
       var result = await read(gen, "/api/replay/ism/" + (back ? "stop" : "start"),
-        back ? {} : { recording: recording.stem });
+        back ? {} : startPayload);
       if (!result) return;
       if (back && result.ok) {
         poll(switchMode("live"));
@@ -268,12 +314,14 @@
   }
 
   keys.forEach(function (key) { key.addEventListener("click", toggle); });
-  listRecordings().catch(function () {});
+  if (requiredStem) updateKeys();
+  checkCatalogue();
 
   // On a lesson page the first live poll waits for the lesson's tuning (lesson-tuning.js), so it
   // reads the lesson's frequency, not the one the rack left; past the timeout it polls anyway
-  // and the page says the radios are still being tuned. The rack starts at once. The replay
-  // status read claims no radio, so it does not wait: a replay under way shows at once.
+  // and the page says the radios are still being tuned. The rack starts at once. A lesson page
+  // always defaults to live mode and never adopts an unowned replay; the rack checks replay status
+  // immediately so a replay under way shows at once.
   var tuned = root.LessonTuning ? root.LessonTuning.ready : Promise.resolve();
   var initial = generation;
   function goLive() {
@@ -281,14 +329,18 @@
       if (generation === initial) poll(initial);
     });
   }
-  read(initial, "/api/replay/ism").then(function (result) {
-    if (!result) return;
-    if (result.body.state === "replaying") {
-      var gen = switchMode("replay");
-      paint(result.body, result.ok);
-      later(gen, 500);
-    } else {
-      goLive();
-    }
-  }).catch(goLive);
+  if (isLesson) {
+    goLive();
+  } else {
+    read(initial, "/api/replay/ism").then(function (result) {
+      if (!result) return;
+      if (result.body.state === "replaying") {
+        var gen = switchMode("replay");
+        paint(result.body, result.ok);
+        later(gen, 500);
+      } else {
+        goLive();
+      }
+    }).catch(goLive);
+  }
 })(this);
