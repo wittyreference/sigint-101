@@ -12,7 +12,7 @@
   'demo': 'Watch it happen' if lesson.needs_hardware else 'The idea',
   'try': 'Your turn' if lesson.needs_hardware else 'Think it through',
   'predict': 'Predict first',
-  'operate': 'Operate the radio',
+  'operate': 'Operate the radio' if lesson.needs_hardware or lesson.field_instrument else 'Try it in hand',
   'observe': 'Observe' if lesson.needs_hardware else 'Check your call',
   'explain': 'What happened' if lesson.needs_hardware else 'Why it holds',
 } %}
