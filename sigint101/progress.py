@@ -699,9 +699,8 @@ class Progress:
             ).fetchone()
         if row is None:
             return None
-        if lesson is not None:
-            if not lesson.check or row["body"] not in {c["key"] for c in lesson.check["choices"]}:
-                return None
+        if lesson is not None and is_retired_answer(lesson, CHECK, row["body"]):
+            return None
         return {"choice": row["body"], "correct": bool(row["correct"])}
 
     def get_latest_check(self, lesson_id: int):
@@ -763,9 +762,8 @@ class Progress:
             ).fetchone()
         if row is None:
             return None
-        if lesson is not None and lesson.choices:
-            if row["body"] not in {c["key"] for c in lesson.choices}:
-                return None
+        if lesson is not None and is_retired_answer(lesson, PREDICTION, row["body"]):
+            return None
         return row["body"]
 
     def get_correct(self, lesson_id: int):
