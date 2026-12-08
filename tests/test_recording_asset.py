@@ -7,6 +7,7 @@ import subprocess
 from hashlib import file_digest
 from pathlib import Path
 
+from sigint101 import challenges
 from sigint101.replay import load_recording
 from tests.test_public_repo import (
     DOTTED_QUAD,
@@ -52,6 +53,12 @@ COORDINATE_LABEL = re.compile(
 def _digest(path: Path, algorithm: str) -> str:
     with path.open("rb") as handle:
         return file_digest(handle, algorithm).hexdigest()
+
+
+def _u4_shipped_annotation() -> tuple[str, int, str]:
+    annotation = json.loads(META.read_text(encoding="utf-8"))["annotations"][0]
+    model, id_label = annotation["core:label"].rsplit(" id ", 1)
+    return model, int(id_label), id_label
 
 
 def _metadata_strings(value):
@@ -132,6 +139,25 @@ def test_the_recording_notice_names_the_sensor_hashes_and_license():
     assert all(word in changes for word in ("metadata", "removed", "cut", "samples"))
     for path, digest in ((META, META_SHA256), (DATA, DATA_SHA256)):
         assert any(path.name in line and digest in line.lower() for line in lines)
+
+
+def test_u4_shipped_annotation_id_is_bench_key():
+    _, annotation_id, _ = _u4_shipped_annotation()
+    assert [row.unit_id for row in challenges.BENCH_CATALOG] == [4]
+    bench = challenges.bench_for(4)
+    assert bench is not None
+    assert type(bench.expected_value) is int
+    assert bench.expected_value == annotation_id
+
+
+def test_u4_shipped_annotation_id_is_an_offered_bench_choice():
+    _, annotation_id, id_label = _u4_shipped_annotation()
+    bench = challenges.bench_for(4)
+    assert bench is not None
+    assert any(
+        type(choice.value) is int and choice.value == annotation_id and choice.label == id_label
+        for choice in bench.choices
+    ), f"Unit 4 does not offer the annotated sensor ID {id_label}"
 
 
 def test_git_keeps_the_recording_data_binary():
