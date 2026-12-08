@@ -177,7 +177,11 @@ def test_lesson_route_omits_legal_copy_in_hidden_stages_and_reveal(tmp_path, les
         first = client.get(url)
         assert first.status_code == 200
         hidden = _LessonDOM(first.text)
-        assert {"predict", "observe", "explain"} <= hidden.hidden
+        if lesson_id == 26:
+            assert {"operate", "observe", "explain"} <= hidden.hidden
+            assert set(hidden.stages) - hidden.hidden == {"predict"}
+        else:
+            assert {"predict", "observe", "explain"} <= hidden.hidden
         [key] = app.state.lessons[lesson_id].answer
         commit = client.post(f"/api/predict?lesson_id={lesson_id}", data={"prediction": key},
                              follow_redirects=False)
