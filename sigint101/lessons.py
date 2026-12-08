@@ -103,7 +103,7 @@ HARDWARE_BADGES = {
     "wifi-monitor": "Wi-Fi monitor",
     "orbic-rayhunter": "Orbic",
     "lora": "2nd node",
-    "flipper": "Flipper",
+    "flipper": "Your own Flipper",
     # The kit's telescopic dipole is used by lessons 6 and 7.
     "dipole": "Dipole",
     "baofeng": "Baofeng",

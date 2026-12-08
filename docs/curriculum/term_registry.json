@@ -1,0 +1,3032 @@
+{
+  "empty_uses": {},
+  "items": {
+    "1.check": {
+      "uses": [
+        "frequency",
+        "waterfall",
+        "time-axis"
+      ]
+    },
+    "1.predict": {
+      "uses": [
+        "frequency",
+        "waterfall"
+      ]
+    },
+    "10.check": {
+      "uses": [
+        "fsk",
+        "bin",
+        "waterfall",
+        "decoder"
+      ]
+    },
+    "10.predict": {
+      "uses": [
+        "fsk",
+        "ook",
+        "carrier",
+        "frequency",
+        "decoder"
+      ]
+    },
+    "11.check": {
+      "uses": [
+        "lora",
+        "chirp",
+        "dechirp",
+        "noise-floor"
+      ]
+    },
+    "11.predict": {
+      "uses": [
+        "lora",
+        "long-turbo",
+        "snr",
+        "noise-floor"
+      ]
+    },
+    "12.check": {
+      "uses": [
+        "rds",
+        "phase",
+        "subcarrier"
+      ]
+    },
+    "12.predict": {
+      "uses": [
+        "rds",
+        "phase",
+        "subcarrier",
+        "waterfall"
+      ]
+    },
+    "13.predict": {
+      "uses": [
+        "adsb",
+        "broadcast-in-clear",
+        "decoder"
+      ]
+    },
+    "14.predict": {
+      "uses": [
+        "aprs-packet",
+        "decoder"
+      ]
+    },
+    "15.predict": {
+      "uses": [
+        "pager-framing",
+        "encryption",
+        "decoder"
+      ]
+    },
+    "16.predict": {
+      "uses": [
+        "acars",
+        "encryption",
+        "decoder"
+      ]
+    },
+    "17.predict": {
+      "uses": [
+        "detector-limits"
+      ]
+    },
+    "18.predict": {
+      "uses": [
+        "mac-prefix",
+        "ie-fingerprint",
+        "detector-limits"
+      ]
+    },
+    "19.predict": {
+      "uses": [
+        "rayhunter-alert",
+        "heuristic",
+        "detector-limits"
+      ]
+    },
+    "2.check": {
+      "uses": [
+        "gain",
+        "noise-floor",
+        "snr"
+      ]
+    },
+    "2.predict": {
+      "uses": [
+        "gain",
+        "noise-floor",
+        "snr"
+      ]
+    },
+    "20.predict": {
+      "uses": [
+        "front-end",
+        "noise-figure",
+        "gain"
+      ]
+    },
+    "21.predict": {
+      "same_case": {
+        "case": "LO parked at 100.0 MHz with a station at 100.1 MHz landing at 0.1 MHz",
+        "predict": {
+          "anchor": "LO parked at 100.0 MHz. A station at 100.1 lands at 0.1",
+          "field": "text",
+          "lesson": 21,
+          "stage": "predict"
+        },
+        "try": {
+          "anchor": "Park the LO at 100.0 and a station at 100.1 lands at 0.1",
+          "field": "text",
+          "lesson": 21,
+          "stage": "try"
+        }
+      },
+      "uses": [
+        "mixer",
+        "local-oscillator",
+        "difference-frequency"
+      ]
+    },
+    "22.predict": {
+      "same_case": {
+        "case": "slice width at 2.4 MSPS of I/Q",
+        "predict": {
+          "anchor": "samples at 2.4 MSPS of I/Q",
+          "field": "text",
+          "lesson": 22,
+          "stage": "predict"
+        },
+        "try": {
+          "anchor": "takes 2.4 million pairs a second",
+          "field": "text",
+          "lesson": 22,
+          "stage": "try"
+        }
+      },
+      "uses": [
+        "iq",
+        "sample-rate"
+      ]
+    },
+    "23.predict": {
+      "same_case": {
+        "case": "unfiltered strong signal just past the edge of the sampled window",
+        "predict": {
+          "anchor": "strong signal sits just past the top edge",
+          "field": "text",
+          "lesson": 23,
+          "stage": "predict"
+        },
+        "try": {
+          "anchor": "strong signal sits just past that edge",
+          "field": "text",
+          "lesson": 23,
+          "stage": "try"
+        }
+      },
+      "uses": [
+        "sample-rate",
+        "nyquist",
+        "aliasing",
+        "waterfall"
+      ]
+    },
+    "24.predict": {
+      "uses": [
+        "apt",
+        "checksum"
+      ]
+    },
+    "25.predict": {
+      "uses": [
+        "sstv",
+        "decoder"
+      ]
+    },
+    "26.predict": {
+      "uses": [
+        "ais",
+        "mmsi"
+      ]
+    },
+    "27.predict": {
+      "uses": [
+        "dmr",
+        "talkgroup",
+        "vocoder",
+        "encryption"
+      ]
+    },
+    "28.predict": {
+      "uses": [
+        "mesh-node",
+        "mesh-relay"
+      ]
+    },
+    "29.predict": {
+      "same_case": {
+        "case": "what the Flipper gains when plugged into the Recon",
+        "predict": {
+          "anchor": "what does the Flipper gain?",
+          "field": "text",
+          "lesson": 29,
+          "stage": "predict"
+        },
+        "try": {
+          "anchor": "what does plugging it into",
+          "field": "text",
+          "lesson": 29,
+          "stage": "try"
+        }
+      },
+      "uses": [
+        "flipper-bench"
+      ]
+    },
+    "3.check": {
+      "uses": [
+        "band",
+        "deaf",
+        "baseline",
+        "reference-level",
+        "gain"
+      ]
+    },
+    "3.predict": {
+      "uses": [
+        "band",
+        "deaf",
+        "waterfall",
+        "noise-floor"
+      ]
+    },
+    "39.predict": {
+      "uses": [
+        "wifi-open",
+        "wifi-metadata"
+      ]
+    },
+    "4.check": {
+      "uses": [
+        "dial-error",
+        "ppm",
+        "frequency"
+      ]
+    },
+    "4.predict": {
+      "uses": [
+        "dial-error",
+        "ppm",
+        "frequency"
+      ]
+    },
+    "40.predict": {
+      "uses": [
+        "shared-sdr",
+        "decoder"
+      ]
+    },
+    "41.predict": {
+      "same_case": {
+        "case": "which part of the Cardputer supplies the radio for mesh text",
+        "predict": {
+          "anchor": "Which part of the Cardputer supplies that radio?",
+          "field": "text",
+          "lesson": 41,
+          "stage": "predict"
+        },
+        "try": {
+          "anchor": "It adds a radio for mesh text",
+          "field": "text",
+          "lesson": 41,
+          "stage": "frame"
+        }
+      },
+      "uses": [
+        "cardputer-lora-cap"
+      ]
+    },
+    "43.predict": {
+      "uses": [
+        "mesh-node",
+        "mesh-receipt"
+      ]
+    },
+    "44.predict": {
+      "same_case": {
+        "case": "whether Auto picks the same frequency slot when primary chat channel names differ",
+        "predict": {
+          "anchor": "Will the radios pick the same slot?",
+          "field": "text",
+          "lesson": 44,
+          "stage": "predict"
+        },
+        "try": {
+          "anchor": "Auto picks a slot from the primary group's name",
+          "field": "text",
+          "lesson": 44,
+          "stage": "frame"
+        }
+      },
+      "uses": [
+        "radio-region",
+        "radio-preset",
+        "frequency-slot",
+        "primary-chat",
+        "auto-slot"
+      ]
+    },
+    "57.check": {
+      "uses": [
+        "vfo-mr"
+      ]
+    },
+    "57.predict": {
+      "uses": [
+        "waterfall",
+        "handheld-audio"
+      ]
+    },
+    "58.check": {
+      "uses": [
+        "squelch"
+      ]
+    },
+    "58.predict": {
+      "uses": [
+        "weather-fm",
+        "fm",
+        "waterfall"
+      ]
+    },
+    "59.check": {
+      "uses": [
+        "model-match",
+        "img-backup"
+      ]
+    },
+    "59.predict": {
+      "uses": [
+        "chirp-program",
+        "img-backup"
+      ]
+    },
+    "6.check": {
+      "uses": [
+        "band",
+        "wavelength",
+        "quarter-wave"
+      ]
+    },
+    "6.predict": {
+      "uses": [
+        "wavelength",
+        "quarter-wave",
+        "frequency"
+      ]
+    },
+    "60.check": {
+      "uses": [
+        "channel-csv",
+        "model-match",
+        "img-backup"
+      ]
+    },
+    "60.predict": {
+      "uses": [
+        "tone-filter"
+      ]
+    },
+    "61.check": {
+      "uses": [
+        "ptt",
+        "matched-load"
+      ]
+    },
+    "61.predict": {
+      "uses": [
+        "front-end",
+        "overload"
+      ]
+    },
+    "62.check": {
+      "uses": [
+        "firmware",
+        "hardware-revision"
+      ]
+    },
+    "62.predict": {
+      "uses": [
+        "firmware",
+        "img-backup"
+      ]
+    },
+    "65.predict": {
+      "uses": [
+        "sim-card",
+        "rayhunter-alert"
+      ]
+    },
+    "66.predict": {
+      "uses": [
+        "rayhunter-web-page",
+        "rayhunter-recording-state"
+      ]
+    },
+    "67.predict": {
+      "uses": [
+        "heuristic",
+        "false-alarm",
+        "orbic-4g-limits"
+      ]
+    },
+    "68.predict": {
+      "uses": [
+        "rayhunter-alert",
+        "rayhunter-wifi-separation"
+      ]
+    },
+    "69.predict": {
+      "same_case": {
+        "case": "the first step before updating Rayhunter is downloading saved recordings",
+        "predict": {
+          "anchor": "What do you do first?",
+          "field": "text",
+          "lesson": 69,
+          "stage": "predict"
+        },
+        "try": {
+          "anchor": "First, download any saved recordings",
+          "field": "text",
+          "lesson": 69,
+          "stage": "try"
+        }
+      },
+      "uses": [
+        "rayhunter-backup",
+        "rayhunter-installer"
+      ]
+    },
+    "7.check": {
+      "uses": [
+        "fm-notch",
+        "antenna-aim",
+        "front-end",
+        "overload",
+        "gain"
+      ]
+    },
+    "7.predict": {
+      "uses": [
+        "fm-notch",
+        "antenna-aim",
+        "front-end",
+        "overload"
+      ]
+    },
+    "73.predict": {
+      "uses": [
+        "detector-battery"
+      ]
+    },
+    "74.predict": {
+      "uses": [
+        "match-alert"
+      ]
+    },
+    "75.predict": {
+      "uses": [
+        "receiver-comparison",
+        "detector-limits"
+      ]
+    },
+    "76.predict": {
+      "uses": [
+        "saved-match",
+        "match-alert"
+      ]
+    },
+    "8.check": {
+      "uses": [
+        "am",
+        "fm",
+        "modulation"
+      ]
+    },
+    "8.predict": {
+      "uses": [
+        "am",
+        "modulation",
+        "carrier",
+        "ptt"
+      ]
+    },
+    "9.check": {
+      "uses": [
+        "ook",
+        "carrier"
+      ]
+    },
+    "9.predict": {
+      "uses": [
+        "ook",
+        "carrier",
+        "noise-floor"
+      ]
+    }
+  },
+  "terms": {
+    "acars": {
+      "aliases": [
+        "ACARS"
+      ],
+      "define": {
+        "anchor": "the airlines' own text-message system",
+        "field": "text",
+        "lesson": 16,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "ACARS",
+        "field": "text",
+        "lesson": 16,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:acars",
+        "locator": {
+          "anchor": "what it said",
+          "field": "text",
+          "lesson": 16,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "adsb": {
+      "aliases": [
+        "ADS-B"
+      ],
+      "define": {
+        "anchor": "carrying a plane's identity",
+        "field": "text",
+        "lesson": 13,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "ADS-B, Automatic Dependent Surveillance–Broadcast",
+        "field": "text",
+        "lesson": 13,
+        "stage": "explain"
+      },
+      "show": {
+        "kind": "panel:adsb",
+        "locator": {
+          "anchor": "Read a contact",
+          "field": "text",
+          "lesson": 13,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "ais": {
+      "aliases": [
+        "AIS"
+      ],
+      "define": {
+        "anchor": "the sea's own collision-avoidance chatter",
+        "field": "text",
+        "lesson": 26,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "AIS",
+        "field": "text",
+        "lesson": 26,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:ais",
+        "locator": {
+          "anchor": "Position and name arrive separately",
+          "field": "text",
+          "lesson": 26,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "aliasing": {
+      "aliases": [
+        "aliasing",
+        "fold-back"
+      ],
+      "define": {
+        "anchor": "folds back and paints a false line",
+        "field": "text",
+        "lesson": 23,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "aliasing",
+        "field": "text",
+        "lesson": 23,
+        "stage": "explain"
+      },
+      "show": null
+    },
+    "am": {
+      "aliases": [
+        "AM",
+        "amplitude modulation"
+      ],
+      "define": {
+        "anchor": "the wave's height",
+        "field": "text",
+        "lesson": 8,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "AM writes",
+        "field": "text",
+        "lesson": 8,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "Airband AM is one still line",
+          "field": "text",
+          "lesson": 8,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "antenna-aim": {
+      "aliases": [
+        "antenna aim"
+      ],
+      "define": {
+        "anchor": "vertical aim",
+        "field": "text",
+        "lesson": 7,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "the right aim",
+        "field": "text",
+        "lesson": 7,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "object:dipole",
+        "locator": {
+          "anchor": "stand the dipole upright",
+          "field": "text",
+          "lesson": 7,
+          "stage": "try"
+        },
+        "parts": []
+      }
+    },
+    "aprs-packet": {
+      "aliases": [
+        "APRS",
+        "APRS packet"
+      ],
+      "define": {
+        "anchor": "little bursts of data",
+        "field": "text",
+        "lesson": 14,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "a packet network called APRS",
+        "field": "text",
+        "lesson": 14,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:aprs",
+        "locator": {
+          "anchor": "the digipeaters that relayed it",
+          "field": "text",
+          "lesson": 14,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "apt": {
+      "aliases": [
+        "APT",
+        "Automatic Picture Transmission"
+      ],
+      "define": {
+        "anchor": "loudness is brightness",
+        "field": "text",
+        "lesson": 24,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "APT (Automatic Picture Transmission)",
+        "field": "text",
+        "lesson": 24,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "recording:apt-image",
+        "locator": {
+          "anchor": "Recording: no NOAA satellite has sent APT",
+          "field": "text",
+          "lesson": 24,
+          "stage": "demo"
+        },
+        "parts": []
+      }
+    },
+    "auto-slot": {
+      "aliases": [
+        "auto slot"
+      ],
+      "define": {
+        "anchor": "from the primary group's name",
+        "field": "text",
+        "lesson": 44,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "Auto picks a slot",
+        "field": "text",
+        "lesson": 44,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "band": {
+      "aliases": [
+        "band"
+      ],
+      "define": null,
+      "introduce": {
+        "anchor": "stretch of band",
+        "field": "text",
+        "lesson": 3,
+        "stage": "predict"
+      },
+      "show": null
+    },
+    "baseline": {
+      "aliases": [
+        "baseline"
+      ],
+      "define": {
+        "anchor": "its known-good baseline",
+        "field": "text",
+        "lesson": 3,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "Capture baseline",
+        "field": "text",
+        "lesson": 3,
+        "stage": "try"
+      },
+      "show": null
+    },
+    "bin": {
+      "aliases": [
+        "bin"
+      ],
+      "define": {
+        "anchor": "one waterfall column",
+        "field": "text",
+        "lesson": 10,
+        "stage": "observe"
+      },
+      "introduce": {
+        "anchor": "A bin",
+        "field": "text",
+        "lesson": 10,
+        "stage": "observe"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "one waterfall column",
+          "field": "text",
+          "lesson": 10,
+          "stage": "observe"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "broadcast-in-clear": {
+      "aliases": [
+        "broadcast in clear"
+      ],
+      "define": {
+        "anchor": "announce its identity and position in the clear",
+        "field": "text",
+        "lesson": 13,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "an open broadcast",
+        "field": "text",
+        "lesson": 13,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "cardputer-lora-cap": {
+      "aliases": [
+        "Cardputer LoRa cap",
+        "LoRa add-on"
+      ],
+      "define": {
+        "anchor": "It adds a radio for mesh text",
+        "field": "text",
+        "lesson": 41,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "The LoRa add-on",
+        "field": "text",
+        "lesson": 41,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "object:cardputer-lora-cap",
+        "locator": {
+          "anchor": "Find the antenna socket",
+          "field": "text",
+          "lesson": 41,
+          "stage": "demo"
+        },
+        "parts": [
+          "cardputer-lora-cap"
+        ]
+      }
+    },
+    "carrier": {
+      "aliases": [
+        "carrier"
+      ],
+      "define": {
+        "anchor": "a steady carrier, with the voice written on it as height",
+        "field": "text",
+        "lesson": 8,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "why call it a carrier",
+        "field": "text",
+        "lesson": 8,
+        "stage": "observe"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "does the line stay lit",
+          "field": "text",
+          "lesson": 8,
+          "stage": "observe"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "channel-csv": {
+      "aliases": [
+        "channel CSV",
+        "CSV"
+      ],
+      "define": {
+        "anchor": "A CSV is a text table of channels",
+        "field": "why:own-model",
+        "lesson": 59,
+        "stage": "check"
+      },
+      "introduce": {
+        "anchor": "A CSV is a text table of channels",
+        "field": "why:own-model",
+        "lesson": 59,
+        "stage": "check"
+      },
+      "show": null
+    },
+    "checksum": {
+      "aliases": [
+        "checksum"
+      ],
+      "define": {
+        "anchor": "a packet fails its checksum and is thrown away whole",
+        "field": "text",
+        "lesson": 24,
+        "stage": "observe"
+      },
+      "introduce": {
+        "anchor": "Digital frames pass a checksum or vanish",
+        "field": "text",
+        "lesson": 24,
+        "stage": "try"
+      },
+      "show": null
+    },
+    "chirp": {
+      "aliases": [
+        "chirp"
+      ],
+      "define": {
+        "anchor": "sliding across the band",
+        "field": "text",
+        "lesson": 11,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "a chirp",
+        "field": "text",
+        "lesson": 11,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "chirp-program": {
+      "aliases": [
+        "CHIRP-next",
+        "CHIRP"
+      ],
+      "define": {
+        "anchor": "edits saved channels on a computer",
+        "field": "text",
+        "lesson": 59,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "CHIRP-next",
+        "field": "text",
+        "lesson": 59,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:external-computer",
+        "locator": {
+          "anchor": "choose the port for your cable",
+          "field": "text",
+          "lesson": 59,
+          "stage": "try"
+        },
+        "parts": []
+      }
+    },
+    "clock-error": {
+      "aliases": [
+        "clock error"
+      ],
+      "define": {
+        "anchor": "runs a little fast or slow",
+        "field": "text",
+        "lesson": 4,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "The clock error:",
+        "field": "text",
+        "lesson": 4,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:ppm",
+        "locator": {
+          "anchor": "tap Measure ppm",
+          "field": "text",
+          "lesson": 4,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "deaf": {
+      "aliases": [
+        "deaf"
+      ],
+      "define": {
+        "anchor": "the radio hears worse there",
+        "field": "text",
+        "lesson": 3,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "which radio is deaf",
+        "field": "text",
+        "lesson": 3,
+        "stage": "predict"
+      },
+      "show": null
+    },
+    "dechirp": {
+      "aliases": [
+        "dechirp"
+      ],
+      "define": {
+        "anchor": "collapses the symbol into one tone",
+        "field": "text",
+        "lesson": 11,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "De-chirping",
+        "field": "text",
+        "lesson": 11,
+        "stage": "explain"
+      },
+      "show": null
+    },
+    "decoder": {
+      "aliases": [
+        "decoder"
+      ],
+      "define": {
+        "anchor": "turning a pattern into \"unlock\" or \"ring the bell\" is decoding",
+        "field": "text",
+        "lesson": 9,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "is decoding",
+        "field": "text",
+        "lesson": 9,
+        "stage": "explain"
+      },
+      "show": {
+        "kind": "panel:decode",
+        "locator": {
+          "anchor": "A decoder program",
+          "field": "text",
+          "lesson": 10,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "detector-battery": {
+      "aliases": [
+        "detector battery"
+      ],
+      "define": {
+        "anchor": "the handheld runs from its own battery",
+        "field": "text",
+        "lesson": 73,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "the handheld runs from its own battery",
+        "field": "text",
+        "lesson": 73,
+        "stage": "explain"
+      },
+      "show": {
+        "kind": "panel:detector-display",
+        "locator": {
+          "anchor": "a lit search screen",
+          "field": "text",
+          "lesson": 73,
+          "stage": "observe"
+        },
+        "parts": [
+          "flock-handheld"
+        ]
+      }
+    },
+    "detector-limits": {
+      "aliases": [
+        "detector limits"
+      ],
+      "define": {
+        "anchor": "It sees only signatures",
+        "field": "text",
+        "lesson": 17,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "detection is a guess",
+        "field": "text",
+        "lesson": 17,
+        "stage": "demo"
+      },
+      "show": null
+    },
+    "dial-error": {
+      "aliases": [
+        "dial error"
+      ],
+      "define": {
+        "anchor": "the dial has its own, separate error",
+        "field": "text",
+        "lesson": 4,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "The tuning error",
+        "field": "text",
+        "lesson": 4,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "difference-frequency": {
+      "aliases": [
+        "difference frequency"
+      ],
+      "define": {
+        "anchor": "it keeps only the difference, which carries no sign",
+        "field": "text",
+        "lesson": 21,
+        "stage": "try"
+      },
+      "introduce": {
+        "anchor": "lower difference frequency",
+        "field": "text",
+        "lesson": 21,
+        "stage": "demo"
+      },
+      "show": null
+    },
+    "dmr": {
+      "aliases": [
+        "DMR"
+      ],
+      "define": {
+        "anchor": "Both turn speech into a bitstream",
+        "field": "text",
+        "lesson": 27,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "DMR",
+        "field": "text",
+        "lesson": 27,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:dmr",
+        "locator": {
+          "anchor": "clear IDs (talkgroup and source)",
+          "field": "text",
+          "lesson": 27,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "encryption": {
+      "aliases": [
+        "encryption"
+      ],
+      "define": null,
+      "introduce": {
+        "anchor": "another channel lands as",
+        "field": "text",
+        "lesson": 11,
+        "stage": "explain"
+      },
+      "show": null
+    },
+    "false-alarm": {
+      "aliases": [
+        "false alarm"
+      ],
+      "define": {
+        "anchor": "a warning about normal tower activity",
+        "field": "text",
+        "lesson": 67,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "A false alarm",
+        "field": "text",
+        "lesson": 67,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "fft": {
+      "aliases": [
+        "FFT"
+      ],
+      "define": {
+        "anchor": "The FFT turns each block into one line",
+        "field": "text",
+        "lesson": 23,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "the FFT",
+        "field": "text",
+        "lesson": 23,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "firmware": {
+      "aliases": [
+        "firmware"
+      ],
+      "define": {
+        "anchor": "Firmware is separate",
+        "field": "text",
+        "lesson": 62,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "software (firmware)",
+        "field": "text",
+        "lesson": 29,
+        "stage": "demo"
+      },
+      "show": null
+    },
+    "flipper-bench": {
+      "aliases": [
+        "flipper bench"
+      ],
+      "define": {
+        "anchor": "the field tool plus the analyst's desk",
+        "field": "text",
+        "lesson": 29,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "see what changes",
+        "field": "text",
+        "lesson": 29,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:flipper",
+        "locator": {
+          "anchor": "reads the Flipper's model",
+          "field": "text",
+          "lesson": 29,
+          "stage": "demo"
+        },
+        "parts": [
+          "flipper-zero"
+        ]
+      }
+    },
+    "fm": {
+      "aliases": [
+        "FM",
+        "frequency modulation"
+      ],
+      "define": {
+        "anchor": "the wave's pitch",
+        "field": "text",
+        "lesson": 8,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "FM writes",
+        "field": "text",
+        "lesson": 8,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "hold it against FM",
+          "field": "text",
+          "lesson": 8,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "fm-notch": {
+      "aliases": [
+        "fm notch"
+      ],
+      "define": {
+        "anchor": "blocking 88–108 MHz",
+        "field": "text",
+        "lesson": 7,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "an FM notch filter",
+        "field": "text",
+        "lesson": 7,
+        "stage": "demo"
+      },
+      "show": null
+    },
+    "frequency": {
+      "aliases": [
+        "frequency"
+      ],
+      "define": {
+        "anchor": "that rate is its frequency",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "radio wave repeats",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "Across is frequency",
+          "field": "text",
+          "lesson": 1,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "frequency-slot": {
+      "aliases": [
+        "frequency slot"
+      ],
+      "define": {
+        "anchor": "a place in the band",
+        "field": "text",
+        "lesson": 44,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "A frequency slot",
+        "field": "text",
+        "lesson": 44,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:lora",
+        "locator": {
+          "anchor": "numbered slot",
+          "field": "text",
+          "lesson": 44,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-lora",
+          "lora-whip",
+          "cardputer",
+          "cardputer-lora-cap"
+        ]
+      }
+    },
+    "front-end": {
+      "aliases": [
+        "front end"
+      ],
+      "define": {
+        "anchor": "the radio's first stage",
+        "field": "text",
+        "lesson": 7,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "the front end",
+        "field": "text",
+        "lesson": 7,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "fsk": {
+      "aliases": [
+        "FSK",
+        "frequency-shift keying"
+      ],
+      "define": {
+        "anchor": "which tone is sounding",
+        "field": "text",
+        "lesson": 10,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "or FSK, two",
+        "field": "text",
+        "lesson": 10,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "panel:decode",
+        "locator": {
+          "anchor": "gap between FSK frequencies",
+          "field": "text",
+          "lesson": 10,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "gain": {
+      "aliases": [
+        "gain"
+      ],
+      "define": {
+        "anchor": "Gain is an amplifier",
+        "field": "text",
+        "lesson": 2,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "why gain",
+        "field": "text",
+        "lesson": 2,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:gain",
+        "locator": {
+          "anchor": "Step gain",
+          "field": "text",
+          "lesson": 2,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "handheld-audio": {
+      "aliases": [
+        "handheld audio"
+      ],
+      "define": {
+        "anchor": "The handheld plays one channel",
+        "field": "text",
+        "lesson": 57,
+        "stage": "observe"
+      },
+      "introduce": {
+        "anchor": "Pick up your Baofeng",
+        "field": "text",
+        "lesson": 57,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:baofeng-display",
+        "locator": {
+          "anchor": "Open broadcast FM",
+          "field": "text",
+          "lesson": 57,
+          "stage": "try"
+        },
+        "parts": [
+          "baofeng"
+        ]
+      }
+    },
+    "hardware-revision": {
+      "aliases": [
+        "hardware revision"
+      ],
+      "define": {
+        "anchor": "a file for the wrong internal revision",
+        "field": "text",
+        "lesson": 62,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "Example 5RM hardware ID",
+        "field": "text",
+        "lesson": 62,
+        "stage": "observe"
+      },
+      "show": null
+    },
+    "heuristic": {
+      "aliases": [
+        "heuristic"
+      ],
+      "define": {
+        "anchor": "the detector reads behavior, not intent",
+        "field": "text",
+        "lesson": 19,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "Rayhunter's flags are heuristics",
+        "field": "text",
+        "lesson": 19,
+        "stage": "explain"
+      },
+      "show": null
+    },
+    "ie-fingerprint": {
+      "aliases": [
+        "IE fingerprint",
+        "Information Element order"
+      ],
+      "define": {
+        "anchor": "exact order of Information Elements",
+        "field": "text",
+        "lesson": 18,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "Information Element order",
+        "field": "text",
+        "lesson": 18,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "panel:flock",
+        "locator": {
+          "anchor": "whether the whole fingerprint",
+          "field": "text",
+          "lesson": 18,
+          "stage": "try"
+        },
+        "parts": [
+          "marauder"
+        ]
+      }
+    },
+    "img-backup": {
+      "aliases": [
+        ".img backup",
+        "img backup"
+      ],
+      "define": {
+        "anchor": "holds the radio's current supported channels and settings",
+        "field": "text",
+        "lesson": 59,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "save an untouched .img backup",
+        "field": "text",
+        "lesson": 59,
+        "stage": "observe"
+      },
+      "show": null
+    },
+    "iq": {
+      "aliases": [
+        "IQ",
+        "I/Q",
+        "I and Q"
+      ],
+      "define": {
+        "anchor": "two references a quarter-cycle apart",
+        "field": "text",
+        "lesson": 22,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "I and Q",
+        "field": "text",
+        "lesson": 22,
+        "stage": "demo"
+      },
+      "show": null
+    },
+    "local-oscillator": {
+      "aliases": [
+        "local oscillator",
+        "LO"
+      ],
+      "define": {
+        "anchor": "a tone from the radio's local oscillator",
+        "field": "text",
+        "lesson": 21,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "local oscillator (LO)",
+        "field": "text",
+        "lesson": 21,
+        "stage": "demo"
+      },
+      "show": null
+    },
+    "long-turbo": {
+      "aliases": [
+        "long turbo"
+      ],
+      "define": null,
+      "introduce": {
+        "anchor": "Long Turbo",
+        "field": "text",
+        "lesson": 11,
+        "stage": "try"
+      },
+      "show": null
+    },
+    "lora": {
+      "aliases": [
+        "LoRa"
+      ],
+      "define": {
+        "anchor": "it sweeps, a chirp sliding across the band",
+        "field": "text",
+        "lesson": 11,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "LoRa does none of these",
+        "field": "text",
+        "lesson": 11,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:lora",
+        "locator": {
+          "anchor": "logs sender, message and SNR",
+          "field": "text",
+          "lesson": 11,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-lora",
+          "lora-whip",
+          "cardputer",
+          "cardputer-lora-cap"
+        ]
+      }
+    },
+    "mac-prefix": {
+      "aliases": [
+        "MAC prefix",
+        "OUI"
+      ],
+      "define": {
+        "anchor": "a bare OUI says only that a maker",
+        "field": "text",
+        "lesson": 18,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "OUI",
+        "field": "text",
+        "lesson": 18,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "panel:flock",
+        "locator": {
+          "anchor": "only the prefix matched",
+          "field": "text",
+          "lesson": 18,
+          "stage": "try"
+        },
+        "parts": [
+          "marauder"
+        ]
+      }
+    },
+    "match-alert": {
+      "aliases": [
+        "match alert"
+      ],
+      "define": {
+        "anchor": "sound and buzz can accompany the same match",
+        "field": "text",
+        "lesson": 74,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "if an alert appears",
+        "field": "text",
+        "lesson": 74,
+        "stage": "operate"
+      },
+      "show": {
+        "kind": "panel:detector-display",
+        "locator": {
+          "anchor": "check the screen for a match reason",
+          "field": "text",
+          "lesson": 74,
+          "stage": "operate"
+        },
+        "parts": [
+          "flock-handheld"
+        ]
+      }
+    },
+    "matched-load": {
+      "aliases": [
+        "matched load"
+      ],
+      "define": {
+        "anchor": "absorbs that energy on a bench",
+        "field": "text",
+        "lesson": 41,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "A matched load",
+        "field": "text",
+        "lesson": 41,
+        "stage": "explain"
+      },
+      "show": null
+    },
+    "mesh-node": {
+      "aliases": [
+        "mesh node"
+      ],
+      "define": {
+        "anchor": "A node is a radio on the mesh",
+        "field": "text",
+        "lesson": 43,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "a second Meshtastic node",
+        "field": "text",
+        "lesson": 11,
+        "stage": "try"
+      },
+      "show": {
+        "kind": "panel:lora",
+        "locator": {
+          "anchor": "logs sender",
+          "field": "text",
+          "lesson": 11,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-lora",
+          "lora-whip",
+          "cardputer",
+          "cardputer-lora-cap"
+        ]
+      }
+    },
+    "mesh-receipt": {
+      "aliases": [
+        "mesh receipt"
+      ],
+      "define": {
+        "anchor": "evidence that it arrived",
+        "field": "text",
+        "lesson": 43,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "Old entries can stay",
+        "field": "text",
+        "lesson": 43,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "panel:cardputer-display",
+        "locator": {
+          "anchor": "look for the fresh phrase",
+          "field": "text",
+          "lesson": 43,
+          "stage": "observe"
+        },
+        "parts": [
+          "cardputer"
+        ]
+      }
+    },
+    "mesh-relay": {
+      "aliases": [
+        "mesh relay"
+      ],
+      "define": {
+        "anchor": "a node in between repeats it",
+        "field": "text",
+        "lesson": 28,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "relay short encrypted messages",
+        "field": "text",
+        "lesson": 28,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "mixer": {
+      "aliases": [
+        "mixer"
+      ],
+      "define": {
+        "anchor": "multiplies the signal by a tone",
+        "field": "text",
+        "lesson": 21,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "front end, mixer",
+        "field": "text",
+        "lesson": 20,
+        "stage": "demo"
+      },
+      "show": null
+    },
+    "mmsi": {
+      "aliases": [
+        "MMSI"
+      ],
+      "define": {
+        "anchor": "Maritime Mobile Service Identity",
+        "field": "text",
+        "lesson": 26,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "the nine-digit MMSI",
+        "field": "text",
+        "lesson": 26,
+        "stage": "try"
+      },
+      "show": {
+        "kind": "panel:ais",
+        "locator": {
+          "anchor": "the nine-digit MMSI",
+          "field": "text",
+          "lesson": 26,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "model-match": {
+      "aliases": [
+        "model match"
+      ],
+      "define": {
+        "anchor": "different handshakes and memory layouts",
+        "field": "text",
+        "lesson": 59,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "Choose UV-5R",
+        "field": "text",
+        "lesson": 59,
+        "stage": "try"
+      },
+      "show": {
+        "kind": "panel:external-computer",
+        "locator": {
+          "anchor": "Use a build that lists your model",
+          "field": "text",
+          "lesson": 59,
+          "stage": "try"
+        },
+        "parts": []
+      }
+    },
+    "modulation": {
+      "aliases": [
+        "modulation"
+      ],
+      "define": {
+        "anchor": "the trick it uses to carry a message",
+        "field": "text",
+        "lesson": 8,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "a signal's modulation",
+        "field": "text",
+        "lesson": 8,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "flickering in brightness",
+          "field": "text",
+          "lesson": 8,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "noise-figure": {
+      "aliases": [
+        "noise figure"
+      ],
+      "define": {
+        "anchor": "Each stage adds hiss — its noise figure",
+        "field": "text",
+        "lesson": 20,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "its noise figure",
+        "field": "text",
+        "lesson": 20,
+        "stage": "demo"
+      },
+      "show": null
+    },
+    "noise-floor": {
+      "aliases": [
+        "noise floor",
+        "floor"
+      ],
+      "define": {
+        "anchor": "the faint hiss every radio hears",
+        "field": "text",
+        "lesson": 2,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "noise floor",
+        "field": "text",
+        "lesson": 2,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:gain",
+        "locator": {
+          "anchor": "FLOOR is the noise floor",
+          "field": "text",
+          "lesson": 2,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "nyquist": {
+      "aliases": [
+        "nyquist"
+      ],
+      "define": {
+        "anchor": "the rate sets the window",
+        "field": "text",
+        "lesson": 23,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "Nyquist",
+        "field": "text",
+        "lesson": 23,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "ook": {
+      "aliases": [
+        "OOK",
+        "on-off keying"
+      ],
+      "define": {
+        "anchor": "it blinks all the way out and back",
+        "field": "text",
+        "lesson": 9,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "on-off keying, or OOK",
+        "field": "text",
+        "lesson": 9,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "drops clean to the floor",
+          "field": "text",
+          "lesson": 9,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "orbic-4g-limits": {
+      "aliases": [
+        "orbic 4g limits"
+      ],
+      "define": {
+        "anchor": "cannot join or read 5G-only traffic",
+        "field": "text",
+        "lesson": 67,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "4G LTE modem",
+        "field": "text",
+        "lesson": 65,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "overload": {
+      "aliases": [
+        "overload"
+      ],
+      "define": {
+        "anchor": "swamping the front end and blinding the whole radio",
+        "field": "text",
+        "lesson": 7,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "overload the receiver",
+        "field": "text",
+        "lesson": 2,
+        "stage": "explain"
+      },
+      "show": null
+    },
+    "pager-framing": {
+      "aliases": [
+        "pager framing"
+      ],
+      "define": {
+        "anchor": "then a short line of text or digits",
+        "field": "text",
+        "lesson": 15,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "a cap code",
+        "field": "text",
+        "lesson": 15,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:pocsag",
+        "locator": {
+          "anchor": "length, speed — words withheld",
+          "field": "text",
+          "lesson": 15,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "phase": {
+      "aliases": [
+        "phase"
+      ],
+      "define": {
+        "anchor": "the timing of the wave itself, the phase: phase-shift keying",
+        "field": "text",
+        "lesson": 12,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "the phase: phase-shift keying",
+        "field": "text",
+        "lesson": 12,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "pixel-energy": {
+      "aliases": [
+        "pixel energy"
+      ],
+      "define": {
+        "anchor": "every pixel is an FFT number",
+        "field": "text",
+        "lesson": 23,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "what one pixel really is",
+        "field": "text",
+        "lesson": 23,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "ppm": {
+      "aliases": [
+        "ppm",
+        "parts per million"
+      ],
+      "define": {
+        "anchor": "a fixed share, counted in parts per million",
+        "field": "text",
+        "lesson": 4,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "parts per million",
+        "field": "text",
+        "lesson": 4,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:ppm",
+        "locator": {
+          "anchor": "the panel times it",
+          "field": "text",
+          "lesson": 4,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "primary-chat": {
+      "aliases": [
+        "primary chat"
+      ],
+      "define": {
+        "anchor": "the default group",
+        "field": "text",
+        "lesson": 44,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "The primary chat channel",
+        "field": "text",
+        "lesson": 44,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "ptt": {
+      "aliases": [
+        "PTT",
+        "push-to-talk"
+      ],
+      "define": {
+        "anchor": "the carrier goes too",
+        "field": "text",
+        "lesson": 8,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "Release the key",
+        "field": "text",
+        "lesson": 8,
+        "stage": "explain"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "watch one transmission from key-up to release",
+          "field": "text",
+          "lesson": 8,
+          "stage": "observe"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "quarter-wave": {
+      "aliases": [
+        "quarter wave"
+      ],
+      "define": {
+        "anchor": "Each rod should be a quarter",
+        "field": "text",
+        "lesson": 6,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "Each rod should be a quarter",
+        "field": "text",
+        "lesson": 6,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "object:dipole",
+        "locator": {
+          "anchor": "just under 7 cm",
+          "field": "text",
+          "lesson": 6,
+          "stage": "try"
+        },
+        "parts": []
+      }
+    },
+    "radio-preset": {
+      "aliases": [
+        "radio preset"
+      ],
+      "define": {
+        "anchor": "groups speed and range settings",
+        "field": "text",
+        "lesson": 44,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "A preset",
+        "field": "text",
+        "lesson": 44,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:lora",
+        "locator": {
+          "anchor": "Read region, preset and slot",
+          "field": "text",
+          "lesson": 44,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-lora",
+          "lora-whip",
+          "cardputer",
+          "cardputer-lora-cap"
+        ]
+      }
+    },
+    "radio-region": {
+      "aliases": [
+        "radio region"
+      ],
+      "define": {
+        "anchor": "selects the radio band",
+        "field": "text",
+        "lesson": 44,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "Region selects",
+        "field": "text",
+        "lesson": 44,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:lora",
+        "locator": {
+          "anchor": "Read region, preset and slot",
+          "field": "text",
+          "lesson": 44,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-lora",
+          "lora-whip",
+          "cardputer",
+          "cardputer-lora-cap"
+        ]
+      }
+    },
+    "rayhunter-alert": {
+      "aliases": [
+        "rayhunter alert"
+      ],
+      "define": {
+        "anchor": "flags forced 2G downgrades",
+        "field": "text",
+        "lesson": 19,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "solid red as a warning grows",
+        "field": "text",
+        "lesson": 19,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:rayhunter",
+        "locator": {
+          "anchor": "What would red tell you",
+          "field": "text",
+          "lesson": 19,
+          "stage": "try"
+        },
+        "parts": [
+          "orbic"
+        ]
+      }
+    },
+    "rayhunter-backup": {
+      "aliases": [
+        "rayhunter backup"
+      ],
+      "define": {
+        "anchor": "protects your logs if an update resets storage",
+        "field": "text",
+        "lesson": 69,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "download any saved recordings",
+        "field": "text",
+        "lesson": 69,
+        "stage": "try"
+      },
+      "show": null
+    },
+    "rayhunter-installer": {
+      "aliases": [
+        "rayhunter installer"
+      ],
+      "define": {
+        "anchor": "a program that puts the update on the Orbic",
+        "field": "text",
+        "lesson": 69,
+        "stage": "try"
+      },
+      "introduce": {
+        "anchor": "run its installer",
+        "field": "text",
+        "lesson": 69,
+        "stage": "try"
+      },
+      "show": null
+    },
+    "rayhunter-recording-state": {
+      "aliases": [
+        "rayhunter recording state"
+      ],
+      "define": {
+        "anchor": "Paused now is the state between stopping and starting a recording",
+        "field": "text",
+        "lesson": 66,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "shows if the Orbic is recording",
+        "field": "text",
+        "lesson": 66,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "panel:rayhunter",
+        "locator": {
+          "anchor": "shows if the Orbic is recording",
+          "field": "text",
+          "lesson": 66,
+          "stage": "demo"
+        },
+        "parts": [
+          "orbic"
+        ]
+      }
+    },
+    "rayhunter-web-page": {
+      "aliases": [
+        "rayhunter web page"
+      ],
+      "define": {
+        "anchor": "The analysis log lists what Rayhunter found",
+        "field": "text",
+        "lesson": 66,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "over HTTP on port 8080",
+        "field": "text",
+        "lesson": 66,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "rayhunter-wifi-separation": {
+      "aliases": [
+        "rayhunter wifi separation"
+      ],
+      "define": {
+        "anchor": "reads reports over Wi-Fi, leaving the SDR free",
+        "field": "text",
+        "lesson": 68,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "over the Orbic's own WiFi",
+        "field": "text",
+        "lesson": 19,
+        "stage": "try"
+      },
+      "show": null
+    },
+    "rds": {
+      "aliases": [
+        "RDS",
+        "Radio Data System"
+      ],
+      "define": {
+        "anchor": "to send text and other data",
+        "field": "text",
+        "lesson": 12,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "RDS, the Radio Data System",
+        "field": "text",
+        "lesson": 12,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:rds",
+        "locator": {
+          "anchor": "programme type, and RadioText",
+          "field": "text",
+          "lesson": 12,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "receiver-comparison": {
+      "aliases": [
+        "receiver comparison"
+      ],
+      "define": {
+        "anchor": "different channels or at different times and use different rules",
+        "field": "text",
+        "lesson": 75,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "Each listens with its own Wi-Fi radio",
+        "field": "text",
+        "lesson": 75,
+        "stage": "predict"
+      },
+      "show": {
+        "kind": "panel:detector-display",
+        "locator": {
+          "anchor": "Compare with the handheld",
+          "field": "text",
+          "lesson": 75,
+          "stage": "observe"
+        },
+        "parts": [
+          "flock-handheld"
+        ]
+      }
+    },
+    "reference-level": {
+      "aliases": [
+        "reference level"
+      ],
+      "define": {
+        "anchor": "a local FM station's level",
+        "field": "text",
+        "lesson": 3,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "REF",
+        "field": "text",
+        "lesson": 3,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "panel:provenance",
+        "locator": {
+          "anchor": "REF, a local FM station's level",
+          "field": "text",
+          "lesson": 3,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "row-rate": {
+      "aliases": [
+        "row rate"
+      ],
+      "define": {
+        "anchor": "too slow to show a word gap",
+        "field": "text",
+        "lesson": 8,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "a row a second",
+        "field": "text",
+        "lesson": 8,
+        "stage": "explain"
+      },
+      "show": null
+    },
+    "sample-rate": {
+      "aliases": [
+        "sample rate"
+      ],
+      "define": {
+        "anchor": "takes 2.4 million pairs a second",
+        "field": "text",
+        "lesson": 22,
+        "stage": "try"
+      },
+      "introduce": {
+        "anchor": "each measurement is a sample",
+        "field": "text",
+        "lesson": 4,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "saved-match": {
+      "aliases": [
+        "saved match"
+      ],
+      "define": {
+        "anchor": "keeps the session through a restart",
+        "field": "text",
+        "lesson": 76,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "save the session",
+        "field": "text",
+        "lesson": 76,
+        "stage": "operate"
+      },
+      "show": null
+    },
+    "shared-sdr": {
+      "aliases": [
+        "shared sdr"
+      ],
+      "define": {
+        "anchor": "only one process can open the RTL-SDR dongle",
+        "field": "text",
+        "lesson": 40,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "while the SIGINT 101 server is still running",
+        "field": "text",
+        "lesson": 40,
+        "stage": "predict"
+      },
+      "show": null
+    },
+    "sim-card": {
+      "aliases": [
+        "SIM card",
+        "SIM"
+      ],
+      "define": {
+        "anchor": "A paid plan is separate",
+        "field": "text",
+        "lesson": 65,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "A SIM card is the chip for mobile service",
+        "field": "text",
+        "lesson": 65,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "snr": {
+      "aliases": [
+        "SNR",
+        "signal-to-noise ratio"
+      ],
+      "define": {
+        "anchor": "signal-to-noise ratio, measured in decibels",
+        "field": "text",
+        "lesson": 2,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "That gap is the SNR",
+        "field": "text",
+        "lesson": 2,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:gain",
+        "locator": {
+          "anchor": "PEAK minus FLOOR",
+          "field": "text",
+          "lesson": 2,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "squelch": {
+      "aliases": [
+        "squelch",
+        "SQL"
+      ],
+      "define": {
+        "anchor": "quiets hiss",
+        "field": "text",
+        "lesson": 57,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "Squelch (SQL)",
+        "field": "text",
+        "lesson": 57,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "panel:baofeng-display",
+        "locator": {
+          "anchor": "hold MONI or SK2 if quiet",
+          "field": "text",
+          "lesson": 58,
+          "stage": "operate"
+        },
+        "parts": [
+          "baofeng"
+        ]
+      }
+    },
+    "sstv": {
+      "aliases": [
+        "SSTV",
+        "slow-scan television"
+      ],
+      "define": {
+        "anchor": "sends a still image",
+        "field": "text",
+        "lesson": 25,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "Slow-scan television — SSTV",
+        "field": "text",
+        "lesson": 25,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:sstv",
+        "locator": {
+          "anchor": "watch it build",
+          "field": "text",
+          "lesson": 25,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "subcarrier": {
+      "aliases": [
+        "subcarrier"
+      ],
+      "define": {
+        "anchor": "a second signal tucked inside the station's own",
+        "field": "text",
+        "lesson": 12,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "a quiet subcarrier",
+        "field": "text",
+        "lesson": 12,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "talkgroup": {
+      "aliases": [
+        "talkgroup"
+      ],
+      "define": {
+        "anchor": "IDs, which the network reads to connect it",
+        "field": "text",
+        "lesson": 27,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "talkgroup and source",
+        "field": "text",
+        "lesson": 27,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "panel:dmr",
+        "locator": {
+          "anchor": "which talkgroup",
+          "field": "text",
+          "lesson": 27,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "time-axis": {
+      "aliases": [
+        "time axis"
+      ],
+      "define": {
+        "anchor": "newest at top",
+        "field": "text",
+        "lesson": 1,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "down is time",
+        "field": "text",
+        "lesson": 1,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "down is time, newest at top",
+          "field": "text",
+          "lesson": 1,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "tone-filter": {
+      "aliases": [
+        "tone filter"
+      ],
+      "define": {
+        "anchor": "opens the speaker only for a matching tone",
+        "field": "text",
+        "lesson": 60,
+        "stage": "predict"
+      },
+      "introduce": {
+        "anchor": "A receive tone filter",
+        "field": "text",
+        "lesson": 60,
+        "stage": "predict"
+      },
+      "show": null
+    },
+    "usb-client": {
+      "aliases": [
+        "USB client",
+        "USB Meshtastic client"
+      ],
+      "define": null,
+      "introduce": {
+        "anchor": "A separate USB Meshtastic client",
+        "field": "text",
+        "lesson": 43,
+        "stage": "frame"
+      },
+      "show": null
+    },
+    "vfo-mr": {
+      "aliases": [
+        "VFO/MR"
+      ],
+      "define": {
+        "anchor": "switches between typing a frequency and picking a saved channel",
+        "field": "text",
+        "lesson": 57,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "VFO/MR",
+        "field": "text",
+        "lesson": 57,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:baofeng-display",
+        "locator": {
+          "anchor": "Press VFO/MR",
+          "field": "text",
+          "lesson": 57,
+          "stage": "try"
+        },
+        "parts": [
+          "baofeng"
+        ]
+      }
+    },
+    "vocoder": {
+      "aliases": [
+        "vocoder"
+      ],
+      "define": {
+        "anchor": "a speech codec",
+        "field": "text",
+        "lesson": 27,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "packed by a vocoder",
+        "field": "text",
+        "lesson": 27,
+        "stage": "demo"
+      },
+      "show": null
+    },
+    "waterfall": {
+      "aliases": [
+        "waterfall"
+      ],
+      "define": {
+        "anchor": "a live picture of the radio waves",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "The waterfall",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "That bright stripe",
+          "field": "text",
+          "lesson": 1,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "wavelength": {
+      "aliases": [
+        "wavelength"
+      ],
+      "define": {
+        "anchor": "300 ÷ MHz",
+        "field": "text",
+        "lesson": 6,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "Wavelength in metres",
+        "field": "text",
+        "lesson": 6,
+        "stage": "demo"
+      },
+      "show": null
+    },
+    "weather-fm": {
+      "aliases": [
+        "weather fm"
+      ],
+      "define": {
+        "anchor": "uses less space",
+        "field": "text",
+        "lesson": 58,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "Weather Radio voice FM",
+        "field": "text",
+        "lesson": 58,
+        "stage": "explain"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "Compare widths in kHz",
+          "field": "text",
+          "lesson": 58,
+          "stage": "observe"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "wifi-metadata": {
+      "aliases": [
+        "wifi metadata"
+      ],
+      "define": {
+        "anchor": "cached Wi-Fi list",
+        "field": "text",
+        "lesson": 39,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "Wi-Fi access points",
+        "field": "text",
+        "lesson": 39,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:survey",
+        "locator": {
+          "anchor": "up to two names",
+          "field": "text",
+          "lesson": 39,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-wifi"
+        ]
+      }
+    },
+    "wifi-open": {
+      "aliases": [
+        "wifi open"
+      ],
+      "define": {
+        "anchor": "Running open means a network has no password",
+        "field": "text",
+        "lesson": 39,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "hidden and open counts",
+        "field": "text",
+        "lesson": 39,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "panel:survey",
+        "locator": {
+          "anchor": "Are any access points open",
+          "field": "text",
+          "lesson": 39,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-wifi"
+        ]
+      }
+    }
+  },
+  "version": 1
+}
