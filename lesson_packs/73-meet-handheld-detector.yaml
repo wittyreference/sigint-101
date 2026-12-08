@@ -1,0 +1,68 @@
+# ABOUTME: Lesson M73 "Meet the handheld" (Unit 16) — standalone Flock-You handheld orientation:
+# ABOUTME: power and reset buttons, touch zones, charging, side power light, and independent battery.
+
+id: 73
+slug: meet-handheld-detector
+title: "Meet the handheld"
+type: intro
+concept: >-
+  The handheld runs the detector on its own. The Recon shows the lesson, not a copy of the handheld
+  screen.
+requires_tx: false
+hardware: []
+panels: []
+
+stages:
+  frame: >-
+    Comrade, pick up the handheld. Flock-You is its detector firmware, the software inside it. It
+    listens for wireless clues from some cameras and related gear. Follow these steps on the Recon.
+  demo: >-
+    Find the left power button and the bottom reset button. Find the three touch zones below the
+    screen and the USB-C charging port. The speaker makes sound. A motor makes the handheld buzz.
+    The microSD slot holds a small memory card.
+  try: >-
+    Press the left power button once. Look for the search screen. If the screen stays dark, try a
+    separate USB-C charger. If the handheld is dark or absent, tap Next step to follow the steps
+    here.
+  predict: >-
+    Picture a charged handheld beside the Recon. No cable runs from the handheld to another device
+    or a charger. The search screen is on. What supplies power to the handheld in this setup?
+  observe: >-
+    With no cable attached, a lit search screen shows the handheld is running on its own power.
+    Notice which touch zones have labels. A dark screen is different from a search screen with no
+    alert. If the handheld is absent, tap Next step.
+  explain: >-
+    The handheld runs from its own battery. A separate USB-C charger charges it. The side light
+    shows power, not a match. Hold the left button to turn the handheld off. The bottom button
+    restarts it. The firmware decides what the touch zones, speaker and motor do. Takeaway: start,
+    read and turn off the handheld on its own.
+
+choices:
+  - {key: "wall-charger", label: "Wall charger"}
+  - {key: "built-in-battery", label: "Built-in battery"}
+  - {key: "power-bank", label: "Power bank"}
+
+predict_kind: knowledge
+answer: ["built-in-battery"]
+verdict: >-
+  With no cable attached, the handheld runs on its own battery.
+
+sources:
+  - title: "M5Stack Core2 hardware reference (touch zones, USB-C, battery, speaker, vibration, power light and separate power/reset controls)"
+    url: "https://docs.m5stack.com/en/core/Core2"
+    read: "2026-12-08"
+  - title: "M5Stack Core2 v1.3 hardware reference (ILI9342C to ILI9342E, M5GFX 0.2.27 minimum)"
+    url: "https://docs.m5stack.com/en/core/Core2_v1.3"
+    read: "2026-12-08"
+  - title: "M5Stack Core2 v1.1 hardware reference (power light may differ)"
+    url: "https://docs.m5stack.com/en/core/Core2_v1.1"
+    read: "2026-12-08"
+  - title: "ESP32 port board configuration (m5stack-core2-aws and m5stack-core2-aws-ble)"
+    url: "https://raw.githubusercontent.com/simeononsecurity/flock-you-esp32/main/platformio.ini"
+    read: "2026-12-08"
+  - title: "ESP32 port status and alerts (channel, mode name, detection count, uptime, recent activity and alert reason)"
+    url: "https://raw.githubusercontent.com/simeononsecurity/flock-you-esp32/main/m5basic_display.h"
+    read: "2026-12-08"
+  - title: "ESP32 port changelog (v2 heading plus Unreleased, 2.4 GHz only, vibration and sub-alert scores)"
+    url: "https://raw.githubusercontent.com/simeononsecurity/flock-you-esp32/main/CHANGELOG.md"
+    read: "2026-12-08"
