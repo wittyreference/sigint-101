@@ -256,6 +256,8 @@ RETIRED_ANSWER_KEYS: frozenset[tuple[int, str, str]] = frozenset(
         (1, CHECK_RETRY, "power"),
         (1, CHECK_RETRY, "hd"),
         (1, CHECK_RETRY, "two"),
+        (2, CHECK, "contrast"),
+        (2, CHECK_RETRY, "contrast"),
         (4, CHECK, "dial"),
         (4, CHECK, "clock"),
         (4, CHECK, "station"),

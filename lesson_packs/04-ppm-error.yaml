@@ -18,27 +18,27 @@ stages:
     clock runs a little fast or slow. That clock sets when the radio measures the incoming wave;
     each measurement is a sample. The tuning error: the dial has its own, separate error. Both
     are a fixed share, counted in parts per million (ppm). You measure the clock error against
-    the pilot, a steady 19 kHz tone stereo FM stations send.
+    the pilot, a steady 19 kHz tone stereo FM stations send. Worked clock example:
+    [10 kHz tone: 1 Hz off] [20 kHz tone: 2 Hz off]. Same ppm, different error in Hz.
   demo: >-
-    Watch, hands off. Stereo FM stations send a steady 19 kHz tone, the pilot. The panel times it
-    with the radio's clock. Ours was about +145 ppm off.
+    Stereo FM stations send a steady 19 kHz tone, the pilot. The CLOCK · PPM panel uses it to
+    estimate clock error. Ours was about +145 ppm off.
   try: >-
-    Step to your strongest station with − and +, tap Measure ppm, and read the number your panel
-    shows, not ours. "No pilot" means mono or too weak: pick a stronger one.
+    Tune a strong FM station, tap Measure ppm, and read your clock-error number, not ours. No
+    clear pilot? It may be mono or too weak. No reading? Use Frame's clock example.
   predict: >-
-    Say your dial sits about 10 kHz high at 100 MHz. Up at 1090 MHz — where aircraft report their
-    positions — will its error in kHz be SMALLER, about the SAME, or BIGGER? Lock it in.
+    Say a radio's sampling clock shifts a 19 kHz tone by 3 Hz. In a worked case at 190 kHz, is
+    that fixed-ppm clock error in Hz SMALLER, about the SAME or BIGGER?
   observe: >-
-    At 1090 MHz — about eleven times higher than 100 MHz — how far off would the radio
-    land, and would that error tuck inside a channel or throw you off the signal?
+    Read CLOCK · PPM if available. For the worked tone ten times higher, compare the radio's
+    sampling clock error in Hz. The panel value stays in ppm.
   explain: >-
-    Bigger, about eleven times bigger. An error in ppm is a fixed share of the frequency, so at
-    1090 MHz the same ppm is about eleven times more kHz. Whether that hurts depends on the
-    signal's width. An aircraft signal at 1090 MHz is about 2 MHz wide, so a few kHz do not matter.
-    A narrow signal can be missed. If a narrow signal is not at its listed frequency, suspect
-    this error first. Takeaway: your panel's number is the error of the clock that times the
-    samples; the dial has its own, separate error. The course corrects neither; the panel's
-    "correction RAW" label says so.
+    Bigger, ten times bigger. In the clock example, 3 Hz at 19 kHz becomes 30 Hz at 190 kHz. The
+    dial has a separate scale error. Say its own error is 4 kHz at 80 MHz:
+    [80 MHz: 4 kHz off] [160 MHz: 8 kHz off]. Both errors scale with frequency, but the clock
+    reading does not give the dial's error. Takeaway: your panel's number is the error of the
+    clock that times the samples; the dial has its own, separate error. The course corrects
+    neither; the panel's "correction RAW" label says so.
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}: the key is what the commit records, the label is what the
@@ -52,7 +52,7 @@ choices:
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: [bigger]
 verdict: >-
-  Bigger: the dial's error holds in ppm, so its kHz grow with the frequency you tune.
+  Bigger: a fixed ppm clock error gives ten times the Hz shift on a tone ten times higher.
 
 # The post-lesson check: one new situation on this lesson's idea (a fixed share is more kHz
 # at a higher frequency), scored after the explain. Each chip's `why` is the
