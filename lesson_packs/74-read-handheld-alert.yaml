@@ -1,0 +1,65 @@
+# ABOUTME: Lesson M74 "Read the alert" (Unit 16) — reading the handheld search view and alert cues:
+# ABOUTME: one match driving screen, sound and buzz, aggregation vs camera count, and conditional BLE.
+
+id: 74
+slug: read-handheld-alert
+title: "Read the alert"
+type: consolidation
+concept: >-
+  A match is a clue the handheld flags. The alert tells you about the match. A match count is not a
+  camera count.
+requires_tx: false
+hardware: []
+panels: []
+
+stages:
+  predict: >-
+    Imagine the handheld flags one Wi-Fi message. The screen gives a match reason, or why it
+    flagged the message. A chirp and a buzz come from the same alert. How many radio readings does
+    it report?
+  operate: >-
+    If the handheld is on, read its search screen. Look for a count label. If an alert appears,
+    check the screen for a match reason. Notice any sound or buzz. If there is no alert, or the
+    handheld is dark or absent, tap Next step.
+  observe: >-
+    Read the reason if the screen shows why the handheld matched. If an alert shows no reason, note
+    that. A search screen without an alert and a dark or absent handheld are different states.
+    Either way, tap Next step.
+  explain: >-
+    Depending on firmware, sound and buzz can accompany the same match shown on screen. The
+    handheld checks 2.4 GHz Wi-Fi, not 5 GHz. It can match part of a radio address, a network name
+    or the shape of a Wi-Fi message. Firmware with Bluetooth Low Energy (BLE) can also match
+    broadcast names, maker codes or codes for a service. Some matches stay below the score needed
+    for an alert. A count may group repeated matches into one record. It is not a camera count. A
+    high score means a clue fits the rules, not that it identifies a camera. A quiet screen leaves
+    the presence of a camera unknown. Takeaway: read the match reason when it is shown.
+
+choices:
+  - {key: "one-reading", label: "One reading"}
+  - {key: "two-readings", label: "Two readings"}
+  - {key: "three-readings", label: "Three readings"}
+
+predict_kind: knowledge
+answer: ["one-reading"]
+verdict: >-
+  One radio match drove the screen alert, chirp and buzz. They report one reading.
+
+sources:
+  - title: "M5Stack Core2 hardware reference (touch zones, USB-C, battery, speaker, vibration, power light and separate power/reset controls)"
+    url: "https://docs.m5stack.com/en/core/Core2"
+    read: "2026-12-08"
+  - title: "ESP32 port board configuration (m5stack-core2-aws and m5stack-core2-aws-ble)"
+    url: "https://raw.githubusercontent.com/simeononsecurity/flock-you-esp32/main/platformio.ini"
+    read: "2026-12-08"
+  - title: "ESP32 port status and alerts (channel, mode name, detection count, uptime, recent activity and alert reason)"
+    url: "https://raw.githubusercontent.com/simeononsecurity/flock-you-esp32/main/m5basic_display.h"
+    read: "2026-12-08"
+  - title: "ESP32 port main source (touch zone A saves, matches can aggregate, current and previous internal SPIFFS sessions)"
+    url: "https://raw.githubusercontent.com/simeononsecurity/flock-you-esp32/main/main.cpp"
+    read: "2026-12-08"
+  - title: "ESP32 port changelog (v2 heading plus Unreleased, 2.4 GHz only, vibration and sub-alert scores)"
+    url: "https://raw.githubusercontent.com/simeononsecurity/flock-you-esp32/main/CHANGELOG.md"
+    read: "2026-12-08"
+  - title: "ESP32 port README (Wi-Fi rules, optional BLE clues, internal storage and live matches over USB serial)"
+    url: "https://github.com/simeononsecurity/flock-you-esp32/blob/main/README.md"
+    read: "2026-12-08"

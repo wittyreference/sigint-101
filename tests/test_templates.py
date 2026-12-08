@@ -1,6 +1,7 @@
 # ABOUTME: Renders the touch-console Jinja templates (base/console/home) with sample
 # ABOUTME: contexts and asserts the shell, the keyboard-free predict gate, and the seal.
 
+import dataclasses
 import math
 import re
 from html import unescape
@@ -627,6 +628,94 @@ def test_stage_headings_match_hardware_vs_no_hardware_lessons():
     assert "Your turn" not in no_hw
     assert ">Check your call</h1>" in _section(no_hw, "observe")
     assert ">Why it holds</h1>" in _section(no_hw, "explain")
+
+
+def test_operate_headings_cover_text_instrument_and_field():
+    pack_dir = TEMPLATES_DIR.parent.parent / "lesson_packs"
+    shipped = load_lessons(pack_dir)
+
+    def _operate_h1(lesson, **ctx):
+        choices = lesson.choices or CHOICES
+        html = _console(
+            lesson=lesson,
+            current_stage="operate",
+            prediction_committed=True,
+            predict_choices=choices,
+            committed_choice=choices[0]["key"],
+            flock_tool="tcpdump",
+            **ctx,
+        )
+        section = _section(html, "operate")
+        assert section, f"missing operate section for lesson {lesson.id} ({lesson.slug})"
+        opening = section.split(">", 1)[0]
+        assert not re.search(r"\bhidden\b", opening), (
+            f"operate section is hidden for lesson {lesson.id} ({lesson.slug})"
+        )
+        heading = re.search(r"<h1[^>]*>(.*?)</h1>", section, re.S)
+        assert heading, f"missing <h1> in operate section for lesson {lesson.id} ({lesson.slug})"
+        return " ".join(unescape(heading.group(1)).split())
+
+    instrument_control = _consolidation_lesson()
+    text_control = dataclasses.replace(
+        instrument_control, hardware=[], panels=[], field_instrument=None,
+    )
+    assert not text_control.needs_hardware and text_control.field_instrument is None
+    assert "operate" in text_control.stage_order
+
+    assert 40 in shipped, "expected shipped field lesson 40"
+    lesson_40 = shipped[40]
+    assert lesson_40.field_instrument == "ism" and not lesson_40.needs_hardware
+
+    minimal_field_row = {
+        "key": "ism",
+        "label": "ISM decoder",
+        "tool": "",
+        "state_label": "",
+        "state": "",
+        "command": None,
+    }
+
+    cases = [
+        ("fixture:instrument-consolidation", instrument_control, {}, "Operate the radio"),
+        ("fixture:text-consolidation", text_control, {}, "Try it in hand"),
+        (
+            "shipped:40:with-field-row",
+            lesson_40,
+            {
+                "field_row": minimal_field_row,
+                "field_lesson_prompt": "Run the sensor command in Terminal.",
+            },
+            "Operate the radio",
+        ),
+        ("shipped:40:without-field-row", lesson_40, {"field_row": None}, "Operate the radio"),
+    ]
+    for lesson_id, lesson in sorted(shipped.items()):
+        if "operate" not in lesson.stage_order:
+            continue
+        expected = (
+            "Operate the radio"
+            if (lesson.needs_hardware or lesson.field_instrument)
+            else "Try it in hand"
+        )
+        cases.append((f"shipped:{lesson_id}:{lesson.slug}", lesson, {}, expected))
+
+    mismatches = []
+    text_checked = 0
+    instrument_checked = 0
+    field_checked = 0
+    for label, lesson, ctx, expected in cases:
+        actual = _operate_h1(lesson, **ctx)
+        if expected == "Try it in hand":
+            text_checked += 1
+        elif lesson.field_instrument:
+            field_checked += 1
+        else:
+            instrument_checked += 1
+        if actual != expected:
+            mismatches.append((label, lesson.title, actual, expected))
+
+    assert text_checked >= 1 and instrument_checked >= 1 and field_checked >= 2
+    assert not mismatches, f"operate heading mismatches: {mismatches}"
 
 
 @pytest.mark.parametrize("hardware", [["rtl-sdr"], []], ids=["hardware", "no-hardware"])

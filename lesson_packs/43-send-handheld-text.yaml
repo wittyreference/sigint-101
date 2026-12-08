@@ -1,0 +1,68 @@
+# ABOUTME: Walks through sending a mesh text between two handheld radios.
+# ABOUTME: Distinguishes a received message from a sent line or an old node entry.
+
+id: 43
+slug: send-handheld-text
+title: "Send a Handheld Text"
+type: intro
+concept: >-
+  The other handheld can show that a text arrived. A node entry alone cannot.
+requires_tx: false
+hardware: []
+panels: []
+
+stages:
+  frame: >-
+    Exchange a short text with another handheld. Fit an antenna on each radio before power.
+    A matched load is for bench checks. Open Meshtastic from the launcher. This setup starts with
+    transmit off, and the course never turns it on. Use the overlap of the US 902–928 MHz LoRa band
+    and the add-on's 868–923 MHz rating. The add-on is rated up to +22 dBm, a measure of radio power.
+    A separate USB Meshtastic client can make the same changes in its LoRa settings. See LEGAL-NOTICE.md.
+  demo: >-
+    A node is a radio on the mesh. Find the other handheld in the node list. Old entries can stay.
+    In the separate Meshtastic app on a paired Android phone, set bench power to 8 dBm or less.
+    Turn on Settings > LoRa > Transmit Enabled, then save. No app? Follow the text.
+  try: >-
+    A chat channel is a shared group for texts. Set the Recon down and step away with your
+    Cardputer. With both handhelds ready and transmit on, type a fresh phrase. Press Tab and use
+    the G0 button to choose the shared chat channel. Press Enter to confirm, then Enter to send.
+    No pair or transmit off? Trace these steps.
+  predict: >-
+    You type a short test phrase on your Cardputer and press send. It shows your sent text and an
+    entry for the other handheld in its node list. Where would you look for proof the other handheld
+    got that phrase?
+  observe: >-
+    Look for the fresh phrase in Recent Messages on the other handheld. If that handheld sends a
+    reply, find it in Recent Messages on your Cardputer. With either radio absent or transmit still
+    off, read through the same exchange here.
+  explain: >-
+    The fresh text on the other handheld is evidence that it arrived. A draft or sent line only
+    tells you about your Cardputer. An old node entry is not a receipt. If the text is absent,
+    check the shared chat channel, both batteries and the distance between the radios.
+    Takeaway: check the radio you sent the text to.
+
+choices:
+  - {key: "draft", label: "Draft screen"}
+  - {key: "sender", label: "Sent screen"}
+  - {key: "receiver", label: "Receiving screen"}
+predict_kind: knowledge
+answer: ["receiver"]
+verdict: >-
+  Look for the fresh text on the other handheld. A sent line on your Cardputer is not evidence it arrived.
+
+sources:
+  - {url: "https://docs.m5stack.com/en/cap/Cap_LoRa-1262", read: "2026-12-08"}
+  - {url: "https://docs.m5stack.com/en/core/Cardputer_Mesh_Kit", read: "2026-12-08"}
+  - {url: "https://docs.m5stack.com/en/guide/cardputer_mesh_kit/meshtastic", read: "2026-12-08"}
+  - {url: "https://meshtastic.org/docs/configuration/radio/lora/", read: "2026-12-08"}
+  - {url: "https://meshtastic.org/docs/configuration/tips/", read: "2026-12-08"}
+  - {url: "https://raw.githubusercontent.com/meshtastic/firmware/v2.7.26.54e0d8d/src/graphics/draw/MenuHandler.cpp", read: "2026-12-08"}
+  - {url: "https://raw.githubusercontent.com/meshtastic/firmware/v2.7.26.54e0d8d/src/graphics/draw/DebugRenderer.cpp", read: "2026-12-08"}
+  - {url: "https://raw.githubusercontent.com/meshtastic/firmware/develop/src/graphics/draw/MenuHandler.cpp", read: "2026-12-08"}
+  - {url: "https://raw.githubusercontent.com/meshtastic/firmware/develop/src/modules/AdminModule.cpp", read: "2026-12-08"}
+  - {url: "https://raw.githubusercontent.com/meshtastic/firmware/v2.7.26.54e0d8d/src/mesh/RadioInterface.cpp", read: "2026-12-08"}
+  - {url: "https://raw.githubusercontent.com/meshtastic/firmware/v2.7.26.54e0d8d/src/mesh/Channels.cpp", read: "2026-12-08"}
+  - {url: "https://raw.githubusercontent.com/meshtastic/firmware/develop/src/mesh/RadioInterface.cpp", read: "2026-12-08"}
+  - {url: "https://raw.githubusercontent.com/meshtastic/firmware/develop/src/mesh/Channels.cpp", read: "2026-12-08"}
+  - {url: "https://meshtastic.org/docs/overview/mesh-algo/#regular-broadcast-intervals", read: "2026-12-08"}
+  - {url: "https://www.sdrutah.org/info/techinfo.html", read: "2026-12-08"}
