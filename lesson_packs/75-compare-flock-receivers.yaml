@@ -1,0 +1,57 @@
+# ABOUTME: Lesson M75 "Compare two receivers" (Unit 16) — side-by-side comparison of the handheld
+# ABOUTME: and the Recon's Flock panel: baseline vs changes, independent radios, and quiet states.
+
+id: 75
+slug: compare-flock-receivers
+title: "Compare two receivers"
+type: consolidation
+concept: >-
+  The handheld and the Recon each listen with their own radio. Compare what each reports and what
+  changes.
+requires_tx: false
+hardware: [wifi-monitor]
+panels: [flock]
+
+stages:
+  predict: >-
+    The handheld and the Recon sit side by side. Each listens with its own Wi-Fi radio and checks
+    for clues. You watch both as they listen. How might their Wi-Fi matches compare?
+  operate: >-
+    Read the handheld if on. Note a Flock row or the status here. If one receiver is down, read the
+    other. If both are down, tap Next step.
+  observe: >-
+    Watch for a new Flock row or a count that rises. Compare with the handheld if its screen is on.
+    If nothing changes, tap Next step.
+  explain: >-
+    The Flock panel shows matches from the Recon's Wi-Fi radio. Rows can stay from earlier in the
+    session. The panel shows no time stamp. A rising count on the same row shows new matches. After
+    a reconnect, take a fresh baseline. The radios can listen on different channels or at different
+    times and use different rules. The handheld may also hear Bluetooth clues, depending on
+    firmware. The panel reads Wi-Fi only. It can show a weak clue when the handheld gives no alert.
+    See “The Camera's Fingerprint” for its evidence labels. Two quiet receivers leave the presence
+    of a camera unknown. Takeaway: keep each reading with its source.
+
+choices:
+  - {key: "match-only", label: "Always match"}
+  - {key: "may-differ", label: "May differ"}
+  - {key: "differ-only", label: "Always differ"}
+
+predict_kind: knowledge
+answer: ["may-differ"]
+verdict: >-
+  The matches may differ. Each receiver listens and checks for clues on its own.
+
+sources:
+  - title: "M5Stack Core2 hardware reference (touch zones, USB-C, battery, speaker, vibration, power light and separate power/reset controls)"
+    url: "https://docs.m5stack.com/en/core/Core2"
+    read: "2026-12-08"
+  - title: "ESP32 port board configuration (m5stack-core2-aws and m5stack-core2-aws-ble)"
+    url: "https://raw.githubusercontent.com/simeononsecurity/flock-you-esp32/main/platformio.ini"
+    read: "2026-12-08"
+  - title: "ESP32 port main source (touch zone A saves, matches can aggregate, current and previous internal SPIFFS sessions)"
+    url: "https://raw.githubusercontent.com/simeononsecurity/flock-you-esp32/main/main.cpp"
+    read: "2026-12-08"
+  - title: "ESP32 port README (Wi-Fi rules, optional BLE clues, internal storage and live matches over USB serial)"
+    url: "https://github.com/simeononsecurity/flock-you-esp32/blob/main/README.md"
+    read: "2026-12-08"
+# Bench reference: self-powered USB hub for the Wi-Fi monitor adapter (docs/quickstart.md).

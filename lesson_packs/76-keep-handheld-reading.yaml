@@ -1,0 +1,56 @@
+# ABOUTME: Lesson M76 "Keep a reading" (Unit 16) — keeping why a handheld match occurred:
+# ABOUTME: touch zone A Save, internal memory vs card/rack LOG, USB live reads, and note fallback.
+
+id: 76
+slug: keep-handheld-reading
+title: "Keep a reading"
+type: consolidation
+concept: >-
+  A count reports how many. A saved record can keep why the handheld matched.
+requires_tx: false
+hardware: []
+panels: []
+
+stages:
+  predict: >-
+    A count on the handheld has changed. You want to check tomorrow why it matched, after the
+    handheld restarts. You can keep one of these records today. Which record keeps the reason for
+    later?
+  operate: >-
+    If the handheld is on, look for a recent reading. Tap touch zone A (Save) to save the session.
+    If you see a match reason, you can also note its time and kind of clue. If the handheld is
+    quiet, dark or absent, tap Next step.
+  observe: >-
+    The public firmware keeps this session with the previous one in the handheld's internal memory,
+    not on the card. It shows no history list on screen. A computer on USB reads live matches, not
+    saved sessions. Use your note to check the reason later, or tap Next step.
+  explain: >-
+    A screen count does not keep the match reason. A finished save keeps the session through a
+    restart. A saved record helps when you can open it. A note keeps the reason you saw, even
+    without a way to open the saved session. The rack LOG shows the latest reading logged by the
+    Recon's radio, if it has one. Takeaway: keep the match reason in a record you can open later.
+
+choices:
+  - {key: "live-count", label: "Live screen count"}
+  - {key: "recon-log", label: "Log on the Recon"}
+  - {key: "saved-record", label: "Saved match record"}
+
+predict_kind: knowledge
+answer: ["saved-record"]
+verdict: >-
+  A saved match record can keep the reason. A screen count has no reason, and the Recon's log is
+  from its own radio.
+
+sources:
+  - title: "M5Stack Core2 hardware reference (touch zones, USB-C, battery, speaker, vibration, power light and separate power/reset controls)"
+    url: "https://docs.m5stack.com/en/core/Core2"
+    read: "2026-12-08"
+  - title: "ESP32 port status and alerts (channel, mode name, detection count, uptime, recent activity and alert reason)"
+    url: "https://raw.githubusercontent.com/simeononsecurity/flock-you-esp32/main/m5basic_display.h"
+    read: "2026-12-08"
+  - title: "ESP32 port main source (touch zone A saves, matches can aggregate, current and previous internal SPIFFS sessions)"
+    url: "https://raw.githubusercontent.com/simeononsecurity/flock-you-esp32/main/main.cpp"
+    read: "2026-12-08"
+  - title: "ESP32 port README (Wi-Fi rules, optional BLE clues, internal storage and live matches over USB serial)"
+    url: "https://github.com/simeononsecurity/flock-you-esp32/blob/main/README.md"
+    read: "2026-12-08"
