@@ -627,6 +627,8 @@ def test_the_answer_rides_the_reveal_with_predicted_flag():
     (["flipper"], ["Flipper"]),
     (["rtl-sdr", "flipper"], ["Flipper"]),
     (["rtl-sdr", "dipole"], ["Dipole"]),            # the kit's telescopic dipole (lessons 6 and 7)
+    pytest.param(["rtl-sdr", "portapack"], ["PortaPack"], id="rtl-sdr-portapack"),
+    pytest.param(["portapack"], ["PortaPack"], id="portapack"),
 ])
 def test_a_lesson_badges_the_hardware_it_needs_beyond_the_built_in_radio(hardware, badges):
     assert parse_lesson(_consolidation(hardware=hardware)).hardware_badges == badges
