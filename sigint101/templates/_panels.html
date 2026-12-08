@@ -168,11 +168,10 @@
               </div>
 {% endmacro %}
 
-{% macro lora_send(permit, notice, lesson_prev=none) %}
+{% macro lora_send(permit, notice) %}
     <div class="lora-send" data-lora-send-permit="{{ permit }}">
       {{ safety_notice(notice) }}
       <div class="lora-send__action">
-        {% if lesson_prev is not none %}{{ lesson_prev }}{% endif %}
         <label class="lora-send__destination">
           <span>To</span>
           <input type="text" list="lora-nodes" placeholder="Broadcast" autocomplete="off"
@@ -187,9 +186,6 @@
           <div data-lora-no-repeat hidden>A non-forwarding node looks the same.</div>
           <div data-lora-repeat hidden>A neighbour may repeat on the public channel.</div>
         </div>
-        {% if lesson_prev is not none %}
-        <button class="btn btn--secondary tune__next" type="button" data-nav="next" aria-label="Next step">Next</button>
-        {% endif %}
       </div>
     </div>
 {% endmacro %}

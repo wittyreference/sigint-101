@@ -640,7 +640,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 7px var(--gutter);
+  padding: 7px var(--gutter) 3px;
   overflow: hidden;
 }
 
@@ -685,15 +685,26 @@ body {
   padding-top: 3px;
   padding-bottom: 3px;
 }
-.stage-panel[data-stage="predict"] .stage-panel__title {
+.stage-panel[data-stage="predict"] .stage-panel__title,
+.stage-panel[data-stage="check"] .stage-panel__title,
+.stage-panel[data-stage="recall"] .stage-panel__title {
   font-family: var(--font-mono);
   font-size: 20px;
   line-height: 1.25;
-  text-wrap: normal;
+  text-wrap: wrap;
   text-shadow: none;
+  width: 100%;
+  max-width: none;
 }
 .stage-panel[data-stage="predict"] .predict {
   gap: 4px;
+}
+.stage-panel[data-stage="predict"] .predict-chips,
+.stage-panel[data-stage="check"] .predict-chips {
+  margin-bottom: 24px;
+}
+.stage-panel[data-stage="check"] .predict--committed .predict-chips {
+  margin-bottom: 0;
 }
 
 .stage-panel[data-stage="predict"] .stage-panel__eyebrow,
@@ -729,8 +740,19 @@ body {
   flex-direction: column;
   align-items: stretch;
 }
-.scroll-frame[data-scrollable] > :first-child {
+.scroll-frame[data-scrollable]:where(:not(.stage-panel .scroll-frame)) > :first-child {
   scrollbar-color: var(--fg-dim) var(--surface-3);
+}
+.stage-panel,
+.stage-panel * {
+  scrollbar-width: none;
+  scrollbar-color: auto;
+}
+.stage-panel::-webkit-scrollbar,
+.stage-panel *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 .scroll-copy {
   display: flow-root;
@@ -760,10 +782,10 @@ body {
 .stage-panel--instrument {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 12px;
-  row-gap: 9px;
+  row-gap: 4px;
 }
 .stage-panel--instrument > .stage-panel__eyebrow {
   grid-row: 1;
@@ -775,6 +797,16 @@ body {
 }
 .stage-panel--instrument > .instrument {
   grid-row: 2;
+  grid-column: 1 / -1;
+  align-self: stretch;
+  gap: 4px;
+  overflow-y: auto;
+}
+.stage-panel--instrument .instrument > .scroll-frame {
+  min-height: 30px;
+}
+.stage-panel--instrument > .stage-foot {
+  grid-row: 3;
   grid-column: 1 / -1;
   align-self: stretch;
 }
@@ -871,22 +903,17 @@ body {
   white-space: nowrap;
 }
 
-/* A scrollbar you can actually hit (MC: the old one was "pitifully small"). Tinted off --fg so it
-   reads in every theme, red-night included. Applies to the text bodies and the instrument band. */
-.stage-panel__body::-webkit-scrollbar,
+/* A scrollbar you can actually hit on the home/unit tile grid. Tinted off --fg so it
+   reads in every theme, red-night included. Lesson stage panels use the ▲/▼ keys instead. */
 .tiles::-webkit-scrollbar { width: 16px; }
-.stage-panel__body::-webkit-scrollbar-track,
 .tiles::-webkit-scrollbar-track {
   background: color-mix(in srgb, var(--fg) 10%, transparent);
   border-radius: 8px;
 }
-.stage-panel__body::-webkit-scrollbar-thumb,
 .tiles::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--fg) 45%, transparent);
   border-radius: 8px;
 }
-.stage-panel__body::-webkit-scrollbar-thumb:active,
-.stage-panel__body::-webkit-scrollbar-thumb:hover,
 .tiles::-webkit-scrollbar-thumb:active,
 .tiles::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--fg) 70%, transparent);
@@ -1145,22 +1172,32 @@ body {
   padding-bottom: 3px;
 }
 .stage-panel[data-stage="check"] .stage-panel__title {
-  font-family: var(--font-mono);
-  font-size: 20px;
-  line-height: 1.25;
-  text-wrap: normal;
-  text-shadow: none;
+  font-size: 24px;
+  line-height: 1.12;
 }
 .stage-panel[data-stage="check"] .predict {
   gap: 4px;
 }
+.stage-panel[data-stage="check"] .predict-chip {
+  min-height: 96px;
+}
+.stage-panel[data-stage="check"] .predict--committed .predict-chip {
+  min-height: 76px;
+  padding: 4px 10px;
+}
+.stage-panel[data-stage="check"] .predict-chip__label {
+  font-size: 21px;
+}
 .check__result {
   margin-bottom: 0;
-  padding: 4px 10px;
-  gap: 2px;
+  padding: 3px 8px;
+  gap: 1px;
+}
+.stage-panel[data-stage="check"] .check__result {
+  margin-bottom: 24px;
 }
 .check__result .verdict__why {
-  line-height: 1.2;
+  line-height: 1.15;
 }
 .check__result b {
   color: var(--fg);
@@ -1184,13 +1221,6 @@ body {
   gap: 2px;
   padding-top: 3px;
   padding-bottom: 3px;
-}
-.stage-panel[data-stage="recall"] .stage-panel__title {
-  font-family: var(--font-mono);
-  font-size: 20px;
-  line-height: 1.25;
-  text-wrap: normal;
-  text-shadow: none;
 }
 .stage-panel[data-stage="recall"] .predict {
   gap: 4px;
@@ -1742,6 +1772,30 @@ body {
 /* Keep the recording state and source beside the badge, leaving the panel's height for the
    first warning. Its description wraps on a line of its own. */
 .stage-panel--instrument .instrument > [data-rayhunter-panel] { height: 140px; }
+.stage-panel--instrument .instrument:has(> [data-rayhunter-panel]) {
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 4px;
+  align-items: stretch;
+}
+.stage-panel--instrument .instrument:has(> [data-rayhunter-panel]) > [data-rayhunter-panel] {
+  grid-row: 1;
+  grid-column: 1 / -1;
+}
+.stage-panel--instrument .instrument:has(> [data-rayhunter-panel]) > .tune {
+  grid-row: 2;
+  grid-column: 1;
+  align-self: center;
+}
+.stage-panel--instrument .instrument:has(> [data-rayhunter-panel]) > .scroll-frame {
+  grid-row: 2;
+  grid-column: 2;
+}
+.stage-panel--instrument .instrument:has(> [data-rayhunter-panel]) .stage-panel__body {
+  line-height: 1.25;
+}
 .instrument:has(> [data-rayhunter-panel]) > .scroll-frame .scroll-copy > p { margin-bottom: 0; }
 [data-rayhunter-panel] .decoder__head { padding-block: 3px; }
 [data-rayhunter-panel] .decoder__status {
@@ -2423,7 +2477,7 @@ button.tune__dial:active {
 
 .stations__list {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -2438,9 +2492,11 @@ button.tune__dial:active {
   font-size: 18px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
+  line-height: 1.15;
   justify-content: flex-start;
-  padding: 0 12px;
-  white-space: nowrap;
+  text-align: left;
+  padding: 4px 8px;
+  white-space: normal;
 }
 
 .stations__empty {
@@ -2461,25 +2517,77 @@ button.tune__dial:active {
 }
 
 .stage-foot {
+  position: relative;
   flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 200px 216px;
+  grid-template-rows: var(--touch);
+  column-gap: 24px;
+  row-gap: 0;
+  align-items: stretch;
+}
+footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
+  margin-top: 24px;
+}
+.predict__actions.stage-foot {
+  margin-top: auto;
 }
 .stage-foot > .btn {
   flex: none;
   white-space: nowrap;
+  min-width: 0;
+  width: 100%;
+  height: var(--touch);
+  margin: 0;
+  padding: 0 8px;
+  gap: 4px;
+  letter-spacing: 0.02em;
 }
-.stage-foot .safety-notice {
-  flex: 1 1 auto;
+.stage-foot > [data-nav="prev"] {
+  grid-row: 1;
+  grid-column: 1;
+}
+.stage-foot > [data-page-key="up"] {
+  grid-row: 1;
+  grid-column: 2;
+  justify-self: start;
+  align-self: center;
+  margin: 0;
+}
+.stage-foot > [data-page-key="down"] {
+  grid-row: 1;
+  grid-column: 2;
+  justify-self: end;
+  align-self: center;
+  margin: 0;
+}
+.stage-foot > .btn-commit {
+  grid-row: 1;
+  grid-column: 3;
+}
+.stage-foot > .safety-notice {
+  grid-row: 1;
+  grid-column: 3;
+  align-self: center;
   min-width: 0;
   border-bottom: 0;
   background: var(--surface);
-  padding: 6px 10px;
+  padding: 3px 6px;
+  line-height: 1.2;
 }
-.stage-foot .btn--prev {
-  margin-right: auto;            /* back on the left, onward on the right */
+.stage-foot > [data-nav="next"],
+.stage-foot > [data-complete] {
+  grid-row: 1;
+  grid-column: 4;
+}
+.stage-foot > [data-choice-status],
+.stage-foot > [data-complete-status] {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 2px);
+  margin: 0;
+  line-height: 1.15;
 }
 .stage-page-key {
   appearance: none;
@@ -2508,12 +2616,6 @@ button.tune__dial:active {
 }
 .stage-page-key[hidden] {
   display: none;
-}
-.stage-foot > .stage-page-key:first-child {
-  margin-left: auto;
-}
-.stage-foot > [data-page-key="down"] {
-  margin-right: auto;
 }
 
 /* ===== Error screen (404 and other refusals) ============================= */
@@ -3243,12 +3345,13 @@ button.tune__dial:active {
 /* Put the receiver and radio report above Try's instructions and Send controls. */
 .instrument--lora-send {
   display: grid;
-  grid-template-columns: 94px 180px 76px minmax(0, 1fr) 76px;
-  grid-template-rows: minmax(0, 1fr) auto 76px;
+  grid-template-columns: 180px 76px 120px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 68px 76px;
   gap: 6px;
+  overflow: hidden;
 }
 .instrument--lora-send > .decoder {
-  grid-area: 1 / 1 / 2 / 3;
+  grid-area: 1 / 1 / 2 / 4;
   height: auto;
   min-height: 0;
 }
@@ -3257,33 +3360,29 @@ button.tune__dial:active {
   min-width: 0;
 }
 .instrument--lora-send > .scroll-frame {
-  grid-area: 2 / 1 / 3 / 3;
+  grid-area: 2 / 1 / 3 / 4;
 }
 .instrument--lora-send .lora-send,
 .instrument--lora-send .lora-send__action {
   display: contents;
 }
 .instrument--lora-send .lora-send__readout {
-  grid-area: 1 / 3 / 3 / -1;
-  align-self: start;
+  grid-area: 1 / 4 / 3 / 5;
+  align-self: stretch;
+  min-height: 0;
+  overflow-y: auto;
   font-family: system-ui, sans-serif;
 }
 .instrument--lora-send .safety-notice {
-  grid-area: 3 / 4;
+  grid-area: 3 / 3 / 4 / 5;
   align-self: center;
-}
-.instrument--lora-send [data-nav="prev"] {
-  grid-area: 3 / 1;
 }
 .instrument--lora-send .lora-send__destination {
-  grid-area: 3 / 2;
+  grid-area: 3 / 1 / 4 / 2;
 }
 .instrument--lora-send [data-lora-send] {
-  grid-area: 3 / 3;
+  grid-area: 3 / 2 / 4 / 3;
   align-self: center;
-}
-.instrument--lora-send [data-nav="next"] {
-  grid-area: 3 / 5;
 }
 .instrument--lora-send .stage-panel__body {
   max-width: none;
