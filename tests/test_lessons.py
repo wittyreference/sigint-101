@@ -8,6 +8,7 @@ import yaml
 
 from sigint101.lessons import (
     DEFAULT_TYPE,
+    KNOWN_HARDWARE,
     REQUIRED_STAGES,
     SORT_WHY_MAX_CHARS,
     LessonError,
@@ -634,6 +635,25 @@ def test_a_lesson_badges_the_hardware_it_needs_beyond_the_built_in_radio(hardwar
 def test_hardware_with_no_badge_label_is_named_as_written_never_hidden():
     # A pack naming kit the console has no label for still shows it, so a need is never invisible.
     assert parse_lesson(_consolidation(hardware=["hackrf"])).hardware_badges == ["hackrf"]
+
+
+def test_baofeng_is_known_and_badged(tmp_path):
+    rtl_only = parse_lesson(_consolidation(hardware=["rtl-sdr"]))
+    assert rtl_only.hardware_badges == []
+
+    lesson = parse_lesson(_consolidation(hardware=["rtl-sdr", "baofeng"]))
+    assert "baofeng" in KNOWN_HARDWARE
+    assert lesson.hardware_badges == ["Baofeng"]
+
+    _write(
+        tmp_path / "57-baofeng.yaml",
+        yaml.safe_dump(
+            _consolidation(id=57, slug="baofeng-fixture", hardware=["rtl-sdr", "baofeng"]),
+            sort_keys=False,
+        ),
+    )
+    loaded = load_lessons(tmp_path)
+    assert loaded[57].hardware_badges == ["Baofeng"]
 
 
 # --- optional card-sort block (M5's 12-card law sort) -----------------------------------------

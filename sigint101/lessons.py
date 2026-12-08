@@ -106,6 +106,7 @@ HARDWARE_BADGES = {
     "flipper": "Flipper",
     # The kit's telescopic dipole is used by lessons 6 and 7.
     "dipole": "Dipole",
+    "baofeng": "Baofeng",
 }
 KNOWN_HARDWARE = (*BUILT_IN_HARDWARE, *HARDWARE_BADGES)
 

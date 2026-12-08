@@ -1,0 +1,84 @@
+# ABOUTME: Lesson pack M57 "Meet the Baofeng Handhelds" — Unit 14 intro comparing a UV-5R/UV-5RM
+# ABOUTME: handheld's tuned audio against the Recon's default 88-108 MHz broadcast FM waterfall.
+
+id: 57
+slug: meet-baofeng
+title: "Meet the Baofeng Handhelds"
+type: intro
+concept: >-
+  The Baofeng UV-5R and UV-5RM send and receive FM voice. Fit the antenna before power. The
+  handheld plays tuned audio. The Recon sweeps a band and shows activity across it.
+requires_tx: false
+hardware: [rtl-sdr, baofeng]
+panels: []
+predict_kind: knowledge
+
+stages:
+  frame: >-
+    New unit, comrade. Pick up your Baofeng. Fit the antenna to the top socket before power. A
+    colour screen and USB-C identify the later 5RM family. Treat a mono-screen set as a UV-5R.
+    Charge a classic pack in its cradle. For a pack with USB-C, use a separate USB-C charger and
+    leave the Recon's USB port free. VFO/MR switches between typing a frequency and picking a saved
+    channel. A/B picks the top or bottom row. Dual watch (TDR, menu 7 on documented models) checks
+    both rows in turn.
+  demo: >-
+    The Recon sweeps 88–108 MHz. Tap CALL on a classic UV-5R or SK1 on a documented 5RM for
+    broadcast FM. Squelch (SQL) quiets hiss.
+  try: >-
+    Antenna on first. Press VFO/MR and A/B. Open broadcast FM as in Demo. If a trace matches your
+    dial, note it. No handheld or no trace? Tap Next step.
+  predict: >-
+    What can the Recon's waterfall show that the handheld speaker cannot? Lock it in.
+  observe: >-
+    The handheld plays one channel. The Recon sweeps 20 MHz in steps with no audio. Only one
+    working or no trace? Note it and tap Next step.
+  explain: >-
+    The waterfall shows activity across many frequencies. The Recon sweeps 20 MHz in eight 2.5 MHz
+    hops into one row, with no audio. The handheld plays one frequency, or checks two in turn with
+    dual watch. On the classic UV-5R, SQL runs from 0 to 9. Set it just high enough to silence idle
+    hiss. The classic UV-5R has a black-and-white screen and 128 channels. Documented UV-5RM builds
+    add a colour screen, 999 channels and weather presets. Some also receive AM voice from
+    aircraft. Takeaway: the handheld gives you ears. The Recon gives you eyes.
+
+choices:
+  - {key: "louder-audio", label: "Louder speaker audio"}
+  - {key: "many-stations", label: "See many stations"}
+  - {key: "more-power", label: "Send with more power"}
+
+answer: ["many-stations"]
+verdict: >-
+  See many stations: the Recon sweeps 20 MHz into one view, while the handheld plays one frequency.
+
+check:
+  prompt: "In Channel mode, which key switches to typing a frequency?"
+  choices:
+    - key: "vfo-mr"
+      label: "VFO/MR mode key"
+      why: "VFO/MR switches between saved channels and typed frequencies."
+    - key: "ab"
+      label: "A/B row key"
+      why: "A/B picks the active row. TDR checks both rows in turn."
+    - key: "ptt"
+      label: "Push-to-talk (PTT)"
+      why: "PTT requests transmission. It does not change display modes."
+  answer: "vfo-mr"
+
+sources:
+  - title: "Baofeng UV-5R specifications"
+    url: "https://www.baofengradio.com/collections/uv-series/products/uv-5r"
+    read: "2026-12-08"
+  - title: "Baofeng UV-5R user manual"
+    url: "https://baofeng.s3.amazonaws.com/Baofeng_UV-5R_UV-5R-Plus_GT-3_Users_Manual.pdf"
+    read: "2026-12-08"
+  - title: "Baofeng 5RM user manual"
+    url: "https://device.report/manual/12571028"
+    read: "2026-12-08"
+  - title: "Baofeng UV-5RM Plus specifications"
+    url: "https://www.baofengradio.com/products/uv-5rm-plus"
+    read: "2026-12-08"
+  - title: "CHIRP classic UV-5R driver"
+    url: "https://github.com/kk7ds/chirp/blob/4f2aab8f/chirp/drivers/uv5r.py"
+    read: "2026-12-08"
+  - title: "rtl_power sweep code"
+    url: "https://github.com/osmocom/rtl-sdr/blob/v0.6.0/src/rtl_power.c#L408-L490"
+    read: "2026-12-08"

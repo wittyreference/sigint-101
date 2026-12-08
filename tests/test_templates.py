@@ -574,6 +574,46 @@ def test_a_hardware_lesson_still_renders_the_radio():
     assert "SIGNAL HIDDEN" in html
 
 
+def test_frozen_waterfall_omits_axis_without_planned_bounds():
+    # Controls: a text lesson and a replacement-panel lesson never render a frozen waterfall.
+    text_predict = _section(
+        _console(lesson=_text_lesson(), current_stage="predict", prediction_committed=False),
+        "predict",
+    )
+    assert "waterfall-wrap--frozen" not in text_predict
+    assert "SIGNAL HIDDEN" not in text_predict
+
+    decode_predict = _section(
+        _console(
+            lesson=_decode_intro_lesson(),
+            current_stage="predict",
+            prediction_committed=False,
+            tuned_hz=433_920_000,
+        ),
+        "predict",
+    )
+    assert "waterfall-wrap--frozen" not in decode_predict
+    assert "READS HIDDEN" in decode_predict
+
+    # Without valid planned_sweep bounds (omitted or None), the sealed waterfall keeps its
+    # signal-free placeholder and omits the axis element altogether.
+    for extra in ({}, {"planned_sweep": None}):
+        html = _console(
+            lesson=_consolidation_lesson(),
+            current_stage="predict",
+            prediction_committed=False,
+            **extra,
+        )
+        predict = _section(html, "predict")
+        assert "waterfall-wrap--frozen" in predict
+        assert "SIGNAL HIDDEN" in predict
+        assert "Predict first" in predict
+        assert "<canvas" not in predict
+        assert "waterfall__axis" not in predict, (
+            f"frozen waterfall must omit axis when planned_sweep is unavailable ({extra!r})"
+        )
+
+
 def test_stage_headings_match_hardware_vs_no_hardware_lessons():
     hw = _console(lesson=_intro_lesson(), prediction_committed=True, committed_choice="a")
     assert ">Watch it happen</h1>" in _section(hw, "demo")
@@ -1904,7 +1944,7 @@ def test_every_live_waterfall_carries_one_hidden_restart_sweep_key():
     lessons = load_lessons(REAL_PACKS)
     waterfall_lessons = [lid for lid, lesson in lessons.items() if lesson.needs_hardware
                          and not any(getattr(lesson, flag) for flag in _OTHER_INSTRUMENTS)]
-    assert sorted(waterfall_lessons, key=int) == [1, 2, 3, 4, 6, 7, 8, 9]
+    assert sorted(waterfall_lessons, key=int) == [1, 2, 3, 4, 6, 7, 8, 9, 57, 58, 61]
     for lid, lesson in lessons.items():
         committed = _console(lesson=lesson, prediction_committed=True, current_stage="explain")
         gate = _console(lesson=lesson, current_stage="predict")
@@ -2230,14 +2270,14 @@ def test_refusals_centre_the_message_and_keep_a_command_whole():
 
 @pytest.mark.slow
 def test_lesson_instrument_captions_leave_activity_to_the_status_badge():
-    caption_pattern = re.compile(r'<div class="tune__caption"[^>]*>(.*?)</div>', re.S)
+    caption_pattern = re.compile(r'<(div|span) class="tune__caption"[^>]*>(.*?)</\1>', re.S)
     activity = re.compile(r"\b(?:decoding|listening|sweeping)\b", re.I)
     claims = []
     for lid, lesson in load_lessons(REAL_PACKS).items():
         if not lesson.needs_hardware:
             continue
         html = _console(lesson=lesson, prediction_committed=True, current_stage="explain")
-        captions = caption_pattern.findall(html)
+        captions = [caption for _, caption in caption_pattern.findall(html)]
         assert captions, f"lesson {lid} has an instrument but no dial caption"
         for caption in sorted(set(captions)):
             if activity.search(re.sub(r"<[^>]*>", "", caption)):

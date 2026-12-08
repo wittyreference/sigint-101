@@ -1,0 +1,82 @@
+# ABOUTME: Lesson pack M60 "One Shared Channel Plan" — text consolidation teaching CSV sharing
+# ABOUTME: across models, the ten national starter rows with Low/Duplex off, and tone-filter silence.
+
+id: 60
+slug: baofeng-channel-plan
+title: "One Shared Channel Plan"
+type: consolidation
+concept: >-
+  Starter channel list. All rows use FM (Wide), Low power and blank Tone. Duplex is blank for the
+  three simplex rows and off for all seven weather rows. An off weather row receives only. Slot,
+  name, frequency in MHz: 1 CALL2M 146.520; 2 S2M550 146.550; 3 CALL70 446.000; 4 WX400 162.400; 5
+  WX425 162.425; 6 WX450 162.450; 7 WX475 162.475; 8 WX500 162.500; 9 WX525 162.525; 10 WX550
+  162.550.
+requires_tx: false
+hardware: []
+panels: []
+predict_kind: knowledge
+
+stages:
+  predict: >-
+    A receive tone filter opens the speaker only for a matching tone. Radio A expects a tone. Radio
+    B sends on the same frequency with no tone. What does Radio A's speaker do? Lock it in.
+  operate: >-
+    On a computer with CHIRP-next and a cable, use the starter list in Explain. Fill a CHIRP CSV
+    channel table with those rows. Import it into a copy of each radio's own .img. Confirm the
+    destination shows Low before uploading. No app or cable? Tap Next step.
+  observe: >-
+    Download again and check names, frequencies, Low power, duplex and tones. In Channel (MR) mode,
+    spot-check one handheld. A second is optional. R means receive and T means transmit. CTCS uses
+    a tone and DCS uses a code. No read-back? Compare the worked example and starter list in
+    Explain.
+  explain: >-
+    Radio A's speaker stays silent. Worked example: Radio A expects an R-CTCS tone of 100 Hz. Radio
+    B has T-CTCS off. A sees the signal and mutes its speaker because the tone is missing. The
+    starter list leaves tones blank. Simplex uses the same RF frequency regardless of slot number.
+    Matching Wide FM gives clean audio. Read the list below as slot, name and frequency. In
+    CHIRP-next, copy the CSV rows into the destination radio's own image. Takeaway: check names,
+    frequencies, Low and tones on read-back. Weather rows show Duplex off.
+
+choices:
+  - {key: "plays-static", label: "Speaker plays static"}
+  - {key: "stays-silent", label: "Speaker stays silent"}
+  - {key: "changes-band", label: "Radio changes bands"}
+
+answer: ["stays-silent"]
+verdict: >-
+  Speaker stays silent: the receive tone filter mutes the speaker when an incoming carrier lacks
+  the expected tone.
+
+check:
+  prompt: "How do you share one channel list from a UV-5R to a 5RM or Plus?"
+  choices:
+    - key: "csv-import"
+      label: "Export CSV, import it"
+      why: "Import the CSV into the target's own .img. Check Low before upload."
+    - key: "copy-img"
+      label: "Upload UV-5R .img"
+      why: "The target uses its own image and its own memory layout."
+    - key: "ctcss-copy"
+      label: "Match CTCSS tones"
+      why: "Tones alone copy no frequencies, names or duplex settings."
+  answer: "csv-import"
+
+sources:
+  - title: "ARRL band plans"
+    url: "https://www.arrl.org/band-plan"
+    read: "2026-12-08"
+  - title: "NOAA Weather Radio frequencies"
+    url: "https://www.weather.gov/marine/wxradio"
+    read: "2026-12-08"
+  - title: "CHIRP beginner guide"
+    url: "https://chirpmyradio.com/projects/chirp/wiki/Beginners_Guide"
+    read: "2026-12-08"
+  - title: "CHIRP import logic"
+    url: "https://github.com/kk7ds/chirp/blob/4f2aab8f/chirp/import_logic.py"
+    read: "2026-12-08"
+  - title: "CHIRP classic UV-5R driver"
+    url: "https://github.com/kk7ds/chirp/blob/4f2aab8f/chirp/drivers/uv5r.py"
+    read: "2026-12-08"
+  - title: "CHIRP 5RM family driver"
+    url: "https://github.com/kk7ds/chirp/blob/4f2aab8f/chirp/drivers/baofeng_uv17Pro.py"
+    read: "2026-12-08"
