@@ -4,10 +4,12 @@
 (function () {
   "use strict";
 
+  var SETTINGS_UNREPORTED = "Settings not reported";
+
   // Under node's test runner the file is loaded for its pure formatters and there is no document.
   // Export them and stop before any DOM access; in the browser there is no `module`, so it runs.
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { formatSnr, floorLabel, sendOutcome, radioLine };
+    module.exports = { formatSnr, floorLabel, sendOutcome, radioLine, settingsReadout };
     return;
   }
 
@@ -41,6 +43,22 @@
       radio.freq_hz / 1000000 + " MHz";
     return [radio.region, radio.preset == null ? "custom" : radio.preset, frequency, power]
       .filter(function (part) { return part != null; }).join(" · ");
+  }
+
+  function settingsReadout(radio) {
+    if (!radio || radio.settings_read !== true) return SETTINGS_UNREPORTED;
+    var override = radio.override_frequency_mhz, offset = radio.frequency_offset_mhz;
+    if (radio.use_preset === false || (Number.isFinite(override) && override > 0) ||
+        (Number.isFinite(offset) && offset !== 0)) return "Custom tuning";
+    var region = typeof radio.region === "string" ? radio.region.trim() : "";
+    if (radio.use_preset !== true || override !== 0 || offset !== 0 || !region || region === "UNSET" ||
+        typeof radio.preset !== "string" || !radio.preset ||
+        !Number.isInteger(radio.channel_num) || radio.channel_num < 0) return SETTINGS_UNREPORTED;
+    var preset = radio.preset.toLowerCase().split("_").map(function (word) {
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    }).join(" ");
+    var slot = radio.channel_num === 0 ? "Auto" : "Slot " + radio.channel_num;
+    return region + " · " + preset + " · " + slot;
   }
 
   // Every instrument stage of a LoRa lesson carries the same panel (one radio), so all are driven.
@@ -121,11 +139,22 @@
     return div.innerHTML;
   }
 
+  function unavailableText(panel) {
+    var text = panel.parentElement && panel.parentElement.getAttribute("data-lora-unavailable-text");
+    return typeof text === "string" ? text : "";
+  }
+
+  function setSettings(panel, text) {
+    var readout = panel.parentElement.querySelector("[data-lora-settings]");
+    if (readout) readout.textContent = text;
+  }
+
   function render(panel, body) {
     var list = panel.querySelector("[data-lora-list]");
     var empty = panel.querySelector("[data-lora-empty]");
     var badge = panel.querySelector("[data-lora-badge]");
     var packets = (body.packets || []).slice().reverse();   // newest first
+    if (unavailableText(panel)) setSettings(panel, settingsReadout(body.radio));
     list.innerHTML = "";
     packets.forEach(function (p) {
       var li = document.createElement("li");
@@ -144,23 +173,34 @@
     }
   }
 
-  function showEmpty(panel, body) {
+  function showEmpty(panel, body, status) {
     var list = panel.querySelector("[data-lora-list]");
     var empty = panel.querySelector("[data-lora-empty]");
     var badge = panel.querySelector("[data-lora-badge]");
     if (list) list.innerHTML = "";
-    DecoderPanel.showDown(panel, badge, empty, body);
+    var unavailable = unavailableText(panel);
+    if (unavailable) setSettings(panel, SETTINGS_UNREPORTED);
+    var refusal = body;
+    if (!body) {
+      refusal = { reason: unavailable && status != null ? "Could not read LoRa (HTTP " + status + ")." :
+        "Lost contact with the console." };
+    } else if (unavailable) {
+      refusal = { cause: body.cause || "unavailable", reason: unavailable };
+    }
+    DecoderPanel.showDown(panel, badge, empty, refusal);
   }
 
   function tick() {
     fetch("/api/lora?limit=12", { cache: "no-store" })
-      .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); })
+      .then(function (r) {
+        return r.json().then(function (b) { return { ok: r.ok, body: b }; },
+                             function () { return { status: r.status, body: null }; });
+      })
       .then(function (res) {
-        var waiting = false;
-        showSendState(res.body);
-        if (!res.ok || res.body.available === false) {
-          panels.forEach(function (p) { showEmpty(p, res.body); });
-          waiting = true;
+        if (res.body) showSendState(res.body);
+        var waiting = !res.ok || !res.body || res.body.available === false;
+        if (waiting) {
+          panels.forEach(function (p) { showEmpty(p, res.body, res.status); });
         } else {
           panels.forEach(function (p) { render(p, res.body); });
         }
@@ -168,7 +208,7 @@
       })
       .catch(function () {
         if (stopped) return;
-        panels.forEach(function (p) { showEmpty(p, { reason: "Lost contact with the console." }); });
+        panels.forEach(function (p) { showEmpty(p); });
         setTimeout(tick, RETRY_MS);
       });
   }
