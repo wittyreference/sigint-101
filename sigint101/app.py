@@ -1178,6 +1178,13 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                      "unit": unit, "tiles": tiles},
         )
 
+    def _discard_outgoing_carry(at: float | None = None) -> None:
+        """Drop a pending post-completion carry snapshot after a newer retune or rack change."""
+        with app.state.boundary_lock:
+            snap = app.state.outgoing_carry
+            if snap is not None and (at is None or at >= snap.at):
+                app.state.outgoing_carry = None
+
     def _capture_radio_state(from_lesson: int, at: float) -> _CarrySnapshot:
         """Read current live tuner settings in memory before a lesson boundary resets them."""
         sweeper = app.state.sweeper
@@ -3467,12 +3474,13 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 app.state.sweeper.retune(low, high, bin_size)
 
         gate = app.state.tuning_gate
+        stamp = gate.stamp(payload.get("epoch"), payload.get("at"), arrival_ms(request))
         try:
-            gate.tune("sweeper", gate.stamp(payload.get("epoch"), payload.get("at"),
-                                            arrival_ms(request)), retune)
+            gate.tune("sweeper", stamp, retune)
         except (TuningBusy, Superseded) as exc:
             log_event(app.state.events_path, "tune_blocked", {"reason": str(exc)})
             return JSONResponse(status_code=409, content={"tuned": False, "reason": str(exc)})
+        _discard_outgoing_carry(stamp)
         tuned = {"low": low, "high": high, "bin_size": bin_size, "center": center}
         log_event(app.state.events_path, "tune", tuned)
         return {"tuned": True, **tuned}
@@ -5237,6 +5245,9 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         if inst is None:
             raise HTTPException(status_code=404, detail=f"the rack has no instrument {key!r}")
         app.state.progress.record_place(RACK_PLACE, inst.key)
+        with app.state.boundary_lock:
+            app.state.outgoing_carry = None
+            app.state.active_lesson = None
         return {"place": inst.key}
 
     @app.get("/operate/{key}", response_class=HTMLResponse)
@@ -5302,14 +5313,15 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                       {"instrument": inst.key, "reason": reason})
             return JSONResponse(status_code=503, content={"tuned": False, "reason": reason})
         gate = app.state.tuning_gate
+        stamp = gate.stamp(payload.get("epoch"), payload.get("at"), arrival_ms(request))
         try:
-            gate.tune(inst.receiver, gate.stamp(payload.get("epoch"), payload.get("at"),
-                                                arrival_ms(request)),
+            gate.tune(inst.receiver, stamp,
                       lambda: getattr(app.state, inst.receiver).retune(hz))
         except (TuningBusy, Superseded) as exc:
             log_event(app.state.events_path, "decoder_tune_blocked",
                       {"instrument": inst.key, "reason": str(exc)})
             return JSONResponse(status_code=409, content={"tuned": False, "reason": str(exc)})
+        _discard_outgoing_carry(stamp)
         out_of_band, note = decoder_band_note(inst, hz)
         event = {"instrument": inst.key, "freq_hz": hz}
         if out_of_band:
