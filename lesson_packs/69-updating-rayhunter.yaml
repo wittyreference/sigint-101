@@ -1,0 +1,70 @@
+# ABOUTME: Lesson M69 explains how to back up recordings and update Rayhunter separately.
+# ABOUTME: The lesson runs with the Orbic off and makes no device changes.
+
+id: 69
+slug: updating-rayhunter
+title: Updating Rayhunter
+type: intro
+concept: >-
+  This course does not install or update software on the Orbic. Check your installed version under
+  System Information on Rayhunter's web page, save a copy of recordings first, and update from a
+  separate computer using EFF's installer.
+requires_tx: false
+hardware: []
+panels: []
+predict_kind: knowledge
+stages:
+  frame: >-
+    EFF updates Rayhunter to improve rules and reduce false alarms. You can read this lesson with
+    the Orbic off. Checking your installed version is optional. If the web page is unavailable,
+    read on. The course does not install or update software on your Orbic.
+  demo: >-
+    When your Orbic is on, read the installed version under System Information on Rayhunter's web
+    page. A supported build can show an update notice if update checks are enabled and the Orbic
+    can reach GitHub. No notice does not mean you are up to date — compare your version with EFF's
+    official release page on an internet-connected computer.
+  try: >-
+    Follow four steps when you update later. First, download any saved recordings (QMDL, PCAP, or
+    ZIP) from the web page. Second, get the official download from EFF's release page on a separate
+    computer. Third, follow EFF's guide to run its installer (a program that puts the update on the
+    Orbic) from that computer. Fourth, confirm the version.
+  predict: >-
+    A friend suggests updating before saving recordings when a new release is out. What do you do
+    first? Lock it in.
+  observe: >-
+    Notice what stays separate. Saving your recordings first protects your logs before any software
+    change. Running EFF's official installer from a separate computer keeps the Recon's USB ports
+    clear and leaves the course out of the update.
+  explain: >-
+    Keep a copy of the saved recordings you want before updating. Backing up recordings from
+    Rayhunter's web page first protects your logs if an update resets storage. The Orbic does not
+    auto-update Rayhunter over cellular, and the course does not install or update software. Power
+    the Orbic from its own battery or a separate charger, not the Recon's USB ports. After backing
+    up, get the official download from EFF's release page on a separate computer, run EFF's
+    installer per that release's guide (over Wi-Fi or USB to that computer), and verify the new
+    version under System Information. Takeaway: save your recordings first, then update only from
+    a separate computer with EFF's official installer.
+choices:
+  - {key: run-update, label: "Run the update"}
+  - {key: skip-files, label: "Skip older files"}
+  - {key: keep-copy, label: "Keep a copy"}
+answer: [keep-copy]
+verdict: >-
+  Keep a copy: download any saved recordings you want from Rayhunter's web page before running
+  EFF's installer.
+sources:
+  - title: EFF using Rayhunter
+    url: https://efforg.github.io/rayhunter/using-rayhunter.html
+    read: "2026-12-08"
+  - title: EFF installing from a release
+    url: https://efforg.github.io/rayhunter/installing-from-release.html
+    read: "2026-12-08"
+  - title: EFF Rayhunter v0.13.0 release
+    url: https://github.com/EFForg/rayhunter/releases/tag/v0.13.0
+    read: "2026-12-08"
+  - title: EFF update checks at v0.13.0
+    url: https://github.com/EFForg/rayhunter/blob/v0.13.0/daemon/src/update.rs
+    read: "2026-12-08"
+  - title: EFF Rayhunter FAQ
+    url: https://efforg.github.io/rayhunter/faq.html
+    read: "2026-12-08"
