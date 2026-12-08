@@ -181,6 +181,41 @@ def test_carry_this_out_the_door_is_replaced_with_takeaway():
     assert not missing_takeaway, f"'Takeaway:' missing from stages: {missing_takeaway}"
 
 
+def test_baofeng_opening_and_takeaways_are_registered():
+    assert 57 in UNIT_OPENING_FRAMES
+    lessons = _load_all_packs()
+    unit14_ids = (57, 58, 59, 60, 61, 62)
+    missing = [lid for lid in unit14_ids if lid not in lessons]
+    assert not missing, f"Unit 14 packs missing from {PACK_DIR}: {missing}"
+
+    for lid in unit14_ids:
+        lesson = lessons[lid]
+        comrade_fields = [
+            field for field, text in _learner_texts(lesson) if COMRADE_RE.search(text)
+        ]
+        if lid == 57:
+            assert comrade_fields == ["stage:frame"], (
+                f"lesson 57 must use 'comrade' only in frame, got {comrade_fields}"
+            )
+        else:
+            assert comrade_fields == [], (
+                f"lesson {lid} must not use 'comrade', got {comrade_fields}"
+            )
+
+        explain = _normalise_space(lesson.stages["explain"])
+        assert explain.count("Takeaway:") == 1, (
+            f"lesson {lid} explain must carry exactly one 'Takeaway:' line"
+        )
+        prefix, _, closing = explain.partition("Takeaway:")
+        assert prefix.strip().endswith((".", "!", "?")), (
+            f"lesson {lid} explain must precede 'Takeaway:' with complete prose"
+        )
+        closing_words = closing.strip().split()
+        assert 1 <= len(closing_words) <= 25 and closing.strip().endswith("."), (
+            f"lesson {lid} explain must end with a concise closing 'Takeaway:' line: {closing!r}"
+        )
+
+
 def test_rendered_choice_hints_and_exam_feedback_use_plain_voice_without_comrade(tmp_path):
     lessons = _load_all_packs()
     pool = exam.load_pool()

@@ -573,6 +573,46 @@ def test_a_hardware_lesson_still_renders_the_radio():
     assert "SIGNAL HIDDEN" in html
 
 
+def test_frozen_waterfall_omits_axis_without_planned_bounds():
+    # Controls: a text lesson and a replacement-panel lesson never render a frozen waterfall.
+    text_predict = _section(
+        _console(lesson=_text_lesson(), current_stage="predict", prediction_committed=False),
+        "predict",
+    )
+    assert "waterfall-wrap--frozen" not in text_predict
+    assert "SIGNAL HIDDEN" not in text_predict
+
+    decode_predict = _section(
+        _console(
+            lesson=_decode_intro_lesson(),
+            current_stage="predict",
+            prediction_committed=False,
+            tuned_hz=433_920_000,
+        ),
+        "predict",
+    )
+    assert "waterfall-wrap--frozen" not in decode_predict
+    assert "READS HIDDEN" in decode_predict
+
+    # Without valid planned_sweep bounds (omitted or None), the sealed waterfall keeps its
+    # signal-free placeholder and omits the axis element altogether.
+    for extra in ({}, {"planned_sweep": None}):
+        html = _console(
+            lesson=_consolidation_lesson(),
+            current_stage="predict",
+            prediction_committed=False,
+            **extra,
+        )
+        predict = _section(html, "predict")
+        assert "waterfall-wrap--frozen" in predict
+        assert "SIGNAL HIDDEN" in predict
+        assert "Predict first" in predict
+        assert "<canvas" not in predict
+        assert "waterfall__axis" not in predict, (
+            f"frozen waterfall must omit axis when planned_sweep is unavailable ({extra!r})"
+        )
+
+
 def test_stage_headings_match_hardware_vs_no_hardware_lessons():
     hw = _console(lesson=_intro_lesson(), prediction_committed=True, committed_choice="a")
     assert ">Watch it happen</h1>" in _section(hw, "demo")

@@ -94,10 +94,10 @@ def test_real_packs_partition_cleanly_into_the_four_classes():
     off_dial_ids = {row.lesson_id for row in band_map.off_dial}
     no_radio_ids = set(band_map.no_radio)
 
-    assert tuned_ids == {6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 24, 25, 26, 27}
-    assert default_ids == {1, 2, 3, 4}
+    assert tuned_ids == {6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 24, 25, 26, 27, 58, 61}
+    assert default_ids == {1, 2, 3, 4, 57}
     assert off_dial_ids == {11, 18, 19, 28, 29, 39}
-    assert no_radio_ids == {17, 20, 21, 22, 23, 40}
+    assert no_radio_ids == {17, 20, 21, 22, 23, 40, 59, 60, 62}
 
     # Pairwise disjoint and covering every loaded lesson id.
     all_sets = [tuned_ids, default_ids, off_dial_ids, no_radio_ids]
@@ -186,8 +186,11 @@ def test_synthetic_packs_classification_and_unknown_hardware_refusal(tmp_path):
     assert off.high_hz is None
     assert off.note == RADIO_NOTE["lora"]
 
-    # RADIO_NOTE and KNOWN_HARDWARE stay aligned so load-time validation covers every off-dial kit.
-    assert set(RADIO_NOTE) | {"rtl-sdr"} == set(getattr(lessons_mod, "KNOWN_HARDWARE", ()))
+    # RADIO_NOTE and KNOWN_HARDWARE stay aligned so load-time validation covers every off-dial kit;
+    # baofeng sits beside rtl-sdr as a handheld badge, never an off-dial kit with its own note.
+    assert set(RADIO_NOTE) | {"rtl-sdr", "baofeng"} == set(
+        getattr(lessons_mod, "KNOWN_HARDWARE", ())
+    )
 
     # F7: unknown kit names fail at load_lessons, never only later at /bands.
     bad_dir = tmp_path / "bad"
@@ -313,6 +316,9 @@ def test_allocation_edges_and_primary_citations():
     assert "AERONAUTICAL RADIONAVIGATION" in alloc_1090.service
     assert "AERONAUTICAL MOBILE (R)" in alloc_1090.service
 
+    # Lesson 58 tunes 162.475 MHz, outside every cited allocation, so it lands under its fallback.
+    assert 58 in group_by_lesson, "lesson 58 (162.475 MHz) missing from band_map.groups"
+
     # Every row lies inside its heading's edges or between US52's AIS 1 and AIS 2 bands.
     for group in band_map.groups:
         alloc = group.allocation
@@ -320,6 +326,9 @@ def test_allocation_edges_and_primary_citations():
             if row.lesson_id == 26:
                 assert alloc.between_hz == 162_000_000
                 assert row.center_hz == 162_000_000
+            elif row.lesson_id == 58:
+                assert alloc.heading == "162.475 MHz"
+                assert not getattr(alloc, "plain_name", None)
             elif row.kind == "tuned":
                 assert alloc.contains_hz(row.center_hz), (row, alloc)
             else:
