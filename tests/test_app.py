@@ -37,7 +37,13 @@ from sigint101.hardware import RadioProbe, RtlSdrDevice
 from sigint101.lora import LoRaListener, parse_lora_packet, radio_settings
 from sigint101.pocsag import PocsagDecoder
 from sigint101.provenance import BIAS_STATE, REFERENCE_HZ, read_baseline
-from sigint101.rayhunter import RayhunterMonitor
+from sigint101.rayhunter import (
+    ANALYSIS_REPORT_PATH,
+    DEFAULT_RAYHUNTER_HOST,
+    DEFAULT_RAYHUNTER_PORT,
+    MANIFEST_PATH,
+    RayhunterMonitor,
+)
 from sigint101.rds import RDSDecoder, RDSStation, parse_rds_group
 from sigint101.spectrum import (
     DEFAULT_BIN,
@@ -52,6 +58,7 @@ from sigint101.spectrum import (
 from sigint101.sstv import SstvDecoder
 from sigint101.units import get_unit, teaching_position
 from tests.child_fakes import Child
+from tests.test_rayhunter import CLEAN_ROW, IMSI_ROW, _report
 from tests.test_spectrum import (
     FM_LINES,
     FailingPipeProc,
@@ -665,7 +672,7 @@ class _StubRayhunter:
         self._status = status
         self._warnings = warnings
         self._started = False
-        self.host, self.port = "192.168.1.1", 8080
+        self.host, self.port = DEFAULT_RAYHUNTER_HOST, DEFAULT_RAYHUNTER_PORT
 
     @property
     def base_url(self):
@@ -683,6 +690,11 @@ class _StubRayhunter:
 
     def warnings(self, limit=None):
         return self._warnings
+
+    def snapshot(self, limit):
+        self._started = True
+        return {"status": self._status, "warnings": self._warnings[:limit],
+                "recording_source": "current", "analyzed_rows": 1}
 
     def stop(self):
         self._started = False
@@ -3082,7 +3094,7 @@ def _answers(manifest, report=(404, b"Analysis file not found")):
     """A fake HTTP GET at the boundary: each manifest and report request answered as given."""
 
     def fetch(url, timeout):
-        if url.endswith("/api/qmdl-manifest"):
+        if url.endswith(MANIFEST_PATH):
             return manifest
         return report
 
@@ -3148,7 +3160,7 @@ def _long_unreachable_fetch(url, timeout):
     raise OSError("the remote end closed the connection without a response after a long wait")
 
 
-@pytest.mark.parametrize("fetch,facts", [
+_RH_REFUSALS = [
     (_unreachable_fetch, ["reachable", "192.168.1.1:8080"]),
     (_long_unreachable_fetch, ["reachable", "192.168.1.1:8080"]),
     (_answers((500, b"Internal Server Error")), ["500", "not rayhunter", "192.168.1.1:8080"]),
@@ -3156,8 +3168,12 @@ def _long_unreachable_fetch(url, timeout):
      ["not rayhunter", "192.168.1.1:8080"]),
     (_answers(_RH_RECORDING, report=(503, b"busy")), ["503", "report"]),
     (_answers(_RH_RECORDING, report=(200, b"")), ["report", "read"]),
-], ids=["no-answer", "no-answer-long-cause", "http-error", "not-rayhunter", "report-http-error",
-        "report-not-a-report"])
+]
+_RH_REFUSAL_IDS = ["no-answer", "no-answer-long-cause", "http-error", "not-rayhunter",
+                   "report-http-error", "report-not-a-report"]
+
+
+@pytest.mark.parametrize("fetch,facts", _RH_REFUSALS, ids=_RH_REFUSAL_IDS)
 def test_rayhunter_refusal_says_what_happened_in_one_panel_line(tmp_path, fetch, facts):
     # The panel keeps its "orbic unreachable" headline and shows this reason under it, so the
     # reason tells no answer, an HTTP error, another site's page and an unreadable report apart,
@@ -3202,6 +3218,128 @@ def test_rayhunter_is_a_separate_device_and_leaves_the_sweeper_alone(tmp_path):
                  rayhunter_factory=lambda: _StubRayhunter("clean", [])) as client:
         client.get("/api/rayhunter")
     assert released["value"] is False
+
+
+def test_rayhunter_poll_uses_one_manifest_and_one_report_through_stop_and_start(tmp_path):
+    def manifest(current, *saved):
+        return 200, json.dumps({
+            "entries": [{"name": name} for name in saved],
+            "current_entry": {"name": current} if current else None,
+        }).encode()
+
+    earlier = "Synthetic earlier finding (packet 4)"
+    later = "Synthetic later finding (packet 5)"
+    saved_earlier = "Synthetic retained earlier finding (packet 6)"
+    saved_later = "Synthetic retained later finding (packet 7)"
+
+    def row(severity, message):
+        return {**CLEAN_ROW, "events": [{"event_type": severity, "message": message}]}
+
+    first = ANALYSIS_REPORT_PATH.format(name="fixture-a")
+    saved = ANALYSIS_REPORT_PATH.format(name="fixture-saved")
+    second = ANALYSIS_REPORT_PATH.format(name="fixture-b")
+    reports = {
+        first: _report(row("Low", earlier), row("High", later), CLEAN_ROW),
+        saved: _report(row("Medium", saved_earlier), row("High", saved_later)),
+        second: _report(CLEAN_ROW),
+    }
+    upstream = manifest("fixture-a", "fixture-saved")
+    calls = []
+    switch_during_first_poll = True
+    base_url = f"http://{DEFAULT_RAYHUNTER_HOST}:{DEFAULT_RAYHUNTER_PORT}"
+
+    def fetch(url, timeout):
+        path = url.removeprefix(base_url)
+        calls.append(path)
+        if path == MANIFEST_PATH:
+            if switch_during_first_poll and calls.count(MANIFEST_PATH) > 1:
+                return manifest(None, "fixture-saved")
+            return upstream
+        return 200, reports[path]
+
+    def poll(client, report_path, status, source, count, descriptions, limit=20):
+        calls.clear()
+        resp = client.get(f"/api/rayhunter?limit={limit}")
+        assert resp.status_code == 200
+        assert calls == [MANIFEST_PATH] + ([report_path] if report_path else [])
+        body = resp.json()
+        assert body.get("available") is True
+        assert body.get("status") == status
+        assert "recording_source" in body and body.get("recording_source") == source
+        assert body.get("analyzed_rows") == count
+        assert [finding["description"] for finding in body["warnings"]] == descriptions
+
+    with _client(tmp_path, rayhunter_factory=lambda: RayhunterMonitor(fetch=fetch)) as client:
+        poll(client, first, "warning", "current", 3, [later, earlier])
+        switch_during_first_poll = False
+        upstream = manifest(None, "fixture-saved", "fixture-a")
+        poll(client, first, "off", "last", 3, [later], limit=1)
+        upstream = manifest("fixture-b", "fixture-saved", "fixture-a")
+        poll(client, second, "clean", "current", 1, [])
+        upstream = manifest("fixture-a", "fixture-saved")
+        poll(client, first, "warning", "current", 3, [later], limit=1)
+        upstream = manifest(None, "fixture-a", "fixture-saved")
+        poll(client, saved, "off", "last", 2, [saved_later], limit=1)
+        upstream = manifest(None)
+        poll(client, None, "off", None, 0, [])
+
+    logged = [e["payload"]["item"]["description"] for e in read_events(tmp_path / "events.jsonl")
+              if e["kind"] == "reception" and e["payload"]["instrument"] == "rayhunter"]
+    assert logged == [earlier, later, saved_earlier, saved_later]
+
+
+@pytest.mark.parametrize("report,status,rows", [
+    ((404, b"Analysis file not found"), "no-report", 0),
+    ((200, _report()), "no-report", 0),
+    ((200, _report({**CLEAN_ROW, "skipped_message_reason": "Synthetic skipped row",
+                    "events": []})), "no-report", 0),
+    ((200, _report(CLEAN_ROW)), "clean", 1),
+    ((200, _report({**IMSI_ROW, "events": [None, None, IMSI_ROW["events"][2]]})), "clean", 1),
+    ((200, json.dumps({"analysis": [
+        {"timestamp": CLEAN_ROW["packet_timestamp"], "events": [None]},
+    ]}).encode() + b"\n"), "clean", 1),
+], ids=["report-404", "metadata-only", "skipped-only", "analyzed-empty",
+        "analyzed-informational", "legacy-row"])
+def test_rayhunter_poll_reports_analysis_count_and_waiting_state(tmp_path, report, status, rows):
+    def fetch(url, timeout):
+        if url.endswith(MANIFEST_PATH):
+            return 200, b'{"entries":[],"current_entry":{"name":"fixture"}}'
+        assert url.endswith(ANALYSIS_REPORT_PATH.format(name="fixture"))
+        return report
+
+    with _client(tmp_path, rayhunter_factory=lambda: RayhunterMonitor(fetch=fetch)) as client:
+        resp = client.get("/api/rayhunter?limit=20")
+    assert resp.status_code == 200
+    expected = {"available": True, "status": status, "recording_source": "current",
+                "analyzed_rows": rows, "warnings": []}
+    body = resp.json()
+    assert {key: body.get(key) for key in expected} == expected
+
+
+@pytest.mark.parametrize("fetch,facts", _RH_REFUSALS, ids=_RH_REFUSAL_IDS)
+def test_rayhunter_refusal_offers_power_and_wifi_check(tmp_path, fetch, facts):
+    calls = []
+    base_url = f"http://{DEFAULT_RAYHUNTER_HOST}:{DEFAULT_RAYHUNTER_PORT}"
+
+    def logged_fetch(url, timeout):
+        calls.append(url.removeprefix(base_url))
+        return fetch(url, timeout)
+
+    with _client(tmp_path,
+                 rayhunter_factory=lambda: RayhunterMonitor(fetch=logged_fetch)) as client:
+        resp = client.get("/api/rayhunter?limit=20")
+    assert resp.status_code == 503
+    body = resp.json()
+    assert body.get("next_step") == "Check the Orbic's power and Wi-Fi."
+    assert (body["available"], body["cause"], body["status"], body["warnings"]) == (
+        False, "unavailable", "off", [])
+    reason = body["reason"]
+    assert len(reason) <= _REASON_FITS
+    assert all(fact in reason.lower() for fact in facts), reason
+    expected = [MANIFEST_PATH]
+    if "report" in facts:
+        expected.append(ANALYSIS_REPORT_PATH.format(name="1730300000"))
+    assert calls == expected
 
 
 def test_flipper_reports_the_device_when_attached(tmp_path):

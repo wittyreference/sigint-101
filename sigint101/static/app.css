@@ -1739,18 +1739,40 @@ body {
   text-align: center;
   line-height: 1.25;
 }
-/* Rayhunter's recording "line" (M19): the one-glance status the device itself shows — green while
-   it records and nothing is wrong, red when a heuristic fires, grey when it is not recording or has
-   no report yet. State is carried by brightness + the words, never colour alone, so it reads in
-   red-night too. */
-.rayhunter__line {
-  flex: none;
-  padding: 7px 10px;
+/* Keep the recording state and source beside the badge, leaving the panel's height for the
+   first warning. Its description wraps on a line of its own. */
+.stage-panel--instrument .instrument > [data-rayhunter-panel] { height: 140px; }
+.instrument:has(> [data-rayhunter-panel]) > .scroll-frame .scroll-copy > p { margin-bottom: 0; }
+[data-rayhunter-panel] .decoder__head { padding-block: 3px; }
+[data-rayhunter-panel] .decoder__status {
+  line-height: 1.2;
+  padding-block: 2px;
+}
+[data-rayhunter-panel] .rayhunter__summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
   text-align: center;
+}
+[data-rayhunter-panel] .decoder__item {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "model mod tone" "read read read";
+  padding-block: 3px;
+  font-family: system-ui, sans-serif;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+[data-rayhunter-panel] :is(.decoder__model, .decoder__mod, .decoder__read, .decoder__tone,
+  .decoder__status, .rayhunter__line, .rayhunter__source) { font-size: 18px; }
+[data-rayhunter-panel] .rayhunter__source {
+  color: var(--fg-dim);
+}
+.rayhunter__line {
+  padding: 0 4px;
   font-family: var(--font-mono);
   font-size: 18px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   border-bottom: 1px solid var(--border);
   color: var(--fg-mute);
 }

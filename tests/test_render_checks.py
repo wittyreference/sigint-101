@@ -1307,6 +1307,165 @@ def test_replay_check_is_discovered_and_its_pages_are_walked():
     assert set(replay.pages) <= set(RENDER_CHECK_PAGES)
 
 
+RAYHUNTER_RENDER_STAGES = {
+    "/lesson/19": ("frame", "demo", "try", "predict", "observe", "explain"),
+    "/lesson/65": ("frame", "demo", "try", "predict", "observe", "explain"),
+    "/lesson/66": ("frame", "demo", "try", "predict", "observe", "explain"),
+    "/lesson/67": ("frame", "demo", "try", "predict", "observe", "explain"),
+    "/lesson/68": ("predict", "operate", "observe", "explain"),
+    "/lesson/69": ("frame", "demo", "try", "predict", "observe", "explain"),
+    "/operate/rayhunter": ("rack",),
+    "/operate/waterfall": ("rack",),
+}
+RAYHUNTER_RENDER_STATES = ("warning", "waiting", "stopped", "unavailable")
+
+
+def test_rayhunter_render_check_is_discovered_on_all_lesson_and_rack_pages():
+    check = next((c for c in CHECKS if c.path == render_tool("rayhunter")), None)
+    assert check is not None, "the Rayhunter render check must be discovered"
+    assert not check.scratch
+    assert len(check.pages) == 8 and set(check.pages) == set(RAYHUNTER_RENDER_STAGES)
+    assert set(check.pages) <= set(RENDER_CHECK_PAGES)
+
+
+@pytest.mark.parametrize("defect", [
+    None, "17px-warning", "clipped-warning", "71px-control", "clipped-refusal", "missing-stage",
+], ids=["fits", "17px-warning", "clipped-warning", "71px-control", "clipped-refusal",
+        "missing-stage"])
+def test_rayhunter_render_check_requires_a_readable_panel_and_touch_targets(devtools, defect):
+    from urllib.error import HTTPError
+    from urllib.request import ProxyHandler, Request, build_opener
+
+    from tests.test_templates import _css_decl
+
+    script = render_tool("rayhunter")
+    assert script.is_file(), "the Rayhunter render script must exist"
+    assert _css_decl(".decoder__item", "font-size") == "15px"
+    for selector in (".decoder__mod", ".decoder__tone"):
+        assert _css_decl(selector, "font-size") == "13px"
+    upstream_calls = []
+    fenced_origins = set()
+    fence_replies = []
+    opener = build_opener(ProxyHandler({}))
+    measured = set()
+
+    class Upstream(BaseHTTPRequestHandler):
+        def do_GET(self):
+            upstream_calls.append((self.command, self.path))
+            self.send_response(200)
+            self.end_headers()
+
+        do_POST = do_GET
+
+        def log_message(self, *args):
+            pass
+
+    def measure(url):
+        # The expression contract is one browser measurement for each theme/page/stage/state.
+        # Defect cases change a single measurement, not the runner, replies or stage navigation.
+        calls = devtools.made[-1].calls
+        expression = calls[-1][1]["expression"]
+        parameters = re.search(r'\bmeasureRayhunter\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)"\)',
+                               expression)
+        if parameters is None:
+            return None
+        theme, stage, state = parameters.groups()
+        parts = urlsplit(url)
+        page = parts.path
+        origin = f"{parts.scheme}://{parts.netloc}"
+        measured.add((page, theme, stage, state))
+        if origin not in fenced_origins:
+            fenced_origins.add(origin)
+            # Try the requests against the actual fence, independent of the fake browser's CDP
+            # traffic. Neither the poll nor the real navigation script's writes may pass upstream.
+            for path, method, status in (
+                ("/api/rayhunter?limit=20", "GET", 403),
+                ("/api/stage?lesson_id=65", "POST", 405),
+                ("/api/complete?lesson_id=65", "POST", 405),
+            ):
+                try:
+                    with opener.open(Request(origin + path, method=method), timeout=2) as reply:
+                        fence_replies.append((path, reply.status, status))
+                except HTTPError as refusal:
+                    with refusal:
+                        fence_replies.append((path, refusal.code, status))
+
+        panel = page not in ("/lesson/67", "/lesson/69", "/operate/waterfall") and stage in (
+            "demo", "try", "operate", "observe", "rack")
+        result = {
+            "doc": [800, 480], "theme": theme, "stage": stage, "state": state,
+            "panel": panel, "waterfall": page == "/operate/waterfall",
+            "warningPx": dict.fromkeys(("name", "severity", "description", "packet"), 18),
+            "statePx": 18, "sourcePx": 18,
+            "firstWarningFits": True, "refusalFits": True, "controlsOverlap": False,
+            "controls": [{"name": name, "width": 80, "height": 72, "inView": True,
+                          "clipped": False} for name in (
+                              "Back", *({"frame": ("Next step",),
+                                         "predict": ("A", "B", "C", "Lock it in", "Next step"),
+                                         "explain": ("Prev", "Complete lesson"),
+                                         "rack": ("Tower clues", "Band sweep")}.get(
+                                             stage, ("Prev", "Next step"))))],
+        }
+        if (page, theme, stage) != ("/lesson/65", "red-night", "observe"):
+            return result
+        if state == "warning" and defect == "17px-warning":
+            result["warningPx"]["description"] = 17
+        if state == "warning" and defect == "clipped-warning":
+            result["firstWarningFits"] = False
+        if state == "warning" and defect == "71px-control":
+            result["controls"][-1]["height"] = 71
+        if state == "unavailable" and defect == "clipped-refusal":
+            result["refusalFits"] = False
+        if defect == "missing-stage":
+            result["stage"] = "try"
+        return result
+
+    with HTTPServer(("127.0.0.1", 0), Upstream) as server:
+        worker = threading.Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            upstream = f"http://127.0.0.1:{server.server_port}"
+            proc = run(script, upstream, port=devtools({"measureRayhunter(": measure}))
+        finally:
+            server.shutdown()
+            worker.join()
+
+    assert all(method == "GET" and "/api/" not in path for method, path in upstream_calls)
+    assert fence_replies and all(actual == expected for _, actual, expected in fence_replies)
+    assert proc.returncode == (0 if defect is None else 1), (proc.stdout, proc.stderr)
+    calls = devtools.made[-1].settled()
+    assert fenced_origins and upstream not in fenced_origins
+    if defect:
+        state = "unavailable" if defect == "clipped-refusal" else "warning"
+        assert ("/lesson/65", "red-night", "observe", state) in measured
+        assert any(line.startswith("VERDICT: FAIL") and "red-night" in line
+                   and "/lesson/65" in line and "observe" in line for line in _verdicts(proc))
+    else:
+        assert not any(line.startswith("VERDICT: FAIL") for line in _verdicts(proc))
+        assert any(line.startswith("VERDICT: PASS") for line in _verdicts(proc))
+        assert {(page, theme, stage) for page, theme, stage, _ in measured} == {
+            (page, theme, stage) for page, stages in RAYHUNTER_RENDER_STAGES.items()
+            for stage in stages for theme in THEMES
+        }
+        for page in ("/lesson/19", "/lesson/65", "/lesson/66", "/lesson/68",
+                     "/operate/rayhunter"):
+            for theme in THEMES:
+                for stage in set(RAYHUNTER_RENDER_STAGES[page]) & {
+                    "demo", "try", "operate", "observe", "rack"
+                }:
+                    assert {state for p, t, s, state in measured if (p, t, s) == (
+                        page, theme, stage)} >= set(RAYHUNTER_RENDER_STATES)
+        expressions = [params["expression"] for method, params in calls
+                       if method == "Runtime.evaluate"]
+        for selector in ("data-nav", "data-complete"):
+            assert any(selector in expr and ".click(" in expr for expr in expressions)
+        sources = [params["source"] for method, params in calls
+                   if method == "Page.addScriptToEvaluateOnNewDocument"]
+        fixture = "\n".join(sources)
+        assert all(path in fixture for path in ("/api/rayhunter", "/api/stage", "/api/complete"))
+        assert "window.fetch" in fixture
+
+
 def test_decoder_tune_check_is_discovered_and_walks_all_single_channel_decoders():
     check = next((c for c in CHECKS if c.path == render_tool("decoder_tune")), None)
     assert check is not None, "the decoder_tune check must be discovered"

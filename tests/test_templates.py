@@ -1610,9 +1610,9 @@ REFUSAL_HIDE_SELECTOR = (
 )
 OPTED_IN_PANEL_MACROS = frozenset({
     "flock", "decode", "rds", "aprs", "pocsag", "acars", "ais", "dmr", "apt", "sstv", "flipper",
-    "survey",
+    "survey", "rayhunter",
 })
-OPTED_OUT_PANEL_MACROS = frozenset({"adsb", "lora", "rayhunter"})
+OPTED_OUT_PANEL_MACROS = frozenset({"adsb", "lora"})
 # The lines of message the fixed panel shows when no rule lets it grow (measured at 800x480).
 FIXED_PANEL_MESSAGE_LINES = 2
 # The panel head's height at 800x480 (title, 13 px badge, padding, rule), measured in the render
@@ -1743,7 +1743,7 @@ def test_only_a_refusal_grows_the_lesson_flock_panel():
     decls = _decls(panel[1])
     assert decls.get("height") == "auto", panel[1]
     assert decls.get("min-height") == _css_decl(".decoder", "height"), panel[1]
-    # Exactly the approved macros opt in; adsb (radar), lora and rayhunter stay out.
+    # Exactly the approved macros opt in, including Rayhunter; adsb (radar) and lora stay out.
     html = PANELS_HTML.read_text()
     macros = dict(re.findall(r"\{% macro (\w+)\([^)]*\) %\}(.*?)\{% endmacro %\}", html, re.S))
     opted_in = set()
@@ -1751,6 +1751,7 @@ def test_only_a_refusal_grows_the_lesson_flock_panel():
         root = re.search(r"<div\b[^>]*>", body)
         if root and re.search(r'class="[^"]*\b' + re.escape(FITS_REFUSAL) + r'\b', root.group(0)):
             opted_in.add(name)
+    assert 'rayhunter' in opted_in, 'the Rayhunter panel opts into refusal growth'
     assert opted_in == OPTED_IN_PANEL_MACROS
     assert not (opted_in & OPTED_OUT_PANEL_MACROS)
     assert OPTED_OUT_PANEL_MACROS <= set(macros)
