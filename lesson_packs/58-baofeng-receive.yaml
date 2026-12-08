@@ -1,0 +1,76 @@
+# ABOUTME: Lesson pack M58 "Listening: Weather and Calling" — consolidation lesson on NOAA Weather
+# ABOUTME: Radio FM width in kHz, national simplex calling frequencies, and Monitor/squelch use.
+
+id: 58
+slug: baofeng-receive
+title: "Listening: Weather and Calling"
+type: consolidation
+concept: >-
+  Both handhelds receive the seven US NOAA Weather Radio frequencies from 162.400 to 162.550 MHz,
+  25 kHz apart. They also receive the national FM simplex calling frequencies 146.520 and 446.000
+  MHz.
+requires_tx: false
+hardware: [rtl-sdr, baofeng]
+panels: []
+tune:
+  center_hz: 162475000
+  span_hz: 400000
+  step_hz: 25000
+  bin_hz: 5000
+predict_kind: knowledge
+
+stages:
+  predict: >-
+    On the same kHz scale, how does Weather Radio's FM trace compare with broadcast FM? Lock it in.
+  operate: >-
+    In VFO, step 162.400–162.550 MHz by 25 kHz. On a 5RM, hold 0 about 3 seconds for presets. In
+    VFO/MR, hold MONI or SK2 if quiet. Try 146.520 and 446.000 MHz.
+  observe: >-
+    The sweep is zoomed in. Compare widths in kHz. If audio and a trace line up, note the match. No
+    trace? Think back to Predict and tap Next step.
+  explain: >-
+    Much narrower on the same frequency scale. "Two Shapes: AM vs FM" compared airband AM with
+    broadcast FM. Weather Radio voice FM uses less space than a 200 kHz broadcast FM channel. A 25
+    kHz gap is channel spacing, not the trace width. The sweep covers seven NOAA channel positions.
+    Only receivable signals appear, and a trace alone gives no station name. The UV-5RM manual
+    lists ten weather presets, including seven US NOAA channels. Wx-01 is 162.550 MHz and Wx-02 is
+    162.400 MHz. Monitor opens squelch in normal receive. For a direct radio-to-radio call, 146.520
+    MHz is on 2 m and 446.000 MHz is on 70 cm. Takeaway: compare traces in kHz.
+
+choices:
+  - {key: "narrower", label: "Much narrower trace"}
+  - {key: "same", label: "Same 200 kHz width"}
+  - {key: "wider", label: "Much wider trace"}
+
+answer: ["narrower"]
+verdict: >-
+  Much narrower: on the same kHz scale, Weather Radio voice FM takes a fraction of a 200 kHz
+  broadcast FM channel.
+
+check:
+  prompt: "A weak weather trace shows up. The handheld is tuned there but quiet. What helps?"
+  choices:
+    - key: "raise-sql"
+      label: "Raise squelch to 9"
+      why: "Tighter squelch can mute even more weak signals."
+    - key: "lower-sql"
+      label: "Lower SQL or MONI"
+      why: "Lower SQL or hold Monitor to hear weak audio."
+    - key: "press-ptt"
+      label: "Press Push-to-talk"
+      why: "Push-to-talk requests transmission. It cannot improve reception."
+  answer: "lower-sql"
+
+sources:
+  - title: "NOAA Weather Radio frequencies"
+    url: "https://www.weather.gov/marine/wxradio"
+    read: "2026-12-08"
+  - title: "ARRL band plans"
+    url: "https://www.arrl.org/band-plan"
+    read: "2026-12-08"
+  - title: "Baofeng 5RM user manual"
+    url: "https://device.report/manual/12571028"
+    read: "2026-12-08"
+  - title: "Baofeng UV-5R user manual"
+    url: "https://baofeng.s3.amazonaws.com/Baofeng_UV-5R_UV-5R-Plus_GT-3_Users_Manual.pdf"
+    read: "2026-12-08"
