@@ -1944,7 +1944,7 @@ def test_every_live_waterfall_carries_one_hidden_restart_sweep_key():
     lessons = load_lessons(REAL_PACKS)
     waterfall_lessons = [lid for lid, lesson in lessons.items() if lesson.needs_hardware
                          and not any(getattr(lesson, flag) for flag in _OTHER_INSTRUMENTS)]
-    assert sorted(waterfall_lessons, key=int) == [1, 2, 3, 4, 6, 7, 8, 9, 57, 58, 61]
+    assert sorted(waterfall_lessons, key=int) == [1, 2, 3, 4, 6, 7, 8, 9, 50, 51, 57, 58, 61]
     for lid, lesson in lessons.items():
         committed = _console(lesson=lesson, prediction_committed=True, current_stage="explain")
         gate = _console(lesson=lesson, current_stage="predict")
