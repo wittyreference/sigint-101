@@ -17,6 +17,18 @@ STOCK_SHA256 = "9d63786958f3808d96434d72315055e0c96ffc36188332f4667f3835c563b23f
 FIRST_LOG_ROW = "СИСТЕМА SIGINT // ЗАГРУЗКА ............. [ OK ]"
 
 
+def test_boot_theme_ships_early_display_module():
+    provision = (DESKTOP.parent / "provision.sh").read_text(encoding="utf-8")
+    assignments = re.findall(r"^BOOT_EARLY_DISPLAY_MODULE=.*$", provision, re.MULTILINE)
+    assert len(assignments) == 1 and re.fullmatch(
+        r'BOOT_EARLY_DISPLAY_MODULE="vc4"(?:[ \t]+#.*)?[ \t]*', assignments[0],
+    ), 'expected one top-level BOOT_EARLY_DISPLAY_MODULE="vc4" assignment'
+
+    readme = (PLYMOUTH / "README.md").read_text(encoding="utf-8")
+    assert "mkinitramfs -d" in readme
+    assert "conf/conf.d/sigint101-early-vc4" in readme
+
+
 class TestBootTheme(unittest.TestCase):
     def assert_panel_png(self, path, digest):
         assert path.is_file(), f"missing shipped PNG: {path.name}"
