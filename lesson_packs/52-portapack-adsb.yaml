@@ -1,0 +1,57 @@
+# ABOUTME: Lesson pack M52 "Two views of the sky" — Unit 13 ADS-B consolidation comparing
+# ABOUTME: the PortaPack's 1090 MHz aircraft list with the Recon's live ADS-B ring plot.
+
+id: 52
+slug: portapack-adsb
+title: "Two views of the sky"
+type: consolidation
+concept: >-
+  Two receivers can hear the same aircraft broadcast and show different details.
+requires_tx: false
+hardware: [rtl-sdr, portapack]
+panels: [adsb]
+tune:
+  center_hz: 1090000000
+  span_hz: 2000000
+  step_hz: 1000000
+predict_kind: knowledge
+
+stages:
+  predict: >-
+    Both receivers hear the same aircraft and get its position. The Recon knows its own position
+    too. You want to read the aircraft's distance and direction at a glance. Which view puts both
+    on one plot?
+  operate: >-
+    Switch the kit off. Fit a 700–2700 MHz antenna. Switch on. Open Receive, then ADS-B for
+    aircraft reports. No kit or app? Watch the Recon.
+  observe: >-
+    Compare the kit's aircraft list with the Recon's ring plot (scope). No dot? Read the scope's
+    message. Tap Next step when ready.
+  explain: >-
+    The scope uses rings for distance and angle for direction. It needs the aircraft's position and
+    the receiver's own position to place a dot. The kit lists aircraft and counts reports for each
+    one. A map needs its own files. A missing or gray ADS-B entry can mean a build needs matching
+    app files on the card. Check the installed version first. Each radio hears through its own
+    antenna. Takeaway: compare the same aircraft when you can find it on both screens.
+
+choices:
+  - {key: "kit-list", label: "Kit aircraft list"}
+  - {key: "scope", label: "The Recon's ring plot"}
+  - {key: "sweep", label: "The Recon's waterfall"}
+
+answer: ["scope"]
+verdict: "The ring plot uses both positions to show the aircraft's distance and direction."
+
+sources:
+  - title: "PortaPack ADS-B Receiver (aircraft list, report counts, map files)"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/wiki/Automatic-dependent-surveillance%E2%80%93broadcast-(ADS-B)"
+    read: "2026-12-08"
+  - title: "FAA Aeronautical Information Publication (1090 MHz ADS-B)"
+    url: "https://www.faa.gov/air_traffic/publications/atpubs/aip_html/part2_enr_section_1.1.html"
+    read: "2026-12-08"
+  - title: "PortaPack v2.4.0 menu layout (ADS-B under Receive)"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/blob/v2.4.0/firmware/application/ui_navigation.cpp"
+    read: "2026-12-08"
+  - title: "PortaPack official releases (matching card app resources)"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/releases/latest"
+    read: "2026-12-08"
