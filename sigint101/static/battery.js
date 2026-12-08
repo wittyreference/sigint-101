@@ -5,6 +5,9 @@
   "use strict";
 
   var POLL_MS = 30000;
+  var RETRY_FIRST_MS = 1000;
+  var RETRY_ABSENT_MS = 5000;
+  var STALE_SUFFIX = " \u00b7 Last reading";
 
   // Pure: what an /api/battery answer draws. Null (the console did not answer) and an absent
   // reading both draw "unknown", the same as the server-rendered bar does.
@@ -31,6 +34,14 @@
   var gauge = document.querySelector(".readout--batt");
   if (!gauge) return;
 
+  var valueEl = gauge.querySelector(".readout__value");
+  var initialText = valueEl && valueEl.textContent ? valueEl.textContent.trim() : "";
+  var hasKnown = /^\d+%$/.test(initialText);
+  var lastTitle = gauge.getAttribute("title") || "Battery";
+  var stale = false;
+  var timer = null;
+  var requestSeq = 0;
+
   function draw(view) {
     gauge.classList.toggle("batt--low", view.low);
     gauge.setAttribute("title", view.title);
@@ -42,12 +53,83 @@
     if (value) value.textContent = view.text;
   }
 
-  function poll() {
-    fetch("/api/battery", { cache: "no-store" })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (data) { draw(batteryView(data)); })
-      .catch(function () { draw(batteryView(null)); });
+  function clearStale() {
+    stale = false;
+    gauge.removeAttribute("data-battery-stale");
+    if (gauge.dataset) delete gauge.dataset.batteryStale;
   }
 
-  setInterval(poll, POLL_MS);
+  function markStale() {
+    stale = true;
+    gauge.setAttribute("data-battery-stale", "1");
+    gauge.setAttribute("title", lastTitle + STALE_SUFFIX);
+  }
+
+  function schedule(delay) {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    timer = setTimeout(poll, delay);
+  }
+
+  function handleFailure(seq) {
+    if (seq !== requestSeq) return;
+    if (hasKnown && !stale) {
+      markStale();
+      schedule(RETRY_FIRST_MS);
+      return;
+    }
+    hasKnown = false;
+    lastTitle = "Battery";
+    clearStale();
+    draw(batteryView(null));
+    schedule(RETRY_ABSENT_MS);
+  }
+
+  function handleReply(seq, data) {
+    if (seq !== requestSeq) return;
+    if (data && typeof data === "object" && data.present === true &&
+        typeof data.percent === "number" && isFinite(data.percent)) {
+      var view = batteryView(data);
+      hasKnown = true;
+      lastTitle = view.title;
+      clearStale();
+      draw(view);
+      schedule(POLL_MS);
+      return;
+    }
+    if (data && typeof data === "object" && data.present === false) {
+      hasKnown = false;
+      lastTitle = "Battery";
+      clearStale();
+      draw(batteryView(data));
+      schedule(RETRY_ABSENT_MS);
+      return;
+    }
+    handleFailure(seq);
+  }
+
+  function poll() {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    var seq = ++requestSeq;
+    fetch("/api/battery", { cache: "no-store" })
+      .then(function (r) { return r && r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (data === null) handleFailure(seq);
+        else handleReply(seq, data);
+      })
+      .catch(function () { handleFailure(seq); });
+  }
+
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("pageshow", function (event) {
+      if (event && event.persisted) poll();
+    });
+  }
+
+  poll();
 })();
