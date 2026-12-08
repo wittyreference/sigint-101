@@ -12,6 +12,8 @@
 #   deploy/provision.sh --with-flock-adapter
 #                                        monitor mode at boot for the RTL8821CU Wi-Fi adapter;
 #                                        only behind a self-powered USB hub (see step_monitor_mode)
+#   deploy/provision.sh --with-boot-theme
+#                                        apply the boot splash (engineering manager approval required)
 #   deploy/provision.sh --branch NAME    follow a course branch other than main
 #
 # Nothing personal goes on the box: the course comes from the public repo over HTTPS, with no
@@ -33,6 +35,7 @@ CHECK=0
 CONFIGURE_LORA=0
 OPTIONAL=0
 FLOCK_ADAPTER=0
+BOOT_THEME=0
 
 # --- Source builds, pinned --------------------------------------------------------------------
 # Core decoders. Each pin is the commit the reference Recon runs, read from its build
@@ -940,6 +943,512 @@ step_kiosk() {
   did "run deploy/install.sh (differs: ${stale[*]})"
 }
 
+cmdline_has_token() {
+  local line="$1" token="$2"
+  line="${line//$'\t'/ }"
+  case " $line " in
+    *" $token "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+archive_has_member() {
+  local listing="$1" member="$2"
+  [ -n "$listing" ] && [ -n "$member" ] && grep -qxF -- "$member" <<< "$listing"
+}
+
+plymouth_theme_is_sigint() {
+  local conf="$1"
+  [ -r "$conf" ] || return 1
+  awk '
+    /^\[/ { in_daemon = ($0 == "[Daemon]"); next }
+    in_daemon && $0 == "Theme=sigint" { found = 1 }
+    END { exit(found ? 0 : 1) }
+  ' "$conf"
+}
+
+read_single_cmdline() {
+  local path="$1" line="" count=0
+  [ -r "$path" ] || return 1
+  BOOT_CMDLINE_RAW=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    count=$((count + 1))
+    if [ "$count" -eq 1 ]; then
+      BOOT_CMDLINE_RAW="$line"
+    fi
+  done < "$path"
+  [ "$count" -eq 1 ] && [ -n "$BOOT_CMDLINE_RAW" ]
+}
+
+boot_theme_is_applied() {
+  local theme_src="$1" theme_dst="$2" plymouth_conf="$3" boot_live="$4" boot_cmdline="$5"
+  local edid_member="$6" script_member="$7" splash_member="$8"
+  local panel_video="$9" panel_edid="${10}"
+  local tf
+  for tf in sigint.plymouth sigint.script splash.png; do
+    cmp -s "$theme_src/$tf" "$theme_dst/$tf" 2>/dev/null || return 1
+  done
+  plymouth_theme_is_sigint "$plymouth_conf" || return 1
+  read_single_cmdline "$boot_cmdline" || return 1
+  cmdline_has_token "$BOOT_CMDLINE_RAW" "$panel_video" || return 1
+  cmdline_has_token "$BOOT_CMDLINE_RAW" "$panel_edid" || return 1
+  cmdline_has_token "$BOOT_CMDLINE_RAW" "splash" || return 1
+  cmdline_has_token "$BOOT_CMDLINE_RAW" "quiet" || return 1
+  local listing=""
+  listing="$(lsinitramfs "$boot_live" 2>/dev/null)" || return 1
+  archive_has_member "$listing" "$edid_member" || return 1
+  archive_has_member "$listing" "$script_member" || return 1
+  archive_has_member "$listing" "$splash_member" || return 1
+  return 0
+}
+
+restore_plymouth_selection() {
+  local existed="$1" backup_dir="$2" plymouth_conf="$3"
+  if [ "$existed" = 1 ]; then
+    if [ -f "$plymouth_conf" ] && cmp -s "$backup_dir/plymouthd.conf" "$plymouth_conf" 2>/dev/null; then
+      return 0
+    fi
+    sudo cp -p "$backup_dir/plymouthd.conf" "$plymouth_conf" 7>&- &&
+      sudo sync "$plymouth_conf" 7>&- &&
+      cmp -s "$backup_dir/plymouthd.conf" "$plymouth_conf" 2>/dev/null
+  else
+    if [ ! -e "$plymouth_conf" ] && [ ! -L "$plymouth_conf" ]; then
+      return 0
+    fi
+    sudo rm -f "$plymouth_conf" 7>&- &&
+      sudo sync "${plymouth_conf%/*}" 7>&- &&
+      [ ! -e "$plymouth_conf" ] && [ ! -L "$plymouth_conf" ]
+  fi
+}
+
+write_boot_pending_record() {
+  local backup_root="$1" pending_record="$2" backup_name="$3" selection_existed="$4"
+  local pending_tmp="${pending_record}.tmp.$$"
+  if ! printf 'backup=%s\nselection_existed=%s\n' "$backup_name" "$selection_existed" |
+         sudo tee "$pending_tmp" >/dev/null 7>&- ||
+     ! sudo chmod 0644 "$pending_tmp" 7>&- ||
+     ! sudo sync "$pending_tmp" 7>&- ||
+     ! sudo mv -f "$pending_tmp" "$pending_record" 7>&- ||
+     ! sudo sync -f "$backup_root" 7>&-; then
+    sudo rm -f "$pending_tmp" 7>&- || true
+    return 1
+  fi
+  return 0
+}
+
+retire_boot_pending_record() {
+  local backup_root="$1" pending_record="$2"
+  sudo rm -f "$pending_record" 7>&- &&
+    [ ! -e "$pending_record" ] && [ ! -L "$pending_record" ] &&
+    sudo sync -f "$backup_root" 7>&-
+}
+
+# Publish a boot firmware file via a synced same-directory sibling while pinning the replaced
+# canonical inode open across mv until a checked filesystem-wide sync on the firmware directory
+# completes. Returns 1 before mv, 2 if mv fails, 3 if the post-rename sync fails.
+publish_boot_file() {
+  local src="$1" dst="$2" sibling="$3"
+  local boot_dir="${dst%/*}"
+  if ! sudo cp "$src" "$sibling" 7>&- ||
+     ! sudo sync "$sibling" 7>&-; then
+    sudo rm -f "$sibling" 7>&- || true
+    return 1
+  fi
+  local pin_fd=""
+  if [ -f "$dst" ]; then
+    if [ ! -r "$dst" ] || ! exec {pin_fd}<"$dst"; then
+      sudo rm -f "$sibling" 7>&- || true
+      return 1
+    fi
+  fi
+  if ! sudo mv -f "$sibling" "$dst" 7>&-; then
+    if [ -n "$pin_fd" ]; then
+      exec {pin_fd}<&-
+    fi
+    sudo rm -f "$sibling" 7>&- || true
+    return 2
+  fi
+  local sync_rc=0
+  sudo sync -f "$boot_dir" 7>&- || sync_rc=$?
+  if [ -n "$pin_fd" ]; then
+    exec {pin_fd}<&-
+  fi
+  if [ "$sync_rc" -ne 0 ]; then
+    return 3
+  fi
+  return 0
+}
+
+restore_boot_from_backup() {
+  local backup_dir="$1" boot_live="$2" boot_cmdline="$3" plymouth_conf="$4" selection_existed="$5"
+  local cmdline_ok=1 live_ok=0 sel_ok=1
+  local boot_dir="${boot_live%/*}"
+  local cmdline_sibling="${boot_cmdline}.sigint101-restore.$$"
+  local live_sibling="${boot_live}.sigint101-restore.$$"
+
+  # Restore cmdline.txt before initramfs8 so a cut mid-restore never pairs old initramfs8 with
+  # a themed cmdline.txt.
+  if [ ! -f "$boot_cmdline" ] || ! cmp -s "$backup_dir/cmdline.txt" "$boot_cmdline" 2>/dev/null; then
+    if publish_boot_file "$backup_dir/cmdline.txt" "$boot_cmdline" "$cmdline_sibling" &&
+       cmp -s "$backup_dir/cmdline.txt" "$boot_cmdline" 2>/dev/null; then
+      cmdline_ok=1
+    else
+      cmdline_ok=0
+    fi
+  fi
+
+  if [ "$cmdline_ok" = 1 ]; then
+    if [ -f "$boot_live" ] && cmp -s "$backup_dir/initramfs8" "$boot_live" 2>/dev/null; then
+      live_ok=1
+    elif publish_boot_file "$backup_dir/initramfs8" "$boot_live" "$live_sibling" &&
+         cmp -s "$backup_dir/initramfs8" "$boot_live" 2>/dev/null; then
+      live_ok=1
+    fi
+  fi
+
+  if ! restore_plymouth_selection "$selection_existed" "$backup_dir" "$plymouth_conf"; then
+    sel_ok=0
+  fi
+
+  if [ "$cmdline_ok" = 1 ] && [ "$live_ok" = 1 ] && [ "$sel_ok" = 1 ] &&
+     cmp -s "$backup_dir/cmdline.txt" "$boot_cmdline" 2>/dev/null &&
+     cmp -s "$backup_dir/initramfs8" "$boot_live" 2>/dev/null &&
+     sudo sync -f "$boot_dir" 7>&-; then
+    return 0
+  fi
+  return 1
+}
+
+abort_boot_theme_before_swap() {
+  local stage_dir="$1" backup_root="$2" pending_record="$3" selection_existed="$4"
+  local backup_dir="$5" plymouth_conf="$6"
+  if [ -n "$stage_dir" ]; then
+    rm -rf "$stage_dir" || true
+  fi
+  if ! restore_plymouth_selection "$selection_existed" "$backup_dir" "$plymouth_conf" ||
+     ! retire_boot_pending_record "$backup_root" "$pending_record"; then
+    die "boot theme rollback incomplete — do not reboot; use the retained backup"
+  fi
+  die "boot theme refused — staged initramfs lacks the panel EDID or the sigint theme; boot files unchanged"
+}
+
+rollback_boot_theme() {
+  local backup_root="$1" pending_record="$2" backup_dir="$3" boot_live="$4" boot_cmdline="$5"
+  local plymouth_conf="$6" selection_existed="$7" refusal_msg="$8"
+  if restore_boot_from_backup "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" &&
+     retire_boot_pending_record "$backup_root" "$pending_record"; then
+    die "$refusal_msg"
+  fi
+  die "boot theme rollback incomplete — do not reboot; use the retained backup"
+}
+
+recover_pending_boot_transaction() {
+  local backup_root="$1" pending_record="$2" boot_live="$3" boot_cmdline="$4" plymouth_conf="$5"
+  local backup_name="" selection_existed="" key="" val=""
+  if [ ! -f "$pending_record" ] || [ ! -r "$pending_record" ]; then
+    die "boot theme rollback incomplete — do not reboot; use the retained backup"
+  fi
+  while IFS='=' read -r key val || [ -n "$key" ]; do
+    case "$key" in
+      backup) backup_name="$val" ;;
+      selection_existed) selection_existed="$val" ;;
+    esac
+  done < "$pending_record"
+  if [[ ! "$backup_name" =~ ^[A-Za-z0-9._-]+$ ]] ||
+     [ "$backup_name" = "." ] || [ "$backup_name" = ".." ] ||
+     { [ "$selection_existed" != 0 ] && [ "$selection_existed" != 1 ]; }; then
+    die "boot theme rollback incomplete — do not reboot; use the retained backup"
+  fi
+  local backup_dir="${backup_root}/${backup_name}"
+  if [ ! -d "$backup_dir" ] ||
+     [ ! -f "$backup_dir/initramfs8" ] || [ ! -r "$backup_dir/initramfs8" ] ||
+     [ ! -f "$backup_dir/cmdline.txt" ] || [ ! -r "$backup_dir/cmdline.txt" ]; then
+    die "boot theme rollback incomplete — do not reboot; use the retained backup"
+  fi
+  if [ "$selection_existed" = 1 ]; then
+    if [ ! -f "$backup_dir/plymouthd.conf" ] || [ ! -r "$backup_dir/plymouthd.conf" ]; then
+      die "boot theme rollback incomplete — do not reboot; use the retained backup"
+    fi
+  elif [ ! -f "$backup_dir/plymouthd.conf.absent" ]; then
+    die "boot theme rollback incomplete — do not reboot; use the retained backup"
+  fi
+  if ! restore_boot_from_backup "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" ||
+     ! retire_boot_pending_record "$backup_root" "$pending_record"; then
+    die "boot theme rollback incomplete — do not reboot; use the retained backup"
+  fi
+}
+
+apply_boot_theme() {
+  local d="$1"
+  local theme_src="$d/plymouth/sigint"
+  local theme_dst="/usr/share/plymouth/themes/sigint"
+  local plymouth_conf="/etc/plymouth/plymouthd.conf"
+  local boot_live="/boot/firmware/initramfs8"
+  local boot_cmdline="/boot/firmware/cmdline.txt"
+  local backup_root="/var/backups/sigint101-boot-theme"
+  local pending_record="${backup_root}/pending-transaction"
+  local edid_member="usr/lib/firmware/edid/nomad-mpi5001.bin"
+  local script_member="usr/share/plymouth/themes/sigint/sigint.script"
+  local splash_member="usr/share/plymouth/themes/sigint/splash.png"
+  local panel_video="video=HDMI-A-1:e"
+  local panel_edid="drm.edid_firmware=HDMI-A-1:edid/nomad-mpi5001.bin"
+  local current_refusal="boot theme refused — panel EDID missing or unreadable in the current boot image; boot files unchanged"
+  local cmdline_refusal="boot theme refused — kernel command line lacks the panel EDID pin; boot files unchanged"
+  local staged_refusal="boot theme refused — staged initramfs lacks the panel EDID or the sigint theme; boot files unchanged"
+  local swap_refusal="boot theme refused — the swapped boot image did not keep the panel EDID; previous boot image, command line and theme selection restored"
+
+  local tf
+  for tf in sigint.plymouth sigint.script splash.png; do
+    if [ ! -f "$theme_src/$tf" ]; then
+      if [ "$CHECK" = 1 ]; then
+        would "verify and back up the panel EDID in the boot image"
+        would "install Plymouth theme sigint"
+        would "set the default Plymouth theme, stage and verify the initramfs"
+        would "add splash and quiet to the kernel command line"
+        return 0
+      fi
+      die "boot theme source $theme_src/$tf is missing"
+    fi
+  done
+
+  if [ -e "$pending_record" ] || [ -L "$pending_record" ]; then
+    if [ "$CHECK" = 1 ]; then
+      warn "pending boot theme recovery detected; rerun with --with-boot-theme to restore before applying"
+      would "verify and back up the panel EDID in the boot image"
+      would "install Plymouth theme sigint"
+      would "set the default Plymouth theme, stage and verify the initramfs"
+      would "add splash and quiet to the kernel command line"
+      return 0
+    fi
+    recover_pending_boot_transaction "$backup_root" "$pending_record" "$boot_live" "$boot_cmdline" "$plymouth_conf"
+  fi
+
+  if boot_theme_is_applied "$theme_src" "$theme_dst" "$plymouth_conf" "$boot_live" "$boot_cmdline" \
+      "$edid_member" "$script_member" "$splash_member" "$panel_video" "$panel_edid"; then
+    ok "Plymouth theme sigint, verified initramfs and kernel command line match"
+    return 0
+  fi
+
+  if [ "$CHECK" = 1 ]; then
+    would "verify and back up the panel EDID in the boot image"
+    would "install Plymouth theme sigint"
+    would "set the default Plymouth theme, stage and verify the initramfs"
+    would "add splash and quiet to the kernel command line"
+    return 0
+  fi
+
+  local tool
+  for tool in lsinitramfs mkinitramfs plymouth-set-default-theme; do
+    command -v "$tool" >/dev/null 2>&1 || die "boot theme refused — $tool is not installed; boot files unchanged"
+  done
+
+  if ! read_single_cmdline "$boot_cmdline" ||
+     ! cmdline_has_token "$BOOT_CMDLINE_RAW" "$panel_video" ||
+     ! cmdline_has_token "$BOOT_CMDLINE_RAW" "$panel_edid"; then
+    die "$cmdline_refusal"
+  fi
+  local cmdline_raw="$BOOT_CMDLINE_RAW"
+
+  local live_listing=""
+  if ! live_listing="$(lsinitramfs "$boot_live" 2>/dev/null)" ||
+     ! archive_has_member "$live_listing" "$edid_member"; then
+    die "$current_refusal"
+  fi
+
+  local backup_base=""
+  backup_base="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+  local backup_name="$backup_base"
+  local backup_seq=1
+  while [ -e "${backup_root}/${backup_name}" ]; do
+    backup_name="${backup_base}-${backup_seq}"
+    backup_seq=$((backup_seq + 1))
+  done
+  local backup_dir="${backup_root}/${backup_name}"
+  if ! sudo mkdir -p "$backup_dir" 7>&- ||
+     ! sudo cp -p "$boot_live" "$backup_dir/initramfs8" 7>&- ||
+     ! sudo cp -p "$boot_cmdline" "$backup_dir/cmdline.txt" 7>&- ||
+     ! cmp -s "$boot_live" "$backup_dir/initramfs8" 2>/dev/null ||
+     ! cmp -s "$boot_cmdline" "$backup_dir/cmdline.txt" 2>/dev/null; then
+    die "$staged_refusal"
+  fi
+  local selection_existed=0
+  if [ -f "$plymouth_conf" ]; then
+    selection_existed=1
+    if ! sudo cp -p "$plymouth_conf" "$backup_dir/plymouthd.conf" 7>&- ||
+       ! cmp -s "$plymouth_conf" "$backup_dir/plymouthd.conf" 2>/dev/null; then
+      die "$staged_refusal"
+    fi
+  else
+    if ! sudo touch "$backup_dir/plymouthd.conf.absent" 7>&- ||
+       [ ! -f "$backup_dir/plymouthd.conf.absent" ]; then
+      die "$staged_refusal"
+    fi
+  fi
+  if ! sudo sync -f "$backup_root" 7>&-; then
+    die "$staged_refusal"
+  fi
+
+  for tf in sigint.plymouth sigint.script splash.png; do
+    if ! sudo install -D -m 0644 "$theme_src/$tf" "$theme_dst/$tf" 7>&-; then
+      die "$staged_refusal"
+    fi
+  done
+
+  if ! write_boot_pending_record "$backup_root" "$pending_record" "$backup_name" "$selection_existed"; then
+    die "$staged_refusal"
+  fi
+
+  if ! sudo plymouth-set-default-theme sigint 7>&-; then
+    abort_boot_theme_before_swap "" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
+  fi
+
+  local kver="" stage_dir="" staged_img=""
+  kver="$(uname -r)" || abort_boot_theme_before_swap "" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
+  [ -n "$kver" ] || abort_boot_theme_before_swap "" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
+  stage_dir="$(mktemp -d /tmp/sigint101-boot-XXXXXX)" ||
+    abort_boot_theme_before_swap "" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
+  staged_img="$stage_dir/initramfs8.staged"
+
+  if ! sudo mkinitramfs -o "$staged_img" "$kver" 7>&-; then
+    abort_boot_theme_before_swap "$stage_dir" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
+  fi
+
+  local staged_listing=""
+  if ! staged_listing="$(lsinitramfs "$staged_img" 2>/dev/null)" ||
+     ! archive_has_member "$staged_listing" "$edid_member" ||
+     ! archive_has_member "$staged_listing" "$script_member" ||
+     ! archive_has_member "$staged_listing" "$splash_member"; then
+    abort_boot_theme_before_swap "$stage_dir" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
+  fi
+
+  local live_sibling="${boot_live}.sigint101-tmp.$$"
+  local publish_rc=0
+  publish_boot_file "$staged_img" "$boot_live" "$live_sibling" || publish_rc=$?
+  if [ "$publish_rc" -eq 1 ]; then
+    abort_boot_theme_before_swap "$stage_dir" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
+  elif [ "$publish_rc" -eq 3 ]; then
+    rm -rf "$stage_dir" || true
+    rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" \
+      "boot theme refused — boot-filesystem sync failed after updating initramfs8; previous boot image, command line and theme selection restored"
+  elif [ "$publish_rc" -ne 0 ]; then
+    if cmp -s "$backup_dir/initramfs8" "$boot_live" 2>/dev/null; then
+      abort_boot_theme_before_swap "$stage_dir" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
+    fi
+    rm -rf "$stage_dir" || true
+    rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" \
+      "boot theme refused — failed to publish initramfs8; previous boot image, command line and theme selection restored"
+  fi
+
+  local post_listing=""
+  if ! post_listing="$(lsinitramfs "$boot_live" 2>/dev/null)" ||
+     ! archive_has_member "$post_listing" "$edid_member" ||
+     ! archive_has_member "$post_listing" "$script_member" ||
+     ! archive_has_member "$post_listing" "$splash_member"; then
+    rm -rf "$stage_dir" || true
+    rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" "$swap_refusal"
+  fi
+
+  local cmdline_new="$cmdline_raw"
+  if ! cmdline_has_token "$cmdline_new" "splash"; then
+    cmdline_new="${cmdline_new} splash"
+  fi
+  if ! cmdline_has_token "$cmdline_new" "quiet"; then
+    cmdline_new="${cmdline_new} quiet"
+  fi
+
+  local cmdline_changed=0
+  if [ "$cmdline_new" != "$cmdline_raw" ]; then
+    local cmdline_staged="$stage_dir/cmdline.txt.staged"
+    local cmdline_sibling="${boot_cmdline}.sigint101-tmp.$$"
+    printf '%s\n' "$cmdline_new" > "$cmdline_staged"
+    publish_rc=0
+    publish_boot_file "$cmdline_staged" "$boot_cmdline" "$cmdline_sibling" || publish_rc=$?
+    if [ "$publish_rc" -eq 3 ]; then
+      rm -rf "$stage_dir" || true
+      rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" \
+        "boot theme refused — boot-filesystem sync failed after updating cmdline.txt; previous boot image, command line and theme selection restored"
+    elif [ "$publish_rc" -ne 0 ] || ! cmp -s "$cmdline_staged" "$boot_cmdline" 2>/dev/null; then
+      rm -rf "$stage_dir" || true
+      rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" \
+        "boot theme refused — failed to update kernel command line; previous boot image, command line and theme selection restored"
+    fi
+    cmdline_changed=1
+  fi
+
+  if ! plymouth_theme_is_sigint "$plymouth_conf" ||
+     ! retire_boot_pending_record "$backup_root" "$pending_record"; then
+    rm -rf "$stage_dir" || true
+    die "boot theme failed to finalize recovery state; rerun with --with-boot-theme"
+  fi
+
+  rm -rf "$stage_dir" || true
+  did "verify and back up the panel EDID in the boot image"
+  did "install Plymouth theme sigint"
+  did "set the default Plymouth theme, stage and verify the initramfs"
+  if [ "$cmdline_changed" = 1 ]; then
+    did "add splash and quiet to the kernel command line"
+  else
+    ok "kernel command line already has splash and quiet"
+  fi
+}
+
+desktop_wallpaper_configured() {
+  local wallpaper_dst="$1"
+  local deskdir="$HOME/.config/pcmanfm/LXDE-pi"
+  local found=0 f
+  for f in "$deskdir"/desktop-items-*.conf; do
+    [ -f "$f" ] || continue
+    found=1
+    grep -qxF "wallpaper=$wallpaper_dst" "$f" || return 1
+  done
+  [ "$found" = 1 ]
+}
+
+install_system_wallpaper() {
+  local wallpaper_src="$1" wallpaper_dst="$2" apply_script="$3"
+  if [ ! -f "$wallpaper_src" ]; then
+    if [ "$CHECK" = 1 ] && [ ! -d "$COURSE_DIR/.git" ]; then
+      would "install system desktop wallpaper ($wallpaper_dst)"
+      return 0
+    fi
+    warn "system wallpaper source $wallpaper_src is missing; skipping"
+    return 0
+  fi
+
+  local wallpaper_changed=0
+  if cmp -s "$wallpaper_src" "$wallpaper_dst" 2>/dev/null; then
+    ok "system desktop wallpaper ($wallpaper_dst)"
+  elif [ "$CHECK" = 1 ]; then
+    would "install system desktop wallpaper ($wallpaper_dst)"
+    return 0
+  else
+    sudo install -D -m 0644 "$wallpaper_src" "$wallpaper_dst" 7>&-
+    did "install system desktop wallpaper ($wallpaper_dst)"
+    wallpaper_changed=1
+  fi
+
+  if [ "$CHECK" = 0 ] && [ -f "$apply_script" ]; then
+    if [ "$wallpaper_changed" = 1 ] || ! desktop_wallpaper_configured "$wallpaper_dst"; then
+      bash "$apply_script" 7>&-
+    fi
+  fi
+}
+
+step_boot_theme() {
+  step "Boot splash and system desktop wallpaper"
+  local d="$COURSE_DIR/deploy/desktop"
+  local wallpaper_src="$d/boot-theme-wallpaper.png"
+  local wallpaper_dst="/usr/local/share/sigint101/theme/wallpaper.png"
+
+  if [ "$BOOT_THEME" = 1 ]; then
+    apply_boot_theme "$d"
+  else
+    skip "not enabled (--with-boot-theme applies the boot splash)"
+  fi
+
+  install_system_wallpaper "$wallpaper_src" "$wallpaper_dst" "$d/apply-theme.sh"
+}
+
 ensure_power_user() {
   if command -v systemd-sysusers >/dev/null; then
     sudo systemd-sysusers /usr/local/lib/sysusers.d/sigint101-power.conf
@@ -1697,11 +2206,12 @@ step_handover_report() {
 
 usage() {
   cat <<'U'
-usage: provision.sh [--check] [--configure-lora] [--with-optional] [--with-flock-adapter] [--branch NAME]
+usage: provision.sh [--check] [--configure-lora] [--with-optional] [--with-flock-adapter] [--with-boot-theme] [--branch NAME]
   --check               report what would change; change nothing
   --configure-lora      apply bench LoRa defaults and power settings (preview with --check)
   --with-optional       also build dsd-fme, satdump and sstv (hours on a Pi 4)
   --with-flock-adapter  monitor mode at boot for the RTL8821CU adapter (needs a powered USB hub)
+  --with-boot-theme      apply the boot splash (engineering manager approval required)
   --branch NAME         follow a course branch other than main
 
   Apply restarts provision.sh after a guarded checkout update.
@@ -1727,6 +2237,7 @@ main() {
       --configure-lora) CONFIGURE_LORA=1 ;;
       --with-optional) OPTIONAL=1 ;;
       --with-flock-adapter) FLOCK_ADAPTER=1 ;;
+      --with-boot-theme) BOOT_THEME=1 ;;
       --branch)
         [ $# -ge 2 ] || die "--branch needs a name"
         COURSE_BRANCH="$2"
@@ -1789,6 +2300,7 @@ main() {
   step_monitor_mode
   step_glyph_font
   step_kiosk
+  step_boot_theme
   step_power
   step_meshtastic_defaults "$mesh_ceiling" "$mesh_target"
   step_stock_report

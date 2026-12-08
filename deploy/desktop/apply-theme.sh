@@ -17,7 +17,7 @@ set_key() {
   if grep -q "^$key=" "$file"; then
     sed -i "s|^$key=.*|$key=$value|" "$file"
   else
-    sed -i "/^\[$(printf '%s' "$section" | sed 's/[]*[]/\\&/g')\]/a $key=$value" "$file"
+    sed -i "\|^\[$(printf '%s' "$section" | sed 's/[]*[]/\\&/g')\]|a $key=$value" "$file"
   fi
 }
 
@@ -46,7 +46,12 @@ install -D -m 0644 "$HERE/themerc-override" "$HOME/.config/labwc/themerc-overrid
 # 4) Wallpaper and desktop labels: black ground, green labels, no shadow.
 #    On the Wayland desktop pcmanfm keeps one file per screen (desktop-items-HDMI-A-1.conf on the
 #    Nomad's panel), falling back to desktop-items-0.conf; every one that exists gets the keys.
-install -D -m 0644 "$HERE/sigint101-wallpaper.png" "$HOME/.local/share/sigint101/wallpaper.png"
+#    Points at the system theme wallpaper without writing into ~/.local/share/sigint101.
+THEME_DIR="/usr/local/share/sigint101/theme"
+if [ -n "${SIGINT101_THEME_DIR:-}" ]; then
+  THEME_DIR="$SIGINT101_THEME_DIR"
+fi
+WALLPAPER="${THEME_DIR%/}/wallpaper.png"
 DESKDIR="$HOME/.config/pcmanfm/LXDE-pi"
 if ! ls "$DESKDIR"/desktop-items-*.conf >/dev/null 2>&1; then
   if [ -f /etc/xdg/pcmanfm/LXDE-pi/desktop-items-0.conf ]; then
@@ -57,7 +62,7 @@ if ! ls "$DESKDIR"/desktop-items-*.conf >/dev/null 2>&1; then
   fi
 fi
 for DESK in "$DESKDIR"/desktop-items-*.conf; do
-  set_key "$DESK" "*" wallpaper "$HOME/.local/share/sigint101/wallpaper.png"
+  set_key "$DESK" "*" wallpaper "$WALLPAPER"
   set_key "$DESK" "*" wallpaper_mode crop
   set_key "$DESK" "*" wallpaper_common 1
   set_key "$DESK" "*" desktop_bg "#000000000000"

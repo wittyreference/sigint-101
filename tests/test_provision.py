@@ -4,6 +4,7 @@
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 from pathlib import Path
@@ -2207,3 +2208,1148 @@ def test_r5_f5_interrupted_enable_preserves_first_start_intent_and_respects_late
     sec3 = _power_section(r3.stdout)
     assert "turned off by the owner" in sec3, sec3
     assert "--user enable --now sigint101-power-notice.service" not in box.calls()
+
+
+BOOT_FLAG = "--with-boot-theme"
+BOOT_HELP = f"{BOOT_FLAG}      apply the boot splash (engineering manager approval required)"
+BOOT_SKIP = "not enabled (--with-boot-theme applies the boot splash)"
+BOOT_WOULD = (
+    "verify and back up the panel EDID in the boot image",
+    "install Plymouth theme sigint",
+    "set the default Plymouth theme, stage and verify the initramfs",
+    "add splash and quiet to the kernel command line",
+)
+PANEL_VIDEO = "video=HDMI-A-1:e"
+PANEL_EDID = "drm.edid_firmware=HDMI-A-1:edid/nomad-mpi5001.bin"
+EDID_MEMBER = "usr/lib/firmware/edid/nomad-mpi5001.bin"
+THEME_DIR = "usr/share/plymouth/themes/sigint"
+THEME_FILES = ("sigint.plymouth", "sigint.script", "splash.png")
+SYSTEM_THEME = "usr/local/share/sigint101/theme"
+WALLPAPER_ASSET = REPO / "deploy/desktop/boot-theme-wallpaper.png"
+KERNEL_RELEASE = "6.12.119+rpt-rpi-v8"
+STOCK_CMDLINE = (
+    f"console=tty1 root=PARTUUID=0000ffff-02  rootfstype=ext4 {PANEL_VIDEO} {PANEL_EDID} rootwait"
+)
+CURRENT_ARCHIVE = "previous boot archive\n"
+STAGED_ARCHIVE = "verified staged archive\n"
+PREVIOUS_SELECTION = "[Daemon]\nTheme=previous\n"
+CURRENT_REFUSAL = (
+    "boot theme refused — panel EDID missing or unreadable in the current boot image; "
+    "boot files unchanged"
+)
+CMDLINE_REFUSAL = (
+    "boot theme refused — kernel command line lacks the panel EDID pin; boot files unchanged"
+)
+STAGED_REFUSAL = (
+    "boot theme refused — staged initramfs lacks the panel EDID or the sigint theme; "
+    "boot files unchanged"
+)
+SWAP_REFUSAL = (
+    "boot theme refused — the swapped boot image did not keep the panel EDID; "
+    "previous boot image, command line and theme selection restored"
+)
+ROLLBACK_REFUSAL = "boot theme rollback incomplete — do not reboot; use the retained backup"
+
+# File tools operate on the box. Boot tools model their OS boundary without running on the host.
+_BOOT_BOUNDARY = r"""
+import json
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+spec = json.loads(Path(os.environ["BOOT_BOUNDARY_SPEC"]).read_text())
+command = Path(sys.argv[0]).name
+args = sys.argv[1:]
+box = Path(spec["box"])
+live = Path(spec["root"]) / "boot/firmware/initramfs8"
+cmdline = live.with_name("cmdline.txt")
+selection = Path(spec["root"]) / "etc/plymouth/plymouthd.conf"
+fault = spec["fault"]
+trace = Path(spec["trace"])
+durability = spec["durability"]
+boot_fs = live.parent
+recovery_fs = Path(spec["root"]) / "var"
+
+
+def record(*event):
+    with trace.open("a") as log:
+        log.write(json.dumps(event) + "\n")
+
+
+def events():
+    return [json.loads(line) for line in trace.read_text().splitlines()]
+
+
+def reject(detail):
+    record("unexpected", command, *args, detail)
+    sys.exit("unexpected boot test boundary: " + detail)
+
+
+def fail(reason, status=1):
+    record("fault", reason)
+    print(reason, file=sys.stderr)
+    sys.exit(status)
+
+
+def confined(value):
+    path = Path(value).resolve()
+    if not path.is_relative_to(box):
+        reject("path is outside the throwaway box: " + value)
+    return path
+
+
+def saved(path):
+    body = path.read_bytes()
+    return [
+        str(p) for p in box.rglob("*")
+        if p != path and not p.is_symlink() and p.is_file()
+        and p.stat().st_size == len(body) and p.read_bytes() == body
+    ]
+
+
+def inode(path):
+    info = path.stat()
+    return [info.st_dev, info.st_ino]
+
+
+def provision_group():
+    group = os.getpgrp()
+    if group != os.getsid(0) or os.environ.get("BOOT_BOUNDARY_DEDICATED") != "1":
+        reject("expected a dedicated provision process group")
+    return group
+
+
+def held_open(identity):
+    if identity is None:
+        return False
+    group = provision_group()
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            if os.getpgid(int(proc.name)) != group:
+                continue
+            for fd in (proc / "fd").iterdir():
+                try:
+                    if inode(fd) == identity:
+                        return True
+                except FileNotFoundError:
+                    continue
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return False
+
+
+def list_members(phase, members):
+    long = spec["long_listing"] == phase
+    if durability or spec["long_listing"]:
+        record("archive-list", phase, "long" if long else "short")
+    print(*members, sep="\n")
+    if long:
+        # Keep the EDID first and force the real printf to write well past pipe capacity.
+        for i in range(100_000):
+            print(f"usr/lib/modules/kernel/drivers/fixture/member-{i:06d}.ko")
+        sys.stdout.flush()
+        record("archive-list-complete", phase)
+
+
+def save_recovery_sync(path, filesystem=False, data_only=False):
+    # /var models the recovery filesystem, distinct from the firmware partition even
+    # though both fixture paths have the same host st_dev. File data follows the inode
+    # across rename. Directory entries only survive a namespace or filesystem barrier.
+    if filesystem:
+        paths = [recovery_fs, *recovery_fs.rglob("*")]
+    else:
+        paths = [path] if path.is_relative_to(recovery_fs) else []
+    for p in paths:
+        if p.is_symlink():
+            continue
+        if p.is_file():
+            record("recovery-data", inode(p), p.read_bytes().hex())
+        elif p.is_dir() and not data_only:
+            record("recovery-namespace", inode(p), {
+                q.name: [inode(q), q.is_dir()] for q in p.iterdir() if not q.is_symlink()
+            })
+
+
+def durable_recovery():
+    data, namespaces = {}, {}
+    for event in events():
+        if event[0] == "recovery-data":
+            data[tuple(event[1])] = event[2]
+        elif event[0] == "recovery-namespace":
+            namespaces[tuple(event[1])] = event[2]
+
+    def reachable(directory, identity):
+        for name, (child, is_dir) in namespaces.get(tuple(identity), {}).items():
+            path = directory / name
+            yield str(path), [is_dir, data.get(tuple(child)), child]
+            if is_dir:
+                yield from reachable(path, child)
+
+    return dict(reachable(recovery_fs, inode(recovery_fs)))
+
+
+def pending_renames():
+    pending = {}
+    for event in events():
+        if event[0] == "firmware-rename":
+            pending[event[1]] = event[2]
+        elif event[0] == "boot-barrier":
+            pending.pop(event[1], None)
+    return pending
+
+
+def boot_barrier(targets):
+    pending = pending_renames()
+    already_failed = any(e[0] == "boot-barrier-error" for e in events())
+    for target, swap in pending.items():
+        initial = spec["current"].encode().hex() if target == str(live) else spec["cmdline"]
+        if (Path(target).name == spec["barrier_error"] and swap["old"] == initial
+                and swap["replacement"] != initial and not already_failed
+                and (not targets or any(p in (boot_fs, live, cmdline) for p in targets))):
+            pinned = held_open(swap["replaced_inode"])
+            record("boot-barrier-error", target, pinned)
+            fail("boot-filesystem sync failed after renaming " + Path(target).name)
+    for target, swap in pending.items():
+        record("boot-barrier", target, held_open(swap["replaced_inode"]))
+
+
+def firmware_rename(real, src, dst):
+    identity = inode(dst) if dst.is_file() else None
+    old = dst.read_bytes().hex() if identity else None
+    replacement = src.read_bytes().hex()
+    pinned = held_open(identity)
+    sibling_synced = ["synced-sibling", str(src), replacement] in events()
+    recovery = durable_recovery()
+    status = subprocess.call([real, *args])
+    if status != 0:
+        sys.exit(status)
+    if src.exists() or dst.read_bytes().hex() != replacement:
+        reject("the real rename did not publish the replacement sibling")
+    record("firmware-rename", str(dst), {
+        "source": str(src), "old": old, "replacement": replacement,
+        "replaced_inode": identity, "pinned": pinned and held_open(identity),
+        "sibling_synced": sibling_synced,
+        "recovery": recovery,
+    })
+    if dst.name == spec["cut_after"]:
+        # A single cut occurs now. Freeze the projected disk before killing the group.
+        # A prior dirty rename is not allowed to become the baseline for this swap.
+        boot = {}
+        for target, swap in pending_renames().items():
+            if target != str(dst) or not swap["pinned"] or not swap["sibling_synced"]:
+                boot[target] = None
+            else:
+                boot[target] = swap["replacement" if spec["rename_lands"] else "old"]
+        record("power-cut", str(dst), boot, recovery)
+        os.killpg(provision_group(), signal.SIGKILL)
+    if root_call:
+        record("root-owned", str(dst))
+    sys.exit(0)
+
+
+root_call = os.environ.get("BOOT_BOUNDARY_ROOT") == "1"
+if durability and not trace.stat().st_size:
+    save_recovery_sync(recovery_fs, filesystem=True)  # the fixture's pre-run disk
+record(command, *args)
+if command == "sudo":
+    while args and args[0] in ("-n", "--"):
+        args.pop(0)
+    root_call = True
+    if args[:2] == ["-u", "learner"]:
+        args = args[2:]
+        root_call = False
+        if args and args[0] == "--":
+            args.pop(0)
+    while args and "=" in args[0] and not args[0].startswith("/"):
+        name, value = args.pop(0).split("=", 1)
+        os.environ[name] = value
+    if args == ["true"]:
+        sys.exit(0)
+    tool = Path(args[0]).name if args else ""
+    if tool not in spec["sudo_tools"]:
+        reject("command not allowed under sudo")
+    os.environ["BOOT_BOUNDARY_ROOT"] = "1" if root_call else "0"
+    os.execv(str(box / "bin" / tool), [tool, *args[1:]])
+
+if command == "uname":
+    if args not in (["-m"], ["-r"]):
+        reject("expected uname -m or -r")
+    print(spec["release"] if args == ["-r"] else "aarch64")
+elif command == "plymouth-set-default-theme":
+    if args != ["sigint"] or not root_call:
+        reject("expected privileged theme selection without -R")
+    for path in (live, cmdline, selection):
+        if path.is_file():
+            for backup in saved(path):
+                record("backup-before-selection", str(path), backup)
+    selection.write_text("[Daemon]\nTheme=sigint\n")
+elif command == "mkinitramfs":
+    if len(args) != 3 or args[0] != "-o" or args[2] != spec["release"] or not root_call:
+        reject("expected privileged mkinitramfs -o STAGE followed by uname -r")
+    stage = confined(args[1])
+    if stage in (live, live.with_name("initramfs_2712")) or stage.name.startswith("initrd.img-"):
+        reject("rebuild output must not be an active boot image")
+    for name in spec["theme_files"]:
+        installed = Path(spec["theme_dir"]) / name
+        source = box / "home/sigint-101/deploy/desktop/plymouth/sigint" / name
+        if (not installed.is_file() or not source.is_file()
+                or installed.read_bytes() != source.read_bytes()):
+            reject("rebuild started before the theme was installed: " + name)
+    if fault == "mkinitramfs-error":
+        fail(fault)
+    if fault == "staged-disk-full":
+        stage.write_text("partial staged archive\n")
+        fail(fault)
+    stage.write_text(spec["staged"])
+elif command == "lsinitramfs":
+    if len(args) != 1:
+        reject("expected one archive pathname")
+    archive = confined(args[0])
+    if archive == live:
+        if durability and not archive.is_file():
+            fail("live boot archive is unreadable")
+        if archive.read_text() == spec["current"]:
+            if fault == "live-unreadable":
+                fail(fault)
+            if fault != "live-edid-missing":
+                list_members("current", [spec["edid"]])
+        elif archive.read_text() == spec["staged"]:
+            if fault in ("swapped-unreadable", "rollback-incomplete"):
+                fail("swapped-unreadable")
+            list_members("published", spec["members"])
+        else:
+            reject("live listing did not read the old or the staged bytes")
+    else:
+        builds = [e for e in events() if e[0] == "mkinitramfs"]
+        if (not builds or archive != confined(builds[-1][2]) or not archive.is_file()
+                or archive.read_text() != spec["staged"]):
+            reject("listing did not read the staged archive")
+        if live.read_text() != spec["current"] or cmdline.read_bytes().hex() != spec["cmdline"]:
+            reject("live boot files changed before staged verification")
+        missing = ("staged-edid-missing", "staged-script-missing", "staged-splash-missing")
+        members = dict(zip(missing, spec["members"]))
+        if fault == "staged-edid-decoy":
+            print("usr/share/doc/" + Path(spec["edid"]).name)
+        omit = spec["edid"] if fault == "staged-edid-decoy" else members.get(fault)
+        list_members("staged", [member for member in spec["members"] if member != omit])
+elif command == "sync":
+    if any(a.startswith("-") and a not in ("--", "-d", "--data", "-f", "--file-system")
+           for a in args):
+        reject("unexpected sync option")
+    if durability:
+        targets = [confined(a) for a in args if not a.startswith("-")]
+        whole_fs = any(a in ("-f", "--file-system") for a in args)
+        data_only = any(a in ("-d", "--data") for a in args)
+        if not targets or (whole_fs and any(p.is_relative_to(boot_fs) for p in targets)):
+            boot_barrier(targets)
+        if not targets or (whole_fs and any(
+            p.is_relative_to(Path(spec["root"])) and not p.is_relative_to(boot_fs)
+            for p in targets
+        )):
+            save_recovery_sync(recovery_fs, filesystem=True)
+        else:
+            for path in targets:
+                save_recovery_sync(path, data_only=data_only)
+    for path in (confined(a) for a in args if not a.startswith("-")):
+        if path.parent == live.parent and path.is_file() and path not in (live, cmdline):
+            record("synced-sibling", str(path), path.read_bytes().hex())
+        if (fault == "interrupted-before-swap" and path.parent == live.parent and path != live
+                and path.is_file() and path.read_text() == spec["staged"]):
+            fail(fault, 143)
+elif command in spec["file_tools"]:
+    paths = [confined(a) for a in args if a.startswith("/") and a != "/dev/null"]
+    if command in ("cp", "mv", "install", "ln") and len(paths) >= 2:
+        src, dst = paths[-2:]
+        if dst == live.with_name("initramfs_2712") or dst.name.startswith("initrd.img-"):
+            reject("attempt to write an unrelated boot image")
+        if command == "ln" and dst.is_relative_to(live.parent):
+            reject("links cannot publish onto FAT")
+        if fault == "backup-disk-full" and command in ("cp", "install") and live in paths[:-1]:
+            fail(fault)
+        if (fault == "rollback-incomplete" and dst == live and src.is_file()
+                and src.read_text() == spec["current"]):
+            fail("restore-blocked")
+    if command == "install":
+        # Emulate root ownership without requiring the pytest runner to be UID 0.
+        for short, long, uid in (("-o", "--owner", os.getuid()), ("-g", "--group", os.getgid())):
+            for i, arg in enumerate(args):
+                if arg in (short, long) and args[i + 1] in ("root", "0") and root_call:
+                    args[i + 1] = str(uid)
+                if arg in (long + "=root", long + "=0") and root_call:
+                    args[i] = f"{long}={uid}"
+    if command == "chown":
+        if not root_call or not any(a in ("root", "root:root", "0", "0:0") for a in args):
+            reject("expected privileged chown to root")
+        for path in paths:
+            record("root-owned", str(path))
+        sys.exit(0)
+    real = spec["file_tools"][command]
+    if durability and command == "mv" and len(paths) >= 2 and dst in (live, cmdline):
+        firmware_rename(real, src, dst)
+    if durability and command in ("cp", "install", "mv") and len(paths) >= 2 and src.is_file():
+        # Keep provenance for old bytes even if recovery stages a copy before publishing it.
+        originals = [spec["current"].encode(), bytes.fromhex(spec["cmdline"]),
+                     b"[Daemon]\nTheme=previous\n"]
+        if src.stat().st_size in {len(body) for body in originals}:
+            body = src.read_bytes()
+            if body in originals:
+                record("recovery-copy", str(src), str(dst), body.hex())
+    if command == "stat" and paths and ["root-owned", str(paths[-1])] in events():
+        args = [a.replace("%u", "0").replace("%g", "0").replace("%U", "root").replace("%G", "root")
+                if "%" in a else a for a in args]
+    if command in ("cp", "mv", "install", "tee") and root_call:
+        status = subprocess.call([real, *args])
+        if status == 0 and paths:
+            dest = paths[-1]
+            sources = paths[:-1]
+            if command == "install" and "-t" in args:
+                dest = confined(args[args.index("-t") + 1])
+                sources = [path for path in paths if path != dest]
+            outputs = [dest / p.name for p in sources] if dest.is_dir() else [dest]
+            for output in outputs:
+                if output.is_file():
+                    record("root-owned", str(output))
+        sys.exit(status)
+    os.execv(real, [real, *args])
+else:
+    reject("forbidden tool")
+"""
+
+
+class BootThemeBox:
+    """A ProvisionBox with the real scripts' system paths relocated into its throwaway root."""
+
+    def __init__(self, box, tmp_path, *, fault="", cmdline=STOCK_CMDLINE, selection=True,
+                 long_listing="", durability=False):
+        import json
+        import sys
+
+        self.box = box
+        self.durability = durability
+        self.root = box.root
+        self.workspace = tmp_path
+        self.scratch = tmp_path / "scratch"
+        self.scratch.mkdir()
+        self.trace = tmp_path / "boot-calls.jsonl"
+        self.trace.touch()
+        self.live = self.root / "boot/firmware/initramfs8"
+        self.cmdline = self.live.with_name("cmdline.txt")
+        self.selection = self.root / "etc/plymouth/plymouthd.conf"
+        self.wallpaper = self.root / SYSTEM_THEME / "wallpaper.png"
+        self.cmdline_before = (cmdline + "\n").encode()
+        self.selection_before = PREVIOUS_SELECTION.encode() if selection else None
+        self.unrelated = {
+            self.live.with_name("initramfs_2712"): b"unused Pi 5 archive\n",
+            self.live.with_name("config.txt"): b"auto_initramfs=1\n",
+            self.root / "boot" / f"initrd.img-{KERNEL_RELEASE}": b"unused root archive\n",
+            self.root / "boot/initrd.img-other": b"other unused root archive\n",
+            self.root / "boot/firmware/kernel8.img": b"firmware loads this kernel\n",
+            self.root / "etc/initramfs-tools/hooks/nomad-panel-edid": b"panel EDID hook\n",
+        }
+        init_files = {
+            **self.unrelated,
+            self.live: CURRENT_ARCHIVE.encode(),
+            self.cmdline: self.cmdline_before,
+            self.selection: self.selection_before,
+            self.root / "etc/os-release": b"VERSION_CODENAME=bookworm\n",
+            self.root / "etc/lightdm/lightdm.conf": b"autologin-user=learner\n",
+            self.root / "var/lib/systemd/linger/learner": b"",
+            self.root / "usr/bin/tcpdump": b"tcpdump stand-in\n",
+            box.home / ".cache/sigint101/install.lock": b"",
+        }
+
+        def relocate(source):
+            # Builtin reads/redirections are isolated too. Archive members have no leading slash.
+            source = source.replace('PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"', "")
+            return re.sub(
+                r"""(?<![\w./$}])/(?:boot|etc|run|var|usr/local|usr/share/plymouth|usr/bin/tcpdump|tmp)(?=[/"'\s:;]|$)""",
+                lambda match: str(self.scratch if match[0] == "/tmp" else self.root / match[0][1:]),
+                source,
+            )
+
+        script_text = relocate(PROVISION.read_text(encoding="utf-8"))
+        [caps_hook] = re.findall(r"^APT_CAPS_HOOK='([^']*)'", script_text, flags=re.MULTILINE)
+        init_files[self.root / "etc/apt/apt.conf.d/80-sigint101-tcpdump-caps"] = (
+            caps_hook + "\n"
+        ).encode()
+        for path, data in init_files.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if data is not None:
+                path.write_bytes(data)
+        (box.home / ".cache/sigint101").chmod(0o700)
+        _install_tree(box)
+        box.set_node("v22.0.0")
+        _stub(box.bin / "getent", 'echo "sigint101-capture:x:990:"')
+        _stub(box.bin / "dpkg-statoverride",
+              f'echo "root sigint101-capture 750 {self.root}/usr/bin/tcpdump"')
+        _stub(box.bin / "getcap", 'echo "$1 cap_net_admin,cap_net_raw=eip"')
+        _stub(box.bin / "id", 'case "$1" in\n'
+              '  -u) if [[ "$BOOT_BOUNDARY_ROOT" == 1 ]]; then echo 0; else echo 1000; fi ;;\n'
+              '  -un) echo learner ;;\n'
+              '  -nG) echo "learner dialout plugdev sigint101-capture" ;;\n'
+              '  *) exit 2 ;;\nesac')
+        for tool in ("gsettings", "fc-cache", "pkill", "pcmanfm"):
+            _stub(box.bin / tool, f'echo "{tool} $*" >> "{box.log}"')
+        _stub(box.bin / "pgrep", "exit 1")
+        _stub(box.bin / "fc-list", 'printf "%s\\n" "PT Mono" "DejaVu Sans Mono"')
+
+        checkout = box.home / "sigint-101"
+        self.script = checkout / "deploy/provision.sh"
+        self.script.write_text(script_text, encoding="utf-8")
+        desktop = checkout / "deploy/desktop"
+        shutil.copytree(REPO / "deploy/desktop", desktop)
+        self.desktop_script = desktop / "apply-theme.sh"
+        self.desktop_script.write_text(
+            relocate(self.desktop_script.read_text(encoding="utf-8")), encoding="utf-8",
+        )
+        shutil.copytree(REPO / "sigint101/static/fonts", checkout / "sigint101/static/fonts")
+
+        files = ("chmod", "cp", "install", "ln", "mkdir", "mktemp", "mv", "rm", "sed", "stat",
+                 "tee", "touch")
+        file_tools = {name: shutil.which(name) for name in files}
+        for name in ("bash", "head", "tr", "diff", "find", "realpath", "test"):
+            path = shutil.which(name)
+            assert path, f"host lacks {name}, needed for the boot-theme test box"
+            (box.bin / name).symlink_to(path)
+        assert all(file_tools.values()), file_tools
+        tools = ("lsinitramfs", "mkinitramfs", "plymouth-set-default-theme", "sync", "uname")
+        forbidden = ("apt", "apt-get", "reboot", "shutdown", "update-initramfs")
+        driver = tmp_path / "boot-boundary"
+        driver.write_text(f"#!{sys.executable}\n" + _BOOT_BOUNDARY, encoding="utf-8")
+        driver.chmod(0o755)
+        for name in (*files, *tools, *forbidden, "chown", "sudo"):
+            link = box.bin / name
+            link.unlink(missing_ok=True)
+            link.symlink_to(driver)
+        spec = self.boundary_spec = tmp_path / "boot-spec.json"
+        spec.write_text(json.dumps({
+            "box": str(tmp_path),
+            "root": str(self.root),
+            "trace": str(self.trace),
+            "current": CURRENT_ARCHIVE,
+            "staged": STAGED_ARCHIVE,
+            "cmdline": self.cmdline_before.hex(),
+            "edid": EDID_MEMBER,
+            "theme_dir": str(self.root / THEME_DIR),
+            "theme_files": THEME_FILES,
+            "members": [EDID_MEMBER, f"{THEME_DIR}/sigint.script", f"{THEME_DIR}/splash.png"],
+            "release": KERNEL_RELEASE,
+            "fault": fault,
+            "long_listing": long_listing,
+            "durability": durability,
+            "cut_after": "",
+            "rename_lands": False,
+            "barrier_error": "",
+            "file_tools": file_tools,
+            "sudo_tools": [*files, *tools, *forbidden, "bash", "cat", "chown", "cmp", "test"],
+        }), encoding="utf-8")
+        box.env.update(BOOT_BOUNDARY_SPEC=str(spec), TMPDIR=str(self.scratch))
+
+    def set_boundary(self, **options):
+        import json
+
+        spec = json.loads(self.boundary_spec.read_text())
+        self.boundary_spec.write_text(json.dumps({**spec, **options}))
+
+    def run(self, *args, script=None, trace_shell=False):
+        bash = [BASH, "-x"] if trace_shell else [BASH]
+        env = self.box.env
+        if self.durability:
+            env = {**env, "BOOT_BOUNDARY_DEDICATED": "1"}
+        return subprocess.run(
+            [*bash, str(script or self.script), *args], env=env, cwd=self.workspace,
+            capture_output=True, text=True, timeout=30,
+            start_new_session=self.durability,
+        )
+
+    def archive_listing(self):
+        return subprocess.run(
+            [self.box.bin / "lsinitramfs", self.live], env=self.box.env, cwd=self.workspace,
+            capture_output=True, text=True, timeout=30,
+        )
+
+    def materialize_cut(self, boot, recovery):
+        # The SIGKILL already happened. Discard volatile entries and bytes without
+        # touching an already-durable copy or restoring from a test-owned backup.
+        for name, body in boot.items():
+            path = Path(name)
+            if body is None:
+                path.unlink()
+            elif path.read_bytes().hex() != body:
+                path.write_bytes(bytes.fromhex(body))
+        tree = self.root / "var"
+        for path in sorted(tree.rglob("*"), key=lambda p: -len(p.parts)):
+            if str(path) not in recovery:
+                path.rmdir() if path.is_dir() else path.unlink()
+        for name, (is_dir, data, _) in sorted(recovery.items()):
+            path = Path(name)
+            if is_dir:
+                path.mkdir(exist_ok=True)
+            else:
+                body = bytes.fromhex(data or "")
+                if not path.exists() or path.read_bytes() != body:
+                    path.write_bytes(body)
+
+    def events(self):
+        import json
+
+        return [tuple(json.loads(line)) for line in self.trace.read_text().splitlines()]
+
+    def clear_calls(self):
+        self.trace.write_text("")
+        self.box.log.write_text("")
+
+    def assert_safe_calls(self):
+        forbidden = {"apt", "apt-get", "reboot", "shutdown", "update-initramfs", "unexpected"}
+        assert not [e for e in self.events() if e[0] in forbidden]
+        assert not re.search(r"^(install\.sh|chromium|bootstrap) ", self.box.calls(), re.MULTILINE)
+        assert all(p.read_bytes() == original for p, original in self.unrelated.items())
+
+    def snapshot(self):
+        return {
+            str(p): (p.read_bytes() if p.is_file() else None, stat.S_IMODE(p.stat().st_mode))
+            for tree in (self.root, self.box.home)
+            for p in tree.rglob("*")
+        }
+
+
+def _boot_theme_output(result):
+    # The step follows the kiosk and precedes power. Its section heading is not part of the spec.
+    kiosk = result.stdout.partition("\n==> Boot service,")[2]
+    following = kiosk.partition("\n==> ")[2]
+    if following.startswith("Low-battery power watcher"):
+        return []
+    return following.partition("\n==> Low-battery power watcher")[0].splitlines()[1:]
+
+
+def _boot_kiosk_verdict(result):
+    section = result.stdout.partition("\n==> Boot service,")[2].partition("\n==> ")[0]
+    [verdict] = [line for line in section.splitlines()[1:] if line.strip()]
+    return verdict
+
+
+def _would_lines(lines):
+    return [line.removeprefix("  would  ") for line in lines if line.startswith("  would  ")]
+
+
+def _boot_would_lines(result):
+    return _would_lines(_boot_theme_output(result))
+
+
+def _wallpaper_would_lines(result):
+    return [line for line in _would_lines(result.stdout.splitlines())
+            if re.match(r"install\b.*\bwallpaper\b", line)]
+
+
+def _assert_preview(boot, result, before):
+    assert boot.snapshot() == before, "preview altered the system or HOME"
+    boot.assert_safe_calls()
+    assert not [e for e in boot.events() if e[0] in {
+        "sudo", "mkinitramfs", "plymouth-set-default-theme", "sync",
+    }]
+    assert result.returncode == 0, f"boot preview should accept {BOOT_FLAG}: {result.stderr}"
+    wallpaper = _wallpaper_would_lines(result)
+    assert len(wallpaper) == 1, result.stdout
+    assert [line for line in _boot_would_lines(result) if line not in wallpaper] == list(
+        BOOT_WOULD
+    ), result.stdout
+    would = _would_lines(result.stdout.splitlines())
+    assert would.index(BOOT_WOULD[-1]) < would.index(wallpaper[0]), result.stdout
+
+
+def test_boot_theme_is_opt_in_and_previews_in_order_without_writing(box, tmp_path):
+    boot = BootThemeBox(box, tmp_path)
+    before = boot.snapshot()
+    stock = []
+    for args in (("--check",), ()):
+        boot.clear_calls()
+        result = boot.run(*args, trace_shell=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+        wallpaper = _wallpaper_would_lines(result)
+        assert not [line for line in _boot_would_lines(result) if line not in wallpaper]
+        if args:
+            assert boot.snapshot() == before, "plain preview altered the system or HOME"
+        else:
+            assert not (boot.root / THEME_DIR).exists()
+            assert boot.selection.read_bytes() == boot.selection_before
+            assert boot.live.read_bytes() == CURRENT_ARCHIVE.encode()
+            assert boot.cmdline.read_bytes() == boot.cmdline_before
+        boot.assert_safe_calls()
+        assert not [e for e in boot.events() if e[0] in {
+            "lsinitramfs", "mkinitramfs", "plymouth-set-default-theme", "sync",
+        } or e == ("uname", "-r") or any(str(boot.live.parent) in a for a in e[1:])]
+        # Bash's own file tests never reach PATH, so check its trace for boot-directory probes.
+        probes = r"^\++ (?:\[{1,2}|test|stat|cat|ls|grep|cmp|readlink|find)\s+.*"
+        boot_path = re.escape(str(boot.root / "boot"))
+        assert not re.search(probes + boot_path, result.stderr, re.MULTILINE)
+        stock.append(result)
+
+    assert (len(_wallpaper_would_lines(stock[0])), boot.wallpaper.is_file()) == (1, True), (
+        "plain preview must list the wallpaper install and plain apply must create it"
+    )
+    _assert_root_owned_asset(boot.wallpaper, WALLPAPER_ASSET, boot.events())
+    help_result = boot.run("--help")
+    assert help_result.returncode == 0
+    assert BOOT_HELP in [line.strip() for line in help_result.stdout.splitlines()]
+    for result in stock:
+        lines = [line for line in _boot_theme_output(result) if line.startswith("  skip   ")]
+        assert lines == [f"  skip   {BOOT_SKIP}"]
+
+    # Run the flagged preview with the wallpaper install still pending.
+    boot.wallpaper.unlink()
+    boot.clear_calls()
+    before = boot.snapshot()
+    _assert_preview(boot, boot.run("--check", BOOT_FLAG), before)
+
+
+def _boot_moves(events, destination):
+    return [event for event in events if event[0] == "mv" and event[-1] == str(destination)]
+
+
+def _assert_atomic_boot_publish(events, destination, body):
+    [move] = _boot_moves(events, destination)
+    sibling = Path(move[-2])
+    assert sibling != destination and sibling.parent == destination.parent
+    sync = ("synced-sibling", str(sibling), body.hex())
+    assert sync in events[:events.index(move)], f"{destination.name} replaced before sync"
+    assert destination.read_bytes() == body
+    return events.index(move)
+
+
+def _assert_root_owned_asset(path, source, events):
+    assert path.is_file() and path.read_bytes() == source.read_bytes()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644
+    assert ("root-owned", str(path)) in events, f"{path.name} was not installed as root"
+
+
+def _assert_boot_apply(boot, result, expected_cmdline):
+    assert result.returncode == 0, f"authorized boot theme apply should succeed: {result.stderr}"
+    boot.assert_safe_calls()
+    events = boot.events()
+    select = ("plymouth-set-default-theme", "sigint")
+    assert [e for e in events if e[0] == select[0]] == [select]
+    [build] = [e for e in events if e[0] == "mkinitramfs"]
+    assert build[:2] == ("mkinitramfs", "-o") and build[3:] == (KERNEL_RELEASE,)
+    assert events.index(("uname", "-r")) < events.index(build)
+    staged = Path(build[2])
+    assert staged != boot.live
+    live_list = ("lsinitramfs", str(boot.live))
+    stage_list = ("lsinitramfs", str(staged))
+    publish = _assert_atomic_boot_publish(events, boot.live, STAGED_ARCHIVE.encode())
+    assert events.index(live_list) < events.index(select) < events.index(build)
+    assert events.index(build) < events.index(stage_list) < publish
+    assert live_list in events[publish + 1:], "the booted filename was not verified after mv"
+    verified_live = events.index(live_list, publish + 1)
+    _assert_atomic_boot_publish(events, boot.cmdline, expected_cmdline)
+    assert boot.selection.read_text() == "[Daemon]\nTheme=sigint\n"
+
+    previous = {
+        boot.live: CURRENT_ARCHIVE.encode(),
+        boot.cmdline: boot.cmdline_before,
+        boot.selection: boot.selection_before,
+    }
+    for path, body in previous.items():
+        backups = [Path(e[2]) for e in events if e[:2] == ("backup-before-selection", str(path))]
+        assert any(p.is_file() and p.read_bytes() == body for p in backups), (
+            f"no retained backup of {path.name} from before selection"
+        )
+    desktop = REPO / "deploy/desktop"
+    assets = {
+        boot.root / THEME_DIR / name: desktop / "plymouth/sigint" / name for name in THEME_FILES
+    }
+    assets[boot.wallpaper] = WALLPAPER_ASSET
+    for path, source in assets.items():
+        _assert_root_owned_asset(path, source, events)
+    assert verified_live < events.index(("root-owned", str(boot.wallpaper)))
+
+
+@pytest.mark.parametrize("existing,append", [
+    ("", " splash quiet"),
+    (" splash", " quiet"),
+    (" quiet", " splash"),
+], ids=["neither", "already-splash", "already-quiet"])
+def test_boot_theme_apply_stages_then_publishes_only_the_verified_image(
+    box, tmp_path, existing, append,
+):
+    original = STOCK_CMDLINE + existing
+    boot = BootThemeBox(box, tmp_path, cmdline=original)
+    _assert_boot_apply(boot, boot.run(BOOT_FLAG), (original + append + "\n").encode())
+
+
+@pytest.mark.parametrize("fault,refusal", [
+    ("live-edid-missing", CURRENT_REFUSAL),
+    ("live-unreadable", CURRENT_REFUSAL),
+    ("cmdline-missing-video", CMDLINE_REFUSAL),
+    ("cmdline-missing-edid", CMDLINE_REFUSAL),
+    ("backup-disk-full", STAGED_REFUSAL),
+    ("mkinitramfs-error", STAGED_REFUSAL),
+    ("staged-disk-full", STAGED_REFUSAL),
+    ("staged-edid-missing", STAGED_REFUSAL),
+    ("staged-script-missing", STAGED_REFUSAL),
+    ("staged-splash-missing", STAGED_REFUSAL),
+    ("staged-edid-decoy", STAGED_REFUSAL),
+    ("interrupted-before-swap", STAGED_REFUSAL),
+    ("swapped-unreadable", SWAP_REFUSAL),
+    ("rollback-incomplete", ROLLBACK_REFUSAL),
+], ids=[
+    "live-edid-missing", "live-unreadable", "cmdline-missing-video", "cmdline-missing-edid",
+    "backup-disk-full", "mkinitramfs-error", "staged-disk-full", "staged-edid-missing",
+    "staged-script-missing", "staged-splash-missing", "staged-edid-decoy",
+    "interrupted-before-swap", "swapped-unreadable", "rollback-incomplete",
+])
+def test_boot_theme_refuses_without_leaving_unverified_boot_state(box, tmp_path, fault, refusal):
+    original = STOCK_CMDLINE
+    if fault == "cmdline-missing-video":
+        original = original.replace(" " + PANEL_VIDEO, "")
+    if fault == "cmdline-missing-edid":
+        original = original.replace(" " + PANEL_EDID, "")
+    boot = BootThemeBox(
+        box, tmp_path, fault=fault, cmdline=original, selection=fault != "staged-script-missing",
+    )
+    # An already configured desktop should see neither a new config nor a changed wallpaper.
+    boot.wallpaper.parent.mkdir(parents=True)
+    wallpaper_before = b"previous system wallpaper\n"
+    boot.wallpaper.write_bytes(wallpaper_before)
+    desk = box.home / ".config/pcmanfm/LXDE-pi"
+    result = boot.run(BOOT_FLAG)
+    assert result.returncode != 0, f"{fault} must refuse the boot-theme apply"
+    messages = [line.strip().removeprefix("provision: ")
+                for line in (result.stdout + "\n" + result.stderr).splitlines()]
+    assert refusal in messages, f"missing refusal for {fault}: {result.stderr}"
+    boot.assert_safe_calls()
+    assert not any(line.startswith(("  did    ", "  ok     "))
+                   for line in _boot_theme_output(result))
+    assert "reboot to bring" not in result.stdout
+    assert boot.cmdline.read_bytes() == boot.cmdline_before
+    if boot.selection_before is None:
+        assert not boot.selection.exists(), "rollback must restore a previously absent selection"
+    else:
+        assert boot.selection.read_bytes() == boot.selection_before
+    assert boot.wallpaper.read_bytes() == wallpaper_before and not desk.exists()
+
+    events = boot.events()
+    live_list = ("lsinitramfs", str(boot.live))
+    theme = ("plymouth-set-default-theme", "sigint")
+    builds = [e for e in events if e[0] == "mkinitramfs"]
+    moves = _boot_moves(events, boot.live)
+    late = fault in ("swapped-unreadable", "rollback-incomplete")
+    if fault.startswith("cmdline-"):
+        assert theme not in events and not builds
+    else:
+        assert live_list in events
+        if fault in ("live-edid-missing", "live-unreadable", "backup-disk-full"):
+            assert theme not in events and not builds
+        else:
+            [build] = builds
+            assert events.index(live_list) < events.index(theme) < events.index(build)
+            if fault not in ("mkinitramfs-error", "staged-disk-full"):
+                assert ("lsinitramfs", build[2]) in events[events.index(build) + 1:]
+    if late:
+        assert moves, "post-swap failure fixture never reached the swap"
+        assert live_list in events[events.index(moves[0]) + 1:]
+        assert ("fault", "swapped-unreadable") in events
+    else:
+        assert not moves, "an unverified archive was published"
+        assert not _boot_moves(events, boot.cmdline)
+    if fault in ("live-unreadable", "backup-disk-full", "mkinitramfs-error", "staged-disk-full",
+                 "interrupted-before-swap"):
+        assert ("fault", fault) in events, "the injected failure was never reached"
+    if fault == "rollback-incomplete":
+        # Persistent boot I/O failure blocks restoring that one file. Retain the recovery copy
+        # and never claim the previous live image is back.
+        assert ("fault", "restore-blocked") in events
+        backups = [Path(e[2]) for e in events
+                   if e[:2] == ("backup-before-selection", str(boot.live))]
+        assert any(p.is_file() and p.read_bytes() == CURRENT_ARCHIVE.encode() for p in backups)
+        assert SWAP_REFUSAL not in messages
+    else:
+        assert boot.live.read_bytes() == CURRENT_ARCHIVE.encode()
+
+
+def test_boot_theme_end_to_end_preview_apply_clean_preview_and_retry(box, tmp_path):
+    boot = BootThemeBox(box, tmp_path)
+    baseline = boot.run("--check")
+    assert baseline.returncode == 0, baseline.stderr
+    kiosk = _boot_kiosk_verdict(baseline)
+    assert kiosk.startswith("  ok     ")
+    boot.clear_calls()
+    before = boot.snapshot()
+    pending = boot.run("--check", BOOT_FLAG)
+    _assert_preview(boot, pending, before)
+    assert _boot_kiosk_verdict(pending) == kiosk
+
+    boot.clear_calls()
+    applied = boot.run(BOOT_FLAG)
+    _assert_boot_apply(boot, applied, (STOCK_CMDLINE + " splash quiet\n").encode())
+    assert _boot_kiosk_verdict(applied) == kiosk
+    desktop = box.home / ".config/pcmanfm/LXDE-pi/desktop-items-0.conf"
+    desktop_keys = {
+        f"wallpaper={boot.wallpaper}", "wallpaper_mode=crop", "wallpaper_common=1",
+    }
+    assert desktop.is_file() and desktop_keys <= set(desktop.read_text().splitlines())
+    assert not (box.home / ".local/share/sigint101").exists()
+    gtk = box.home / ".themes/SIGINT101/gtk-3.0/gtk.css"
+    assert gtk.is_file() and ("root-owned", str(gtk)) not in boot.events()
+
+    boot.clear_calls()
+    before = boot.snapshot()
+    clean = boot.run("--check", BOOT_FLAG)
+    assert clean.returncode == 0, clean.stderr
+    assert any(line.startswith("  ok     ") for line in _boot_theme_output(clean))
+    assert not _boot_would_lines(clean)
+    assert _boot_kiosk_verdict(clean) == kiosk
+    assert boot.snapshot() == before
+    assert not [e for e in boot.events() if e[0] in {"sudo", "mkinitramfs"}]
+    boot.assert_safe_calls()
+
+    boot.clear_calls()
+    retry = boot.run(BOOT_FLAG)
+    assert retry.returncode == 0, retry.stderr
+    assert _boot_kiosk_verdict(retry) == kiosk
+    assert not [e for e in boot.events() if e[0] in {"mkinitramfs", "plymouth-set-default-theme"}]
+    assert boot.snapshot() == before, "retry changed an already applied installation"
+    boot.assert_safe_calls()
+
+    desktop_retry = boot.run(script=boot.desktop_script)
+    assert desktop_retry.returncode == 0, desktop_retry.stderr
+    assert desktop_keys <= set(desktop.read_text().splitlines())
+    assert not (box.home / ".local/share/sigint101").exists()
+
+
+THEMED_CMDLINE = (STOCK_CMDLINE + " splash quiet\n").encode()
+
+
+@pytest.mark.parametrize("phase", ["current", "staged", "published"])
+def test_boot_theme_accepts_long_exact_edid_listing(box, tmp_path, phase):
+    boot = BootThemeBox(box, tmp_path, long_listing=phase)
+    applied = boot.run(BOOT_FLAG)
+    boot.assert_safe_calls()
+    events = boot.events()
+    completed = ("archive-list-complete", phase)
+    assert completed in events, f"did not finish emitting the long {phase} archive listing"
+    assert [e[1] for e in events if e[0] == "archive-list" and e[2] == "long"] == [phase]
+    if phase in ("staged", "published"):
+        [build] = [e for e in events if e[0] == "mkinitramfs"]
+        assert events.index(build) < events.index(("archive-list", "staged",
+                                                   "long" if phase == "staged" else "short"))
+    if phase == "published":
+        [publish, *_] = _boot_moves(events, boot.live)
+        assert events.index(publish) < events.index(completed), "post-rename listing not reached"
+
+    assert applied.returncode == 0, (
+        f"valid long {phase} archive listing must not refuse or roll back apply: {applied.stderr}"
+    )
+    _assert_boot_apply(boot, applied, THEMED_CMDLINE)
+    if phase == "published":
+        before = boot.snapshot()
+        for args in (("--check", BOOT_FLAG), (BOOT_FLAG,)):
+            boot.clear_calls()
+            result = boot.run(*args)
+            boot.assert_safe_calls()
+            events = boot.events()
+            assert completed in events, f"{args} did not read the long themed archive"
+            assert result.returncode == 0, result.stderr
+            assert not _boot_would_lines(result), f"{args} proposed changes to the boot set"
+            assert any(line.startswith("  ok     ") for line in _boot_theme_output(result))
+            assert not [e for e in events if e[0] in {"mkinitramfs", "plymouth-set-default-theme"}]
+            assert not [e for e in events if e[0] in {"cp", "mv", "rm", "install", "sync", "tee"}
+                        and any(str(boot.live.parent) in arg for arg in e[1:])]
+            assert boot.snapshot() == before, f"{args} changed an already applied installation"
+
+
+def _boot_originals(boot):
+    return {
+        path: (path.read_bytes(), [path.stat().st_dev, path.stat().st_ino])
+        for path in (boot.live, boot.cmdline, boot.selection)
+    }
+
+
+def _durable_old_copies(recovery, originals):
+    return {
+        path: {Path(name) for name, (is_dir, data, identity) in recovery.items()
+               if not is_dir and data == body.hex() and identity != original_inode}
+        for path, (body, original_inode) in originals.items()
+    }
+
+
+def _assert_retained_copies(copies, originals):
+    for path, backups in copies.items():
+        body, _ = originals[path]
+        assert any(p.is_file() and p.read_bytes() == body for p in backups), (
+            f"no retained, independently durable pre-swap copy of {path.name}"
+        )
+
+
+def _assert_checked_boot_renames(events):
+    renames = [i for i, e in enumerate(events) if e[0] == "firmware-rename"]
+    problems = []
+    for start, end in zip(renames, [*renames[1:], len(events)]):
+        _, target, swap = events[start]
+        name = Path(target).name
+        if not swap["pinned"]:
+            problems.append(f"{name} old inode was not pinned at mv")
+        if not swap["sibling_synced"]:
+            problems.append(f"{name} sibling was not synced before mv")
+        following = events[start + 1:end]
+        if any(e[:2] == ("power-cut", target) for e in following):
+            continue
+        barriers = [e for e in following if e[0] in {"boot-barrier", "boot-barrier-error"}
+                    and e[1] == target]
+        if not barriers:
+            problems.append(f"{name} had no checked boot-filesystem sync after mv")
+        elif not barriers[0][2]:
+            problems.append(f"{name} old inode was not still pinned at boot-filesystem sync")
+    assert not problems, "; ".join(problems)
+
+
+@pytest.mark.parametrize("target", ["initramfs8", "cmdline.txt"])
+def test_boot_theme_rolls_back_failed_post_rename_barrier(box, tmp_path, target):
+    boot = BootThemeBox(box, tmp_path, durability=True)
+    originals = _boot_originals(boot)
+    boot.set_boundary(barrier_error=target)
+    result = boot.run(BOOT_FLAG)
+    boot.assert_safe_calls()
+    events = boot.events()
+    renames = [e for e in events if e[0] == "firmware-rename"]
+    replacement = STAGED_ARCHIVE.encode() if target == boot.live.name else THEMED_CMDLINE
+    assert any(Path(path).name == target and swap["replacement"] == replacement.hex()
+               for _, path, swap in renames), f"did not publish the verified {target} replacement"
+    assert result.returncode != 0, (
+        f"apply falsely reported success after renaming {target}: "
+        "a failing post-rename boot-filesystem sync must prevent success"
+    )
+    errors = [e for e in events if e[0] == "boot-barrier-error"]
+    assert len(errors) == 1 and Path(errors[0][1]).name == target
+    assert re.search(r"sync|barrier|durab", result.stdout + result.stderr, re.IGNORECASE), (
+        f"result did not identify the boot-filesystem sync failure: {result.stderr}"
+    )
+    assert not boot.wallpaper.exists()
+    assert not any(line.startswith(("  did    ", "  ok     "))
+                   for line in _boot_theme_output(result))
+    for path, (body, _) in originals.items():
+        assert path.read_bytes() == body, f"{path.name} was not restored on sync failure"
+    _assert_retained_copies(_durable_old_copies(renames[0][2]["recovery"], originals), originals)
+    _assert_checked_boot_renames(events)
+
+
+def _read_boot_bytes(path):
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def _assert_bootable_set(boot, listing, reason):
+    image, cmdline = (_read_boot_bytes(p) for p in (boot.live, boot.cmdline))
+    unreadable = [p.name for p, body in ((boot.live, image), (boot.cmdline, cmdline))
+                  if body is None]
+    assert not unreadable, f"{reason}: {', '.join(unreadable)} unreadable"
+    assert image in (CURRENT_ARCHIVE.encode(), STAGED_ARCHIVE.encode()), reason
+    assert cmdline in (boot.cmdline_before, THEMED_CMDLINE), reason
+    lines = cmdline.decode().splitlines()
+    assert len(lines) == 1 and {PANEL_VIDEO, PANEL_EDID} <= set(lines[0].split()), reason
+    panel_path = next(t.split(":", 1)[1] for t in lines[0].split() if t == PANEL_EDID)
+    members = set(listing.stdout.splitlines())
+    assert listing.returncode == 0 and f"usr/lib/firmware/{panel_path}" in members, (
+        f"{reason}: initramfs8 does not list the exact EDID named by cmdline.txt"
+    )
+    if "splash" in lines[0].split():
+        assert image == STAGED_ARCHIVE.encode(), f"{reason}: old initramfs8 with new cmdline.txt"
+    if image == STAGED_ARCHIVE.encode():
+        assert {f"{THEME_DIR}/sigint.script", f"{THEME_DIR}/splash.png"} <= members, (
+            f"{reason}: the themed initramfs8 is incomplete"
+        )
+
+
+def _restored_from(events, copies, destination, body):
+    reached = {str(path) for path in copies}
+    for event in events:
+        if event[0] == "recovery-copy":
+            _, src, dst, data = event
+            if src in reached and data == body.hex():
+                reached.add(dst)
+        if event[:2] == ("firmware-rename", str(destination)):
+            swap = event[2]
+            if swap["source"] in reached and swap["replacement"] == body.hex():
+                reached.add(str(destination))
+    return str(destination) in reached
+
+
+def _assert_pending_recovery(boot, retry, events, originals, copies, before_retry):
+    # Validation of the live image must see a restored baseline, not a readable but
+    # interrupted publication. Restoring selection also makes an all-old boot pair observable.
+    validation = next((i for i, e in enumerate(events)
+                       if e == ("lsinitramfs", str(boot.live))), len(events))
+    for path, (body, _) in originals.items():
+        if before_retry[path] != body:
+            assert _restored_from(events[:validation], copies[path], path, body), (
+                f"fresh flagged retry did not restore {path.name} from the durable pending "
+                f"transaction before normal validation: {retry.stderr.strip()}"
+            )
+    assert retry.returncode == 0, f"fresh flagged retry did not finish recovery: {retry.stderr}"
+    assert boot.live.read_bytes() == STAGED_ARCHIVE.encode()
+    assert boot.cmdline.read_bytes() == THEMED_CMDLINE
+    assert boot.selection.read_text() == "[Daemon]\nTheme=sigint\n"
+    _assert_bootable_set(boot, boot.archive_listing(), "after fresh flagged retry")
+    _assert_retained_copies(copies, originals)
+    _assert_checked_boot_renames(events)
+
+
+@pytest.mark.parametrize("target", ["initramfs8", "cmdline.txt"])
+@pytest.mark.parametrize("lands", [False, True], ids=["rename-reverted", "rename-landed"])
+def test_boot_theme_recovers_cut_after_firmware_rename(box, tmp_path, target, lands):
+    boot = BootThemeBox(box, tmp_path, durability=True)
+    originals = _boot_originals(boot)
+    boot.set_boundary(cut_after=target, rename_lands=lands)
+    interrupted = boot.run(BOOT_FLAG)
+    boot.assert_safe_calls()
+    events = boot.events()
+    renames = [e for e in events if e[0] == "firmware-rename"]
+    canonical = boot.live.with_name(target)
+    replacement = STAGED_ARCHIVE.encode() if canonical == boot.live else THEMED_CMDLINE
+    assert renames and renames[-1][1] == str(canonical), f"no completed rename of {target}"
+    assert renames[-1][2]["replacement"] == replacement.hex(), (
+        f"cut did not reach a real rename of the verified {target} replacement"
+    )
+    assert ("archive-list", "staged", "short") in events[:events.index(renames[0])]
+    [cut] = [e for e in events if e[0] == "power-cut"]
+    assert cut[1] == str(canonical) and interrupted.returncode == -signal.SIGKILL
+    assert not any(e[:2] == ("boot-barrier", str(canonical)) for e in events), (
+        "cut must precede a successful boot-filesystem sync of the target"
+    )
+    boot.materialize_cut(*cut[2:])
+    before_retry = {path: _read_boot_bytes(path) for path in originals}
+    copies = _durable_old_copies(renames[0][2]["recovery"], originals)
+
+    # Still observe the fresh process on red, after asserting the pre-rerun disk. A broken
+    # live set must not hide that the pending transaction is also unrecoverable on retry.
+    failures = []
+
+    def check(assertion, *args):
+        try:
+            assertion(*args)
+        except AssertionError as exc:
+            failures.append(str(exc))
+
+    def assert_cut_bootable():
+        _assert_bootable_set(
+            boot, boot.archive_listing(), "pre-rerun boot set must be unattended-bootable",
+        )
+        assert before_retry[canonical] == (replacement if lands else originals[canonical][0])
+        if canonical == boot.cmdline:
+            assert before_retry[boot.live] == STAGED_ARCHIVE.encode()
+
+    check(assert_cut_bootable)
+    check(_assert_checked_boot_renames, events)
+    check(_assert_retained_copies, copies, originals)
+
+    boot.set_boundary(cut_after="")
+    boot.clear_calls()
+    retry = boot.run(BOOT_FLAG)
+    boot.assert_safe_calls()
+    check(_assert_pending_recovery, boot, retry, boot.events(), originals, copies, before_retry)
+    assert not failures, "\n".join(failures)

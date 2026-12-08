@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=SIGINT
+Description=Degraded phosphor terminal
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/sigint
+ScriptFile=/usr/share/plymouth/themes/sigint/sigint.script
