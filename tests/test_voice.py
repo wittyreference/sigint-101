@@ -14,12 +14,15 @@ from sigint101.app import create_app
 from sigint101.hardware import RadioProbe
 from sigint101.lessons import INSTRUMENT_PANELS, load_lesson_file, parse_lesson
 from sigint101.progress import Progress
+from sigint101.units import UNITS
 from tests.test_templates import _console, _section
 
 PACK_DIR = Path(__file__).resolve().parent.parent / "lesson_packs"
 
-# The 10 unit-opening lessons that carry a frame (Lesson 40 opens a unit without one).
-UNIT_OPENING_FRAMES = frozenset({1, 6, 8, 13, 17, 20, 24, 28, 29})
+# Shipped unit-opening frames are required. Planned hand-over openers join them as packs load.
+# Lesson 40 opens Field without a frame.
+SHIPPED_UNIT_OPENING_FRAMES = frozenset({1, 6, 8, 13, 17, 20, 24, 28, 29})
+UNIT_OPENING_FRAMES = SHIPPED_UNIT_OPENING_FRAMES | frozenset({41, 49, 57, 65, 73})
 
 # Every (lesson_id, stage) pair that carried "Carry this out the door:" at main 3bc94ce,
 # except lesson 1: its explain was rewritten by C2 as an answer-first text with no takeaway line
@@ -131,6 +134,11 @@ def _hardware_lesson(panel: str | None):
 
 
 def test_comrade_appears_only_in_the_ten_unit_opening_frames():
+    registered_openers = {u.lesson_ids[0] for u in UNITS}
+    assert UNIT_OPENING_FRAMES <= registered_openers, (
+        f"unit-opening frames without a registered unit: "
+        f"{sorted(UNIT_OPENING_FRAMES - registered_openers)}"
+    )
     lessons = _load_all_packs()
     disallowed = []
     kept = set()
@@ -144,9 +152,14 @@ def test_comrade_appears_only_in_the_ten_unit_opening_frames():
             else:
                 disallowed.append((lesson_id, field))
 
-    assert not disallowed, f"'comrade' outside the 10 unit-opening frames: {disallowed}"
-    assert kept == UNIT_OPENING_FRAMES, (
-        f"unit-opening frames missing 'comrade': {sorted(UNIT_OPENING_FRAMES - kept)}"
+    assert not disallowed, f"'comrade' outside the unit-opening frames: {disallowed}"
+    loaded_openers = UNIT_OPENING_FRAMES & set(lessons)
+    assert SHIPPED_UNIT_OPENING_FRAMES <= loaded_openers, (
+        f"shipped unit-opening frames not loaded: "
+        f"{sorted(SHIPPED_UNIT_OPENING_FRAMES - loaded_openers)}"
+    )
+    assert kept == loaded_openers, (
+        f"unit-opening frames missing 'comrade': {sorted(loaded_openers - kept)}"
     )
 
 

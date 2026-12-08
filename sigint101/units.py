@@ -42,6 +42,11 @@ UNITS: tuple = (
     Unit(10, "flipper", "Flipper", "flipper", (29, 30, 31, 32, 33, 34, 35, 36, 37, 38)),
     # U11 closing unit: leave the garden and run the field card's real tool in Terminal.
     Unit(11, "field", "Field", "field", (40,)),
+    Unit(12, "cardputer", "Cardputer", "cardputer", (41, 42, 43, 44, 45, 46, 47, 48)),
+    Unit(13, "portapack-hackrf", "PortaPack", "portapack", (49, 50, 51, 52, 53, 54, 55, 56)),
+    Unit(14, "baofeng", "Baofeng Handhelds", "baofeng", (57, 58, 59, 60, 61, 62, 63, 64)),
+    Unit(15, "orbic-rayhunter", "Orbic + Rayhunter", "orbic", (65, 66, 67, 68, 69, 70, 71, 72)),
+    Unit(16, "flock-handheld", "Flock-You Handheld", "flockyou", (73, 74, 75, 76, 77, 78, 79, 80)),
 )
 
 # Retired teaching-order positions stay unused so live lessons keep their L-numbers unchanged.

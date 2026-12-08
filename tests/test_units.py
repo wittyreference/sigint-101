@@ -19,9 +19,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_the_units_are_the_spine_plus_the_extra_tracks():
-    # Six numbered spine units (U1-U6), counter-surveillance (U7), Images (U8), Mesh (U9),
-    # Flipper (U10), and the closing Field unit (U11).
-    assert [u.id for u in UNITS] == [1, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    """The hand-over units follow Field in display order with their planned identities."""
+    # The numbered spine (with U2 retired) leads into the shipped extra tracks through U11,
+    # followed by the five hardware hand-over units in order.
+    assert [u.id for u in UNITS] == [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     # Names come from the plan's curriculum spine.
     assert get_unit(1).title == "Instrument"
     assert get_unit(6).slug == "under-the-hood"
@@ -35,20 +36,26 @@ def test_the_units_are_the_spine_plus_the_extra_tracks():
     assert get_unit(10).title == "Flipper"
     assert get_unit(11).slug == "field"
     assert get_unit(11).title == "Field"
+    for unit_id, slug, title, glyph, lesson_ids in HANDOVER_UNITS:
+        unit = get_unit(unit_id)
+        assert unit is not None, f"missing Unit {unit_id}"
+        assert (unit.slug, unit.title, unit.glyph, unit.lesson_ids) == (
+            slug, title, glyph, lesson_ids,
+        )
 
 
 def test_units_partition_the_planned_lessons_without_overlap_or_gap():
-    """Every placed lesson id lives in exactly one unit, with no duplicate across units.
+    """Every planned id from 1 through 80 belongs to exactly one unit, except retired id 5.
 
     The numbered spine M1-M23 is fully placed; the Decode+ data/voice/survey group (M26 AIS,
     M27 DMR/P25, M39 Wi-Fi survey) joins Unit 5 Decode, the Images pair (M24 APT, M25 SSTV) forms
     Unit 8, Meshtastic (M28) forms the Unit 9 mesh mini-track, the Flipper unit (U10) plans
-    M29-M38, and the closing Field unit (U11) holds L40. Retired id 5 is not reassigned.
+    M29-M38, and Field (U11) holds L40. The hand-over units (U12-U16) plan L41-L80.
     """
     seen = []
     for u in UNITS:
         seen.extend(u.lesson_ids)
-    assert sorted(seen) == [lid for lid in range(1, 41) if lid != 5]
+    assert sorted(seen) == [lid for lid in range(1, 81) if lid != 5]
     assert len(seen) == len(set(seen)), "a lesson id appears in two units"
 
 
@@ -81,6 +88,7 @@ def test_teaching_order_walks_the_units_in_display_order():
 
     Ids were handed out as lessons were built, so they drift from that order once a unit holds a
     later-built lesson (AIS and DMR close Unit 5; counter-surveillance displays after Unit 6).
+    The hand-over ids follow Field in ascending order without moving the shipped lessons.
     """
     order = teaching_order()
     assert order[:15] == (1, 2, 3, 4, *range(6, 17))
@@ -89,7 +97,12 @@ def test_teaching_order_walks_the_units_in_display_order():
     assert order[22:25] == (17, 18, 19)       # Unit 7 counter-surveillance
     assert order[25:28] == (24, 25, 28)       # Unit 8 Images, Unit 9 Mesh
     assert order[28:38] == tuple(range(29, 39))  # Unit 10 Flipper: M29 intro, then its plan
-    assert order[38:] == (40,)                   # Unit 11 Field: closing lesson
+    assert order[38:39] == (40,)                # Unit 11 Field
+    assert order[39:47] == tuple(range(41, 49))  # Unit 12 Cardputer
+    assert order[47:55] == tuple(range(49, 57))  # Unit 13 PortaPack
+    assert order[55:63] == tuple(range(57, 65))  # Unit 14 Baofeng Handhelds
+    assert order[63:71] == tuple(range(65, 73))  # Unit 15 Orbic + Rayhunter
+    assert order[71:] == tuple(range(73, 81))    # Unit 16 Flock-You Handheld
 
 
 def test_teaching_position_is_where_the_lesson_falls_in_that_order():
@@ -137,3 +150,43 @@ def test_every_lesson_n_in_pack_copy_is_the_lesson_shown_as_ln():
                 if teaching_position(n) != n:
                     wrong.append(f"{path.name}: 'Lesson {n}'")
     assert not wrong, f"copy names a lesson by id where the tile shows another number: {wrong}"
+
+
+HANDOVER_UNITS = (
+    (12, "cardputer", "Cardputer", "cardputer", tuple(range(41, 49))),
+    (13, "portapack-hackrf", "PortaPack", "portapack", tuple(range(49, 57))),
+    (14, "baofeng", "Baofeng Handhelds", "baofeng", tuple(range(57, 65))),
+    (15, "orbic-rayhunter", "Orbic + Rayhunter", "orbic", tuple(range(65, 73))),
+    (16, "flock-handheld", "Flock-You Handheld", "flockyou", tuple(range(73, 81))),
+)
+
+
+def test_handover_units_own_lesson_ids_41_to_80():
+    for unit_id, _, _, _, lesson_ids in HANDOVER_UNITS:
+        for lesson_id in lesson_ids:
+            unit = unit_for_lesson(lesson_id)
+            assert unit is not None, f"lesson {lesson_id} has no registered unit"
+            assert unit.id == unit_id, f"lesson {lesson_id} belongs to the wrong unit"
+    assert unit_for_lesson(81) is None
+    assert get_unit(2) is None
+    assert get_unit(17) is None
+    assert len({unit.slug.casefold() for unit in UNITS}) == len(UNITS)
+    assert len({unit.title.casefold() for unit in UNITS}) == len(UNITS)
+    assert len({unit.glyph for unit in UNITS}) == len(UNITS)
+
+
+def test_handover_lessons_take_their_own_numbers_and_shipped_positions_hold():
+    for lesson_id in range(41, 81):
+        assert teaching_position(lesson_id) == lesson_id
+    assert teaching_position(5) is None
+
+    shipped_positions = {
+        **{lid: lid for lid in range(1, 5)},
+        **{lid: lid for lid in range(6, 17)},
+        26: 17, 27: 18, 39: 19,
+        **{lid: lid for lid in range(20, 24)},
+        17: 24, 18: 25, 19: 26, 24: 27, 25: 28, 28: 29,
+        **{lid: lid + 1 for lid in range(29, 39)},
+        40: 40,
+    }
+    assert {lid: teaching_position(lid) for lid in shipped_positions} == shipped_positions
