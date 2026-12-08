@@ -5,6 +5,7 @@ import math
 import re
 from html import unescape
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -13,6 +14,7 @@ from sigint101 import exam
 from sigint101.lessons import load_lessons, parse_lesson
 from sigint101.operate import INSTRUMENTS, instrument
 from sigint101.safety import notice_for
+from sigint101.units import UNITS as CURRICULUM_UNITS
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "sigint101" / "templates"
 
@@ -2191,3 +2193,38 @@ def test_lesson_next_is_primary_beside_a_secondary_instrument_action(
     rack = _render("operate.html", **_status(), inst=instrument(instrument_key),
                    instruments=INSTRUMENTS, freq_hz=98_100_000)
     assert re.search(rf'<button class="[^"]*btn--primary[^"]*"[^>]*{control}', rack)
+
+
+EXPECTED_UNIT_GLYPHS = (
+    "waterfall", "antenna", "wave", "decode", "gear", "counter-surv", "images", "mesh", "flipper",
+    "field", "cardputer", "portapack", "baofeng", "orbic", "flockyou",
+)
+
+
+def test_tilegrid_renders_distinct_monochrome_glyphs_for_all_registered_units():
+    names = (*EXPECTED_UNIT_GLYPHS, "__unknown__")
+    tiles = [
+        {"code": f"U{n}", "name": name, "glyph": name, "href": f"/unit/{n}",
+         "lessons_total": 0, "lessons_done": 0, "status": ""}
+        for n, name in enumerate(names, start=1)
+    ]
+    html = _render("home.html", **_status(), tiles=tiles)
+    unit_tiles = [inner for tag, inner in _grid_tiles(html) if 'href="/unit/' in tag]
+    assert len(unit_tiles) == len(names)
+
+    glyphs = {}
+    for name, inner in zip(names, unit_tiles, strict=True):
+        svgs = re.findall(r'<svg class="tile__glyph"[^>]*>.*?</svg>', inner, re.S)
+        assert len(svgs) == 1, f"{name} needs one tile glyph"
+        svg = ElementTree.fromstring(svgs[0])
+        assert svg.get("viewBox") == "0 0 24 24", name
+        assert svg.get("aria-hidden") == "true", name
+        for node in svg.iter():
+            assert {"stroke", "fill", "style"}.isdisjoint(node.attrib), name
+        glyphs[name] = ElementTree.canonicalize(svgs[0], strip_text=True)
+
+    fallback = glyphs.pop("__unknown__")
+    fallback_names = [name for name, svg in glyphs.items() if svg == fallback]
+    assert not fallback_names, f"unit glyphs use the fallback circle: {fallback_names}"
+    assert len(set(glyphs.values())) == len(EXPECTED_UNIT_GLYPHS)
+    assert [u.glyph for u in CURRICULUM_UNITS] == list(EXPECTED_UNIT_GLYPHS)

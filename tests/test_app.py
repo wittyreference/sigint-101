@@ -57,6 +57,7 @@ from tests.test_spectrum import (
     _fm_pass,
     wait_for_rows,
 )
+from tests.test_templates import _grid_tiles, _tile_words
 
 # The suite owns its lesson content: the real lesson_packs/ are authored in parallel, so a test
 # that read them would go red on someone else's unfinished pack. These fixtures are stable.
@@ -4626,3 +4627,52 @@ def test_a_poll_that_starts_the_sweep_as_the_press_returns_cannot_take_its_reaso
     assert swallowed is None                        # the poll did use the report up
     assert (answer.status_code, answer.json()["error"]) == (200, "Input/output error")
     assert _kinds(tmp_path, "spectrum_restart")[0]["error"] == "Input/output error"
+
+
+def test_home_and_unit_routes_show_units_12_to_16_after_u11_and_preserve_shipped_tiles(tmp_path):
+    handover_titles = {
+        12: "Cardputer",
+        13: "PortaPack",
+        14: "Baofeng Handhelds",
+        15: "Orbic + Rayhunter",
+        16: "Flock-You Handheld",
+    }
+    with _client_with_packs(tmp_path, (1, {}), (29, {}), (40, {})) as client:
+        home = client.get("/")
+        assert home.status_code == 200
+        unit_tiles = []
+        for tag, inner in _grid_tiles(home.text):
+            href = re.search(r'\bhref="(/unit/[^"]*)"', tag)
+            if href:
+                unit_tiles.append((href.group(1), inner))
+        assert [href for href, _ in unit_tiles] == [
+            "/unit/1", "/unit/3", "/unit/4", "/unit/5", "/unit/6", "/unit/7", "/unit/8",
+            "/unit/9", "/unit/10", "/unit/11", "/unit/12", "/unit/13", "/unit/14", "/unit/15",
+            "/unit/16",
+        ]
+
+        tiles_by_href = dict(unit_tiles)
+        for unit_id, title in handover_titles.items():
+            href = f"/unit/{unit_id}"
+            tile = tiles_by_href[href]
+            assert _tile_words(tile, "code") == f"U{unit_id}"
+            assert _tile_words(tile, "name") == title
+            assert _tile_words(tile, "meta") == "0/0"
+            glyph = re.findall(r'<svg class="tile__glyph"[^>]*>(.*?)</svg>', tile, re.S)
+            assert len(glyph) == 1, href
+            assert not re.fullmatch(r'\s*<circle cx="12" cy="12" r="8"\s*/>\s*', glyph[0]), href
+
+            page = client.get(href)
+            assert page.status_code == 200, href
+            assert f"<title>{title} · SIGINT 101</title>" in page.text
+            assert "No lessons here yet" in page.text
+            assert 'href="/lesson/' not in page.text
+
+        assert client.get("/unit/17").status_code == 404
+        for unit_id, lesson_id, code in ((1, 1, "L1"), (10, 29, "L30"), (11, 40, "L40")):
+            page = client.get(f"/unit/{unit_id}")
+            assert page.status_code == 200, unit_id
+            assert [
+                _tile_words(inner, "code") for tag, inner in _grid_tiles(page.text)
+                if f'href="/lesson/{lesson_id}"' in tag
+            ] == [code]
