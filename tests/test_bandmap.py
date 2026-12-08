@@ -96,8 +96,8 @@ def test_real_packs_partition_cleanly_into_the_four_classes():
 
     assert tuned_ids == {6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 24, 25, 26, 27}
     assert default_ids == {1, 2, 3, 4}
-    assert off_dial_ids == {11, 18, 19, 28, 29, 39, 75}
-    assert no_radio_ids == {17, 20, 21, 22, 23, 40, 73, 74, 76}
+    assert off_dial_ids == {11, 18, 19, 28, 29, 39, 44, 75}
+    assert no_radio_ids == {17, 20, 21, 22, 23, 40, 41, 43, 73, 74, 76}
 
     # Pairwise disjoint and covering every loaded lesson id.
     all_sets = [tuned_ids, default_ids, off_dial_ids, no_radio_ids]

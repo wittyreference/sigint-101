@@ -406,17 +406,21 @@
             {% elif lesson.uses_lora %}
             {# LoRa instrument (M11): the meshtastic packet panel (panels.lora) over a fixed dial. #}
             {% set send_in_try = stage == 'try' and lesson.id == 28 and lesson.requires_tx %}
-            <div class="instrument instrument--decode{% if send_in_try %} instrument--lora-send{% endif %}">
+            <div class="instrument instrument--decode{% if send_in_try %} instrument--lora-send{% endif %}"{% if lesson.id == 44 %} data-lora-unavailable-text="LoRa unavailable. Continue with the example."{% endif %}>
               {% if send_in_try %}
               {{ panels.lora() }}
               {{ panels.lora_send(lora_send_permit, safety_notice, prev_step(loop.first)) }}
               {% else %}
               {{ panels.lora(safety_notice) }}
-              <div class="tune tune--fixed">
+              <div class="tune tune--fixed">{% if lesson.id == 44 %}
+                <div class="tune__dial tune__dial--lora-settings">
+                  <div class="tune__caption">US LoRa band</div>
+                  <div class="tune__settings-value" data-lora-settings>Settings not reported</div>
+                </div>{% else %}
                 <div class="tune__dial">
                   <div class="tune__freq">915<span>MHz</span></div>
                   <div class="tune__caption">US LoRa band &middot; meshtastic</div>
-                </div>
+                </div>{% endif %}
                 {{ prev_step(loop.first) }}
                 <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
