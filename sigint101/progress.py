@@ -690,7 +690,7 @@ class Progress:
                 raise
         return {"retry": retry}
 
-    def get_check(self, lesson_id: int):
+    def get_check(self, lesson_id: int, *, lesson=None):
         """The first check answer as {"choice", "correct"}, or None if unanswered (first-only)."""
         with self._lock:
             row = self._conn.execute(
@@ -699,6 +699,9 @@ class Progress:
             ).fetchone()
         if row is None:
             return None
+        if lesson is not None:
+            if not lesson.check or row["body"] not in {c["key"] for c in lesson.check["choices"]}:
+                return None
         return {"choice": row["body"], "correct": bool(row["correct"])}
 
     def get_latest_check(self, lesson_id: int):
@@ -751,14 +754,19 @@ class Progress:
             for row in rows
         }
 
-    def get_prediction(self, lesson_id: int):
+    def get_prediction(self, lesson_id: int, *, lesson=None):
         """The learner's fresh pre-reveal prediction, or None if none was made (fresh-only)."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT body FROM responses WHERE lesson_id=? AND kind=?",
                 (lesson_id, PREDICTION),
             ).fetchone()
-        return row["body"] if row else None
+        if row is None:
+            return None
+        if lesson is not None and lesson.choices:
+            if row["body"] not in {c["key"] for c in lesson.choices}:
+                return None
+        return row["body"]
 
     def get_correct(self, lesson_id: int):
         """Whether the fresh pre-reveal prediction was right: True, False, or None (fresh-only)."""

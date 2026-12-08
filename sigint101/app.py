@@ -907,7 +907,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             sources = [lid for lid, item in state.lessons.items()
                        if item.check
                        and (state.progress.get(lid) or {}).get("completed")
-                       and state.progress.get_check(lid) is not None]
+                       and state.progress.get_check(lid, lesson=item) is not None]
             state.progress.enroll_recall(sources, now=clock())
         except (OSError, sqlite3.Error) as exc:
             logging.getLogger(__name__).error("recall enrolment backfill: %s", exc)
@@ -1227,7 +1227,11 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             if not item.check:
                 continue
             row = app.state.progress.get(lid)
-            if row and row["completed"] and app.state.progress.get_check(lid) is not None:
+            if (
+                row
+                and row["completed"]
+                and app.state.progress.get_check(lid, lesson=item) is not None
+            ):
                 sources.append(lid)
         return sources
 
@@ -1640,7 +1644,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "recorded": False, "reason": f"'{choice}' is not one of the check's choices"})
         correct = choice == lesson.check["answer"]
         try:
-            has_fresh = app.state.progress.get_prediction(lesson_id) is not None
+            has_fresh = app.state.progress.get_prediction(lesson_id, lesson=lesson) is not None
             outcome = app.state.progress.record_check(
                 lesson_id,
                 choice,
@@ -1707,7 +1711,11 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "recorded": False, "reason": f"recall card must be 1 or 2, got {card}"})
         src_lesson = app.state.lessons.get(source)
         src_progress = app.state.progress.get(source) if src_lesson is not None else None
-        src_check = app.state.progress.get_check(source) if src_lesson is not None else None
+        src_check = (
+            app.state.progress.get_check(source, lesson=src_lesson)
+            if src_lesson is not None
+            else None
+        )
         if (src_lesson is None or not src_lesson.check or source == lesson_id
                 or not src_progress or not src_progress["completed"] or src_check is None):
             return JSONResponse(status_code=400, content={
