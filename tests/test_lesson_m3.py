@@ -261,8 +261,8 @@ def test_m3_check_scores_the_chip_that_says_the_radio_hears_worse():
 def test_m3_demo_names_ref_as_a_local_station_level():
     demo = " ".join(load_lesson_file(PACK).stages["demo"].split())
     assert demo == (
-        "Watch, hands off. The provenance panel shows the radio: gain, temp, whether power is "
-        "clean, and REF, a local FM station's level."
+        "Watch the provenance panel. It shows the radio: gain, temp, whether power is clean, "
+        "and REF, a local FM station's level beside base."
     )
 
 
@@ -273,11 +273,27 @@ def _collapse(text: str) -> str:
     return " ".join(text.split())
 
 
+def test_m3_frame_defines_band_and_deaf():
+    frame = _collapse(load_lesson_file(PACK).stages["frame"])
+    assert frame == (
+        "Tonight you learn the most unsettling way a radio can fail — quietly — and the one "
+        "plain habit that catches it. A band is a stretch of frequencies, like the 88–108 MHz "
+        "FM band you watched on the waterfall. A deaf radio is a receiver whose sensitivity "
+        "has fallen so low it stops hearing signals it should hear. A baseline is a saved "
+        "known-good reading. Worked panel: [REF −50 dB | base −50 dB] shows a match. "
+        "[REF −65 dB | base −50 dB] shows weaker reception, not deafness. Worked antenna-off "
+        "case: [station peak merges with noise | no distinct stripe]. An unchanged station "
+        "disappearing into noise means the receiver is deaf to it in that setup. No reading? "
+        "Use this worked panel."
+    )
+
+
 def test_m3_observe_shows_a_flat_noise_floor():
+    # Observe no longer says "flat noise floor"; it compares REF with base on the kit instead.
     observe = _collapse(load_lesson_file(PACK).stages["observe"])
     assert observe == (
-        "Imagine this radio goes deaf tonight. From the waterfall alone — showing only a flat "
-        "noise floor — could you tell? Which number on the provenance panel would tell you?"
+        "Watch an empty FM stretch. Collapse the ANT500. Compare REF with base as fresh rows "
+        "arrive, then extend it again. No REF? Use the worked panel."
     )
 
 
@@ -292,9 +308,59 @@ def test_m3_explain_opening_paints_a_plain_noise_floor():
 def test_m3_verdict_paints_the_same_noise_floor():
     verdict = _collapse(load_lesson_file(PACK).verdict)
     assert verdict == (
-        "They look alike: the screen rescales its colours to whatever noise it gets, so a deaf "
-        "radio paints the same noise floor. Only your reference tells."
+        "A deaf radio can paint the same noise floor as a quiet band. "
+        "REF versus the baseline adds evidence at one known frequency."
     )
+
+
+def test_m3_uses_ant500_not_corroded_cable_and_shows_ref_vs_base():
+    lesson = load_lesson_file(PACK)
+    assert _collapse(lesson.stages["try"]) == (
+        "With REF reading, tap Capture baseline. Watch REF sit beside base. Keep the same span "
+        "and gain. No reference reading? Use the worked panel in Frame."
+    )
+    assert _collapse(lesson.stages["predict"]) == (
+        "On an empty stretch of the FM band, one receiver hears normally and the other is deaf "
+        "with its ANT500 collapsed. Can either waterfall alone tell you which receiver is deaf?"
+    )
+    assert _collapse(lesson.stages["explain"]) == (
+        "They look alike: this screen rescales its colours to whatever noise reaches it, so a "
+        "deaf radio and an empty sky both paint a plain noise floor. Collapsing the ANT500 may "
+        "lower REF. If your known station holds its baseline, the radio hears strong signals "
+        "at that frequency, so a quiet band is likelier real. If REF drops, the receiver read "
+        "less power there; the change could be in the antenna, the receiver or the signal. "
+        "Gain, temperature and power help explain a change. Takeaway: compare REF with a "
+        "known-good baseline before trusting an empty waterfall."
+    )
+    for stage in ("predict", "observe", "explain"):
+        assert "ANT500" in lesson.stages[stage]
+        assert re.search(r"collaps", lesson.stages[stage], re.I)
+    for field, value in vars(lesson).items():
+        assert "corrod" not in str(value).casefold(), f"M3 still mentions corrosion in {field}"
+
+    check = lesson.check
+    assert check is not None
+    assert _collapse(check["prompt"]) == (
+        "With the same receiver settings and an unchanged FM station, REF is 15 dB below base. "
+        "What does that comparison show?"
+    )
+    assert [(choice["key"], _collapse(choice["label"])) for choice in check["choices"]] == [
+        ("deaf", "Your radio hears worse"),
+        ("quiet", "The band is just quiet"),
+        ("unknown", "Can't tell from this"),
+    ]
+    assert check["answer"] == "deaf"
+    whys = {choice["key"]: _collapse(choice["why"]) for choice in check["choices"]}
+    assert whys == {
+        "deaf": "The same FM signal reads 15 dB lower. That shows weaker reception, not proof "
+                "of deafness.",
+        "quiet": "A quiet FM stretch alone would not explain an unchanged reference station "
+                 "reading lower.",
+        "unknown": "The waterfall alone can't tell, but your FM reference against base shows "
+                   "weaker reception.",
+    }
+    assert not any(_calls_the_radio_deaf(clause) for sentence in _sentences(whys["deaf"])
+                   for clause in _clauses(sentence))
 
 
 def test_m3_observe_never_says_dark():

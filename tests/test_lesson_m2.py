@@ -300,24 +300,94 @@ def _collapse(text: str) -> str:
 def test_m2_frame_defines_the_noise_floor_at_first_use():
     frame = _collapse(load_lesson_file(PACK).stages["frame"])
     assert frame == (
-        "Tonight you learn the one number that decides whether you can hear a signal: the gap "
-        "between the signal and the noise floor: the faint hiss every radio hears, seen on the "
-        "waterfall as the dim speckle under the stations. That gap is the SNR, the "
-        "signal-to-noise ratio, measured in decibels (dB). You also learn why gain, the first "
-        "setting everyone turns up, is not that number."
+        "The noise floor is faint background hiss, seen as dim speckle on the waterfall. A "
+        "station's peak sticks above it. The gap between peak and noise floor is SNR, or "
+        "signal-to-noise ratio. It's measured in decibels (dB). +10 dB is ten times the power. "
+        "The front end is the first part of the receiver. Overload means a strong signal and too "
+        "much gain push it past its limit, making false copies. No live meter? Use this worked "
+        "GAIN display: low [FLOOR −70 | PEAK −60 | SNR 10 dB]; "
+        "middle [FLOOR −60 | PEAK −50 | SNR 10 dB]."
     )
 
 
 def test_m2_demo_and_try_read_the_meter_in_plain_words():
     lesson = load_lesson_file(PACK)
     assert _collapse(lesson.stages["demo"]) == (
-        "Watch, hands off. FLOOR is the noise floor. PEAK is the station. SNR is the gap: "
-        "PEAK minus FLOOR, in dB. +10 dB is ten times the power."
+        "On GAIN, FLOOR is the noise floor. PEAK is the strongest bin. SNR is PEAK minus FLOOR. "
+        "Gain is an amplifier that lifts everything, noise too."
     )
     assert _collapse(lesson.stages["try"]) == (
-        "Step gain with \u2212 and + from the bottom: stop at low, then middle. At each, read "
-        "and note floor, peak and gap off the meter. Don't chase the tallest peak."
+        "Use −/+ for low and middle gain. Read FLOOR, PEAK and SNR. At middle, extend or move "
+        "the ANT500, read SNR again, then restore it."
     )
+
+
+def test_m2_overload_pulled_forward_and_referents_named():
+    lesson = load_lesson_file(PACK)
+    predict = _collapse(lesson.stages["predict"])
+    assert predict == (
+        "On the GAIN meter, imagine the next setting above middle, with the same input and no "
+        "overload. Watch the noise floor: will it RISE with the peak, STAY PUT or SINK?"
+    )
+    for phrase in ("GAIN meter", "same input", "no overload", "Watch the noise floor:"):
+        assert phrase in predict
+
+    observe = _collapse(lesson.stages["observe"])
+    assert observe == (
+        "At the same ANT500 position, raise gain. Read noise floor, peak and SNR gap on the "
+        "GAIN meter. Does the SNR gap grow, hold or shrink?"
+    )
+    for phrase in ("noise floor", "GAIN meter", "SNR gap"):
+        assert phrase in observe
+    assert "overload" not in observe.casefold()
+
+    explain = _collapse(lesson.stages["explain"])
+    assert explain == (
+        "Gain lifted the noise floor and peak in the worked case. A live GAIN meter may show "
+        "a different SNR gap. Too much gain on a strong station overloads the receiver's front "
+        "end, spraying false copies and shrinking the gap between station and noise floor. "
+        "Takeaway: set gain where the SNR gap between station and noise floor is widest. Once "
+        "the SNR gap is widest, more gain won't widen it. Try a different ANT500 position and "
+        "compare SNR at the same gain."
+    )
+    assert ("overloads the receiver's front end, spraying false copies and shrinking the gap "
+            "between station and noise floor") in explain
+    assert _collapse(lesson.verdict) == (
+        "Rises with it in the gain-only case: the amplifier lifts both the station and the noise "
+        "entering the receiver."
+    )
+
+
+def test_m2_check_names_gap_and_uses_existing_theme_control():
+    check = load_lesson_file(PACK).check
+    assert check is not None
+    prompt = _collapse(check["prompt"])
+    assert prompt == (
+        "Gain already gives a weak station its widest gap between station and noise floor: "
+        "6 dB. Which change might widen that gap?"
+    )
+    for phrase in ("noise floor", "gap between station and noise floor", "already", "widest"):
+        assert phrase in prompt
+    assert [(choice["key"], _collapse(choice["label"])) for choice in check["choices"]] == [
+        ("gain", "Turning the gain up"),
+        ("theme", "Switching screen theme"),
+        ("antenna", "A better antenna spot"),
+    ]
+    assert check["answer"] == "antenna"
+    whys = {
+        "gain": "Gain lifts the noise floor with the station; past the widest gap, overload can "
+                "shrink it.",
+        "theme": "Switching dark, sunlight or red-night changes colours only; meter SNR stays "
+                 "the same.",
+        "antenna": "Moving or extending the ANT500 can lift the station more than it lifts the "
+                   "noise floor.",
+    }
+    assert not re.search(r"\bcontrast\b", prompt, re.I)
+    for choice in check["choices"]:
+        assert _collapse(choice["why"]) == whys[choice["key"]]
+        assert "\n" not in choice["why"], f"check choice {choice['key']!r} why must be one line"
+        for field in ("key", "label", "why"):
+            assert not re.search(r"\bcontrast\b", choice[field], re.I)
 
 
 def test_m2_and_m3_say_noise_floor_never_grass():

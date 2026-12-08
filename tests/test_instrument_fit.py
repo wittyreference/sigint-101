@@ -98,8 +98,8 @@ FIDELITY_PINS = [
     ("L03-demo-whether-power-clean", 3, "demo",
      [r"shows the radio", r"whether\b[^.]*\bpower is clean"], [r",\s*clean power\b"]),
     ("L04-try-too-weak", 4, "try", [r"mono or too weak"], []),
-    ("L04-observe-about-eleven", 4, "observe",
-     [r"about eleven times", r"throw you off the signal\?"], []),
+    ("L04-observe-ten-times-clock", 4, "observe",
+     [r"CLOCK · PPM", r"ten times higher", r"sampling clock"], []),
     ("L06-frame-aircraft", 6, "frame", [r"1090 MHz, where aircraft report positions"], []),
     # "÷" or "/": the narration font may not draw "÷", so the pin takes either sign.
     ("L06-demo-number-form", 6, "demo",

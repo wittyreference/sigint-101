@@ -250,6 +250,81 @@ def test_archive_survives_restart_and_later_readiness(pack_dir, generation):
         assert sorted(progress.retired_answers(), key=_answer_id) == archived
 
 
+def test_m2_retired_contrast_check_answers_archive_cleanly(pack_dir, generation):
+    db = generation / "progress.db"
+    at = time.time() - 86400
+    with closing(Progress(db, managed=True)) as progress:
+        progress.record_check(2, "contrast", correct=False, clock=lambda: at)
+        progress.record_check(2, "contrast", correct=False, clock=lambda: at + 1)
+        progress.record_check(1, "gap", correct=True, clock=lambda: at + 2)
+    before = _rows(db, "responses")
+    assert before == [
+        {"lesson_id": 1, "kind": "check", "body": "gap", "correct": 1, "updated": at + 2},
+        {"lesson_id": 2, "kind": "check", "body": "contrast", "correct": 0, "updated": at},
+        {"lesson_id": 2, "kind": "check_retry", "body": "contrast", "correct": 0,
+         "updated": at + 1},
+    ]
+    control, *retired = before
+
+    response = _readiness(pack_dir, generation)
+    body = response.json()
+    assert response.status_code == 200, body
+    assert body["ready"] is True
+    assert sorted(body["retired"], key=_answer_id) == [
+        {"lesson_id": 2, "kind": "check", "key": "contrast"},
+        {"lesson_id": 2, "kind": "check_retry", "key": "contrast"},
+    ]
+    assert _rows(db, "responses") == before
+
+    app = _public_app(pack_dir, generation)
+    with TestClient(app) as client:
+        assert _rows(db, "responses") == [control]
+        progress = app.state.progress
+        archived = sorted(progress.retired_answers(), key=_answer_id)
+        fields = ("lesson_id", "kind", "body", "correct", "updated")
+        assert [{field: row[field] for field in fields} for row in archived] == retired
+        assert progress.get_check(2) is None
+        assert progress.get_latest_check(2) is None
+
+        page = client.get("/lesson/2")
+        assert page.status_code == 200
+        check = page.text.partition('<section class="stage-panel" data-stage="check"')[2]
+        check = check.partition("</section>")[0]
+        assert 'action="/api/check?lesson_id=2"' in check
+        assert 'name="choice"' in check
+        assert "Commit answer" in check
+        assert "checked" not in check
+        assert "data-committed-choice" not in check
+        assert "check__result" not in check
+
+    response = _readiness(pack_dir, generation)
+    body = response.json()
+    assert response.status_code == 200, body
+    assert body["ready"] is True
+    assert body["retired"] == []
+
+
+def test_unit1_check_pages_offer_the_refined_chips(generation):
+    with TestClient(_public_app(PACK_DIR, generation)) as client:
+        pages = {lesson_id: client.get(f"/lesson/{lesson_id}") for lesson_id in (1, 2)}
+    missing = []
+    obsolete = []
+    for lesson_id, label, old_label in (
+        (1, "No signal stood out", "Nothing arrived for a while"),
+        (2, "Switching screen theme", "More screen contrast"),
+    ):
+        page = pages[lesson_id]
+        assert page.status_code == 200
+        check = page.text.partition('<section class="stage-panel" data-stage="check"')[2]
+        check = check.partition("</section>")[0]
+        assert f'action="/api/check?lesson_id={lesson_id}"' in check
+        if label not in check:
+            missing.append((lesson_id, label))
+        if old_label in check:
+            obsolete.append((lesson_id, old_label))
+    assert not (missing or obsolete), f"missing chips: {missing}; obsolete chips: {obsolete}"
+
+
 def test_guard_unknown_key_still_blocks_readiness_and_stays_current(pack_dir, generation):
     db = generation / "progress.db"
     with closing(Progress(db, managed=True)) as progress:

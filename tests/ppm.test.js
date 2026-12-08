@@ -30,27 +30,25 @@ test("the capture's resolution reads as resolution in ppm, to one decimal, with 
   assert.match(longer.detail, /resolution 2\.6 ppm/);
 });
 
-// The reference has a tolerance of its own: 47 CFR 73.322(a)(2) sets the pilot at 19 kHz ±2 Hz,
-// and 2 Hz in 19 000 Hz is 105 ppm, the same order as the error the panel measures. Each fact is
-// checked on its own, so a rewording that keeps all of them still passes.
-test("every reading says what the rule holds the pilot to: ±2 Hz, which is ±105 ppm", () => {
-  const rulePpm = Math.round((2 / 19000) * 1e6);
+// The pilot's tolerance is ±2 Hz. At 19 000 Hz, 2 Hz is 105 ppm.
+test("every reading states the pilot's tolerance: ±2 Hz, which is ±105 ppm", () => {
+  const tolerancePpm = Math.round((2 / 19000) * 1e6);
   const readings = [{ ppm: 164.53, pilot_ratio_db: 31.25, resolution_ppm: 6.579 },
                     { ppm: -2.1, pilot_ratio_db: 18 }];
   for (const r of readings) {
     const detail = panel.ppmResultText(r).detail;
     assert.match(detail, /±2 Hz/);
-    assert.match(detail, new RegExp(`±${rulePpm} ppm`));
-    assert.match(detail, /\brule\b/);
+    assert.match(detail, new RegExp(`±${tolerancePpm} ppm`));
+    assert.doesNotMatch(detail, /\brule\b|CFR/i);
   }
 });
 
-test("a found pilot puts the rule clause on its own line after the resolution", () => {
+test("a found pilot puts the tolerance clause on its own line after the resolution", () => {
   const v = panel.ppmResultText({ ppm: 164.53, pilot_ratio_db: 31.25, resolution_ppm: 6.579 });
   const lines = v.detail.split("\n");
   assert.equal(lines.length, 2);
   assert.match(lines[0], /resolution 6\.6 ppm$/);
-  assert.equal(lines[1], "pilot held to ±2 Hz (±105 ppm) by rule");
+  assert.equal(lines[1], "pilot tolerance ±2 Hz (±105 ppm)");
 });
 
 test("no pilot reads as an honest refusal, never a guessed number", () => {
@@ -151,7 +149,7 @@ test("Measure keeps the full refusal and resets detail scroll on each capture up
   assert.equal(result.className, "ppm__result ppm__result--ok");
   assert.deepStrictEqual(detail.textContent.split("\n"), [
     "pilot 31.25 dB · resolution 6.6 ppm",
-    "pilot held to ±2 Hz (±105 ppm) by rule",
+    "pilot tolerance ±2 Hz (±105 ppm)",
   ]);
   const afterSuccess = detail.scrollTop;
 
