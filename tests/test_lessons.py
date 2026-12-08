@@ -623,7 +623,7 @@ def test_the_answer_rides_the_reveal_with_predicted_flag():
     ([], []),                                       # a no-RF lesson needs nothing
     (["wifi-monitor"], ["Wi-Fi monitor"]),          # wlan1's adapter or Marauder's devboard
     (["orbic-rayhunter"], ["Orbic"]),
-    (["lora"], ["2nd node"]),                       # the LoRa radio is built in; the peer is not
+    (["lora"], ["Cardputer"]),  # the LoRa radio is built in; add the Cardputer
     (["flipper"], ["Flipper"]),
     (["rtl-sdr", "flipper"], ["Flipper"]),
     (["rtl-sdr", "dipole"], ["Dipole"]),            # the kit's telescopic dipole (lessons 6 and 7)
