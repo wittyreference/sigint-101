@@ -4,10 +4,25 @@
 import re
 from pathlib import Path
 
+import pytest
+
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
-from sigint101.rds import DEFAULT_RDS_HZ, is_fm_channel
+from sigint101.rds import DEFAULT_RDS_HZ, RDSDecoder, is_fm_channel
+from sigint101.spectrum import Sweeper, validate_target_span
+from tests.child_fakes import Child
+from tests.test_app import _absent, _present, _rows, _StubSweeper
+from tests.test_lesson_m9 import (
+    _complete_from_page,
+    _lesson_page,
+    _only,
+    _picture,
+    _text,
+    _unit46_client,
+    _view,
+)
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "12-rds.yaml"
+NONDEFAULT_FM_HZ = 107_900_000  # Existing band-edge test value from tests/test_rds.py.
 
 # The pack said three ways that a phase shift leaves the wave's height and frequency alone: the
 # concept's "leaving the height and the frequency untouched", the observe's "changes neither
@@ -199,3 +214,139 @@ def test_m12_gives_the_rds_rate_in_bits_never_as_phase_flips():
                     for rate in BIT_RATE.finditer(sentence))
              or ONE_FLIP_PER_BIT.search(sentence)]
     assert not flips, f"M12 gives RDS's bit rate as a rate of phase flips: {flips}"
+
+
+def test_m12_teaches_energy_and_phase_before_the_new_radiotext_prediction():
+    lesson = load_lesson_file(PACK)
+    assert getattr(lesson, "visuals", {}) == {"frame": "phase-clock-hand"}
+    frame = lesson.stages["frame"]
+    for sentence in (
+        "Picture a clock hand (above): two hands pointing opposite ways have equal length — "
+        "equal energy — yet opposite phase.",
+        "The FM block is the station's wide stripe on the waterfall; "
+        "RadioText is the scrolling text RDS sends.",
+    ):
+        assert sentence in frame
+    assert "a waterfall plots energy, never phase." in lesson.stages["demo"]
+    assert lesson.stages["predict"] == (
+        "Does the FM block change when the RadioText changes? Lock it in.")
+    assert [(c["key"], c["label"]) for c in lesson.choices] == [
+        ("widens", "Widens with text"), ("same", "Stays the same"),
+        ("brightens", "Brightens with text")]
+    assert list(lesson.answer) == ["same"]
+    assert lesson.stages["explain"].startswith("Stays the same.")
+    assert lesson.verdict.startswith("Stays the same:")
+
+
+def test_m12_try_and_observe_compare_the_same_station_or_use_the_worked_picture():
+    lesson = load_lesson_file(PACK)
+    assert lesson.stages["try"] == (
+        "Tap Sweep FM for the FM block, then Decode RDS for programme type and RadioText. "
+        "No signal or decoder? Use the worked picture in Frame.")
+    assert lesson.stages["observe"] == (
+        "Compare the held FM block with the RDS card. What tool reads the text? "
+        "If either view is empty, use the worked picture in Frame.")
+
+
+def test_m12_renders_the_equal_energy_clock_hands_and_two_messages(tmp_path, monkeypatch):
+    with _unit46_client(tmp_path, monkeypatch) as client:
+        html = _lesson_page(client, 12, "frame")
+    _picture(html, "frame", "phase-clock-hand", "equal energy", "opposite phase",
+             "RadioText", "same FM")
+
+
+@pytest.mark.parametrize("stage", ["demo", "try", "observe"])
+def test_m12_instrument_pairs_the_card_and_waterfall_without_extra_page_keys(
+    tmp_path, monkeypatch, stage,
+):
+    with _unit46_client(tmp_path, monkeypatch) as client:
+        html = _lesson_page(client, 12, stage)
+        rack = client.get("/operate/rds")
+    assert rack.status_code == 200
+    assert "data-rds-panel" in rack.text and "data-rds-mode-toggle" not in rack.text
+    current = _view(html, stage)
+    row = next((el for el in current.descendants() if "instrument__row--rds" in el.classes), None)
+    assert row is not None, "RDS needs the paired instrument row"
+    waterfall = _only(row, "data-rds-waterfall")
+    rds = _only(row, "data-rds-panel")
+    assert "instrument__row" in row.classes and waterfall in row.children and rds in row.children
+    assert any(el.tag == "canvas" and "waterfall" in el.classes for el in waterfall.descendants())
+    toggle = _only(current, "data-rds-mode-toggle")
+    dial = next(el for el in current.descendants() if toggle in el.children)
+    assert "tune" in dial.classes and "stage-foot" not in dial.classes
+    assert toggle.tag == "button" and toggle.attrs["type"] == "button" and "btn" in toggle.classes
+    assert toggle.attrs["data-mode"] == "rds" and toggle.attrs["aria-pressed"] == "false"
+    assert _text(toggle) == "Sweep FM"
+    assert _only(current, "data-nav", "prev").tag == "button"
+    assert _only(current, "data-nav", "next").tag == "button"
+
+
+class _PairedSweeper(_StubSweeper):
+    target = None
+
+    def retune(self, low, high, bin_size=None, *, target=None):
+        super().retune(low, high, bin_size)
+        self.target = target
+
+
+@pytest.mark.parametrize("override", [True, False], ids=["configured", "default"])
+def test_m12_dial_and_both_receiver_claims_use_one_station(tmp_path, monkeypatch, override):
+    if override:
+        monkeypatch.setenv("SIGINT101_RDS_HZ", str(NONDEFAULT_FM_HZ))
+    else:
+        monkeypatch.delenv("SIGINT101_RDS_HZ", raising=False)
+    expected = NONDEFAULT_FM_HZ if override else DEFAULT_RDS_HZ
+    assert is_fm_channel(expected)
+    tuned = []
+
+    def spawn(freq_hz, _device):
+        tuned.append(freq_hz)
+        return Child(("redsea",))
+
+    decoder = RDSDecoder(spawn=spawn, which=lambda name: name, radio_present=lambda: True)
+    sweeper = _PairedSweeper(_rows())
+    with _unit46_client(tmp_path, monkeypatch, probe=_present, rds_factory=lambda: decoder,
+                        sweeper_factory=lambda: sweeper) as client:
+        html = _lesson_page(client, 12, "demo")
+        assert client.post("/api/tuning?lesson_id=12").json()["tuned"]
+        decoded = client.get("/api/rds")
+        assert decoded.status_code == 200 and decoded.json()["freq_hz"] == expected
+        assert tuned == [expected]
+        assert decoder.running and not sweeper.running
+        swept = client.get("/api/spectrum?limit=40")
+        assert swept.status_code == 200
+        assert sweeper.running and not decoder.running
+    dial = _only(_view(html, "demo"), "data-rds-freq")
+    assert _text(dial).replace(" ", "") == f"{expected / 1e6:.1f}MHz"
+    assert swept.json()["center"] == expected
+    tune = load_lesson_file(PACK).tune
+    low, high, bin_hz = validate_target_span(expected, tune["span_hz"], tune["bin_hz"])
+    assert (swept.json()["freq_low"], swept.json()["freq_high"], swept.json()["bin_size"]) == (
+        low, high, bin_hz)
+    # The default path must also exercise the missing paired display, not be a baseline-pass ID.
+    _only(_view(html, "demo"), "data-rds-mode-toggle")
+
+
+@pytest.mark.parametrize("radio_present", [False, True], ids=["no-sdr", "no-decoder"])
+def test_m12_missing_receiver_surfaces_do_not_block_next_or_completion(
+    tmp_path, monkeypatch, radio_present,
+):
+    def which(name):
+        return None if name == "redsea" and radio_present else name
+
+    with _unit46_client(
+        tmp_path, monkeypatch, probe=_present if radio_present else _absent,
+        rds_factory=lambda: RDSDecoder(radio_present=lambda: radio_present, which=which),
+        sweeper_factory=lambda: Sweeper(radio_present=lambda: False),
+    ) as client:
+        html = _lesson_page(client, 12, "demo")
+        for route in ("/api/rds", "/api/spectrum?limit=40"):
+            reply = client.get(route)
+            assert reply.status_code == 503 and not reply.json()["available"]
+            assert reply.json()["reason"]
+            if route == "/api/rds":
+                assert ("redsea" if radio_present else "RTL-SDR") in reply.json()["reason"]
+        assert "disabled" not in _only(_view(html, "demo"), "data-nav", "next").attrs
+        check = _lesson_page(client, 12, "check")
+        _complete_from_page(client, check, "check", 12)
+    _only(_view(html, "demo"), "data-rds-mode-toggle")

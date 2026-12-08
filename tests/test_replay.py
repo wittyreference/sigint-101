@@ -263,6 +263,48 @@ def test_listing_is_sorted_and_returns_refusals(replay, tmp_path):
     assert replay.list_recordings(tmp_path / "absent") == ([], [])
 
 
+def test_annotated_window_uses_the_first_annotation_and_checked_identity(replay, tmp_path):
+    # Listing the shipped pair is metadata-only. Read annotations only on the synthetic pair.
+    root = Path(__file__).resolve().parents[1] / "recordings"
+    recordings, refused = replay.list_recordings(root)
+    assert not refused
+    [bench] = [item for item in recordings if item.stem == "u4-ism-bench"]
+    assert bench.instrument == "ism"
+    assert hasattr(replay, "annotated_window"), "replay must expose the checked annotation window"
+    meta = _metadata()
+    meta["annotations"] = [{"core:sample_start": 1, "core:sample_count": 2},
+                           {"core:sample_start": 0, "core:sample_count": 1}]
+    _pair(tmp_path, meta=meta, data=DATA * 2)
+    recording = replay.load_recording(tmp_path, "capture")
+    assert replay.annotated_window(recording) == (1, 2)
+
+    # Replacing the metadata with equally valid bytes still breaks the checked identity.
+    replacement = tmp_path / "replacement"
+    replacement.write_text(json.dumps(meta), encoding="utf-8")
+    replacement.replace(tmp_path / "capture.sigmf-meta")
+    with pytest.raises(replay.RecordingRefused):
+        replay.annotated_window(recording)
+
+
+@pytest.mark.parametrize("annotations", [
+    pytest.param([], id="absent"),
+    pytest.param([{"core:sample_start": 0}], id="missing-count"),
+    pytest.param([{"core:sample_start": "0", "core:sample_count": 1}], id="noninteger-start"),
+    pytest.param([{"core:sample_start": 0, "core:sample_count": 1.5}], id="noninteger-count"),
+    pytest.param([{"core:sample_start": -1, "core:sample_count": 1}], id="negative-start"),
+    pytest.param([{"core:sample_start": 0, "core:sample_count": 0}], id="zero-count"),
+    pytest.param([{"core:sample_start": 1, "core:sample_count": 2}], id="past-end"),
+])
+def test_invalid_annotated_window_is_refused_not_clamped(replay, tmp_path, annotations):
+    assert hasattr(replay, "annotated_window"), "replay must expose the checked annotation window"
+    meta = _metadata()
+    meta["annotations"] = annotations
+    _pair(tmp_path, meta=meta)
+    recording = replay.load_recording(tmp_path, "capture")
+    with pytest.raises(replay.RecordingRefused):
+        replay.annotated_window(recording)
+
+
 @pytest.mark.parametrize("matches", [False, True])
 def test_digest_is_of_the_data_and_checks_optional_sha512(replay, tmp_path, matches):
     meta = _metadata()
