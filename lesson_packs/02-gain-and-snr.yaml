@@ -34,9 +34,11 @@ stages:
   explain: >-
     Gain lifted the noise floor and peak in the worked case. A live GAIN meter may show a
     different SNR gap. Too much gain on a strong station overloads the receiver's front end,
-    spraying false copies and shrinking the gap between station and noise floor. Takeaway: set
-    gain where the SNR gap between station and noise floor is widest. Once the SNR gap is widest,
-    more gain won't widen it. Try a different ANT500 position and compare SNR at the same gain.
+    spraying false copies and shrinking the gap between station and noise floor. At the same gain,
+    moving the ANT500 can widen the SNR gap: position 1 [FLOOR −60 | PEAK −50 | SNR 10 dB];
+    position 2 [FLOOR −60 | PEAK −44 | SNR 16 dB]. Takeaway: set gain where the SNR gap between
+    station and noise floor is widest. Once the SNR gap is widest, more gain won't widen it. Try a
+    different ANT500 position and compare SNR at the same gain.
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}: the key is what the commit records, the label is what the
