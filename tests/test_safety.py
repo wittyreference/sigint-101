@@ -22,7 +22,7 @@ LESSONS = load_lessons(PACK_DIR)
 
 # Lessons that must carry the antenna notice: antenna-swap lessons (M6, M7) and LoRa lessons
 # (M11, M28). Every other shipped lesson must omit it.
-NOTICED_LESSONS = frozenset({6, 7, 11, 28})
+NOTICED_LESSONS = frozenset({6, 7, 11, 28, 44})
 
 # Static guard patterns for transmit verbs across sigint101/**/*.py and sigint101/static/*.js.
 # Only sigint101/safety.py may contain these commands; extending this list requires a comment
