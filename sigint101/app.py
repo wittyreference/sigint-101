@@ -1647,6 +1647,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 correct=correct,
                 stage=CHECK_STAGE,
                 stage_position=lesson.stage_order.index(CHECK_STAGE),
+                lesson=lesson,
+                archive_now=clock(),
             )
         except sqlite3.Error as exc:
             if _wants_json(request):

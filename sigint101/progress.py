@@ -262,6 +262,18 @@ RETIRED_ANSWER_KEYS: frozenset[tuple[int, str, str]] = frozenset(
         (4, CHECK_RETRY, "dial"),
         (4, CHECK_RETRY, "clock"),
         (4, CHECK_RETRY, "station"),
+        (7, PREDICTION, "yes"),
+        (7, PREDICTION, "no"),
+        (7, PREDICTION, "little"),
+        (7, PREDICTION_AFTER_REVEAL, "yes"),
+        (7, PREDICTION_AFTER_REVEAL, "no"),
+        (7, PREDICTION_AFTER_REVEAL, "little"),
+        (7, CHECK, "notch"),
+        (7, CHECK, "legs"),
+        (7, CHECK, "gain"),
+        (7, CHECK_RETRY, "notch"),
+        (7, CHECK_RETRY, "legs"),
+        (7, CHECK_RETRY, "gain"),
         (13, PREDICTION, "licence"),
         (13, PREDICTION_AFTER_REVEAL, "licence"),
         (15, PREDICTION, "law"),
@@ -620,6 +632,8 @@ class Progress:
         correct: bool,
         stage: str | None = None,
         stage_position: int | None = None,
+        lesson=None,
+        archive_now: float | None = None,
         clock=None,
     ) -> dict:
         """Store the chip the learner chose on a lesson's check, and whether it was the key.
@@ -647,6 +661,16 @@ class Progress:
             self._require_usable_unlocked()
             self._begin_immediate_clean_unlocked()
             try:
+                if lesson is not None:
+                    archived_at = float(
+                        archive_now if archive_now is not None
+                        else (updated if updated is not None else time.time())
+                    )
+                    self._archive_retired_responses_unlocked(
+                        lesson,
+                        kinds=(CHECK, CHECK_RETRY),
+                        archived_at=archived_at,
+                    )
                 if self._insert_response(lesson_id, CHECK, body, updated, correct):
                     retry = False
                 else:
