@@ -622,15 +622,21 @@ class Progress:
         correct: bool,
         stage: str | None = None,
         stage_position: int | None = None,
+        lesson=None,
+        archive_now: float | None = None,
         clock=None,
     ) -> dict:
         """Store the chip the learner chose on a lesson's check, and whether it was the key.
 
-        Fails closed on a blank answer. The first answer is stored under kind `check` and left
-        untouched on subsequent calls; later answers upsert `check_retry` so the learner can try
-        other chips to read their teaching `why` while `get_check()` stays first-only. When
-        `stage` and `stage_position` are supplied, advances `stages.furthest` in the same SQLite
-        transaction so viewing check feedback always marks exposure durably.
+        Fails closed on a blank answer. When `lesson` is supplied, archives any retired `check` or
+        `check_retry` rows for that lesson inside the same transaction before writing so a prior
+        startup archive fault never lets a new submission overwrite an unarchived retired row. The
+        first answer is stored under kind `check` only when neither `check` nor `check_retry`
+        already exists; subsequent answers (including after a retired first row was archived while
+        a valid `check_retry` remained) upsert `check_retry` so `get_check()` stays first-only and
+        `get_latest_check()` reflects the new submission. When `stage` and `stage_position` are
+        supplied, advances `stages.furthest` in the same SQLite transaction so viewing check
+        feedback always marks exposure durably.
         """
         body = (body or "").strip()
         if not body:
@@ -649,7 +655,25 @@ class Progress:
             self._require_usable_unlocked()
             self._begin_immediate_clean_unlocked()
             try:
-                if self._insert_response(lesson_id, CHECK, body, updated, correct):
+                if lesson is not None:
+                    archived_at = float(
+                        archive_now if archive_now is not None
+                        else (updated if updated is not None else time.time())
+                    )
+                    self._archive_retired_responses_unlocked(
+                        lesson,
+                        kinds=(CHECK, CHECK_RETRY),
+                        archived_at=archived_at,
+                    )
+                existing_kinds = {
+                    row["kind"]
+                    for row in self._conn.execute(
+                        "SELECT kind FROM responses WHERE lesson_id=? AND kind IN (?, ?)",
+                        (lesson_id, CHECK, CHECK_RETRY),
+                    ).fetchall()
+                }
+                if not existing_kinds:
+                    self._insert_response(lesson_id, CHECK, body, updated, correct)
                     retry = False
                 else:
                     self._upsert_response(lesson_id, CHECK_RETRY, body, updated, correct)
