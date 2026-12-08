@@ -276,10 +276,11 @@ def _assert_lesson_recording_inventory(declared, rendered, tracked, notice, *,
         problems[row].add("asset or provenance missing from checkout")
     for row in known_missing - missing:
         problems[row].add("stale known-missing row")
-    assert not problems, "\n".join(
-        f"M{lid} {stage} {asset}: {', '.join(sorted(problems[lid, stage, asset]))}"
-        for lid, stage, asset in sorted(problems)
-    )
+    if problems:
+        raise AssertionError("\n".join(
+            f"M{lid} {stage} {asset}: {', '.join(sorted(problems[lid, stage, asset]))}"
+            for lid, stage, asset in sorted(problems)
+        ))
 
 
 def test_lesson_recording_dependencies_are_shipped(lesson_recording_inventory):
