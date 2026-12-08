@@ -426,6 +426,36 @@ def _resume_stage(lesson, saved) -> tuple:
     return current, min(reached, len(order) - 1)
 
 
+def _planned_sweep_bounds(lesson) -> tuple[int, int, int]:
+    """Pure (low_hz, high_hz, bin_size) planned for a lesson's waterfall sweep."""
+    if lesson.tune:
+        return validate_target_span(
+            lesson.tune["center_hz"],
+            lesson.tune["high_hz"] - lesson.tune["low_hz"],
+            lesson.tune["bin_hz"],
+        )
+    return DEFAULT_LOW, DEFAULT_HIGH, DEFAULT_BIN
+
+
+def _format_planned_mhz(hz: int) -> str:
+    """Format whole Hz in MHz with up to six fractional digits, trimming trailing zeroes."""
+    return f"{hz // 1_000_000}.{hz % 1_000_000:06d}".rstrip("0").rstrip(".")
+
+
+def _planned_sweep_context(lesson) -> dict[str, str] | None:
+    """Read-only planned sweep bounds for the frozen Predict waterfall, or None if unavailable."""
+    try:
+        low_hz, high_hz, _ = _planned_sweep_bounds(lesson)
+    except TuneError:
+        return None
+    mid_hz = (low_hz + high_hz) // 2
+    return {
+        "low": f"{_format_planned_mhz(low_hz)} MHz",
+        "mid": f"{_format_planned_mhz(mid_hz)} MHz",
+        "high": f"{_format_planned_mhz(high_hz)} MHz",
+    }
+
+
 def build_receiver_factories(
     *,
     data_dir: Path,
@@ -1168,8 +1198,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             # The span /api/tune builds for the waterfall's band request (centre and width, so
             # the target lands on measured bins), set here in order with the other resets.
             center = lesson.tune["center_hz"]
-            low, high, bin_size = validate_target_span(
-                center, lesson.tune["high_hz"] - lesson.tune["low_hz"], lesson.tune["bin_hz"])
+            low, high, bin_size = _planned_sweep_bounds(lesson)
             if ((sweeper.low, sweeper.high, sweeper.bin_size) != (low, high, bin_size)
                     or getattr(sweeper, "target", None) != center):
                 sweeper.retune(low, high, bin_size, target=center)
@@ -1457,6 +1486,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             context["tuned_hz"] = lesson.tune["center_hz"]
             context["step_hz"] = lesson.tune["step_hz"]
             context["tune_band"] = lesson.tune
+        context["planned_sweep"] = _planned_sweep_context(lesson)
         return templates.TemplateResponse(
             request=request, name="console.html", context=context, status_code=status_code
         )

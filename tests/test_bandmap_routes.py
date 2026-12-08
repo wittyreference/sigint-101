@@ -276,7 +276,9 @@ def test_bands_headings_name_the_plain_service(tmp_path):
     allocations = bandmap_mod.ALLOCATIONS
     assert {allocation.heading for allocation in allocations} == names.keys()
     expected = [f"{a.heading} · {names[a.heading]} · {a.service}" for a in allocations]
-    assert sorted(map(unescape, headings)) == sorted(expected + ["300 MHz", "Not on this dial"])
+    assert sorted(map(unescape, headings)) == sorted(
+        expected + ["162.475 MHz", "300 MHz", "Not on this dial"]
+    )
     assert {a.heading: getattr(a, "plain_name", None) for a in allocations} == names
     [fallback] = [group.allocation for group in app.state.band_map.groups
                   if group.allocation.heading == "300 MHz"]

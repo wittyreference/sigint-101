@@ -1440,6 +1440,9 @@ body {
   border-bottom: 1px solid var(--border);
   font-size: 15px;
 }
+.instrument--decode[data-lora-unavailable-text] [data-lora-list] .decoder__item {
+  padding-block: 2px;
+}
 .decoder__item--replay {
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas: "mark model mod" "mark read tone";
@@ -2323,6 +2326,30 @@ body {
   margin-top: 2px;
   text-align: center;
   white-space: nowrap;
+}
+.tune__dial--lora-settings > .tune__caption {
+  font-size: 18px;
+  line-height: 1.2;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  color: var(--fg-dim);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.tune__settings-value {
+  font-size: 18px;
+  line-height: 1.2;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  font-family: var(--font-mono);
+  color: var(--accent);
+  margin-top: 2px;
 }
 /* Next-step living on the tune strip (instrument stages): a touch-sized button pinned to the end,
    so advancing the lesson needs no separate footer and the narration keeps its scroll band. */

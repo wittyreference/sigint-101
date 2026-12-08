@@ -1,0 +1,84 @@
+# ABOUTME: Lesson pack M61 "Handheld Beside the Recon" — intro teaching optional handheld simplex
+# ABOUTME: calls with hardware protection, passive 2 m sweep comparison, and overload thought experiment.
+
+id: 61
+slug: baofeng-with-recon
+title: "Handheld Beside the Recon"
+type: intro
+concept: >-
+  On 2 m and 70 cm a simplex call goes directly between handhelds. The Recon shows sweep power,
+  while the handheld gives you tuned audio.
+requires_tx: false
+hardware: [rtl-sdr, baofeng]
+panels: []
+tune:
+  center_hz: 146520000
+  span_hz: 1000000
+  step_hz: 5000
+  bin_hz: 12500
+predict_kind: knowledge
+
+stages:
+  frame: >-
+    The course never keys the radio. The course never changes radio settings. Fit an antenna or
+    load first. Keep the transmitting antenna apart from the Recon's SDR antenna to protect its
+    input. For a simplex call, select CALL2M in Channel (MR) mode with Low power saved. TXP is the
+    transmit power setting. Hold PTT, pause, speak, release, then listen. PTT means push-to-talk
+    and requests transmission on a transmit-enabled channel. A receive-only channel or Busy Channel
+    Lock (BCL) on a busy channel can stop PTT from keying. VOX can key on your voice when enabled.
+    These radios use 2 m and 70 cm for simplex. See LEGAL-NOTICE.md.
+  demo: >-
+    Watch. The Recon sweeps around 146.520 MHz. The span includes a 2 m simplex segment and nearby
+    repeater bands. Quiet means no trace to compare.
+  try: >-
+    Tune your handheld to 146.520 MHz and listen. No handheld or quiet? Tap Next step. For weather,
+    return to "Listening: Weather and Calling".
+  predict: >-
+    Imagine a handheld keys beside the Recon's SDR antenna. What can happen? Lock it in.
+  observe: >-
+    Watch for a thin trace. A wide trace alone cannot tell you why it is wide. No trace? Tap Next
+    step. The overload example is a thought experiment.
+  explain: >-
+    A strong nearby transmission can overload the receiver front end from "The First Inch". That
+    can hide weak traces or create false ones and wide smears. A single trace does not prove
+    overload, and this lesson's example is a thought experiment. Output varies by model and
+    setting. Low is a power setting. An antenna or a 50-ohm dummy load gives the transmitter a path
+    for its power. Keeping transmitting antennas apart from the Recon's SDR antenna helps protect
+    its input. Takeaway: listen side by side. Give the SDR antenna separation when you make a call.
+
+choices:
+  - {key: "overload", label: "Can overload the receiver"}
+  - {key: "clean-line", label: "Always draws one thin line"}
+  - {key: "no-effect", label: "Leaves the sweep unchanged"}
+
+answer: ["overload"]
+verdict: >-
+  Can overload the receiver: a strong nearby signal can create false traces or hide real ones.
+
+check:
+  prompt: "Before pressing push-to-talk, what protects the handheld's transmitter?"
+  choices:
+    - key: "high-power"
+      label: "Select High power"
+      why: "High raises output. It gives the transmitter no load."
+    - key: "fit-antenna"
+      label: "Fit antenna or load"
+      why: "A load gives the transmitter a path for its RF power."
+    - key: "open-sql"
+      label: "Set squelch to 0"
+      why: "Squelch changes receiver audio. It leaves the transmit path alone."
+  answer: "fit-antenna"
+
+sources:
+  - title: "Baofeng UV-5R user manual"
+    url: "https://baofeng.s3.amazonaws.com/Baofeng_UV-5R_UV-5R-Plus_GT-3_Users_Manual.pdf"
+    read: "2026-12-08"
+  - title: "Baofeng 5RM user manual"
+    url: "https://device.report/manual/12571028"
+    read: "2026-12-08"
+  - title: "ARRL band plans"
+    url: "https://www.arrl.org/band-plan"
+    read: "2026-12-08"
+  - title: "RTL-SDR V4 strong-signal desensitization example"
+    url: "https://www.rtl-sdr.com/wp-content/uploads/2024/12/RTLSDR_V4_Datasheet_V_1_0.pdf#page=4"
+    read: "2026-12-08"

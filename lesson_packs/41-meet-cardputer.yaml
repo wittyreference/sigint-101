@@ -1,0 +1,53 @@
+# ABOUTME: Introduces the Cardputer, its parts and its LoRa add-on.
+# ABOUTME: Teaches the antenna and power sequence with a text-only walkthrough.
+
+id: 41
+slug: meet-cardputer
+title: "Meet the Cardputer"
+type: intro
+concept: >-
+  The base is a pocket computer. Its LoRa add-on gives it a radio.
+requires_tx: false
+hardware: []
+panels: []
+
+stages:
+  frame: >-
+    Comrade, hold up the Cardputer, a pocket computer. Find its keyboard, screen and microSD slot.
+    The slot holds a small storage card. The LoRa add-on is the small board attached to the
+    Cardputer. It adds a radio for mesh text. A mesh is a group of radios that pass messages.
+  demo: >-
+    Find the antenna socket on the LoRa add-on. Fit or remove the add-on with the switch off and
+    USB unplugged. Screw the antenna onto the socket before you switch on or connect USB. With no
+    Cardputer, picture how the parts fit.
+  try: >-
+    Find the side power switch. Use the Cardputer's own battery in the field. For charging, fit the
+    antenna and connect a separate USB charger with the switch on.
+  predict: >-
+    A teammate packs a charged Cardputer with a microSD card. They can type a message but need to
+    send it to another radio with no phone or cable. Which part of the Cardputer supplies that radio?
+  observe: >-
+    Check the board with the antenna socket. That is the LoRa add-on. With the antenna fitted,
+    switch on and look at the Cardputer screen. The Recon shows these steps as text. It does not
+    read the Cardputer.
+  explain: >-
+    The plug-in module is the LoRa add-on. It supplies the radio. The microSD card stores files,
+    and the battery supplies power. When the radio sends, the antenna gives its energy a path out.
+    A matched load absorbs that energy on a bench. Takeaway: find the LoRa add-on and fit the
+    antenna before power.
+
+choices:
+  - {key: "addon", label: "Plug-in module"}
+  - {key: "card", label: "microSD card"}
+  - {key: "battery", label: "Built-in battery"}
+predict_kind: knowledge
+answer: ["addon"]
+verdict: >-
+  The plug-in module adds the radio. The card holds files, and the battery supplies power.
+
+sources:
+  - {url: "https://docs.m5stack.com/en/core/Cardputer-Adv", read: "2026-12-08"}
+  - {url: "https://docs.m5stack.com/en/cap/Cap_LoRa-1262", read: "2026-12-08"}
+  - {url: "https://docs.m5stack.com/en/core/Cardputer_Mesh_Kit", read: "2026-12-08"}
+  - {url: "https://docs.m5stack.com/en/guide/cardputer_mesh_kit/meshtastic", read: "2026-12-08"}
+  - {url: "https://birdrf.com/rf-equipment/loads", read: "2026-12-08"}
