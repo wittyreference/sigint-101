@@ -4,7 +4,7 @@ A touch-screen, learn-by-doing course that takes a complete beginner to competen
 signals-intelligence fundamentals, running on a SpecFive Nomad 2 Recon paired with a Flipper Zero.
 
 The console *is* the curriculum: each lesson drives the device's real radios — read the spectrum,
-tell modulations apart, build an antenna, and decode real signals — then transmit once you're
+tell modulations apart, tune an antenna, and decode real signals — then transmit once you're
 ready.
 
 Status: in active development (see STATUS.md). See [Legal notice](LEGAL-NOTICE.md).

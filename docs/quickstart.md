@@ -51,7 +51,8 @@ Technician question pool and a 35-question practice exam.
 ## Kit pieces some lessons use
 | Piece | Lessons |
 |---|---|
-| Telescopic dipole | M6–M7 antennas. It also helps FM reception for M4 and M12 |
+| ANT500 telescopic antenna (75 MHz–1 GHz, 20–88 cm, SMA male) | Ships on the Recon's SDR jack. M6–M7 antennas, plus FM reception for M1–M4 and M12 |
+| Fitted 915 MHz LoRa whip (about 17 cm) | Stays on the Recon's LoRa jack whenever it is powered. The fixed 915 MHz example in M6; live radio for M11, M28 and M44 |
 | RTL-SDR Blog V3 (1 ppm clock) | Optional. M4 measures the clock error of the built-in radio against a stereo FM pilot |
 | Flipper Zero (use a **data** USB cable) | M9 on-off keying |
 | USB Wi-Fi adapter (RTL8821CU) + a **self-powered USB hub** | M18 Flock detector. Plug the adapter into the powered hub, never straight into the Recon: the Recon's own ports can't feed it in monitor mode and brown out, which resets the touch panel too. Then run `provision.sh --with-flock-adapter` once, and it switches to listen-only monitor mode by itself |
