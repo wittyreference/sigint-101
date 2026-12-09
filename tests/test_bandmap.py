@@ -94,10 +94,10 @@ def test_real_packs_partition_cleanly_into_the_four_classes():
     off_dial_ids = {row.lesson_id for row in band_map.off_dial}
     no_radio_ids = set(band_map.no_radio)
 
-    assert tuned_ids == {6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 24, 25, 26, 27, 52, 58, 61}, (
+    assert tuned_ids == {8, 9, 10, 12, 13, 14, 15, 16, 24, 25, 26, 27, 52, 58, 61}, (
         "tuned partition must include M52 and keep its existing lessons"
     )
-    assert default_ids == {1, 2, 3, 4, 50, 51, 57}
+    assert default_ids == {1, 2, 3, 4, 6, 7, 50, 51, 57}
     assert off_dial_ids == {11, 18, 19, 28, 29, 39, 44, 65, 66, 68, 75}
     assert no_radio_ids == {
         17, 20, 21, 22, 23, 40, 41, 43, 49, 53, 54, 59, 60, 62, 67, 69, 73, 74, 76,
@@ -131,7 +131,7 @@ def test_real_packs_frequencies_separate_rows_sorting_and_tools():
     # Shared frequencies stay separate rows (never merged).
     assert [r.lesson_id for r in band_map.dial_rows if r.center_hz == 433_920_000] == [9, 10]
     adsb_ids = [r.lesson_id for r in band_map.dial_rows if r.center_hz == 1_090_000_000]
-    assert adsb_ids == [6, 7, 13, 52], "M52 must have its own 1090 MHz row"
+    assert adsb_ids == [13, 52], "M52 must have its own 1090 MHz row"
 
     # Sorted by (low_hz, lesson_id).
     keys = [(row.low_hz, row.lesson_id) for row in band_map.dial_rows]

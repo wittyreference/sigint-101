@@ -104,8 +104,6 @@ HARDWARE_BADGES = {
     "orbic-rayhunter": "Orbic",
     "lora": "Cardputer",
     "flipper": "Flipper",
-    # The kit's telescopic dipole is used by lessons 6 and 7.
-    "dipole": "Dipole",
     "baofeng": "Baofeng",
     "portapack": "PortaPack",
 }
