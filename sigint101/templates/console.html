@@ -97,7 +97,18 @@
                lesson that uses the radio shows it; a no-hardware lesson (the rules) predicts with
                the question and the chips alone. #}
             {% if lesson.needs_hardware %}
-            {% if lesson.uses_decoder %}
+            {% if lesson.uses_stage_recording %}
+            {# A recorded-figure lesson seals its recording frame with a neutral caption. #}
+            <div class="instrument instrument--frozen">
+              <div class="decoder decoder--frozen">
+                <div class="decoder__sealed">
+                  <span>&mdash; RECORDING HIDDEN &mdash;</span>
+                  <small>Predict first</small>
+                </div>
+                <div class="decoder__axis" aria-hidden="true">Recording shown earlier</div>
+              </div>
+            </div>
+            {% elif lesson.uses_decoder %}
             {# A decode lesson seals its decoder, not a waterfall — same "predict first" frame,
                the instrument it actually uses. #}
             <div class="instrument instrument--frozen">
@@ -390,7 +401,26 @@
               <div class="observe-call" data-unlocked-call{% if not unlocked_choice_obj %} hidden{% endif %}>Not locked in: <b data-unlocked-call-label>{{ unlocked_choice_obj.label if unlocked_choice_obj else '' }}</b></div>
               {% endif %}
             {% endif %}
-            {% if lesson.uses_decoder %}
+            {% set figure = lesson.stage_figure(stage) %}
+            {% if figure %}
+            {# Static recording or worked-picture stage (L14/L18/L19/L29): no live panel or poll. #}
+            <div class="instrument instrument--decode">
+              {{ panels.stage_figure(figure) }}
+              <div class="tune tune--fixed">
+                <div class="tune__dial">
+                  {% if figure.kind == 'worked-picture' and figure.panel == 'aprs' %}
+                  <div class="tune__freq">144.390<span>MHz</span></div>
+                  <div class="tune__caption">2m packet &middot; worked picture</div>
+                  {% else %}
+                  <div class="tune__freq">RECORDING</div>
+                  {% endif %}
+                </div>
+                {{ prev_step(loop.first) }}
+                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
+              </div>
+              {{ scroll_text(lesson.stages[stage]) }}
+            </div>
+            {% elif lesson.uses_decoder %}
             {# Decode instrument (M10): the rtl_433 panel (panels.decode) over a fixed dial. #}
             <div class="instrument instrument--decode">
               {{ panels.decode(mhz) }}
@@ -787,7 +817,7 @@
         </section>
     {% endfor %}
   </div>
-  {% if lesson.uses_apt or lesson.uses_sstv %}
+  {% if lesson.uses_apt or lesson.uses_sstv or lesson.uses_stage_recording %}
   {{ panels.gallery_ink_filter() }}
   {% endif %}
 {% endblock %}
@@ -837,6 +867,7 @@
 <!-- The live SSTV image (M25): polls /api/sstv and shows the newest picture the rtl_fm|sox|sstv
      pipeline decoded (served from /media). No radio / no tools / nothing decoded shows honestly. -->
 <script src="/static/sstv.js"></script>
+{% if not lesson.uses_stage_recording %}
 <!-- The live Flock detections (M18): polls /api/flock and lists each device matched by OUI + IE
      fingerprint on wlan1 in monitor mode. No monitor radio / no tcpdump / no camera shows honestly;
      never a fabricated detection. -->
@@ -847,6 +878,7 @@
 <!-- The attached Flipper (M29+): polls /api/flipper and shows the device identity + radio state
      over the USB serial CLI. No Flipper on USB shows the reason, never a fabricated device. -->
 <script src="/static/flipper.js"></script>
+{% endif %}
 <!-- The read-only Wi-Fi survey (M39): polls /api/survey and lists the per-channel metadata census
      (never payload). No Wi-Fi radio / no nmcli shows the reason, never a fabricated network. -->
 <script src="/static/survey.js"></script>

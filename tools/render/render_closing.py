@@ -46,11 +46,12 @@ def _render_unsealed_l40_html() -> str:
             probe=lambda: RadioProbe(False, "lsusb", "render check"),
         )
         with TestClient(app) as client:
-            client.post(
+            reply = client.post(
                 "/api/predict?lesson_id=40",
-                data={"prediction": "radio-busy"},
+                data={"prediction": app.state.lessons[40].answer[0]},
                 follow_redirects=False,
             )
+            assert reply.status_code == 303, reply.text
             return client.get("/lesson/40").text
 
 

@@ -19,18 +19,20 @@ tune:
   center_hz: 144390000
   span_hz: 200000
   step_hz: 100000
+visuals:
+  demo: aprs-rack-stopped
 
 stages:
   frame: >-
-    Another signal to read, and this one announces itself. Up on 2 metres, 144.390, radio
-    amateurs run a packet network called APRS: little bursts of data a half-second long, each one
-    carrying a station's callsign, the path it took to reach you, and usually where that station is
-    standing — latitude and longitude — or a short message to someone. On the waterfall it is a blip
-    you would never look twice at. Decoded, it is a postcard with a return address. Tonight you read
-    the mail.
+    Another signal to read, and this one announces itself. On the 2-metre band, radio amateurs use
+    a packet network called APRS. A burst carries a station's callsign, the digipeaters that
+    relayed it, and a position (latitude and longitude) or a short message. On the waterfall it's a
+    blip. Decoded, it's a postcard with a return address. The course server is the program that
+    runs your lessons and the rack panels. The rack gives you the same instruments outside the
+    lessons.
   demo: >-
-    Watch — hands off. A decoder program called multimon-ng reads each burst.
-    Each row: callsign, the digipeaters that relayed it, and a position, status or message.
+    One program at a time holds the SDR dongle. In this worked picture, the program multimon-ng
+    holds it, so the APRS rack panel says STOPPED.
   try: >-
     Give it a few minutes — stations beacon in bursts. Read a row: who sent it, its
     latitude and longitude, or who a message was for.

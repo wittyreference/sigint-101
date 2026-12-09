@@ -27,6 +27,7 @@ RENDER_CHECK = {
     "order": 51,
 }
 TEXT_ONLY = {"/lesson/67", "/lesson/69"}
+RECORDING_ONLY = {"/lesson/19"}
 WATERFALL = "/operate/waterfall"
 LIVE_STAGES = {"demo", "try", "operate", "observe", "rack"}
 STATES = ("warning", "waiting", "clean", "stopped", "stopped-empty", "unavailable")
@@ -276,7 +277,8 @@ def failures(page, theme, stage, state, measurement):
     else:
         required.add("Complete lesson" if stage == "explain" else "Next step")
         if stage == "predict":
-            required.update(("A", "B", "C", "Lock it in"))
+            chips = ("A", "B") if page in RECORDING_ONLY else ("A", "B", "C")
+            required.update((*chips, "Lock it in"))
     if not required <= {control["name"] for control in controls}:
         errors.append("missing touch controls")
     for control in controls:
@@ -313,8 +315,8 @@ def failures(page, theme, stage, state, measurement):
                 errors.append("warning cues are missing or history cannot scroll")
             if not details["narrationFits"]:
                 errors.append("live narration is clipped")
-        elif page in TEXT_ONLY | {WATERFALL} and details["reads"]:
-            errors.append("a text-only lesson or the waterfall polled Rayhunter")
+        elif page in TEXT_ONLY | RECORDING_ONLY | {WATERFALL} and details["reads"]:
+            errors.append("a text-only or recording lesson or the waterfall polled Rayhunter")
         if details["readingOverflow"] > 1 and details["readingScroll"] <= 0:
             errors.append("reading body cannot scroll")
     return errors
@@ -362,7 +364,8 @@ def main(console):
                 for index, stage in enumerate(stages):
                     if index:
                         browser.ev(ADVANCE)
-                    live = stage in LIVE_STAGES and page not in TEXT_ONLY | {WATERFALL}
+                    live = (stage in LIVE_STAGES
+                            and page not in TEXT_ONLY | RECORDING_ONLY | {WATERFALL})
                     for state in STATES if live else ("static",):
                         args = ", ".join(json.dumps(arg) for arg in (theme, stage, state))
                         label = f"rayhunter {theme} {page} {stage} {state}"

@@ -647,3 +647,31 @@
                 <div class="decoder__empty" data-survey-empty>Checking receiver…</div>
               </div>
 {% endmacro %}
+
+{# ---- Recorded lesson figure or worked panel picture (L14/L18/L19/L29): renders either a static
+   lesson recording (or its honest absent state with readable labels) or the static APRS worked
+   picture. Carries no live panel attribute and starts no poll. ---- #}
+{% macro stage_figure(figure) %}
+              <div class="decoder gallery gallery--recording" data-stage-visual="{{ figure.kind }}" aria-label="{{ figure.alt }}">
+                <div class="decoder__head">
+                  {% if figure.kind == 'worked-picture' %}
+                  <span class="decoder__title">multimon-ng &middot; APRS</span>
+                  <span class="decoder__status decoder__status--stopped">STOPPED</span>
+                  {% else %}
+                  <span class="decoder__title">{{ figure.caption.split(' · ', 1)[-1] }}</span>
+                  <span class="decoder__status">RECORDING</span>
+                  {% endif %}
+                </div>
+                <figure class="gallery__frame{% if figure.kind == 'worked-picture' %} decoder__empty{% endif %}">
+                  {% if figure.kind == 'recording' %}
+                    {% if figure.src %}
+                  <img class="gallery__img" src="{{ figure.src }}" alt="{{ figure.alt }}">
+                    {% else %}
+                  <div class="decoder__empty">No recording on this kit yet</div>
+                    {% endif %}
+                  {% endif %}
+                  <figcaption class="gallery__cap">{{ figure.caption }}</figcaption>
+                  <div class="gallery__cap">{{ figure.labels | join(' · ') }}</div>
+                </figure>
+              </div>
+{% endmacro %}

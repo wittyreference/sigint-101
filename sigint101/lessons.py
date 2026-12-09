@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+import stat
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from pathlib import Path
@@ -104,6 +105,7 @@ HARDWARE_BADGES = {
     # The site's Flock source is wlan1's USB adapter or the Flipper's Wi-Fi devboard: both are a
     # Wi-Fi radio in monitor mode, and the tile reads the same for either.
     "wifi-monitor": "Wi-Fi monitor",
+    "marauder-wifi": "Marauder Wi-Fi board",
     "orbic-rayhunter": "Orbic",
     "lora": "Cardputer",
     "flipper": "Flipper",
@@ -111,6 +113,72 @@ HARDWARE_BADGES = {
     "portapack": "PortaPack",
 }
 KNOWN_HARDWARE = (*BUILT_IN_HARDWARE, *HARDWARE_BADGES)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+STAGE_FIGURE_STAGES = frozenset({"frame", "demo", "explain", "try", "observe"})
+KNOWN_VISUALS = (
+    "flock-detections-recording",
+    "orbic-rayhunter-recording",
+    "flipper-marauder-recording",
+    "aprs-rack-stopped",
+)
+STAGE_FIGURES = {
+    "aprs-rack-stopped": {
+        "kind": "worked-picture",
+        "panel": "aprs",
+        "caption": "Worked picture · APRS rack panel",
+        "alt": (
+            "Course server runs the APRS rack panel. STOPPED. The receiver could not be opened "
+            "because another program holds it."
+        ),
+        "labels": [
+            "Course server runs this rack panel",
+            "APRS",
+            "STOPPED",
+            "Receiver could not open",
+            "Another program holds the dongle",
+        ],
+    },
+    "flock-detections-recording": {
+        "kind": "recording",
+        "caption": "Recording · Flock detections",
+        "alt": "A prefix-only flag beside a strong hit with both clues matched.",
+        "labels": ["Prefix only", "Full match", "STRONG HIT"],
+    },
+    "orbic-rayhunter-recording": {
+        "kind": "recording",
+        "caption": "Recording · Rayhunter on the Orbic",
+        "alt": (
+            "Green recording line, yellow dotted warning, orange dashed warning, solid red "
+            "warning, white paused line, and low, medium and high warning tags."
+        ),
+        "labels": [
+            "Green · recording, no warning",
+            "Yellow dots · warning",
+            "Orange dashes · warning",
+            "Solid red · warning",
+            "White · paused",
+            "Low",
+            "Medium",
+            "High",
+        ],
+    },
+    "flipper-marauder-recording": {
+        "kind": "recording",
+        "caption": "Recording · Flipper Zero and Marauder",
+        "alt": (
+            "Flipper Zero alone with a short-range signal and wired contact, and the Marauder "
+            "board monitoring Wi-Fi probes."
+        ),
+        "labels": [
+            "Flipper Zero alone",
+            "Short-range signal",
+            "Wired connection",
+            "Marauder board alone",
+            "Wi-Fi probes",
+        ],
+    },
+}
 
 
 class LessonError(ValueError):
@@ -162,6 +230,35 @@ class Lesson:
     field_instrument: str | None = None
     carries_radio_state: CarriesRadioState | None = None
     recordings: dict[str, str] = dataclass_field(default_factory=dict)
+    visuals: dict[str, str] = dataclass_field(default_factory=dict)
+
+    @property
+    def uses_stage_recording(self) -> bool:
+        """True when any stage declares a recorded stage figure instead of a live panel."""
+        return any(
+            STAGE_FIGURES.get(vid, {}).get("kind") == "recording"
+            for vid in self.visuals.values()
+        )
+
+    def stage_figure(self, stage: str) -> dict | None:
+        """Return figure metadata for `stage`, resolving any recording file at render time."""
+        visual_id = self.visuals.get(stage)
+        if not visual_id or visual_id not in STAGE_FIGURES:
+            return None
+        spec = STAGE_FIGURES[visual_id]
+        if spec["kind"] == "recording":
+            ref = self.recordings.get(stage, "")
+            rel = ref.removeprefix("static:") if ref.startswith("static:") else ""
+            src = None
+            if rel:
+                try:
+                    info = (STATIC_DIR / rel).stat(follow_symlinks=False)
+                    if stat.S_ISREG(info.st_mode) and info.st_size > 0:
+                        src = f"/static/{rel}"
+                except OSError:
+                    src = None
+            return {**spec, "id": visual_id, "src": src}
+        return {**spec, "id": visual_id, "src": None}
 
     @property
     def reveal_label(self) -> str:
@@ -567,6 +664,42 @@ def _parse_recordings(data: dict, stage_names: tuple[str, ...], ctx: str) -> dic
     return out
 
 
+def _parse_visuals(
+    data: dict,
+    stage_names: tuple[str, ...],
+    recordings: dict[str, str],
+    ctx: str,
+) -> dict[str, str]:
+    """Validate optional `visuals: {<stage>: <known-visual-id>}` pack metadata."""
+    raw = data.get("visuals")
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise LessonError(f"{ctx}: 'visuals' must be a mapping of stage names to visual ids")
+    out: dict[str, str] = {}
+    for stage, visual_id in raw.items():
+        if (not isinstance(stage, str) or stage not in STAGE_FIGURE_STAGES
+                or stage not in stage_names):
+            raise LessonError(
+                f"{ctx}: visuals stage {stage!r} is not an allowed stage of this lesson"
+            )
+        if not isinstance(visual_id, str) or visual_id not in KNOWN_VISUALS:
+            raise LessonError(f"{ctx}: unknown visual id {visual_id!r}")
+        figure = STAGE_FIGURES.get(visual_id)
+        if figure and figure["kind"] == "recording":
+            ref = recordings.get(stage, "")
+            prefix = "static:lesson-recordings/"
+            basename = ref.removeprefix(prefix) if ref.startswith(prefix) else ""
+            if (not basename or "/" in basename or "\\" in basename
+                    or basename in (".", "..")):
+                raise LessonError(
+                    f"{ctx}: recording visual {visual_id!r} on stage {stage!r} requires a "
+                    f"matching 'static:lesson-recordings/<file>' row in recordings"
+                )
+        out[stage] = visual_id
+    return out
+
+
 def _parse_band_map(data: dict, ctx: str) -> dict | None:
     """Validate optional `band_map: {status, note}` metadata for the /bands view.
 
@@ -853,6 +986,8 @@ def parse_lesson(data: dict) -> Lesson:
 
     check = _parse_check(data, ctx)
     stage_names = required + ((CHECK_STAGE,) if check else ())
+    recordings = _parse_recordings(data, stage_names, ctx)
+    visuals = _parse_visuals(data, stage_names, recordings, ctx)
 
     # Optional fields default to empty rather than None so the templates can iterate them
     # without guarding every one, and a pack can omit what it does not use. Only the stages
@@ -880,7 +1015,8 @@ def parse_lesson(data: dict) -> Lesson:
         band_map=_parse_band_map(data, ctx),
         field_instrument=_parse_field_instrument(data, ctx),
         carries_radio_state=_parse_carries_radio_state(data, ctx),
-        recordings=_parse_recordings(data, stage_names, ctx),
+        recordings=recordings,
+        visuals=visuals,
     )
 
 
