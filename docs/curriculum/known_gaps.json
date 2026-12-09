@@ -1,10 +1,6 @@
 {
   "kit": [
     {
-      "id": "kit.class|lesson:13|stage:explain|phone",
-      "owner": "466"
-    },
-    {
       "id": "kit.class|lesson:17|stage:demo|phone",
       "owner": "unowned"
     },
@@ -13,16 +9,36 @@
       "owner": "unowned"
     },
     {
-      "id": "kit.class|lesson:19|stage:frame|phone",
-      "owner": "464"
-    },
-    {
       "id": "kit.class|lesson:41|stage:try|charger",
       "owner": "460"
     },
     {
-      "id": "kit.class|lesson:43|stage:demo|phone",
-      "owner": "460"
+      "id": "kit.class|lesson:49|stage:demo|charger",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:51|stage:predict|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:54|field:title|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:54|stage:explain|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:54|stage:frame|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:54|stage:observe|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:54|stage:predict|computer",
+      "owner": "unowned"
     },
     {
       "id": "kit.class|lesson:57|stage:frame|charger",
@@ -105,24 +121,8 @@
       "owner": "460"
     },
     {
-      "id": "kit.hardware_key|catalog:hardware|field:dipole|dipole",
-      "owner": "458"
-    },
-    {
-      "id": "kit.hardware_key|lesson:6|field:hardware|dipole",
-      "owner": "458"
-    },
-    {
-      "id": "kit.hardware_key|lesson:7|field:hardware|dipole",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|catalog:hardware|field:dipole|dipole",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|doc:docs/quickstart.md|row:Telescopic dipole|telescopic dipole",
-      "owner": "458"
+      "id": "kit.off_list|lesson:49|stage:explain|rod",
+      "owner": "unowned"
     },
     {
       "id": "kit.off_list|lesson:57|stage:frame|cradle",
@@ -145,135 +145,47 @@
       "owner": "unowned"
     },
     {
-      "id": "kit.off_list|lesson:6|field:tile|dipole",
+      "id": "kit.owner_label|lesson:18|stage:frame|flipper-zero",
+      "owner": "464"
+    },
+    {
+      "id": "kit.owner_label|lesson:75|stage:explain|flipper-zero",
+      "owner": "460"
+    },
+    {
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:ANT500 telescopic antenna (75 MHz–1 GHz, 20–88 cm, SMA male)|M1",
       "owner": "458"
     },
     {
-      "id": "kit.off_list|lesson:6|stage:check|dipole",
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:ANT500 telescopic antenna (75 MHz–1 GHz, 20–88 cm, SMA male)|M12",
       "owner": "458"
     },
     {
-      "id": "kit.off_list|lesson:6|stage:demo|rod",
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:ANT500 telescopic antenna (75 MHz–1 GHz, 20–88 cm, SMA male)|M4",
       "owner": "458"
     },
     {
-      "id": "kit.off_list|lesson:6|stage:explain|rod",
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:ANT500 telescopic antenna (75 MHz–1 GHz, 20–88 cm, SMA male)|M6",
       "owner": "458"
     },
     {
-      "id": "kit.off_list|lesson:6|stage:explain|rods",
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:ANT500 telescopic antenna (75 MHz–1 GHz, 20–88 cm, SMA male)|M7",
       "owner": "458"
     },
     {
-      "id": "kit.off_list|lesson:6|stage:frame|dipole",
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:Fitted 915 MHz LoRa whip (about 17 cm)|M11",
       "owner": "458"
     },
     {
-      "id": "kit.off_list|lesson:6|stage:frame|rods",
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:Fitted 915 MHz LoRa whip (about 17 cm)|M28",
       "owner": "458"
     },
     {
-      "id": "kit.off_list|lesson:6|stage:predict|rod",
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:Fitted 915 MHz LoRa whip (about 17 cm)|M44",
       "owner": "458"
     },
     {
-      "id": "kit.off_list|lesson:6|stage:try|dipole",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|field:tile|dipole",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|stage:check|dipole",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|stage:check|fm notch",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|stage:demo|fm notch filter",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|stage:demo|rods",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|stage:explain|notch",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|stage:explain|rods",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|stage:frame|rod",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|stage:observe|notch",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|stage:predict|dipole",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|stage:predict|fm notch filter",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|stage:predict|rods",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|stage:try|dipole",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|stage:try|notch filter",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:7|stage:try|rods",
-      "owner": "458"
-    },
-    {
-      "id": "kit.off_list|lesson:9|stage:try|433 mhz remote",
-      "owner": "462"
-    },
-    {
-      "id": "kit.off_list|unit:8|field:u8-solo.0.hardware_note|70 cm band antenna",
-      "owner": "466"
-    },
-    {
-      "id": "kit.owner_label|lesson:9|stage:frame|flipper-zero",
-      "owner": "462"
-    },
-    {
-      "id": "kit.owner_label|lesson:9|stage:try|flipper-zero",
-      "owner": "462"
-    },
-    {
-      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:Telescopic dipole|M12",
-      "owner": "458"
-    },
-    {
-      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:Telescopic dipole|M4",
-      "owner": "458"
-    },
-    {
-      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:Telescopic dipole|M6",
-      "owner": "458"
-    },
-    {
-      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:Telescopic dipole|M7",
-      "owner": "458"
-    },
-    {
-      "id": "kit.quickstart_row|doc:docs/quickstart.md|row:Telescopic dipole|Telescopic dipole",
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:Fitted 915 MHz LoRa whip (about 17 cm)|M6",
       "owner": "458"
     },
     {
@@ -281,8 +193,24 @@
       "owner": "466"
     },
     {
-      "id": "kit.range|lesson:13|stage:try|ant500",
+      "id": "kit.range|lesson:13|stage:explain|ant500",
       "owner": "466"
+    },
+    {
+      "id": "kit.range|lesson:13|stage:frame|ant500",
+      "owner": "466"
+    },
+    {
+      "id": "kit.range|lesson:51|stage:demo|ant500",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.range|lesson:52|field:tune|ant500",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.range|lesson:52|stage:operate|ant500",
+      "owner": "unowned"
     },
     {
       "id": "kit.range|lesson:57|stage:observe|ant500",
@@ -293,33 +221,13 @@
       "owner": "unowned"
     },
     {
-      "id": "kit.range|lesson:6|field:tune|ant500",
-      "owner": "458"
-    },
-    {
-      "id": "kit.range|lesson:6|stage:try|ant500",
-      "owner": "458"
-    },
-    {
-      "id": "kit.range|lesson:7|field:tune|ant500",
-      "owner": "458"
-    },
-    {
       "id": "kit.tile|unit:10|field:title|Flipper",
       "owner": "464"
     }
   ],
   "term": [
     {
-      "id": "term.order|lesson:10|stage:check|fsk",
-      "owner": "462"
-    },
-    {
-      "id": "term.order|lesson:10|stage:predict|carrier",
-      "owner": "462"
-    },
-    {
-      "id": "term.order|lesson:10|stage:predict|fsk",
+      "id": "term.order|lesson:11|stage:predict|long-turbo",
       "owner": "462"
     },
     {
@@ -335,24 +243,8 @@
       "owner": "unowned"
     },
     {
-      "id": "term.order|lesson:18|stage:predict|ie-fingerprint",
+      "id": "term.order|lesson:19|stage:predict|rayhunter-alert",
       "owner": "464"
-    },
-    {
-      "id": "term.order|lesson:18|stage:predict|mac-prefix",
-      "owner": "464"
-    },
-    {
-      "id": "term.order|lesson:19|stage:predict|heuristic",
-      "owner": "464"
-    },
-    {
-      "id": "term.order|lesson:20|stage:predict|gain",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.order|lesson:23|stage:predict|aliasing",
-      "owner": "462"
     },
     {
       "id": "term.order|lesson:24|stage:predict|checksum",
@@ -363,34 +255,6 @@
       "owner": "unowned"
     },
     {
-      "id": "term.order|lesson:27|stage:predict|talkgroup",
-      "owner": "466"
-    },
-    {
-      "id": "term.order|lesson:27|stage:predict|vocoder",
-      "owner": "466"
-    },
-    {
-      "id": "term.order|lesson:28|stage:predict|mesh-node",
-      "owner": "466"
-    },
-    {
-      "id": "term.order|lesson:28|stage:predict|mesh-relay",
-      "owner": "466"
-    },
-    {
-      "id": "term.order|lesson:29|stage:predict|flipper-bench",
-      "owner": "464"
-    },
-    {
-      "id": "term.order|lesson:2|stage:check|gain",
-      "owner": "456"
-    },
-    {
-      "id": "term.order|lesson:2|stage:predict|gain",
-      "owner": "456"
-    },
-    {
       "id": "term.order|lesson:39|stage:predict|wifi-metadata",
       "owner": "unowned"
     },
@@ -399,28 +263,28 @@
       "owner": "unowned"
     },
     {
-      "id": "term.order|lesson:3|stage:check|gain",
-      "owner": "456"
-    },
-    {
-      "id": "term.order|lesson:3|stage:predict|band",
-      "owner": "456"
-    },
-    {
       "id": "term.order|lesson:3|stage:predict|deaf",
       "owner": "456"
     },
     {
-      "id": "term.order|lesson:40|stage:predict|shared-sdr",
-      "owner": "464"
+      "id": "term.order|lesson:49|stage:predict|portapack-receiver",
+      "owner": "unowned"
     },
     {
-      "id": "term.order|lesson:43|stage:predict|mesh-node",
-      "owner": "460"
+      "id": "term.order|lesson:50|stage:predict|portapack-audio",
+      "owner": "unowned"
     },
     {
-      "id": "term.order|lesson:43|stage:predict|mesh-receipt",
-      "owner": "460"
+      "id": "term.order|lesson:52|stage:predict|adsb",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:54|stage:predict|firmware",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:54|stage:predict|hackrf-mode",
+      "owner": "unowned"
     },
     {
       "id": "term.order|lesson:57|stage:predict|handheld-audio",
@@ -447,14 +311,6 @@
       "owner": "unowned"
     },
     {
-      "id": "term.order|lesson:61|stage:check|ptt",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.order|lesson:62|stage:predict|firmware",
-      "owner": "unowned"
-    },
-    {
       "id": "term.order|lesson:66|stage:predict|rayhunter-recording-state",
       "owner": "unowned"
     },
@@ -475,28 +331,8 @@
       "owner": "460"
     },
     {
-      "id": "term.order|lesson:74|stage:predict|match-alert",
-      "owner": "460"
-    },
-    {
       "id": "term.order|lesson:75|stage:predict|receiver-comparison",
       "owner": "460"
-    },
-    {
-      "id": "term.order|lesson:76|stage:predict|match-alert",
-      "owner": "460"
-    },
-    {
-      "id": "term.order|lesson:76|stage:predict|saved-match",
-      "owner": "460"
-    },
-    {
-      "id": "term.order|lesson:7|stage:check|gain",
-      "owner": "458"
-    },
-    {
-      "id": "term.order|lesson:7|stage:predict|overload",
-      "owner": "458"
     },
     {
       "id": "term.order|lesson:8|stage:predict|carrier",
@@ -507,48 +343,16 @@
       "owner": "462"
     },
     {
-      "id": "term.order|lesson:9|stage:check|carrier",
-      "owner": "462"
-    },
-    {
-      "id": "term.order|lesson:9|stage:predict|carrier",
-      "owner": "462"
-    },
-    {
-      "id": "term.same_case|lesson:21|stage:predict|21.predict",
-      "owner": "462"
-    },
-    {
-      "id": "term.same_case|lesson:22|stage:predict|22.predict",
-      "owner": "462"
-    },
-    {
-      "id": "term.same_case|lesson:23|stage:predict|23.predict",
-      "owner": "462"
-    },
-    {
-      "id": "term.same_case|lesson:29|stage:predict|29.predict",
-      "owner": "464"
-    },
-    {
-      "id": "term.same_case|lesson:41|stage:predict|41.predict",
-      "owner": "460"
-    },
-    {
-      "id": "term.same_case|lesson:44|stage:predict|44.predict",
-      "owner": "460"
-    },
-    {
       "id": "term.same_case|lesson:69|stage:predict|69.predict",
       "owner": "unowned"
     },
     {
-      "id": "term.show_kind|lesson:10|stage:check|bin",
-      "owner": "462"
-    },
-    {
       "id": "term.show_kind|lesson:13|stage:predict|adsb",
       "owner": "466"
+    },
+    {
+      "id": "term.show_kind|lesson:52|stage:predict|adsb",
+      "owner": "unowned"
     },
     {
       "id": "term.show_kind|lesson:58|stage:check|squelch",
@@ -567,47 +371,7 @@
       "owner": "unowned"
     },
     {
-      "id": "term.show_kind|lesson:6|stage:check|quarter-wave",
-      "owner": "458"
-    },
-    {
-      "id": "term.show_kind|lesson:6|stage:predict|quarter-wave",
-      "owner": "458"
-    },
-    {
-      "id": "term.show_kind|lesson:7|stage:check|antenna-aim",
-      "owner": "458"
-    },
-    {
-      "id": "term.show_kind|lesson:7|stage:predict|antenna-aim",
-      "owner": "458"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:11|stage:check|chirp",
-      "owner": "462"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:11|stage:check|dechirp",
-      "owner": "462"
-    },
-    {
       "id": "term.unresolved_locator|lesson:11|stage:predict|long-turbo",
-      "owner": "462"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:12|stage:check|phase",
-      "owner": "462"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:12|stage:check|subcarrier",
-      "owner": "462"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:12|stage:predict|phase",
-      "owner": "462"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:12|stage:predict|subcarrier",
       "owner": "462"
     },
     {
@@ -631,6 +395,14 @@
       "owner": "464"
     },
     {
+      "id": "term.unresolved_locator|lesson:18|stage:predict|ie-fingerprint",
+      "owner": "464"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:18|stage:predict|mac-prefix",
+      "owner": "464"
+    },
+    {
       "id": "term.unresolved_locator|lesson:19|stage:predict|detector-limits",
       "owner": "464"
     },
@@ -645,38 +417,6 @@
     {
       "id": "term.unresolved_locator|lesson:20|stage:predict|noise-figure",
       "owner": "unowned"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:21|stage:predict|difference-frequency",
-      "owner": "462"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:21|stage:predict|local-oscillator",
-      "owner": "462"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:21|stage:predict|mixer",
-      "owner": "462"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:22|stage:predict|iq",
-      "owner": "462"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:22|stage:predict|sample-rate",
-      "owner": "462"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:23|stage:predict|aliasing",
-      "owner": "462"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:23|stage:predict|nyquist",
-      "owner": "462"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:23|stage:predict|sample-rate",
-      "owner": "462"
     },
     {
       "id": "term.unresolved_locator|lesson:24|stage:predict|checksum",
@@ -695,24 +435,8 @@
       "owner": "466"
     },
     {
-      "id": "term.unresolved_locator|lesson:3|stage:check|band",
-      "owner": "456"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:3|stage:check|baseline",
-      "owner": "456"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:3|stage:check|deaf",
-      "owner": "456"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:3|stage:predict|band",
-      "owner": "456"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:3|stage:predict|deaf",
-      "owner": "456"
+      "id": "term.unresolved_locator|lesson:29|stage:predict|flipper-bench",
+      "owner": "464"
     },
     {
       "id": "term.unresolved_locator|lesson:40|stage:predict|shared-sdr",
@@ -727,12 +451,28 @@
       "owner": "460"
     },
     {
+      "id": "term.unresolved_locator|lesson:49|stage:predict|portapack-receiver",
+      "owner": "unowned"
+    },
+    {
       "id": "term.unresolved_locator|lesson:4|stage:check|dial-error",
       "owner": "456"
     },
     {
-      "id": "term.unresolved_locator|lesson:4|stage:predict|dial-error",
-      "owner": "456"
+      "id": "term.unresolved_locator|lesson:50|stage:predict|portapack-audio",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:51|stage:predict|portapack-capture",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:54|stage:predict|firmware",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:54|stage:predict|hackrf-mode",
+      "owner": "unowned"
     },
     {
       "id": "term.unresolved_locator|lesson:59|stage:check|img-backup",
@@ -815,10 +555,6 @@
       "owner": "unowned"
     },
     {
-      "id": "term.unresolved_locator|lesson:6|stage:check|band",
-      "owner": "458"
-    },
-    {
       "id": "term.unresolved_locator|lesson:6|stage:check|wavelength",
       "owner": "458"
     },
@@ -835,27 +571,7 @@
       "owner": "460"
     },
     {
-      "id": "term.unresolved_locator|lesson:7|stage:check|fm-notch",
-      "owner": "458"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:7|stage:check|front-end",
-      "owner": "458"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:7|stage:check|overload",
-      "owner": "458"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:7|stage:predict|fm-notch",
-      "owner": "458"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:7|stage:predict|front-end",
-      "owner": "458"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:7|stage:predict|overload",
+      "id": "term.unresolved_locator|lesson:7|stage:predict|wavelength",
       "owner": "458"
     }
   ],
