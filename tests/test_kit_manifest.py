@@ -327,12 +327,15 @@ def _load_packs():
             ("panels", list),
             ("choices", list),
             ("check", dict),
-            ("recordings", list),
+            ("recordings", dict),
         ):
             if key in data and (key != "check" or data[key] is not None):
                 assert isinstance(data[key], typ), f"{pack.at(key)}: pack {lid} has invalid {key}"
-        for key in ("hardware", "panels", "recordings"):
+        for key in ("hardware", "panels"):
             assert _strings(data.get(key, [])), f"{pack.at(key)}: pack {lid} {key} must be text"
+        assert _strings(list((data.get("recordings") or {}).values())), (
+            f"{pack.at('recordings')}: pack {lid} recordings must be text"
+        )
         packs[lid] = pack
     assert packs, "lesson_packs/: no built lessons"
     return {lid: packs[lid] for lid in order if lid in packs}

@@ -295,7 +295,7 @@ class Shows:
         if family == "recording" and key != "apt-image":
             if not re.fullmatch(r"[\w-]+", key):
                 return f"invalid recording stem {key!r}"
-            if key not in (pack.raw.get("recordings") or []):
+            if f"sigmf:{key}" not in (pack.raw.get("recordings") or {}).values():
                 return f"{pack.at('recordings')}: recording {key!r} is not declared by the pack"
             if all(self.exists(f"recordings/{key}.sigmf-{ext}") for ext in ("meta", "data")):
                 return None
@@ -667,7 +667,7 @@ def _term_controls():
     assert set(collect()) == consumers("show_kind"), (
         "an existing recording still needs a pack binding"
     )
-    packs[9].raw["recordings"] = ["clip"]
+    packs[9].raw["recordings"] = {"demo": "sigmf:clip"}
     assert not collect(), "pack binding plus both paths suffice without reading recording bytes"
     assets.remove("recordings/clip.sigmf-data")
     assert set(collect()) == consumers("show_kind"), "the recording needs both path entries"

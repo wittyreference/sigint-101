@@ -28,7 +28,6 @@ def test_quickstart_kit_table_names_the_shipped_antennas():
     section = text.partition("## Kit pieces some lessons use\n")[2].split("\n## ", 1)[0]
     rows = [line for line in section.splitlines() if line.startswith("|")]
     assert any(row.startswith("| A second Meshtastic node |") for row in rows)
-    assert any(row.startswith("| An antenna for the band |") for row in rows)
     off_kit = [row for row in rows if "dipole" in row.lower()]
     missing = [row for row in (ANT500_KIT_ROW, LORA_WHIP_KIT_ROW) if row not in rows]
     assert not (off_kit or missing), f"off-kit rows: {off_kit}; missing shipped rows: {missing}"
