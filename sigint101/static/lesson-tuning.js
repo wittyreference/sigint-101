@@ -141,9 +141,14 @@
     })();
   }
 
-  var open;
-  var ready = new Promise(function (resolve) { open = resolve; });
   var latest = 0;
+  var restoreListeners = [];
+  var tuning = {
+    ready: null,
+    onRestore: function (fn) {
+      if (typeof fn === "function") restoreListeners.push(fn);
+    },
+  };
 
   // One restore: the learner's action, stamped on the console's clock (action-clock.js), so a
   // request that reaches the console late is ordered by when the learner opened the lesson. The
@@ -154,6 +159,12 @@
     var run = ++latest;
     var current = function () { return run === latest; };
     var answered = false;
+    var open;
+    var currentReady = new Promise(function (resolve) { open = resolve; });
+    tuning.ready = currentReady;
+    if (!opening) {
+      restoreListeners.forEach(function (fn) { fn(currentReady); });
+    }
     // The first restore is the learner's act of opening the lesson, so it is stamped at the
     // page's navigation start, however late this script ran; a later one (a bfcache show) now.
     var clock = root.ActionClock;
@@ -163,19 +174,25 @@
 
     var timer = setTimeout(function () {
       if (!answered && current()) sayWaiting(function () { return !answered && current(); });
-      open();
+      open({ ok: false, timedOut: true });
     }, TIMEOUT_MS);
 
     fetch(url, { method: "POST", cache: "no-store" })
-      .then(outcome, function () { return ["Not retuned", "no console"]; })
-      .then(function (problem) {
+      .then(function (res) {
+        return outcome(res).then(function (problem) {
+          return { ok: Boolean(res && res.ok), problem: problem };
+        });
+      }, function () {
+        return { ok: false, problem: ["Not retuned", "no console"] };
+      })
+      .then(function (result) {
         answered = true;
         clearTimeout(timer);
         if (current()) {
-          if (problem) say(problem[0], problem[1]);
+          if (result.problem) say(result.problem[0], result.problem[1]);
           else clear();
         }
-        open();
+        open({ ok: result.ok });
       });
   }
 
@@ -191,5 +208,5 @@
     });
   }
 
-  root.LessonTuning = { ready: ready };
+  root.LessonTuning = tuning;
 })(this);

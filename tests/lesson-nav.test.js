@@ -379,6 +379,64 @@ for (const [failure, failSave] of [
   });
 }
 
+test("Complete and final Next stamp the completion at the click", async () => {
+  function boot(withClock, finalNext) {
+    let now = 0, click;
+    const requests = [];
+    const button = {
+      parentElement: { querySelector: () => null },
+      getAttribute: name => name === "data-next-href" ? "/lesson/2" : null,
+      addEventListener: (event, handler) => { if (event === "click") click = handler; },
+    };
+    const stage = { getAttribute: name => name === "data-lesson-id" ? "1" : null };
+    const done = { hidden: false, getAttribute: () => "explain" };
+    const scope = {
+      location: "/lesson/1",
+      document: {
+        querySelector: selector => ({
+          ".stage": stage,
+          'meta[name="sigint101-clock"]': { getAttribute: () => "abc12345 1000" },
+        })[selector] || null,
+        querySelectorAll: selector => ({
+          ".stage-panel": [done],
+          [finalNext ? "[data-nav='next']" : "[data-complete]"]: [button],
+        })[selector] || [],
+      },
+      performance: { timeOrigin: 0, now: () => now },
+      fetch(url, options) {
+        if (url.startsWith("/api/complete")) requests.push([url, options.method]);
+        return Promise.resolve({ ok: true, status: 200 });
+      },
+    };
+    scope.window = scope;
+    if (withClock) {
+      runInNewContext(readFileSync(require.resolve("../sigint101/static/action-clock.js"), "utf8"),
+                      scope);
+    }
+    runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"),
+                    scope);
+    return {
+      requests, scope,
+      press() { now = 125; click({ currentTarget: button, preventDefault() {} }); },
+    };
+  }
+
+  const legacy = boot(false, false);
+  legacy.press();
+  await new Promise(setImmediate);
+  assert.deepEqual(legacy.requests, [["/api/complete?lesson_id=1", "POST"]]);
+  assert.equal(legacy.scope.location, "/lesson/2");
+
+  const stamped = [boot(true, false), boot(true, true)];
+  for (const p of stamped) p.press();
+  await new Promise(setImmediate);
+  assert.ok(stamped.every(p => p.scope.location === "/lesson/2"));
+  assert.deepEqual(stamped.map(p => p.requests), [
+    [["/api/complete?lesson_id=1&epoch=abc12345&at=1125", "POST"]],
+    [["/api/complete?lesson_id=1&epoch=abc12345&at=1125", "POST"]],
+  ]);
+});
+
 // A lesson page as lesson-nav.js sees it: one stage element, Next and Prev, every fetch recorded.
 function loadLesson(stageEl) {
   const requests = [];

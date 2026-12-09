@@ -16,8 +16,8 @@ ANTENNA_NOTICE = (
     "LoRa transmits on its own: keep an antenna or 50-ohm load on the jack when powered."
 )
 
-# Lessons where the learner swaps antennas on the SDR jack (M6 Resonance, M7 Build, Aim & Clean Up).
-ANTENNA_LESSONS = frozenset({6, 7})
+# Lessons where the learner works beside the fitted LoRa whip on its jack (M6 Resonance).
+ANTENNA_LESSONS = frozenset({6})
 _send_surface = ContextVar("lora_send_surface", default=None)
 _SEND_REQUIRED = 'Use Send in the LoRa rack or in the lesson "A Message That Hops".'
 

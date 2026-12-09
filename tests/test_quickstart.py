@@ -10,6 +10,33 @@ from sigint101.units import get_unit
 
 QUICKSTART = Path(__file__).resolve().parent.parent / "docs" / "quickstart.md"
 PACKS = QUICKSTART.parent.parent / "lesson_packs"
+README = PACKS.parent / "README.md"
+
+ANT500_KIT_ROW = (
+    "| ANT500 telescopic antenna (75 MHz–1 GHz, 20–88 cm, SMA male) | "
+    "Ships on the Recon's SDR jack. M6–M7 antennas, plus FM reception for M1–M4 and M12 |"
+)
+LORA_WHIP_KIT_ROW = (
+    "| Fitted 915 MHz LoRa whip (about 17 cm) | "
+    "Stays on the Recon's LoRa jack whenever it is powered. "
+    "The fixed 915 MHz example in M6; live radio for M11, M28 and M44 |"
+)
+
+
+def test_quickstart_kit_table_names_the_shipped_antennas():
+    text = QUICKSTART.read_text(encoding="utf-8")
+    section = text.partition("## Kit pieces some lessons use\n")[2].split("\n## ", 1)[0]
+    rows = [line for line in section.splitlines() if line.startswith("|")]
+    assert any(row.startswith("| A second Meshtastic node |") for row in rows)
+    assert any(row.startswith("| An antenna for the band |") for row in rows)
+    off_kit = [row for row in rows if "dipole" in row.lower()]
+    missing = [row for row in (ANT500_KIT_ROW, LORA_WHIP_KIT_ROW) if row not in rows]
+    assert not (off_kit or missing), f"off-kit rows: {off_kit}; missing shipped rows: {missing}"
+
+
+def test_readme_does_not_promise_building_an_antenna():
+    text = README.read_text(encoding="utf-8").lower()
+    assert "build an antenna" not in text and "tune an antenna" in text
 
 
 def test_quickstart_names_the_lessons_with_a_check():

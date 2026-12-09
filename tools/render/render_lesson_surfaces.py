@@ -57,11 +57,10 @@ def _render_committed_html() -> tuple[str, str, str]:
                     follow_redirects=False)
 
     def longest_check_retry(client):
-        # Lesson 2 carries the longest check prompt (137 chars) and longest combined miss whys
-        # (gain + antenna = 222 chars). First answer contrast, then retry with gain.
+        # Lesson 2's check retry shows two miss whys at once (theme, then gain).
         client.post("/api/predict?lesson_id=2", data={"prediction": "bright"},
                     follow_redirects=False)
-        first = client.post("/api/check?lesson_id=2", data={"choice": "contrast"},
+        first = client.post("/api/check?lesson_id=2", data={"choice": "theme"},
                             follow_redirects=False)
         second = client.post("/api/check?lesson_id=2", data={"choice": "gain"},
                              follow_redirects=False)

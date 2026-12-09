@@ -15,9 +15,11 @@ from sigint101.safety import ANTENNA_NOTICE
 from tests.test_instrument_fit import wrapped_lines
 from tests.test_lesson_m41 import (
     INTRO,
+    _assert_ordered,
     _check_intro,
     _check_predict,
     _check_prose,
+    _check_teaching_order,
     _client,
     _enabled_button,
     _matches,
@@ -25,6 +27,7 @@ from tests.test_lesson_m41 import (
     _walk_intro,
 )
 from tests.test_lesson_m43 import SETTINGS_SOURCES
+from tests.test_lesson_m43 import _load_pack as _load_m43
 from tests.test_lora_send import LoRaConfig, Radio
 from tests.test_templates import _css_decl, _section
 
@@ -52,19 +55,35 @@ def _load_pack():
 def test_comparison_before_prediction():
     lesson = _load_pack()
     _check_intro(lesson, 44, ("lora",))
+    _check_teaching_order(41, 43, 44)
     frame, demo, attempt, _, observe, explain = (lesson.stages[stage] for stage in INTRO)
+    _assert_ordered("L44 Frame", frame, "Fit antennas before power",
+                    "other radio is the Cardputer with its LoRa cap",
+                    "primary chat channel is the default group",
+                    "[Primary: default group] [Extra: another group]")
+    _assert_ordered("L44 Demo", demo, "frequency slot is a place in the band",
+                    "Read region, preset and slot below the LoRa list", "phrase not in the list",
+                    "No radio? Use the Predict example")
+    _assert_ordered("L44 Try", attempt, "Auto picks a slot from the primary chat name",
+                    "Compare the numbered slot in LoRa Info and on the Recon",
+                    "Auto? See Explain for the chosen slot")
+    prerequisite = _load_m43()
+    _check_intro(prerequisite, 43)
+    _matches(prerequisite.stages["observe"],
+             region=r"\bregion\b[^.]*\b(?:selects?|sets?|is)\b[^.]*\bband\b")
+    _matches(prerequisite.stages["explain"],
+             preset=r"\bpreset\b[^.]*\b(?:speed\b[^.]*\brange|range\b[^.]*\bspeed)\b")
     _matches(frame, antenna_first=r"\bantennas?\b[^.]*\bbefore\b[^.]*\bpower\b",
-             region=r"\bregion\b[^.]*\b(?:selects?|sets?|is)\b[^.]*\bband\b",
-             preset=r"\bpreset\b[^.]*\bspeed\b[^.]*\brange\b",
-             slot=r"\bfrequency slot\b[^.]*\b(?:place|position)\b[^.]*\bband\b",
              chat=r"\bchat channel\b[^.]*\b(?:groups?|group for)\b[^.]*\btexts\b",
-             primary=r"\bprimary chat channel\b[^.]*\bdefault group\b",
-             auto=r"\bAuto\b[^.]*\b(?:picks?|selects?|chooses?)\b[^.]*\bslot\b[^.]*\bprimary\b[^.]*\bname\b")
-    _matches(demo, readback=r"\b(?:read|check) region, preset and slot\b[^.]*\bLoRa list\b",
+             primary=r"\bprimary chat channel\b[^.]*\bdefault group\b")
+    _matches(demo, slot=r"\bfrequency slot\b[^.]*\b(?:place|position)\b[^.]*\bband\b",
+             readback=r"\b(?:read|check) region, preset and slot\b[^.]*\bLoRa list\b",
              absence=r"\bno (?:radio|Cardputer)\b.*\bPredict example\b",
              avoid_earlier_row=r"\b(?:phrase|text)\b[^.]*\bnot in the list\b"
              r"|\bnote the latest row\b")
-    _matches(attempt, explicit_comparison=rf"\bcompare\b[^.]*\b(?:numbered|explicit) slot\b[^.]*"
+    _matches(attempt,
+             auto=r"\bAuto\b[^.]*\b(?:picks?|selects?|chooses?)\b[^.]*\bslot\b[^.]*\bprimary\b[^.]*\bname\b",
+             explicit_comparison=rf"\bcompare\b[^.]*\b(?:numbered|explicit) slot\b[^.]*"
              rf"\b{re.escape(LORA_INFO_SCREEN)}\b[^.]*\bthe Recon\b",
              auto_signpost=r"\bAuto\b.*\bExplain\b[^.]*\bchosen slot\b")
     _matches(explain,
@@ -78,11 +97,11 @@ def test_comparison_before_prediction():
              rf"[^.]*\b{re.escape(AUTO_SLOT_LOG_FIELD)}\b[^.]*\bslot[- ]selection line\b",
              compare_chosen=r"\bdiagnostic output\b[^.]*\.\s*compare\b"
              r"[^.]*\b(?:the two|other radio)\b",
-             handheld_app=r"\b(?:adjust|set|change) the handheld\b[^.]*\bseparate Meshtastic app\b"
-             r"[^.]*\bLoRa settings\b",
+             separate_settings=r"\b(?:adjust|set|change) the (?:handheld|Cardputer)\b[^.]*"
+             r"\bseparate (?:Meshtastic app|USB client)\b[^.]*\bLoRa settings\b",
              # Missing diagnostics fall under missing readbacks after the slot comparison.
              no_diagnostics_or_app=r"\bdiagnostic output\b.*\bmissing\b[^?]*\breadback\b"
-             r"[^?]*\bapp\b.*\bPredict example\b",
+             r"[^?]*\b(?:app|USB client)\b.*\bPredict example\b",
              primary_name=r"\bAuto\b[^.]*\bprimary chat channel name\b"
              r"[^.]*\bpreset name\b[^.]*\bblank\b",
              extras=r"\bextra chat channels\b[^.]*\b(?:unchanged|no effect)\b",
@@ -106,12 +125,22 @@ def test_comparison_before_prediction():
 
 def test_sources_and_predict():
     raw = _load_raw()
-    _check_predict(raw, ("same", "differ", "close"), "differ", SETTINGS_SOURCES | {
+    lesson = parse_lesson(raw)
+    _check_intro(lesson, 44, ("lora",))
+    _check_teaching_order(41, 43, 44)
+    _assert_ordered("L44 Predict", lesson.stages["predict"], "Two Auto radios",
+                    "share region, preset and primary chat name", "Only an extra chat name differs",
+                    "slots?")
+    assert [(c["key"], c["label"]) for c in lesson.choices] == [
+        ("extra-shifts-slot", "They shift apart"), ("primary-keeps-slot", "They stay aligned"),
+        ("distance-sets-slot", "Distance picks them"),
+    ]
+    _check_predict(raw, ("extra-shifts-slot", "primary-keeps-slot", "distance-sets-slot"),
+                   "primary-keeps-slot", SETTINGS_SOURCES | {
         "https://meshtastic.org/docs/software/python/cli/",
     })
-    _matches(raw["verdict"], auto=r"\bAuto\b[^.]*\bprimary chat channel name\b",
-             possible_difference=r"\bdifferent names\b[^.]*\b(?:can|may)\b[^.]*\bdifferent slots\b",
-             same_inputs=r"\bsame preset and region\b")
+    _assert_ordered("L44 verdict", lesson.verdict, "slots stay aligned", "primary chat name",
+                    "extra chat name leaves the slot alone")
 
 
 def _fixture_lesson():
@@ -242,7 +271,7 @@ def test_missing_or_unmatched_still_completes(tmp_path):
     # The positive slot below is synthetic. The hand-over number belongs to acceptance only.
     for mode, options in (("offline", None), ("explicit", {"channel_num": 3}), ("auto", {}),
                           ("custom", {"use_preset": False}), ("unreadable", None)):
-        for prediction in (None, "differ"):
+        for prediction in (None, "primary-keeps-slot"):
             radio = _fixture_radio(**options) if options is not None else Radio()
             connect = Mock(return_value=radio)
             if mode == "offline":

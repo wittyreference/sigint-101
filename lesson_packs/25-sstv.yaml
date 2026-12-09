@@ -31,36 +31,39 @@ stages:
     Station itself drops them to Earth during ARISS (Amateur Radio on the International Space
     Station) events. A signal, and inside it, an image.
   demo: >-
-    Watch — hands off. A VIS header at the start names the picture's format; sync starts each
-    line; pitch is pixel brightness. The decoder paints pixels line by line.
+    Watch — hands off. The worked strip marks the VIS header, which names the picture format. A
+    sync tone starts each line. Pitch sets each pixel's brightness.
   try: >-
-    Give it a minute or two and watch it build. ARISS events have used 437.550 since
-    2026 (ariss.org lists each event's frequency and mode). What comes out?
+    Give it a minute or two and watch the gallery build. ARISS events have used 437.550 since 2026
+    (ariss.org lists each event's frequency and mode).
   predict: >-
-    A minute of warbling tones — no words, no station name. Feed it to the decoder: what comes out?
-    Lock it in.
+    You join halfway through a pass. The line sync is clear, but the decoder has not seen the VIS
+    header. What cue is it still missing? Lock it in.
   observe: >-
-    The decoder isn't cracking a code — it reads pitch as brightness and time as position, just as
-    sent. Was anything in that chain ever hidden from you?
+    Clear sync lines up each row, but the format came from the header. What did the missing header
+    leave the decoder unable to name?
   explain: >-
-    A real photo. SSTV hides nothing — no encryption, no key, just a format sender and
-    receiver agree on. Each line is a sweep of tones, frequency as brightness, opened by a
-    1200-hertz sync tone; the VIS header names the mode — Robot 36, Martin, Scottie are common ham
-    ones — so a decoder that knows it lines up timing and colour and repaints the frame. ARISS has
-    sent ISS images on 437.550 MHz FM in Robot36 since 2026, with Doppler shift (about ±10 kHz):
-    the received frequency is higher on approach, lower moving away; through 2025, 145.800 FM,
-    often PD120. Takeaway: a receiver
-    hears only energy; a decoder that knows the format turns it into meaning. Receive-only, as ever.
+    The header that names the format. SSTV hides nothing: no encryption, no key, just a format
+    sender and receiver agree on. Each line is a sweep of tones, frequency as brightness, opened by
+    a 1200-hertz sync tone; the VIS header names the mode once, at the start. Join late and the
+    decoder may wait for a fresh start; the gallery reports the mode it detected and has no
+    selector. ARISS has sent ISS images on 437.550 MHz FM in Robot36 since 2026, with Doppler shift
+    (about ±10 kHz): the received frequency is higher on approach, lower moving away; through 2025,
+    145.800 FM, often PD120. Takeaway: a receiver hears only energy; a decoder that knows the
+    format turns it into meaning.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text, and so
 # the commit records the string, not True/False.
 choices:
-  - {key: "photo", label: "A real photo appears"}
-  - {key: "noise", label: "Just noise and static"}
-  - {key: "numbers", label: "Only raw numbers"}
+  - {key: "vis-format", label: "The opening code"}
+  - {key: "more-sync", label: "The next line's sync tone"}
+  - {key: "more-brightness", label: "A brighter pixel"}
+
+# The predict asks what is true, not what the radio will show, so the reveal reads "In fact".
+predict_kind: knowledge
 
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
-answer: ["photo"]
+answer: ["vis-format"]
 verdict: >-
-  A real photo: SSTV writes brightness as pitch and position as time; a decoder that knows the mode
-  repaints it.
+  The header that names the format: sync starts each line, but only the VIS header says which
+  format the picture is in.

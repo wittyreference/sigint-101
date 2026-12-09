@@ -1,0 +1,61 @@
+# ABOUTME: Lesson pack M51 "Save a signal" — Unit 13 I/Q capture on the PortaPack:
+# ABOUTME: recording C16 and TXT file pairs on the microSD card beside the Recon's live FM sweep.
+
+id: 51
+slug: portapack-capture
+title: "Save a signal"
+type: intro
+concept: >-
+  A waterfall shows the band now. Capture saves samples for later.
+requires_tx: false
+hardware: [rtl-sdr, portapack]
+panels: []
+predict_kind: knowledge
+
+stages:
+  frame: >-
+    Use the FM frequency from the last lesson. Capture saves I/Q, or pairs of signal samples,
+    rather than sound. A quiet band still yields noise samples. No station, kit or storage today?
+    Follow the explanation and tap Next step.
+  demo: >-
+    Open Capture on the kit's main menu. Tune to the station. Pick C16 (sample-pair format). Set
+    Rate, the sample rate, to 500 kHz.
+  try: >-
+    Start recording on the kit, then tap Stop after a few seconds. Read the file name and dropped
+    (missed) samples. The Recon keeps sweeping.
+  predict: >-
+    The kit finishes a save. The Recon shows its own waterfall the whole time, and no cable joins
+    the two. You want to find the saved pairs of signal samples. Where will you look for both
+    files?
+  observe: >-
+    Go back to the kit's main menu. Open Utilities, File Manager, then the CAPTURES folder. Find
+    the C16 and TXT pair. Selecting C16 opens Replay.
+  explain: >-
+    The C16 file holds the sample pairs. Its matching TXT file is plain text. It gives the center
+    frequency, the middle of the slice you recorded, and the sample rate, how fast the kit took
+    samples. A missing or full card can leave no file pair. A failed save can leave an incomplete
+    pair. A dropped count means samples are missing. These are save results, not signs of a quiet
+    band. The Recon reads neither file. Takeaway: a saved file and a live display are different
+    evidence.
+
+choices:
+  - {key: "kit-card", label: "The microSD card"}
+  - {key: "console-disk", label: "The Recon's disk"}
+  - {key: "usb-disk", label: "A computer's disk"}
+
+answer: ["kit-card"]
+verdict: "The capture and the matching information file stay on the kit's card."
+
+sources:
+  - title: "PortaPack Capture app (C16 I/Q, TXT metadata, 500 kHz rate, dropped samples)"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/wiki/Capture"
+    read: "2026-12-08"
+  - title: "PortaPack File Manager (CAPTURES folder and Replay launch)"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/wiki/File-manager"
+    read: "2026-12-08"
+  - title: "PortaPack Replay controls"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/wiki/Replay#controls"
+    read: "2026-12-08"
+  - title: "PortaPack v2.4.0 menu layout (Capture on main menu, File Manager under Utilities)"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/blob/v2.4.0/firmware/application/ui_navigation.cpp"
+    read: "2026-12-08"

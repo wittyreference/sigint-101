@@ -6,16 +6,16 @@ slug: keep-handheld-reading
 title: "Keep a reading"
 type: consolidation
 concept: >-
-  A count reports how many. A saved record can keep why the handheld matched.
+  A count reports how many. A note of the match reason keeps the clue in a record you can open
+  later.
 requires_tx: false
 hardware: []
 panels: []
 
 stages:
   predict: >-
-    A count on the handheld has changed. You want to check tomorrow why it matched, after the
-    handheld restarts. You can keep one of these records today. Which record keeps the reason for
-    later?
+    A handheld match reason is visible just before a restart. Which record could you read tomorrow
+    to find that reason?
   operate: >-
     If the handheld is on, look for a recent reading. Tap touch zone A (Save) to save the session.
     If you see a match reason, you can also note its time and kind of clue. If the handheld is
@@ -26,20 +26,21 @@ stages:
     saved sessions. Use your note to check the reason later, or tap Next step.
   explain: >-
     A screen count does not keep the match reason. A finished save keeps the session through a
-    restart. A saved record helps when you can open it. A note keeps the reason you saw, even
-    without a way to open the saved session. The rack LOG shows the latest reading logged by the
-    Recon's radio, if it has one. Takeaway: keep the match reason in a record you can open later.
+    restart. The public handheld screen shows no saved history, and USB reads live matches. A note
+    keeps the reason you saw and gives you something you can read later. The rack LOG shows the
+    latest reading logged by the Recon's radio, if it has one. Takeaway: keep the match reason in
+    a record you can open later.
 
 choices:
-  - {key: "live-count", label: "Live screen count"}
-  - {key: "recon-log", label: "Log on the Recon"}
-  - {key: "saved-record", label: "Saved match record"}
+  - {key: "count-note", label: "Note of the count"}
+  - {key: "rack-only-log", label: "Log on the Recon"}
+  - {key: "reason-note", label: "Note of the reason"}
 
 predict_kind: knowledge
-answer: ["saved-record"]
+answer: ["reason-note"]
 verdict: >-
-  A saved match record can keep the reason. A screen count has no reason, and the Recon's log is
-  from its own radio.
+  A note of the reason can still be read after restart. A count has no reason, and the rack log is
+  from the Recon's own radio.
 
 sources:
   - title: "M5Stack Core2 hardware reference (touch zones, USB-C, battery, speaker, vibration, power light and separate power/reset controls)"
