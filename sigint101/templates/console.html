@@ -408,12 +408,16 @@
             {% elif lesson.uses_lora %}
             {# LoRa instrument (M11): the meshtastic packet panel (panels.lora) over a fixed dial. #}
             {% set send_in_try = stage == 'try' and lesson.id == 28 and lesson.requires_tx %}
-            <div class="instrument instrument--decode{% if send_in_try %} instrument--lora-send{% endif %}"{% if lesson.id == 44 %} data-lora-unavailable-text="LoRa unavailable. Continue with the example."{% endif %}>
+            {% set mesh_demo = stage == 'demo' and lesson.id == 28 %}
+            <div class="instrument instrument--decode{% if send_in_try %} instrument--lora-send{% endif %}{% if mesh_demo %} instrument--mesh-demo{% endif %}"{% if lesson.id == 44 %} data-lora-unavailable-text="LoRa unavailable. Continue with the example."{% endif %}>
               {% if send_in_try %}
               {{ panels.lora() }}
               {{ panels.lora_send(lora_send_permit, safety_notice, prev_step(loop.first)) }}
               {% else %}
               {{ panels.lora(safety_notice) }}
+              {% if mesh_demo %}
+              {{ panels.mesh_worked_example() }}
+              {% endif %}
               <div class="tune tune--fixed">{% if lesson.id == 44 %}
                 <div class="tune__dial tune__dial--lora-settings">
                   <div class="tune__caption">US LoRa band</div>
@@ -444,13 +448,17 @@
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
             {% elif lesson.uses_adsb %}
-            {# ADS-B radar (M13): the dump1090 scope (panels.adsb) over a fixed dial. #}
+            {# ADS-B radar (M13): worked scope for lesson 13; live dump1090 scope for other ADS-B lessons. #}
             <div class="instrument instrument--decode">
+              {% if lesson.id == 13 %}
+              {{ panels.adsb_worked_example() }}
+              {% else %}
               {{ panels.adsb() }}
+              {% endif %}
               <div class="tune tune--fixed">
                 <div class="tune__dial">
                   <div class="tune__freq">1090<span>MHz</span></div>
-                  <div class="tune__caption">Mode S &middot; dump1090</div>
+                  <div class="tune__caption">{% if lesson.id == 13 %}Mode S &middot; worked example{% else %}Mode S &middot; dump1090{% endif %}</div>
                 </div>
                 {{ prev_step(loop.first) }}
                 <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
@@ -514,9 +522,13 @@
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
             {% elif lesson.uses_dmr %}
-            {# DMR/P25 call log (M27): the dsd-fme call log (panels.dmr) over a fixed dial. #}
+            {# DMR/P25 call log (M27): worked log in demo of lesson 27; live dsd-fme panel elsewhere. #}
             <div class="instrument instrument--decode">
+              {% if lesson.id == 27 and stage == 'demo' %}
+              {{ panels.dmr_worked_example() }}
+              {% else %}
               {{ panels.dmr() }}
+              {% endif %}
               <div class="tune tune--fixed">
                 <div class="tune__dial">
                   <div class="tune__freq">450.000<span>MHz</span></div>
@@ -542,9 +554,13 @@
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
             {% elif lesson.uses_sstv %}
-            {# SSTV image (M25): the sstv picture frame (panels.sstv) over a fixed dial. #}
+            {# SSTV image (M25): worked strip in demo of lesson 25; live gallery elsewhere. #}
             <div class="instrument instrument--decode">
+              {% if lesson.id == 25 and stage == 'demo' %}
+              {{ panels.sstv_worked_example() }}
+              {% else %}
               {{ panels.sstv(mhz) }}
+              {% endif %}
               <div class="tune tune--fixed">
                 <div class="tune__dial">
                   <div class="tune__freq">{{ "%.3f"|format(mhz) }}<span>MHz</span></div>
