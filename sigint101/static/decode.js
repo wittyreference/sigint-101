@@ -110,8 +110,10 @@
   var isLesson = Boolean(requiredStem || lessonId !== null);
   var mode = "live";
   var generation = 0;
+  var toggleSeq = 0;
   var busy = false;
   var recording = null;
+  var ownedRunId = null;
   var catalogueState = requiredStem ? "loading" : "ready";
   var catalogueRetryTimer = null;
   var startRefusal = "";
@@ -234,6 +236,7 @@
   function switchMode(next, refusal = "") {
     mode = next;
     startRefusal = refusal;
+    if (next === "live") ownedRunId = null;
     var gen = ++generation;
     updateKeys();
     paint(next === "replay" ? {} : { state: "starting" }, true);
@@ -251,6 +254,16 @@
     try {
       var result = await read(gen, replaying ? "/api/replay/ism" : "/api/decode?limit=12");
       if (!result) return;
+      if (replaying && isLesson) {
+        var foreignRun = ownedRunId && result.body && result.body.run_id
+          && result.body.run_id !== ownedRunId;
+        var foreignStem = requiredStem && result.body && result.body.recording
+          && result.body.recording !== requiredStem;
+        if (foreignRun || foreignStem) {
+          poll(switchMode("live"));
+          return;
+        }
+      }
       // Keep a refused start visible until live polling recovers, even if another replay blocks it.
       if (!replaying && !isLesson && !startRefusal && result.body.cause === "replaying") {
         poll(switchMode("replay"));
@@ -271,12 +284,21 @@
   async function toggle() {
     if (busy || (mode === "live" && !recording)) return;
     busy = true;
+    var myToggle = ++toggleSeq;
     var back = mode === "replay";
+    var stopRunId = back ? ownedRunId : null;
     var clickStamp = !back && lessonId !== null && root.ActionClock && root.ActionClock.stamp
       ? root.ActionClock.stamp() : null;
     var gen = switchMode("replay");
     try {
-      if (!back) await listRecordings();
+      if (back && isLesson && !stopRunId) {
+        poll(switchMode("live"));
+        return;
+      }
+      if (!back) {
+        ownedRunId = null;
+        await listRecordings();
+      }
       if (gen !== generation) return;
       if (!back && !recording) {
         poll(switchMode("live"));
@@ -290,8 +312,9 @@
           startPayload.at = clickStamp.at;
         }
       }
+      var stopPayload = isLesson ? { run_id: stopRunId } : {};
       var result = await read(gen, "/api/replay/ism/" + (back ? "stop" : "start"),
-        back ? {} : startPayload);
+        back ? stopPayload : startPayload);
       if (!result) return;
       if (back && result.ok) {
         poll(switchMode("live"));
@@ -302,6 +325,10 @@
         poll(switchMode("live", reason ? "Replay could not start · " + reason
           : "Replay could not start."));
         return;
+      }
+      if (!back && result.ok) {
+        ownedRunId = result.body && typeof result.body.run_id === "string" && result.body.run_id
+          ? result.body.run_id : null;
       }
       paint(result.body, result.ok);
       later(gen, 500);
@@ -316,8 +343,32 @@
         poll(switchMode("live", "Replay start unconfirmed · " + reason));
       }
     } finally {
-      busy = false;
-      updateKeys();
+      if (myToggle === toggleSeq) {
+        busy = false;
+        updateKeys();
+      }
+    }
+  }
+
+  function resetToLive(readyPromise) {
+    ++toggleSeq;
+    busy = false;
+    ownedRunId = null;
+    var gen = switchMode("live");
+    (readyPromise || Promise.resolve()).then(function () {
+      if (generation === gen) poll(gen);
+    });
+  }
+
+  if (isLesson) {
+    if (root.LessonTuning && typeof root.LessonTuning.onRestore === "function") {
+      root.LessonTuning.onRestore(resetToLive);
+    } else if (root.addEventListener) {
+      root.addEventListener("pageshow", function (event) {
+        if (event && event.persisted) {
+          resetToLive(root.LessonTuning ? root.LessonTuning.ready : Promise.resolve());
+        }
+      });
     }
   }
 

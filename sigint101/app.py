@@ -2975,26 +2975,41 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             return _replay_refusal(409, exc)
         except ReplayUnavailable as exc:
             return _refused("replay", exc, {**app.state.replay.snapshot(), "reason": str(exc)})
-        return app.state.replay.snapshot()
+        return app.state.replay.snapshot(include_run_id=True)
 
     @app.post("/api/replay/{instrument}/stop")
-    def replay_stop(instrument: str):
+    def replay_stop(instrument: str, payload: dict = Body(default={})):
         if instrument != "ism":
             return _replay_refusal(404, "this instrument has no replay")
         replay = app.state.replay
         try:
-            replay.stop()
-            if reason := replay.release_failure(pending=True):
-                raise ReplayUnavailable(reason)
+            if "run_id" in payload:
+                run_id = payload.get("run_id")
+                if not isinstance(run_id, str) or not run_id:
+                    return _replay_refusal(400, "invalid run_id")
+                if reason := replay.stop_run_id(run_id):
+                    raise ReplayUnavailable(reason)
+                with app.state.boundary_cond:
+                    if (app.state.lesson_replay_owner is not None
+                            and app.state.lesson_replay_owner[1] == run_id):
+                        app.state.lesson_replay_owner = None
+            else:
+                if "lesson_id" in payload:
+                    return _replay_refusal(400, "lesson stop requires run_id")
+                replay.stop()
+                if reason := replay.release_failure(pending=True):
+                    raise ReplayUnavailable(reason)
+                with app.state.boundary_cond:
+                    app.state.lesson_replay_owner = None
         except ReplayUnavailable as exc:
             return _refused("replay", exc, {**replay.snapshot(), "reason": str(exc)})
-        return replay.snapshot()
+        return replay.snapshot(include_run_id=True)
 
     @app.get("/api/replay/{instrument}")
     def replay_state(instrument: str):
         if instrument != "ism":
             return _replay_refusal(404, "this instrument has no replay")
-        return app.state.replay.snapshot()
+        return app.state.replay.snapshot(include_run_id=True)
 
     @app.get("/api/lora")
     def lora(limit: int | None = None):

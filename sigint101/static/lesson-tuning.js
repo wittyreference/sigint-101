@@ -141,9 +141,14 @@
     })();
   }
 
-  var open;
-  var ready = new Promise(function (resolve) { open = resolve; });
   var latest = 0;
+  var restoreListeners = [];
+  var tuning = {
+    ready: null,
+    onRestore: function (fn) {
+      if (typeof fn === "function") restoreListeners.push(fn);
+    },
+  };
 
   // One restore: the learner's action, stamped on the console's clock (action-clock.js), so a
   // request that reaches the console late is ordered by when the learner opened the lesson. The
@@ -154,6 +159,12 @@
     var run = ++latest;
     var current = function () { return run === latest; };
     var answered = false;
+    var open;
+    var currentReady = new Promise(function (resolve) { open = resolve; });
+    tuning.ready = currentReady;
+    if (!opening) {
+      restoreListeners.forEach(function (fn) { fn(currentReady); });
+    }
     // The first restore is the learner's act of opening the lesson, so it is stamped at the
     // page's navigation start, however late this script ran; a later one (a bfcache show) now.
     var clock = root.ActionClock;
@@ -191,5 +202,5 @@
     });
   }
 
-  root.LessonTuning = { ready: ready };
+  root.LessonTuning = tuning;
 })(this);
