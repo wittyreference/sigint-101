@@ -127,7 +127,7 @@ FIDELITY_PINS = [
     ("L19-try-status-line-legend", 19, "try",
      [r"green means recording with no warning", r"yellow dots, orange dashes and solid red",
       r"white means paused"], [r"yellow–red"]),
-    ("L19-demo-report-tags", 19, "demo", [r"low, medium and high tags"], []),
+    ("L19-demo-report-tags", 19, "demo", [r"tags them low, medium or high"], []),
     ("L19-explain-orbic-own-wifi", 19, "explain",
      [r"only reads Rayhunter's report over the Orbic's own Wi-Fi"],
      [r"receive[ -]only", r"never means no"]),
