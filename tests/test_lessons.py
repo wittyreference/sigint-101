@@ -2,13 +2,16 @@
 # ABOUTME: commit-before-reveal gate — a malformed or mis-ordered pack must fail loudly.
 
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 import yaml
 
-from sigint101 import lessons
+from sigint101 import lessons, radio_control, spectrum
+from sigint101.bandmap import RADIO_NOTE
 from sigint101.lessons import (
     DEFAULT_TYPE,
+    HARDWARE_BADGES,
     KNOWN_HARDWARE,
     REQUIRED_STAGES,
     SORT_WHY_MAX_CHARS,
@@ -55,6 +58,50 @@ def _intro(**overrides) -> dict:
 def _write(path: Path, text: str) -> None:
     """Drop a YAML pack file on disk for the directory-loading tests."""
     path.write_text(text, encoding="utf-8")
+
+
+def test_lesson_declares_exact_carry_fields(tmp_path):
+    _write(tmp_path / "02-source.yaml", yaml.safe_dump(_intro()))
+
+    def load(**metadata):
+        pack = _intro(id=3, **metadata)
+        _write(tmp_path / "03-carry.yaml", yaml.safe_dump(pack))
+        return load_lessons(tmp_path)[3]
+
+    carry = getattr(load(carries_radio_state={
+        "from_lesson": 2, "settings": ["sweep_center_hz"],
+    }), "carries_radio_state", None)
+    assert carry is not None, "the pack's declared radio carry was discarded"
+    assert type(carry.from_lesson) is int and carry.from_lesson == 2
+    assert carry.settings == ("sweep_center_hz",)
+
+    gain = load(carries_radio_state={"from_lesson": 2, "settings": ["sweep_gain"]})
+    assert gain.carries_radio_state.from_lesson == 2
+    assert gain.carries_radio_state.settings == ("sweep_gain",)
+    settings = ["decoder:decode", "sweep_span_hz", "sweep_bin_hz", "sweep_center_hz", "sweep_gain"]
+    multiple = load(carries_radio_state={"from_lesson": 2, "settings": settings})
+    assert multiple.carries_radio_state.settings == tuple(settings)
+    assert getattr(load(), "carries_radio_state", None) is None
+    for setting in ("region", "tx_power", "tx_enabled", "decoder:adsb"):
+        with pytest.raises(LessonError):
+            load(carries_radio_state={"from_lesson": 2, "settings": [setting]})
+    with pytest.raises(LessonError):
+        load(carries_radio_state={"from_lesson": "2", "settings": ["sweep_gain"]})
+
+
+def test_lesson_radio_baseline_is_one_constant():
+    baseline = getattr(radio_control, "LESSON_RADIO_BASELINE", None)
+    assert isinstance(baseline, MappingProxyType), "the read-only lesson baseline is missing"
+    assert baseline == {
+        "sweep_low_hz": 88_000_000, "sweep_high_hz": 108_000_000,
+        "sweep_bin_hz": 125_000, "sweep_target_hz": None, "sweep_gain": None,
+        "display_mode": "live", "decoder_hz": "home",
+    }
+    with pytest.raises(TypeError):
+        baseline["sweep_gain"] = 29.7
+    assert (baseline["sweep_low_hz"], baseline["sweep_high_hz"], baseline["sweep_bin_hz"]) == (
+        spectrum.DEFAULT_LOW, spectrum.DEFAULT_HIGH, spectrum.DEFAULT_BIN,
+    )
 
 
 # --- pack type and stage order ------------------------------------------------
@@ -656,13 +703,21 @@ def test_the_answer_rides_the_reveal_with_predicted_flag():
     ([], []),                                       # a no-RF lesson needs nothing
     (["wifi-monitor"], ["Wi-Fi monitor"]),          # wlan1's adapter or Marauder's devboard
     (["orbic-rayhunter"], ["Orbic"]),
-    (["lora"], ["2nd node"]),                       # the LoRa radio is built in; the peer is not
+    (["lora"], ["Cardputer"]),  # the LoRa radio is built in; add the Cardputer
     (["flipper"], ["Flipper"]),
     (["rtl-sdr", "flipper"], ["Flipper"]),
-    (["rtl-sdr", "dipole"], ["Dipole"]),            # the kit's telescopic dipole (lessons 6 and 7)
+    pytest.param(["rtl-sdr", "portapack"], ["PortaPack"], id="rtl-sdr-portapack"),
+    pytest.param(["portapack"], ["PortaPack"], id="portapack"),
 ])
 def test_a_lesson_badges_the_hardware_it_needs_beyond_the_built_in_radio(hardware, badges):
     assert parse_lesson(_consolidation(hardware=hardware)).hardware_badges == badges
+
+
+def test_dipole_is_not_a_known_hardware():
+    registered = {name for name, keys in (("HARDWARE_BADGES", HARDWARE_BADGES),
+                                          ("KNOWN_HARDWARE", KNOWN_HARDWARE),
+                                          ("RADIO_NOTE", RADIO_NOTE)) if "dipole" in keys}
+    assert not registered, f"dipole still registered in {sorted(registered)}"
 
 
 def test_hardware_with_no_badge_label_is_named_as_written_never_hidden():

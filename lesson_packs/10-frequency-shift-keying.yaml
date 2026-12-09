@@ -16,6 +16,10 @@ panels: [decode]
 visuals:
   frame: fsk-bin-width
   explain: fsk-bin-width
+recordings:
+  demo: "sigmf:u4-ism-bench"
+  try: "sigmf:u4-ism-bench"
+  observe: "sigmf:u4-ism-bench"
 tune:
   center_hz: 433920000
   span_hz: 600000

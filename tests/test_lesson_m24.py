@@ -4,8 +4,11 @@
 import re
 from pathlib import Path
 
-from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
+from sigint101.lessons import REQUIRED_STAGES, load_lesson_file, load_lessons
+from sigint101.units import unit_for_lesson
+from tests.test_lesson_m13 import assert_pack_remainder, assert_stage_copy
 from tests.test_lesson_sources_and_facts import LABELLED_RECORDING
+from tests.test_public_repo import learner_pack_fields
 
 PACK = (Path(__file__).resolve().parent.parent / "lesson_packs" / "24-noaa-apt.yaml")
 RECORDING_DATE = re.compile(r"\b(?:18\s+Jun(?:e)?\s+2021|Jun(?:e)?\s+18,?\s+2021)\b", re.I)
@@ -180,3 +183,36 @@ def test_m24_copy_names_the_shipped_recording():
     prose = " ".join(" ".join(_learner_text(lesson)).lower().split())
     assert "(satdump, aptdec or noaa-apt)" not in prose, "WXtoImg decoded this recording"
     assert "empty? honestly so" not in prose, "the demo shows a recording"
+
+
+def test_m24_frame_uses_the_ant500_on_the_sdr_without_changing_predict():
+    lesson = load_lesson_file(PACK)
+    assert lesson.id == 24
+    assert lesson.stages["predict"] == (
+        "A weak, noisy pass, the tone buried in hiss. What does that leave you? Lock it in."
+    )
+    assert lesson.answer == ("grainy",)
+    assert_stage_copy(lesson, {"frame": (
+        "Tonight, comrade, the radio looks up. Not at a tower or a plane but past them — at a "
+        "satellite eight hundred kilometres over your head, falling around the Earth pole to "
+        "pole, and for about a quarter of an hour it climbs your horizon, crosses your sky, and "
+        "sets again: one pass. The whole time it is painting: a photograph of the clouds below "
+        "it, sent down line by line as a plain tone on 137 megahertz, a signal called APT "
+        "(Automatic Picture Transmission). The ANT500 on the SDR could catch it until 2025, "
+        "and when the lines stacked up you held a picture of your own sky, taken from space. "
+        "That is the prize."
+    )})
+    assert_pack_remainder(
+        PACK, "889399eb7f001d6f6c5ceef7efc363a3d0fbeca2bd362b539c901902db7e1319",
+        stages={"frame"}, fields=("recordings",),
+    )
+
+
+def test_units_5_8_and_9_do_not_send_the_learner_to_an_unshipped_wire_antenna():
+    wire = re.compile(r"\b(?:wire[\s-]+antenna|antenna\s+made\s+from\s+wire)\b", re.I)
+    assert wire.search("Fit an antenna made from wire to your receiver.")
+    assert not wire.search("The stock telescopic ANT500 feeds the SDR.")
+    hits = [(lesson.id, field) for lesson in load_lessons(PACK.parent).values()
+            if (unit := unit_for_lesson(lesson.id)) and unit.id in (5, 8, 9)
+            for field, copy in learner_pack_fields(lesson) if wire.search(copy)]
+    assert not hits, hits
