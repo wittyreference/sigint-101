@@ -31,14 +31,14 @@ stages:
     Station itself drops them to Earth during ARISS (Amateur Radio on the International Space
     Station) events. A signal, and inside it, an image.
   demo: >-
-    Watch — hands off. The worked strip marks the VIS header, which names the picture format. A
-    sync tone starts each line. Pitch sets each pixel's brightness.
+    Watch — hands off. The worked strip marks the VIS header: it opens a transmission and names the
+    picture format. A sync tone starts each line. Pitch sets brightness.
   try: >-
     Give it a minute or two and watch the gallery build. ARISS events have used 437.550 since 2026
     (ariss.org lists each event's frequency and mode).
   predict: >-
-    You join halfway through a pass. The line sync is clear, but the decoder has not seen the VIS
-    header. What cue is it still missing? Lock it in.
+    You join a pass halfway. Line sync is clear, but the decoder cannot tell which picture format to
+    expect. Which cue did you miss? Lock it in.
   observe: >-
     Clear sync lines up each row, but the format came from the header. What did the missing header
     leave the decoder unable to name?

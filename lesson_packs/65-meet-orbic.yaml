@@ -15,15 +15,15 @@ panels: [rayhunter]
 predict_kind: knowledge
 stages:
   frame: >-
-    New unit, comrade. Rest the Recon on a surface. Hold the Orbic hotspot in one hand and tap with
-    the other. A hotspot shares a mobile connection over Wi-Fi. Its 4G LTE modem talks to cell
-    towers. The Electronic Frontier Foundation (EFF) makes Rayhunter to flag unusual tower
-    behaviour. A fake tower is a cell-site simulator. Rayhunter watches the control plane, the
-    messages that manage the modem's link to the tower. A SIM card is the chip for mobile service.
-    A paid plan is separate. Power the Orbic from its own battery or a separate USB-C wall charger,
-    away from the Recon's USB ports. With the line on, green (colourblind blue) means recording
-    with no warning shown, white means stopped, and yellow, orange or red mark Low, Medium or
-    High, with patterns on supported builds. The console reads reports in words.
+    New unit, comrade. Rest the Recon on a surface. Hold the Orbic hotspot. A hotspot shares a
+    mobile connection over Wi-Fi. Its 4G LTE modem talks to cell towers. The Electronic Frontier
+    Foundation (EFF) makes Rayhunter to flag unusual tower behaviour. A fake tower is a cell-site
+    simulator. Rayhunter watches the control plane, the messages that manage the modem's link to
+    the tower. A SIM card is the chip for mobile service. Rayhunter's SIM-dependent checks need a
+    seated SIM card, not a paid plan. Power the Orbic from its own battery or a separate USB-C wall
+    charger, away from the Recon's USB ports. With the line on, green (colourblind blue) means
+    recording with no warning shown, white means stopped, and yellow, orange or red mark Low,
+    Medium or High, with patterns on supported builds. The console reads reports in words.
   demo: >-
     Read the panel. An empty list means no warning is listed. UNAVAILABLE means no live read.
     No Orbic? Tap Next step.
@@ -31,26 +31,27 @@ stages:
     Turn on the Orbic. Power wakes or selects. Menu cycles options. Read the battery and status
     line. Tap Menu until Wi-Fi Info, then Power for the network name and password.
   predict: >-
-    Your SIM card has no paid plan. Can Rayhunter still check for unusual tower activity? Lock it in.
+    Orbic P has a seated SIM card with no paid plan. Orbic Q has an empty SIM slot. Orbic R has a
+    seated card with a paid plan. Which can run Rayhunter's SIM-dependent checks? Lock it in.
   observe: >-
     Read the status line. It shows if recording is on, not if the SIM has a paid plan. Only the
     Orbic talks to towers.
   explain: >-
-    Yes, even while inactive. Use a seated SIM card for normal cellular signalling. An inactive
-    card can work without a paid data plan. Without a working SIM card, the Orbic may still record
-    some tower broadcasts, but SIM-dependent checks can miss events. The recording line does not
-    check the SIM. Power the Orbic off before opening the back cover to check the battery or SIM
-    card. The screen uses colour and, on supported builds, patterns. Over Wi-Fi, the console only
-    reads reports and gives the state in words. Takeaway: run the Orbic on its own battery with
-    a seated SIM card, paid plan or not.
+    Both P and R. Use a seated SIM card for normal cellular signalling. An inactive card can work
+    without a paid data plan. Without a working SIM card, the Orbic may still record some tower
+    broadcasts, but SIM-dependent checks can miss events. The recording line does not check the
+    SIM. Power the Orbic off before opening the back cover to check the battery or SIM card. The
+    screen uses colour and, on supported builds, patterns. Over Wi-Fi, the console only reads
+    reports and gives the state in words. Takeaway: run the Orbic on its own battery with a seated
+    SIM card, paid plan or not.
 choices:
-  - {key: needs-plan, label: "Only with a billed account"}
-  - {key: inactive-sim, label: "Yes, even while inactive"}
-  - {key: phone-call, label: "Only after a phone call"}
-answer: [inactive-sim]
+  - {key: "only-paid", label: "Only R, the paid one"}
+  - {key: "p-and-r", label: "Both P and R"}
+  - {key: "all-three", label: "P, Q and R alike"}
+answer: ["p-and-r"]
 verdict: >-
-  Yes, even while inactive: a seated SIM card lets the modem talk to cell towers without a paid
-  data plan.
+  Both P and R: a seated SIM card lets the modem talk to cell towers, and no paid data plan is
+  needed.
 sources:
   - title: Orbic Speed RC400L user guide
     url: https://ss7.vzw.com/is/content/VerizonWireless/Catalog%20Assets/Devices/orbic/orbic-speed/ug/orbic-speed-mobile-hotspot-userguide-en_07072020.pdf

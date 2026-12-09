@@ -16,7 +16,9 @@ panels: [survey]
 stages:
   frame: >-
     The device keeps a list of Wi-Fi access points it has seen. This panel counts the entries, one
-    row per band and channel.
+    row per band and channel. Each entry is an access point's own announcement of itself: its band,
+    channel, name and security. A network is open when it needs no password to join. The panel lists
+    only these announcements, never what devices send.
   demo: >-
     One cached row shows the band and channel, up to two names (SSIDs), any hidden and open counts,
     the access point (AP) count, and the strongest signal.
@@ -24,31 +26,32 @@ stages:
     Pick a row. Read the band and channel, the names and any hidden or open counts, the AP count,
     then the strongest signal. Are any access points open?
   predict: >-
-    An open network has no password. Will this panel show what people send on it? Lock it in.
+    One network on the list is open, one is locked with a password. Which one's traffic does this
+    panel show? Lock it in.
   observe: >-
     Count the networks by band and channel: which bands and channels crowd, which hide an SSID,
     which run open? Every row stays on the envelope — never payload.
   explain: >-
-    Metadata only — never payload. This panel reads NetworkManager's cached Wi-Fi list
-    (--rescan no): band, channel, SSID, BSSID, signal and security. It never triggers a fresh
-    scan, never switches the adapter into monitor mode and never joins a network. The console
-    groups those cached entries into one row per band and channel: up to two visible SSIDs,
-    hidden and open counts, the total access point count and the strongest signal. Running open
-    means a network has no password, not that this tool reads its traffic — the parser and API
-    carry envelope fields only, so what people send never appears. Takeaway: count the envelopes,
-    keep the letters shut — this panel has no payload field by design.
+    Neither one: metadata only, never payload. This panel reads NetworkManager's cached Wi-Fi list
+    (--rescan no): band, channel, SSID, BSSID, signal and security. It never triggers a fresh scan,
+    never switches the adapter into monitor mode and never joins a network. The console groups
+    those cached entries into one row per band and channel: up to two visible SSIDs, hidden and
+    open counts, the total access point count and the strongest signal. Running open means a
+    network has no password, not that this tool reads its traffic — the parser and API carry
+    envelope fields only, so what people send never appears. Takeaway: count the envelopes, keep
+    the letters shut — this panel has no payload field by design.
 
 # Keyboard-free predict chips: {key, label}. Lengths stay within 2x and none are YAML booleans.
 choices:
-  - {key: "everything", label: "Yes, open traffic shows too"}
-  - {key: "envelope-only", label: "No, metadata only"}
-  - {key: "nothing", label: "Only once you join it"}
+  - {key: "everything", label: "The open one"}
+  - {key: "envelope-only", label: "Neither one"}
+  - {key: "nothing", label: "The locked one"}
 
 # The scored gate: single key, one-line verdict under 150 chars.
 answer: ["envelope-only"]
 verdict: >-
-  No, metadata only. A row counts access points for one band and channel and never shows what
-  people send.
+  Neither one. A row counts access points for one band and channel and never shows what people
+  send.
 
 sources:
   - title: "NetworkManager nmcli manual (-t/--terse, --rescan no, radio, device wifi list)"

@@ -1286,19 +1286,29 @@
         "firmware"
       ],
       "define": {
-        "anchor": "built-in software",
+        "anchor": "rewrites the kit's built-in software",
         "field": "text",
         "lesson": 54,
-        "occurrence": 1,
-        "stage": "explain"
+        "stage": "frame"
       },
       "introduce": {
-        "anchor": "firmware (built-in software)",
+        "anchor": "A firmware update",
         "field": "text",
         "lesson": 54,
-        "stage": "explain"
+        "stage": "frame"
       },
-      "show": null
+      "show": {
+        "kind": "object:portapack-h4m",
+        "locator": {
+          "anchor": "Read the version you saw in the PortaPack's corner",
+          "field": "text",
+          "lesson": 54,
+          "stage": "try"
+        },
+        "parts": [
+          "portapack-h4m"
+        ]
+      }
     },
     "flipper-bench": {
       "aliases": [
@@ -1496,18 +1506,29 @@
         "USB host mode"
       ],
       "define": {
-        "anchor": "Desktop receive software such as Gqrx tunes and displays the signal",
+        "anchor": "lets a computer use the kit's receiver while its installed software stays as it is",
         "field": "text",
         "lesson": 54,
-        "stage": "observe"
+        "stage": "frame"
       },
       "introduce": {
-        "anchor": "find Receive and HackRF",
+        "anchor": "Host mode, also called HackRF mode",
         "field": "text",
         "lesson": 54,
-        "stage": "demo"
+        "stage": "frame"
       },
-      "show": null
+      "show": {
+        "kind": "object:portapack-h4m",
+        "locator": {
+          "anchor": "find Receive and HackRF",
+          "field": "text",
+          "lesson": 54,
+          "stage": "demo"
+        },
+        "parts": [
+          "portapack-h4m"
+        ]
+      }
     },
     "handheld-audio": {
       "aliases": [
@@ -1599,16 +1620,16 @@
         "img backup"
       ],
       "define": {
-        "anchor": "holds the radio's current supported channels and settings",
+        "anchor": "it is your way back",
         "field": "text",
         "lesson": 59,
-        "stage": "explain"
+        "stage": "frame"
       },
       "introduce": {
-        "anchor": "save an untouched .img backup",
+        "anchor": "as an .img backup",
         "field": "text",
         "lesson": 59,
-        "stage": "observe"
+        "stage": "frame"
       },
       "show": null
     },
@@ -2104,10 +2125,10 @@
         "orbic 4g limits"
       ],
       "define": {
-        "anchor": "cannot join or read 5G-only traffic",
+        "anchor": "that modem cannot join or read",
         "field": "text",
         "lesson": 67,
-        "stage": "explain"
+        "stage": "frame"
       },
       "introduce": {
         "anchor": "4G LTE modem",
@@ -2229,18 +2250,29 @@
         "PortaPack audio"
       ],
       "define": {
-        "anchor": "Audio plays the broadcast",
+        "anchor": "turns the one station you tune into sound",
         "field": "text",
         "lesson": 50,
-        "stage": "explain"
+        "stage": "frame"
       },
       "introduce": {
-        "anchor": "Open Receive, then Audio or Radio",
+        "anchor": "FM listening app, WFM",
         "field": "text",
         "lesson": 50,
-        "stage": "observe"
+        "stage": "frame"
       },
-      "show": null
+      "show": {
+        "kind": "object:portapack-h4m",
+        "locator": {
+          "anchor": "open Receive, Audio, WFM and listen",
+          "field": "text",
+          "lesson": 50,
+          "stage": "try"
+        },
+        "parts": [
+          "portapack-h4m"
+        ]
+      }
     },
     "portapack-capture": {
       "aliases": [
@@ -2269,18 +2301,29 @@
         "PortaPack receiver"
       ],
       "define": {
-        "anchor": "The HackRF is the radio. The PortaPack adds a screen and controls.",
-        "field": "text",
-        "lesson": 49,
-        "stage": "explain"
-      },
-      "introduce": {
-        "anchor": "The HackRF and PortaPack",
+        "anchor": "it picks up signals",
         "field": "text",
         "lesson": 49,
         "stage": "frame"
       },
-      "show": null
+      "introduce": {
+        "anchor": "The HackRF is the kit's radio",
+        "field": "text",
+        "lesson": 49,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "object:portapack-h4m",
+        "locator": {
+          "anchor": "this screen belongs to the kit",
+          "field": "text",
+          "lesson": 49,
+          "stage": "try"
+        },
+        "parts": [
+          "portapack-h4m"
+        ]
+      }
     },
     "ppm": {
       "aliases": [
@@ -2584,10 +2627,10 @@
         "rayhunter wifi separation"
       ],
       "define": {
-        "anchor": "reads reports over Wi-Fi, leaving the SDR free",
+        "anchor": "It never uses the Recon's SDR",
         "field": "text",
-        "lesson": 68,
-        "stage": "explain"
+        "lesson": 66,
+        "stage": "demo"
       },
       "introduce": {
         "anchor": "over the Orbic's own Wi-Fi",
@@ -2595,7 +2638,18 @@
         "lesson": 19,
         "stage": "explain"
       },
-      "show": null
+      "show": {
+        "kind": "panel:rayhunter",
+        "locator": {
+          "anchor": "Read Not recording",
+          "field": "text",
+          "lesson": 66,
+          "stage": "observe"
+        },
+        "parts": [
+          "orbic"
+        ]
+      }
     },
     "rds": {
       "aliases": [
@@ -2786,7 +2840,7 @@
         "SIM"
       ],
       "define": {
-        "anchor": "A paid plan is separate",
+        "anchor": "SIM-dependent checks need a seated SIM card, not a paid plan",
         "field": "text",
         "lesson": 65,
         "stage": "frame"
@@ -2986,16 +3040,16 @@
         "tone filter"
       ],
       "define": {
-        "anchor": "opens the speaker only for a matching tone",
+        "anchor": "keeps the speaker quiet until a signal carries that tone",
         "field": "text",
-        "lesson": 60,
-        "stage": "predict"
+        "lesson": 59,
+        "stage": "frame"
       },
       "introduce": {
         "anchor": "A receive tone filter",
         "field": "text",
-        "lesson": 60,
-        "stage": "predict"
+        "lesson": 59,
+        "stage": "frame"
       },
       "show": null
     },
@@ -3109,24 +3163,24 @@
         "weather fm"
       ],
       "define": {
-        "anchor": "uses less space",
+        "anchor": "a small slice of that block",
         "field": "text",
-        "lesson": 58,
-        "stage": "explain"
+        "lesson": 57,
+        "stage": "frame"
       },
       "introduce": {
-        "anchor": "Weather Radio voice FM",
+        "anchor": "Voice FM",
         "field": "text",
-        "lesson": 58,
-        "stage": "explain"
+        "lesson": 57,
+        "stage": "frame"
       },
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Compare widths in kHz",
+          "anchor": "The Recon sweeps 88–108 MHz",
           "field": "text",
-          "lesson": 58,
-          "stage": "observe"
+          "lesson": 57,
+          "stage": "demo"
         },
         "parts": [
           "recon-sdr",
@@ -3139,10 +3193,10 @@
         "wifi metadata"
       ],
       "define": {
-        "anchor": "cached Wi-Fi list",
+        "anchor": "an access point's own announcement of itself",
         "field": "text",
         "lesson": 39,
-        "stage": "explain"
+        "stage": "frame"
       },
       "introduce": {
         "anchor": "Wi-Fi access points",
@@ -3168,16 +3222,16 @@
         "wifi open"
       ],
       "define": {
-        "anchor": "Running open means a network has no password",
+        "anchor": "needs no password to join",
         "field": "text",
         "lesson": 39,
-        "stage": "explain"
+        "stage": "frame"
       },
       "introduce": {
-        "anchor": "hidden and open counts",
+        "anchor": "A network is open",
         "field": "text",
         "lesson": 39,
-        "stage": "demo"
+        "stage": "frame"
       },
       "show": {
         "kind": "panel:survey",
