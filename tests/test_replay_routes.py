@@ -236,11 +236,15 @@ def test_empty_kit_shows_a_disabled_replay_key_on_both_pages(tmp_path):
     with TestClient(console.create_app(data_dir=tmp_path, probe=_absent,
                                        recordings_dir=tmp_path / "absent")) as client:
         assert client.get(INDEX).json() == {"recordings": [], "refused": []}
-        for url in ("/lesson/10", "/operate/ism"):
+        expected = {
+            "/lesson/10": "Checking for replay\u2026",
+            "/operate/ism": "No recording on this kit yet",
+        }
+        for url, label in expected.items():
             html = client.get(url).text
             keys = re.findall(r"<button\b[^>]*\bdata-replay-toggle disabled[^>]*>([^<]*)</button>",
                               html)
-            assert keys and all(text.strip() == "No recording on this kit yet" for text in keys)
+            assert keys and all(text.strip() == label for text in keys)
 
 
 def test_scoped_replay_stop_only_stops_matching_run_id(tmp_path):

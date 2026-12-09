@@ -691,3 +691,187 @@ test("persisted pageshow in lesson replay reruns tuning and returns to live afte
   await answerReq("/api/decode", { available: true, state: "running", decodes: [] });
   assert.equal(badge.textContent, "LIVE");
 });
+
+test("persisted pageshow in replay recovers the page's own run when tuning POST fails, without an unscoped stop",
+  async () => {
+    const node = () => ({ textContent: "", hidden: false, className: "", children: [],
+      replaceChildren() { this.children = []; },
+      appendChild(c) { this.children.push(c); },
+      prepend(t) { this.textContent = t + this.textContent; },
+    });
+    const badge = node();
+    const list = node();
+    const empty = node();
+    const freq = node();
+    const caption = node();
+    const classes = new Set();
+    const strip = {
+      classList: { toggle: (n, on) => (on ? classes.add(n) : classes.delete(n)) },
+      querySelector: sel => (sel === "[data-replay-dial]" ? {
+        querySelector: s => (s === "[data-replay-freq]" ? freq : caption),
+      } : null),
+    };
+    const key = {
+      disabled: true, textContent: "Checking for replay\u2026",
+      getAttribute: k => (k === "data-replay-stem" ? "u4-ism-bench" : null),
+      closest: () => strip,
+      addEventListener(type, fn) { if (type === "click") this._click = fn; },
+      click() { if (this._click) this._click(); },
+    };
+    const panelEl = {
+      closest: () => null,
+      querySelector: sel => ({
+        "[data-decode-list]": list,
+        "[data-decode-empty]": empty,
+        "[data-decode-badge]": badge,
+        "[data-replay-mark]": { content: { cloneNode: () => node() } },
+      })[sel] || null,
+    };
+    const lessonEl = { getAttribute: k => (k === "data-lesson-id" ? "10" : null) };
+
+    const pending = [];
+    const requests = [];
+    const timers = [];
+    let now = 0;
+    let seq = 0;
+    let tuningResolve = null;
+    let tuningReject = null;
+    const fetch = (url, opts = {}) => {
+      const method = opts.method || "GET";
+      requests.push({ url, method, body: opts.body });
+      if (method === "POST" && url.startsWith("/api/tuning?")) {
+        return new Promise((resolve, reject) => {
+          tuningResolve = (status, body) => resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            json: async () => body,
+          });
+          tuningReject = reject;
+        });
+      }
+      return new Promise((resolve, reject) => {
+        pending.push({ url, method, body: opts.body, resolve, reject });
+      });
+    };
+    const take = (route, method = "GET") => {
+      const idx = pending.findIndex(q => q.url.split("?")[0] === route && q.method === method);
+      assert.ok(idx >= 0, `missing ${method} ${route}`);
+      return pending.splice(idx, 1)[0];
+    };
+    const answerReq = async (route, body, method = "GET", ok = true) => {
+      take(route, method).resolve({ ok, status: ok ? 200 : 503, json: async () => body });
+      await settle();
+    };
+
+    const listeners = new Map();
+    const context = {
+      document: {
+        currentScript: null,
+        querySelector: sel => ([".stage", "[data-lesson-id]"].includes(sel) ? lessonEl : null),
+        querySelectorAll: sel => ({
+          "[data-decode-panel]": [panelEl],
+          "[data-replay-toggle]": [key],
+        })[sel] || [],
+        createElement: () => node(),
+      },
+      fetch,
+      setTimeout: (fn, ms) => { const id = ++seq; timers.push({ id, at: now + (ms || 0), fn }); return id; },
+      clearTimeout: id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); },
+      console,
+      addEventListener(type, fn) {
+        const listFns = listeners.get(type) || [];
+        listeners.set(type, [...listFns, fn]);
+      },
+    };
+    context.window = context;
+    let clockAt = 1000;
+    context.ActionClock = {
+      stamp: () => ({ epoch: "5eed", at: clockAt }),
+      navigationStamp: () => ({ epoch: "5eed", at: 900 }),
+    };
+
+    const run = (name, attrs = {}) => {
+      context.document.currentScript = { getAttribute: k => (k in attrs ? attrs[k] : null) };
+      runInNewContext(source(name), context);
+      context.document.currentScript = null;
+    };
+    run("lesson-tuning", { "data-lesson-id": "10" });
+    run("decoder-panel");
+    run("decode");
+
+    const catalogue = { recordings: [{ stem: "u4-ism-bench", instrument: "ism" }], refused: [] };
+    await answerReq("/api/replay/recordings", catalogue);
+    tuningResolve(200, { tuned: true, lesson_id: 10 });
+    await settle();
+    await answerReq("/api/decode", { available: true, state: "running", decodes: [] });
+
+    // Start M10 replay.
+    key.click();
+    await answerReq("/api/replay/recordings", catalogue);
+    await answerReq("/api/replay/ism/start", {
+      mode: "replay", replay: true, state: "replaying", recording: "u4-ism-bench",
+      run_id: "run-m10-1", entry_token: "5eed:1:10:1000", frequency_hz: 433920000, decodes: [],
+    }, "POST");
+    assert.equal(badge.textContent, "REPLAY");
+    assert.equal(key.textContent, "Back to live");
+
+    // Leave for Home and return via bfcache; the restore POST fails with a network error.
+    clockAt = 5000;
+    const beforeFail = requests.length;
+    for (const fn of listeners.get("pageshow") || []) fn({ persisted: true });
+    await settle();
+    assert.notEqual(badge.textContent, "REPLAY");
+    assert.notEqual(key.textContent, "Back to live");
+    assert.ok(!classes.has("tune--replay"));
+
+    tuningReject(new Error("network down"));
+    await settle();
+
+    // Recovery must stop ONLY the page's own run_id (never an unscoped stop).
+    const stop1 = take("/api/replay/ism/stop", "POST");
+    const stop1Body = JSON.parse(stop1.body);
+    assert.equal(stop1Body.run_id, "run-m10-1");
+    assert.equal(stop1Body.entry_token, "5eed:1:10:1000");
+    stop1.resolve({ ok: true, status: 200, json: async () => ({ state: "stopped" }) });
+    await settle();
+
+    await answerReq("/api/decode", { available: true, state: "running", decodes: [] });
+    assert.equal(badge.textContent, "LIVE");
+    assert.equal(key.textContent, "Replay");
+
+    // A retry works cleanly and starts a new run.
+    clockAt = 6000;
+    key.click();
+    await answerReq("/api/replay/recordings", catalogue);
+    await answerReq("/api/replay/ism/start", {
+      mode: "replay", replay: true, state: "replaying", recording: "u4-ism-bench",
+      run_id: "run-m10-2", entry_token: "5eed:1:10:6000", frequency_hz: 433920000, decodes: [],
+    }, "POST");
+    assert.equal(badge.textContent, "REPLAY");
+    assert.equal(key.textContent, "Back to live");
+
+    // Repeat with an HTTP 503 failure on the restore POST: still recovers run-m10-2 only.
+    clockAt = 7000;
+    for (const fn of listeners.get("pageshow") || []) fn({ persisted: true });
+    await settle();
+    tuningResolve(503, { reason: "console busy" });
+    await settle();
+
+    const stop2 = take("/api/replay/ism/stop", "POST");
+    const stop2Body = JSON.parse(stop2.body);
+    assert.equal(stop2Body.run_id, "run-m10-2");
+    assert.equal(stop2Body.entry_token, "5eed:1:10:6000");
+    stop2.resolve({ ok: true, status: 200, json: async () => ({ state: "stopped" }) });
+    await settle();
+    await answerReq("/api/decode", { available: true, state: "running", decodes: [] });
+    assert.equal(badge.textContent, "LIVE");
+    assert.equal(key.textContent, "Replay");
+
+    const allStops = requests.slice(beforeFail).filter(r => r.url === "/api/replay/ism/stop");
+    assert.ok(allStops.length >= 2);
+    for (const req of allStops) {
+      const body = JSON.parse(req.body || "{}");
+      assert.ok(typeof body.run_id === "string" && body.run_id.length > 0,
+                `lesson sent unscoped stop: ${req.body}`);
+    }
+  });

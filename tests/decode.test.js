@@ -643,3 +643,30 @@ test("a refused lesson stem shows Replay unavailable while absent and rack keep 
     assert.equal(rack.key.textContent, "No recording on this kit yet");
     assert.equal(rack.key.disabled, true);
   });
+
+test("lesson Back to live carries the start entry_token alongside run_id and never sends an unscoped stop",
+  async () => {
+    const p = page(true);
+    await lessonCatalogue(p);
+    p.take("/api/decode");
+    p.key.click();
+    await p.answer("/api/replay/recordings", catalogue);
+    const start = p.take("/api/replay/ism/start", "POST");
+    start.resolve({ ok: true, json: async () => ({
+      ...REPLAYING, recording: "u4-ism-bench", run_id: "run-m10-tok",
+      entry_token: "5eed:1:10:1100",
+    }) });
+    await turn();
+    assert.equal(p.badge.textContent, "REPLAY");
+    assert.equal(p.key.textContent, "Back to live");
+
+    p.key.click();
+    const stop = p.take("/api/replay/ism/stop", "POST");
+    assert.deepStrictEqual(JSON.parse(stop.body), {
+      run_id: "run-m10-tok", entry_token: "5eed:1:10:1100",
+    });
+    stop.resolve({ ok: true, json: async () => ({ ...REPLAYING, state: "stopped" }) });
+    await turn();
+    await p.answer("/api/decode", LIVE);
+    assert.equal(p.badge.textContent, "LIVE");
+  });
