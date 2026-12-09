@@ -542,6 +542,26 @@ def test_rack_spectrum_keeps_running_rows_after_leaving_a_lesson_with_tuning_pen
     assert client.get("/api/tuning").json()["restoring"]
 
 
+@pytest.mark.parametrize("key", [
+    pytest.param("clock", id="clock-keeps-running-rows"),
+    pytest.param("health", id="health-keeps-running-rows"),
+])
+def test_rack_spectrum_views_read_running_sweep_during_pending_lesson_restore(
+    m12_pending_restore, key,
+):
+    client, _, _, running = m12_pending_restore
+    assert client.get("/").status_code == 200
+    rack = client.get(f"/operate/{key}")
+    assert rack.status_code == 200 and f'data-instrument="{key}"' in rack.text
+    assert "lesson-tuning.js" not in rack.text
+
+    sweep = client.get("/api/spectrum?limit=40", headers={"Referer": str(rack.url)})
+    assert sweep.status_code == 200, sweep.json()
+    assert sweep.json()["center"] == running["center"]
+    assert sweep.json()["rows"] == running["rows"]
+    assert client.get("/api/tuning").json()["restoring"]
+
+
 def test_m12_spectrum_enters_tuning_wait_before_returning_restored_band(
     m12_pending_restore, monkeypatch,
 ):
