@@ -150,8 +150,8 @@ def test_m59_pack_is_a_valid_text_intro_lesson():
         assert len(lesson.stages[stage].split()) <= NARRATION_MAX_WORDS, stage
 
     keys = [c["key"] for c in lesson.choices]
-    assert keys == ["blank-sheet", "reset-all", "download-save"]
-    assert lesson.answer == ("download-save",)
+    assert keys == ["download-again", "reset-all", "upload-img"]
+    assert lesson.answer == ("upload-img",)
     assert keys.index(lesson.answer[0]) == 2  # position C
     assert (
         lesson.verdict and "\n" not in lesson.verdict and len(lesson.verdict) <= VERDICT_MAX_CHARS
@@ -220,13 +220,19 @@ def test_m59_enforces_read_first_backup_scope_and_read_back_compare():
     ))
 
     lesson = _load_pack()
-    full_text = "\n".join(text for _, text in _learner_texts(lesson))
+    # The factory-reset distractor is an offered action, not a claim about the backup.
+    full_text = "\n".join(
+        text for field, text in _learner_texts(lesson) if field != "choice:reset-all"
+    )
     issues = _check_m59_backup_loop(
         observe=lesson.stages["observe"],
         explain=lesson.stages["explain"],
         full=full_text,
     )
     assert issues == [], f"Lesson 59 backup-loop claim issues: {issues}"
+    assert lesson.stages["explain"].startswith(
+        "Upload that file: it is the .img you downloaded and saved before any edit."
+    )
 
 
 def test_m59_distinguishes_uv5r_5rm_and_plus_models_and_keeps_fallback():

@@ -18,8 +18,8 @@ predict_kind: knowledge
 
 stages:
   predict: >-
-    A receive tone filter opens the speaker only for a matching tone. Radio A expects a tone. Radio
-    B sends on the same frequency with no tone. What does Radio A's speaker do? Lock it in.
+    Radio A expects a 100 Hz receive tone. Radio B sends on A's frequency with a 100 Hz tone, C
+    with a 123 Hz tone, D with none. Whose signal opens A's speaker? Lock it in.
   operate: >-
     On a computer with CHIRP-next and a cable, use the starter list in Explain. Fill a CHIRP CSV
     channel table with those rows. Import it into a copy of each radio's own .img. Confirm the
@@ -30,22 +30,22 @@ stages:
     a tone and DCS uses a code. No read-back? Compare the worked example and starter list in
     Explain.
   explain: >-
-    Radio A's speaker stays silent. Worked example: Radio A expects an R-CTCS tone of 100 Hz. Radio
-    B has T-CTCS off. A sees the signal and mutes its speaker because the tone is missing. The
-    starter list leaves tones blank. Simplex uses the same RF frequency regardless of slot number.
-    Matching Wide FM gives clean audio. Read the list below as slot, name and frequency. In
-    CHIRP-next, copy the CSV rows into the destination radio's own image. Takeaway: check names,
-    frequencies, Low and tones on read-back. Weather rows show Duplex off.
+    Only radio B. Worked example: Radio A expects an R-CTCS tone of 100 Hz. Radio B sends T-CTCS
+    100 Hz, so A opens its speaker. C sends 123 Hz and D sends no tone, so A mutes for both: the
+    tone is missing or wrong. The starter list leaves tones blank. Simplex uses the same RF
+    frequency regardless of slot number. Matching Wide FM gives clean audio. Read the list below as
+    slot, name and frequency. In CHIRP-next, copy the CSV rows into the destination radio's own
+    image. Takeaway: check names, frequencies, Low and tones on read-back. Weather rows show Duplex
+    off.
 
 choices:
-  - {key: "plays-static", label: "Speaker plays static"}
-  - {key: "stays-silent", label: "Speaker stays silent"}
-  - {key: "changes-band", label: "Radio changes bands"}
+  - {key: "all-three", label: "Radios B, C and D"}
+  - {key: "only-b", label: "Only radio B"}
+  - {key: "none", label: "None of them"}
 
-answer: ["stays-silent"]
+answer: ["only-b"]
 verdict: >-
-  Speaker stays silent: the receive tone filter mutes the speaker when an incoming carrier lacks
-  the expected tone.
+  Only radio B: the receive tone filter mutes the speaker for any signal without the expected tone.
 
 check:
   prompt: "How do you share one channel list from a UV-5R to a 5RM or Plus?"

@@ -16,36 +16,36 @@ predict_kind: knowledge
 stages:
   frame: >-
     Sweep the public FM band from 88 to 108 MHz. A spectrum shows signal strength by frequency. A
-    waterfall adds a row for each sweep. Extend the kit's telescopic whip fully. A short whip can
-    still pick up a strong station. No kit today? Watch the Recon or tap Next step.
+    waterfall adds a row for each sweep. The kit's FM listening app, WFM, turns the one station you
+    tune into sound. A waterfall only draws power. Extend the kit's telescopic whip fully. A short
+    whip can still pick up a strong station. No kit today? Watch the Recon or tap Next step.
   demo: >-
     On the kit's main menu, open Looking Glass. Set MIN to 88 MHz and MAX to 108 MHz. Pick SPECTR,
     the scrolling waterfall. Compare the two sweeps.
   try: >-
-    Tap the Recon's dial for stations. Read a listed frequency, then tap Cancel. Find that frequency
-    on the kit's waterfall.
+    Tap the Recon's dial for stations. Read a listed frequency, then tap Cancel. Find it on the
+    PortaPack's waterfall. Then open Receive, Audio, WFM and listen.
   predict: >-
-    Suppose a station makes a stripe at the same frequency on both waterfalls. You switch the kit
-    to its FM listening app and tune to that station. What can the listening app give you that the
-    stripes cannot?
+    Two stations draw equal stripes, at 96.3 and 101.5 MHz. You tune the kit's listening app to
+    96.3 MHz. What do you hear?
   observe: >-
-    On the kit, go back to the main menu. Open Receive, then Audio or Radio. Pick WFM (wide FM).
-    Tune to that frequency. Listen. Look for the stripe.
+    Tune the listening app to a frequency with no stripe, then back to the stripe. Listen to each.
+    Look at the waterfall for the stripe.
   explain: >-
-    Audio plays the broadcast. The waterfall shows its frequency and time on air. No sound and no
-    stripe are different observations. Match frequency, not color or brightness. AMP boosts the
-    signal at the input. LNA and VGA set gain later in the receiver. Start with AMP off, LNA 16,
-    VGA 16. The passive whip uses no antenna-port power. Strong FM needs no extra amplifier. A
-    strong signal can swamp the receiver. The HackRF input limit is −5 dBm. Takeaway: find it by
-    frequency, then listen.
+    Just the 96.3 one. Audio plays the broadcast. The waterfall shows its frequency and time on air.
+    No sound and no stripe are different observations. Match frequency, not color or brightness.
+    AMP boosts the signal at the input. LNA and VGA set gain later in the receiver. Start with AMP
+    off, LNA 16, VGA 16. The passive whip uses no antenna-port power. Strong FM needs no extra
+    amplifier. A strong signal can swamp the receiver. The HackRF input limit is −5 dBm. Takeaway:
+    find it by frequency, then listen.
 
 choices:
-  - {key: "place", label: "Station frequency"}
-  - {key: "strength", label: "Signal strength"}
-  - {key: "sound", label: "Program sound"}
+  - {key: "mixed", label: "Both mixed together"}
+  - {key: "silence", label: "Silence, stripes equal"}
+  - {key: "one", label: "Just the 96.3 one"}
 
-answer: ["sound"]
-verdict: "The kit plays the program sound. The waterfall shows signal energy."
+answer: ["one"]
+verdict: "Just the 96.3 one: the listening app turns one tuned signal into sound."
 
 sources:
   - title: "PortaPack Looking Glass (MIN, MAX, SPECTR waterfall)"

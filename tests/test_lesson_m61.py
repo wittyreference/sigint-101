@@ -231,8 +231,8 @@ def test_m61_pack_is_a_valid_intro_lesson_on_2m_simplex_waterfall():
         assert len(wrapped_lines(body, BAND_WIDTH)) <= BAND_MAX_LINES, stage
 
     keys = [c["key"] for c in lesson.choices]
-    assert keys == ["overload", "clean-line", "no-effect"]
-    assert lesson.answer == ("overload",)
+    assert keys == ["near", "far", "same"]
+    assert lesson.answer == ("near",)
     assert keys.index(lesson.answer[0]) == 0  # position A
     assert (
         lesson.verdict and "\n" not in lesson.verdict and len(lesson.verdict) <= VERDICT_MAX_CHARS

@@ -14,7 +14,8 @@ panels: [rayhunter]
 predict_kind: knowledge
 stages:
   predict: >-
-    Rayhunter is open outside the lesson. What happens to the Recon's radio receiver? Lock it in.
+    The APRS decoder is holding the Recon's SDR. You open the Rayhunter panel and let it poll. What
+    happens to the decoder? Lock it in.
   operate: >-
     Not paired? Tap Next step. To pair on battery, tap Unit 15, Home, Exit SIGINT 101, Tap again
     to exit, join Wi-Fi, reopen SIGINT 101 and this lesson.
@@ -22,21 +23,20 @@ stages:
     If paired, compare both screens. In Operator mode, check Band sweep while the Orbic records.
     A quiet band is fine.
   explain: >-
-    Still receives other signals. Operator mode shows one view at a time. Band sweep uses the
-    built-in SDR. Tower clues reads reports over Wi-Fi, leaving the SDR free. Only the Orbic talks
-    to cell towers. While the panel polls, the rack's LOG line shows the last warning with the
-    local time this Recon first read it, possibly from an earlier recording. There is no Logbook
-    badge for Rayhunter. Run the Orbic on its battery or a separate charger. While on the Orbic's
-    Wi-Fi the Recon has no internet. When finished, switch the Recon back to your usual Wi-Fi.
-    Takeaway: compare the screens while the SDR stays free.
+    It keeps running, and the Recon still receives other signals. Operator mode shows one view at a
+    time. Band sweep uses the built-in SDR. Tower clues reads reports over Wi-Fi, leaving the SDR
+    free. Only the Orbic talks to cell towers. While the panel polls, the rack's LOG line shows the
+    last warning with the local time this Recon first read it, possibly from an earlier recording.
+    There is no Logbook badge for Rayhunter. Run the Orbic on its battery or a separate charger.
+    While on the Orbic's Wi-Fi the Recon has no internet. When finished, switch the Recon back to
+    your usual Wi-Fi. Takeaway: compare the screens while the SDR stays free.
 choices:
-  - {key: sdr-paused, label: "Paused while connected"}
-  - {key: sdr-free, label: "Still receives other signals"}
-  - {key: sdr-retunes, label: "Switches to 4G cell"}
-answer: [sdr-free]
+  - {key: "sdr-paused", label: "It loses the SDR"}
+  - {key: "sdr-free", label: "It keeps running"}
+  - {key: "sdr-retunes", label: "It retunes to 4G"}
+answer: ["sdr-free"]
 verdict: >-
-  Still receives other signals: Rayhunter runs on the Orbic over Wi-Fi and leaves the built-in SDR
-  free.
+  It keeps running: Rayhunter runs on the Orbic over Wi-Fi and leaves the built-in SDR free.
 sources:
   - title: EFF using Rayhunter
     url: https://efforg.github.io/rayhunter/using-rayhunter.html

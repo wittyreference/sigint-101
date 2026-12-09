@@ -14,41 +14,46 @@ predict_kind: knowledge
 
 stages:
   frame: >-
-    So far the kit listened on its own. Here you compare computer reception, a software update and
-    transmit. The course never turns transmit on. To send, fit the antenna or a load first. In
-    Settings, open TX Limit and clear Disable TX. Load a capture in Replay, check the frequency
-    shown, then press Play. The HackRF tunes 1 MHz to 6 GHz. Its output is up to about 15 dBm below
-    2.7 GHz, and less above. A sending antenna close to the Recon's antenna can overload its
-    receiver, so keep them apart. See LEGAL-NOTICE.md. No kit today? Read along and tap Next step.
+    So far the kit listened on its own. Here you compare three jobs. Host mode, also called HackRF
+    mode, lets a computer use the kit's receiver while its installed software stays as it is. A
+    firmware update rewrites the kit's built-in software. Transmit sends. The course never turns
+    transmit on. To send, fit the antenna or a load first. In Settings, open TX Limit and clear
+    Disable TX. Load a capture in Replay, check the frequency shown, then press Play. The HackRF
+    tunes 1 MHz to 6 GHz. Its output is up to about 15 dBm below 2.7 GHz, and less above. A sending
+    antenna close to the Recon's antenna can overload its receiver, so keep them apart. See
+    LEGAL-NOTICE.md. No kit today? Read along and tap Next step.
   demo: >-
-    On the kit's main menu, find Receive and HackRF. You can read both labels from the main menu.
+    On the PortaPack's main menu, find Receive and HackRF. Receive is the kit listening on its own.
+    HackRF starts host mode: desktop software then runs the receiver over a USB data cable. Read
+    both labels from the main menu.
   try: >-
-    Read the version you saw in the corner at startup. If you missed it, look there the next time
-    you switch the kit on. Before a future update, compare that number with the official stable
-    release.
+    Read the version you saw in the PortaPack's corner at startup. If you missed it, look there the
+    next time you switch the kit on. Before a future update, compare that number with the official
+    stable release.
   predict: >-
-    You want a separate computer to tune the kit and display its signals. The kit's built-in
-    software already works and you want to keep it. Which option gives the separate computer
-    control of the receiver?
+    On Monday a laptop tunes the kit in host mode over USB. On Tuesday you power the kit off and
+    on. Which firmware version appears at startup?
   observe: >-
     For separate computer use, the path is HackRF, then Yes. A USB data cable that fits the kit
     links it to the computer. Desktop receive software such as Gqrx tunes and displays the signal.
     The computer supplies USB power and the kit's app controls pause. The physical Reset button
     returns the kit to its menu.
   explain: >-
-    A change of mode keeps the installed software. An update rewrites it. Back up captures and
-    settings first. Match the stable release to the exact hardware. In Utilities, Flash Utility
-    writes firmware (built-in software) and card apps from a .ppfw.tar package. A .bin writes
-    firmware only. Check the version and Receive menu afterward. Takeaway: switching modes and
-    updating software are different jobs.
+    The same firmware version appears at startup. A change of mode keeps the installed software.
+    An update rewrites it. Back up captures and settings first. Match the stable release to the
+    exact hardware. In Utilities, Flash Utility writes firmware (built-in software) and card apps
+    from a .ppfw.tar package. A .bin writes firmware only. Check the version and Receive menu
+    afterward. Takeaway: switching modes and updating software are different jobs.
 
 choices:
-  - {key: "host", label: "USB host mode"}
-  - {key: "handheld", label: "Receive menu"}
-  - {key: "update", label: "Software update"}
+  - {key: "unchanged", label: "The same one"}
+  - {key: "updated", label: "A newer one"}
+  - {key: "blank", label: "None shown"}
 
-answer: ["host"]
-verdict: "HackRF mode lets a separate computer receive without replacing the installed software."
+answer: ["unchanged"]
+verdict: >-
+  The same firmware version. Host mode lets a computer use the receiver without rewriting the
+  installed software.
 
 sources:
   - title: "PortaPack HackRF mode (host receiver software, USB power, physical Reset)"
