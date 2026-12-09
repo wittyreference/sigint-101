@@ -114,7 +114,7 @@
       ]
     },
     "lora": {
-      "badge": "2nd node",
+      "badge": "Cardputer",
       "built_in": false,
       "parts": [
         "recon-lora",
@@ -123,12 +123,26 @@
         "cardputer-lora-cap"
       ]
     },
+    "marauder-wifi": {
+      "badge": "Marauder Wi-Fi board",
+      "built_in": false,
+      "parts": [
+        "marauder"
+      ]
+    },
     "orbic-rayhunter": {
       "badge": "Orbic",
       "built_in": false,
       "parts": [
         "orbic",
         "orbic-sim"
+      ]
+    },
+    "portapack": {
+      "badge": "PortaPack",
+      "built_in": false,
+      "parts": [
+        "portapack-h4m"
       ]
     },
     "rtl-sdr": {
@@ -324,6 +338,9 @@
         25,
         26,
         27,
+        50,
+        51,
+        52,
         57,
         58,
         61
@@ -432,7 +449,14 @@
       "integrated": false,
       "kit_class": "shipped",
       "length_cm": null,
-      "lessons": [],
+      "lessons": [
+        49,
+        50,
+        51,
+        52,
+        53,
+        54
+      ],
       "nominal_cm": null,
       "nominal_hz": null,
       "rated_hz": null,
@@ -515,7 +539,14 @@
       "integrated": false,
       "kit_class": "shipped",
       "length_cm": null,
-      "lessons": [],
+      "lessons": [
+        49,
+        50,
+        51,
+        52,
+        53,
+        54
+      ],
       "nominal_cm": null,
       "nominal_hz": null,
       "rated_hz": null,
@@ -574,6 +605,9 @@
         25,
         26,
         27,
+        50,
+        51,
+        52,
         57,
         58,
         61
