@@ -121,10 +121,6 @@
       "owner": "460"
     },
     {
-      "id": "kit.off_list|lesson:49|stage:explain|rod",
-      "owner": "unowned"
-    },
-    {
       "id": "kit.off_list|lesson:57|stage:frame|cradle",
       "owner": "unowned"
     },
@@ -201,6 +197,10 @@
       "owner": "466"
     },
     {
+      "id": "kit.range|lesson:49|stage:explain|h4m-antennas",
+      "owner": "unowned"
+    },
+    {
       "id": "kit.range|lesson:51|stage:demo|ant500",
       "owner": "unowned"
     },
@@ -209,7 +209,11 @@
       "owner": "unowned"
     },
     {
-      "id": "kit.range|lesson:52|stage:operate|ant500",
+      "id": "kit.range|lesson:52|stage:operate|h4m-antennas",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.range|lesson:53|stage:operate|h4m-antennas",
       "owner": "unowned"
     },
     {
@@ -339,8 +343,8 @@
       "owner": "462"
     },
     {
-      "id": "term.order|lesson:8|stage:predict|ptt",
-      "owner": "462"
+      "id": "term.same_case|lesson:41|stage:predict|41.predict",
+      "owner": "460"
     },
     {
       "id": "term.same_case|lesson:69|stage:predict|69.predict",
@@ -369,6 +373,22 @@
     {
       "id": "term.show_kind|lesson:60|stage:check|model-match",
       "owner": "unowned"
+    },
+    {
+      "id": "term.show_kind|lesson:66|stage:predict|rayhunter-web-page",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.show_kind|lesson:6|stage:check|wavelength",
+      "owner": "458"
+    },
+    {
+      "id": "term.show_kind|lesson:6|stage:predict|wavelength",
+      "owner": "458"
+    },
+    {
+      "id": "term.show_kind|lesson:7|stage:predict|wavelength",
+      "owner": "458"
     },
     {
       "id": "term.unresolved_locator|lesson:11|stage:predict|long-turbo",
@@ -424,14 +444,6 @@
     },
     {
       "id": "term.unresolved_locator|lesson:27|stage:predict|encryption",
-      "owner": "466"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:27|stage:predict|vocoder",
-      "owner": "466"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:28|stage:predict|mesh-relay",
       "owner": "466"
     },
     {
@@ -519,23 +531,7 @@
       "owner": "unowned"
     },
     {
-      "id": "term.unresolved_locator|lesson:62|stage:predict|img-backup",
-      "owner": "unowned"
-    },
-    {
       "id": "term.unresolved_locator|lesson:65|stage:predict|sim-card",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:66|stage:predict|rayhunter-web-page",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:67|stage:predict|false-alarm",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:67|stage:predict|heuristic",
       "owner": "unowned"
     },
     {
@@ -555,24 +551,12 @@
       "owner": "unowned"
     },
     {
-      "id": "term.unresolved_locator|lesson:6|stage:check|wavelength",
-      "owner": "458"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:6|stage:predict|wavelength",
-      "owner": "458"
-    },
-    {
       "id": "term.unresolved_locator|lesson:75|stage:predict|detector-limits",
       "owner": "460"
     },
     {
       "id": "term.unresolved_locator|lesson:76|stage:predict|saved-match",
       "owner": "460"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:7|stage:predict|wavelength",
-      "owner": "458"
     }
   ],
   "version": 1
