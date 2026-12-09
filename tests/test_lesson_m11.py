@@ -184,7 +184,7 @@ def test_m11_frame_shows_dechirping_and_sets_up_receive_only():
 
 def test_m11_try_names_the_bench_send_step_after_antenna_and_before_repetition():
     # L43 confirms the same send key after its separate confirmation step.
-    assert "Press Enter to confirm, then Enter to send" in load_lesson_file(HANDHELD).stages["try"]
+    assert "Enter to confirm, Enter to send" in load_lesson_file(HANDHELD).stages["try"]
     attempt = load_lesson_file(PACK).stages["try"]
     assert attempt.startswith("Fit the antenna before power.")
     ordered = ("Cardputer (LoRa cap)", LORA_SEND_STEP, "repeat",
