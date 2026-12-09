@@ -204,7 +204,7 @@ def test_m24_frame_uses_the_ant500_on_the_sdr_without_changing_predict():
     )})
     assert_pack_remainder(
         PACK, "889399eb7f001d6f6c5ceef7efc363a3d0fbeca2bd362b539c901902db7e1319",
-        stages={"frame"},
+        stages={"frame"}, fields=("recordings",),
     )
 
 
