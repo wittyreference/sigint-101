@@ -1,5 +1,5 @@
-// ABOUTME: Keyboard scrolling for the Nomad's keys on every screen — the active lesson stage body,
-// ABOUTME: exam card, tile grid or operator picker. Updates the scroll cues and keeps the bottom line whole.
+// ABOUTME: Keyboard scrolling and tap-to-scroll paging across lesson panels and bench screens.
+// ABOUTME: Keeps scroll cues updated, clips partial bottom lines, and pages every overflowing lesson box.
 
 (function () {
   "use strict";
@@ -37,9 +37,63 @@
     };
   }
 
-  // Under node's test runner the file is loaded for its pure helper and there is no document.
+  // Pure: aggregate page-key visibility and direction availability across a panel's regions.
+  function panelScrollState(regions) {
+    var list = regions || [];
+    var shown = false;
+    var upDisabled = true;
+    var downDisabled = true;
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (!r || r.visible !== true) continue;
+      var s = pageKeyState(r.scrollTop, r.clientHeight, r.scrollHeight);
+      if (!s.shown) continue;
+      shown = true;
+      if (!s.upDisabled) upDisabled = false;
+      if (!s.downDisabled) downDisabled = false;
+    }
+    return {
+      shown: shown,
+      upDisabled: upDisabled,
+      downDisabled: downDisabled
+    };
+  }
+
+  // Pure: pick the next region and page distance in document order ("down": first, "up": last).
+  function nextScrollStep(regions, direction) {
+    if (direction !== "down" && direction !== "up") return null;
+    var list = regions || [];
+    var i, r, s, act;
+    if (direction === "down") {
+      for (i = 0; i < list.length; i++) {
+        r = list[i];
+        if (!r || r.visible !== true) continue;
+        s = pageKeyState(r.scrollTop, r.clientHeight, r.scrollHeight);
+        if (!s.shown || s.downDisabled) continue;
+        act = scrollAction("PageDown", false, r.clientHeight, r.lineHeight);
+        return { index: i, dy: act.dy };
+      }
+      return null;
+    }
+    for (i = list.length - 1; i >= 0; i--) {
+      r = list[i];
+      if (!r || r.visible !== true) continue;
+      s = pageKeyState(r.scrollTop, r.clientHeight, r.scrollHeight);
+      if (!s.shown || s.upDisabled) continue;
+      act = scrollAction("PageUp", false, r.clientHeight, r.lineHeight);
+      return { index: i, dy: act.dy };
+    }
+    return null;
+  }
+
+  // Under node's test runner the file is loaded for its pure helpers and there is no document.
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { scrollAction: scrollAction, pageKeyState: pageKeyState };
+    module.exports = {
+      scrollAction: scrollAction,
+      pageKeyState: pageKeyState,
+      panelScrollState: panelScrollState,
+      nextScrollStep: nextScrollStep
+    };
     return;
   }
 
@@ -56,11 +110,55 @@
     return 1.45 * 18;
   }
 
+  function isVisible(el) {
+    if (!el) return false;
+    if (el.closest && el.closest("[hidden]")) return false;
+    if (typeof getComputedStyle === "function") {
+      var cs = getComputedStyle(el);
+      if (cs && (cs.display === "none" || cs.visibility === "hidden")) return false;
+    }
+    if (el.getClientRects && el.getClientRects().length === 0) return false;
+    return el.clientHeight > 0;
+  }
+
+  function isScrollableOverflow(el) {
+    if (!el || typeof getComputedStyle !== "function") return false;
+    var cs = getComputedStyle(el);
+    return !!(cs && (cs.overflowY === "auto" || cs.overflowY === "scroll"));
+  }
+
+  function panelRegions(panel) {
+    if (!panel || typeof panel.querySelectorAll !== "function") return [];
+    var nodes = [panel].concat(Array.prototype.slice.call(panel.querySelectorAll("*")));
+    var entries = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (!isScrollableOverflow(el)) continue;
+      entries.push({
+        el: el,
+        state: {
+          scrollTop: el.scrollTop || 0,
+          clientHeight: el.clientHeight || 0,
+          scrollHeight: el.scrollHeight || 0,
+          lineHeight: bandLineHeight(el),
+          visible: isVisible(el)
+        }
+      });
+    }
+    return entries;
+  }
+
+  function setToggle(el, attr, on) {
+    if (!el || typeof el.toggleAttribute !== "function") return;
+    if (typeof el.hasAttribute === "function" && el.hasAttribute(attr) === !!on) return;
+    el.toggleAttribute(attr, !!on);
+  }
+
   // Clip at the start of a line that crosses the bottom edge. The inner copy keeps its layout
   // and scroll range, so the whole line can come into view on the next scroll.
   function trimPartialLine(band, copy) {
     var clip = "";
-    if (band.clientHeight > 0) {
+    if (band.clientHeight > 0 && document.createTreeWalker && document.createRange) {
       var edge = band.getBoundingClientRect().top + band.clientTop + band.clientHeight;
       var cutoff = edge;
       var walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
@@ -75,7 +173,7 @@
         clip = "inset(0 0 " + (copy.getBoundingClientRect().bottom - cutoff) + "px 0)";
       }
     }
-    copy.style.clipPath = clip;
+    if (copy.style && copy.style.clipPath !== clip) copy.style.clipPath = clip;
   }
 
   // A tile grid scrolls on its own; bring the current unit or lesson into view when the page opens.
@@ -83,65 +181,161 @@
   var activeTile = tileGrid && tileGrid.querySelector(".tile--active");
   if (activeTile) activeTile.scrollIntoView({ block: "center", inline: "nearest" });
 
+  // Scroll-frame cues and whole-line clipping only; lesson page keys are owned by each .stage-panel.
   document.querySelectorAll(".scroll-frame").forEach(function (frame) {
-    var band = frame.firstElementChild;
-    var copy = band.querySelector(".scroll-copy");
-    var panel = frame.closest ? frame.closest(".stage-panel") : null;
-    var upKey = panel && panel.querySelector ? panel.querySelector('[data-page-key="up"]') : null;
-    var downKey = panel && panel.querySelector ? panel.querySelector('[data-page-key="down"]') : null;
+    var band = frame && frame.firstElementChild;
+    if (!band) return;
+    var copy = band.querySelector ? band.querySelector(".scroll-copy") : null;
     function refresh() {
       var room = band.scrollHeight - band.clientHeight;
       var tolerance = copy ? 0.5 : 2;
       var scrollable = band.clientHeight > 0 && room > tolerance;
       var more = scrollable && room - band.scrollTop > tolerance;
-      frame.toggleAttribute("data-scrollable", scrollable);
-      frame.toggleAttribute("data-more-below", more);
+      setToggle(frame, "data-scrollable", scrollable);
+      setToggle(frame, "data-more-below", more);
       if (copy) trimPartialLine(band, copy);
-      if (upKey || downKey) {
-        var state = pageKeyState(band.scrollTop, band.clientHeight, band.scrollHeight);
-        if (upKey) {
-          upKey.hidden = !state.shown;
-          upKey.disabled = state.upDisabled;
-        }
-        if (downKey) {
-          downKey.hidden = !state.shown;
-          downKey.disabled = state.downDisabled;
-        }
-      }
     }
-    if (upKey) {
-      upKey.addEventListener("click", function () {
-        var act = scrollAction("PageUp", false, band.clientHeight, bandLineHeight(band));
-        if (act && act.dy) band.scrollBy(0, act.dy);
-      });
-    }
-    if (downKey) {
-      downKey.addEventListener("click", function () {
-        var act = scrollAction("PageDown", false, band.clientHeight, bandLineHeight(band));
-        if (act && act.dy) band.scrollBy(0, act.dy);
-      });
-    }
-    band.addEventListener("scroll", refresh, { passive: true });
+    if (band.addEventListener) band.addEventListener("scroll", refresh, { passive: true });
     if (typeof ResizeObserver !== "undefined") {
       var observer = new ResizeObserver(refresh);
       observer.observe(band);
       if (copy) observer.observe(copy);
     }
-    if (document.fonts) document.fonts.ready.then(refresh);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(refresh);
     refresh();
   });
 
-  // The one visible, actually-overflowing scroll region in play on this screen.
-  function region() {
-    var panel = document.querySelector(".stage-panel:not([hidden])");
-    if (panel) {
-      var bands = panel.querySelectorAll(".stage-panel__body");
-      for (var i = 0; i < bands.length; i++) {
-        var el = bands[i], cs = getComputedStyle(el);
-        if ((cs.overflowY === "auto" || cs.overflowY === "scroll") &&
-            el.scrollHeight > el.clientHeight) return el;
-      }
+  // One owner per lesson .stage-panel for its ▲/▼ page keys across every overflowing region.
+  var wiredPanels = typeof WeakSet !== "undefined" ? new WeakSet() : null;
+  var wiredPanelList = wiredPanels ? null : [];
+
+  function wirePanel(panel) {
+    if (!panel || typeof panel.querySelector !== "function" ||
+        typeof panel.querySelectorAll !== "function") return;
+    if (panel.matches && !panel.matches(".stage-panel")) return;
+    if (wiredPanels) {
+      if (wiredPanels.has(panel)) return;
+      wiredPanels.add(panel);
+    } else {
+      if (wiredPanelList.indexOf(panel) >= 0) return;
+      wiredPanelList.push(panel);
     }
+    var upKey = panel.querySelector('[data-page-key="up"]');
+    var downKey = panel.querySelector('[data-page-key="down"]');
+    if (!upKey && !downKey) return;
+
+    var watchedScroll = typeof WeakSet !== "undefined" ? new WeakSet() : null;
+    var watchedList = watchedScroll ? null : [];
+    var resizeObserver = typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(refreshKeys)
+      : null;
+
+    function watchElement(el) {
+      if (!el) return;
+      if (watchedScroll) {
+        if (watchedScroll.has(el)) return;
+        watchedScroll.add(el);
+      } else {
+        if (watchedList.indexOf(el) >= 0) return;
+        watchedList.push(el);
+      }
+      if (el.addEventListener) el.addEventListener("scroll", refreshKeys, { passive: true });
+      if (resizeObserver) resizeObserver.observe(el);
+    }
+
+    function syncKey(key, hidden, disabled) {
+      if (!key) return;
+      if (key.hidden !== hidden) key.hidden = hidden;
+      if (key.disabled !== disabled) key.disabled = disabled;
+    }
+
+    function refreshKeys() {
+      var entries = panelRegions(panel);
+      var states = [];
+      for (var i = 0; i < entries.length; i++) {
+        watchElement(entries[i].el);
+        states.push(entries[i].state);
+      }
+      var state = panelScrollState(states);
+      syncKey(upKey, !state.shown, state.upDisabled);
+      syncKey(downKey, !state.shown, state.downDisabled);
+    }
+
+    function page(direction) {
+      var entries = panelRegions(panel);
+      var states = entries.map(function (e) { return e.state; });
+      var step = nextScrollStep(states, direction);
+      if (!step) return;
+      var target = entries[step.index].el;
+      if (target && target.scrollBy) target.scrollBy(0, step.dy);
+      refreshKeys();
+    }
+
+    if (upKey && upKey.addEventListener) {
+      upKey.addEventListener("click", function () { page("up"); });
+    }
+    if (downKey && downKey.addEventListener) {
+      downKey.addEventListener("click", function () { page("down"); });
+    }
+    if (resizeObserver) resizeObserver.observe(panel);
+    if (typeof MutationObserver !== "undefined") {
+      var mutObserver = new MutationObserver(function (records) {
+        var relevant = false;
+        for (var i = 0; i < records.length; i++) {
+          var rec = records[i];
+          if (rec.type === "attributes" && (rec.target === upKey || rec.target === downKey)) {
+            continue;
+          }
+          relevant = true;
+          break;
+        }
+        if (relevant) refreshKeys();
+      });
+      mutObserver.observe(panel, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["hidden", "class", "style"]
+      });
+    }
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(refreshKeys);
+    refreshKeys();
+  }
+
+  document.querySelectorAll(".stage-panel").forEach(wirePanel);
+
+  var stageHost = document.querySelector && document.querySelector(".stage");
+  if (stageHost && typeof MutationObserver !== "undefined") {
+    var stageObserver = new MutationObserver(function (records) {
+      for (var i = 0; i < records.length; i++) {
+        var added = records[i].addedNodes || [];
+        for (var j = 0; j < added.length; j++) {
+          wirePanel(added[j]);
+        }
+      }
+    });
+    stageObserver.observe(stageHost, { childList: true });
+  }
+
+  function keyDirection(key, shiftKey) {
+    if (key === "ArrowUp" || key === "PageUp" || key === "Home") return "up";
+    if (key === "ArrowDown" || key === "PageDown" || key === "End") return "down";
+    if (key === " ") return shiftKey ? "up" : "down";
+    return null;
+  }
+
+  // The one visible, actually-overflowing scroll region in play on this screen.
+  function region(direction) {
+    var panel = document.querySelector && document.querySelector(".stage-panel:not([hidden])");
+    if (panel && typeof panel.querySelectorAll === "function") {
+      var entries = panelRegions(panel);
+      var states = entries.map(function (e) { return e.state; });
+      var step = nextScrollStep(states, direction || "down");
+      if (step) return entries[step.index].el;
+      return null;
+    }
+    if (!document.querySelector) return null;
     var exam = document.querySelector(".exam__body");
     if (exam && exam.scrollHeight - exam.clientHeight > 2) return exam;
     var tiles = document.querySelector(".tiles");
@@ -165,7 +359,7 @@
     if (chip && (ev.key === "ArrowUp" || ev.key === "ArrowDown")) return;
     if (ev.key === " " && ae && /^(BUTTON|A|INPUT)$/.test(ae.tagName)) return;
     if (!scrollAction(ev.key, ev.shiftKey, 0)) return;   // not one of our keys
-    var band = region();
+    var band = region(keyDirection(ev.key, ev.shiftKey));
     if (!band) return;
     var act = scrollAction(ev.key, ev.shiftKey, band.clientHeight, bandLineHeight(band));
     if (act.to === "top") band.scrollTo(0, 0);

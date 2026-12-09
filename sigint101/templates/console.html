@@ -309,8 +309,10 @@
                   </label>
                 {% endfor %}
               </fieldset>
-              <div class="predict__actions">
+              <div class="predict__actions stage-foot">
                 {{ prev_step(loop.first) }}
+                <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>
+                <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
                 {% if prediction_committed %}
                   <span class="predict__committed-note" role="status" data-choice-status
                         data-ready-text="{{ 'First call stays on record' if prediction_has_fresh|default(true) else 'After reveal — stays unscored' }}">{% if progress_notice %}{{ progress_notice }}{% elif prediction_has_fresh|default(true) %}First call stays on record{% else %}After reveal &mdash; stays unscored{% endif %}</span>
@@ -324,12 +326,12 @@
                   <span class="predict__hint" role="status" data-choice-status
                         data-ready-text="Not locked in — Next skips your call"
                         data-exposed-ready-text="Not locked in — call stays unscored">{% if progress_notice %}{{ progress_notice }}{% elif unlocked_choice_obj %}{{ 'Not locked in — call stays unscored' if reveal_exposed|default(false) else 'Not locked in — Next skips your call' }}{% else %}Choose one answer{% endif %}</span>
-                  <button class="btn btn--secondary" type="submit"
+                  <button class="btn btn--primary btn-commit" type="submit"{% if not unlocked_choice_obj %} disabled{% endif %}>Lock it in</button>
+                  <button class="btn btn--primary" type="submit"
                           formaction="/api/stage?lesson_id={{ lesson.id }}&amp;redirect=1"
                           formmethod="post" formnovalidate
                           name="stage" value="{{ lesson.sealed_stages[0] }}"
                           data-nav="next">Next step</button>
-                  <button class="btn btn--primary btn-commit" type="submit"{% if not unlocked_choice_obj %} disabled{% endif %}>Lock it in</button>
                 {% endif %}
               </div>
             </form>
@@ -366,8 +368,10 @@
                 {% endif %}
               </div>
               {% endif %}
-              <div class="predict__actions">
+              <div class="predict__actions stage-foot">
                 {{ prev_step(loop.first) }}
+                <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>
+                <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
                 {% if fb %}
                   <span class="predict__committed-note" role="status" data-choice-status data-complete-status
                         data-ready-text="First answer stays on record.">{% if progress_notice %}{{ progress_notice }}{% else %}First answer stays on record.{% endif %}</span>
@@ -376,9 +380,9 @@
                           data-next-href="{{ complete_href|default('/') }}">Complete lesson</button>
                 {% else %}
                   <span class="predict__hint" role="status" data-choice-status data-complete-status data-ready-text="Choice set. Ready to commit.">{% if progress_notice %}{{ progress_notice }}{% else %}Choose one answer{% endif %}</span>
+                  <button class="btn btn--primary btn-commit" type="submit" disabled>Commit answer</button>
                   <button class="btn btn--secondary" type="button" data-complete data-lesson="{{ lesson.id }}"
                           data-next-href="{{ complete_href|default('/') }}">Complete lesson</button>
-                  <button class="btn btn--primary btn-commit" type="submit" disabled>Commit answer</button>
                 {% endif %}
               </div>
             </form>
@@ -404,8 +408,6 @@
                 {% set stage_rec = lesson.recordings.get(stage, '') %}
                 {% set replay_stem = stage_rec[6:] if stage_rec.startswith('sigmf:') else none %}
                 {{ panels.replay_controls(replay_stem) }}
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
@@ -416,7 +418,7 @@
             <div class="instrument instrument--decode{% if send_in_try %} instrument--lora-send{% endif %}{% if mesh_demo %} instrument--mesh-demo{% endif %}"{% if lesson.id == 44 %} data-lora-unavailable-text="LoRa unavailable. Continue with the example."{% endif %}>
               {% if send_in_try %}
               {{ panels.lora() }}
-              {{ panels.lora_send(lora_send_permit, safety_notice, prev_step(loop.first)) }}
+              {{ panels.lora_send(lora_send_permit, safety_notice) }}
               {% else %}
               {{ panels.lora(safety_notice) }}
               {% if mesh_demo %}
@@ -431,8 +433,6 @@
                   <div class="tune__freq">915<span>MHz</span></div>
                   <div class="tune__caption">US LoRa band &middot; meshtastic</div>
                 </div>{% endif %}
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {% endif %}
               {{ scroll_text(lesson.stages[stage]) }}
@@ -462,8 +462,6 @@
                   <div class="tune__caption">FM station &middot; redsea</div>
                 </div>
                 <button type="button" class="btn" data-rds-mode-toggle data-mode="rds" aria-pressed="false">Sweep FM</button>
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
@@ -480,8 +478,6 @@
                   <div class="tune__freq">1090<span>MHz</span></div>
                   <div class="tune__caption">{% if lesson.id == 13 %}Mode S &middot; worked example{% else %}Mode S &middot; dump1090{% endif %}</div>
                 </div>
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
@@ -494,8 +490,6 @@
                   <div class="tune__freq">144.390<span>MHz</span></div>
                   <div class="tune__caption">2m packet &middot; multimon-ng</div>
                 </div>
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
@@ -508,8 +502,6 @@
                   <div class="tune__freq">{{ "%.4f"|format(mhz) }}<span>MHz</span></div>
                   <div class="tune__caption">pager band &middot; framing only, text withheld</div>
                 </div>
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
@@ -522,8 +514,6 @@
                   <div class="tune__freq">131.550<span>MHz</span></div>
                   <div class="tune__caption">VHF ACARS &middot; acarsdec</div>
                 </div>
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
@@ -536,8 +526,6 @@
                   <div class="tune__freq">162.0<span>MHz</span></div>
                   <div class="tune__caption">Marine AIS &middot; 161.975 + 162.025 &middot; rtl_ais</div>
                 </div>
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
@@ -554,8 +542,6 @@
                   <div class="tune__freq">450.000<span>MHz</span></div>
                   <div class="tune__caption">Digital voice &middot; dsd-fme</div>
                 </div>
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
@@ -568,8 +554,6 @@
                   <div class="tune__freq">137.100<span>MHz</span></div>
                   <div class="tune__caption">NOAA APT &middot; recording</div>
                 </div>
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
@@ -586,8 +570,6 @@
                   <div class="tune__freq">{{ "%.3f"|format(mhz) }}<span>MHz</span></div>
                   <div class="tune__caption">ISS SSTV &middot; rtl_fm|sox|sstv</div>
                 </div>
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
@@ -601,8 +583,6 @@
                   <div class="tune__freq">2.4<span>GHz</span></div>
                   <div class="tune__caption">WiFi &middot; monitor mode, receive-only</div>
                 </div>
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
@@ -615,8 +595,6 @@
                   <div class="tune__freq">ORBIC<span>&middot;4G</span></div>
                   <div class="tune__caption">Rayhunter &middot; control plane, read-only</div>
                 </div>
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
@@ -630,8 +608,6 @@
                   <div class="tune__freq">USB<span>&middot;CLI</span></div>
                   <div class="tune__caption">Flipper Zero &middot; serial</div>
                 </div>
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
@@ -644,8 +620,6 @@
                   <div class="tune__freq">2.4–6<span>GHz</span></div>
                   <div class="tune__caption">Wi-Fi &middot; cached channel list</div>
                 </div>
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
@@ -682,10 +656,6 @@
                   <div class="tune__caption" data-tune-caption>Watch the waterfall</div>
                 </div>
                 {% endif %}
-                {# Next-step rides on the tune strip here (not a separate footer) so the fixed 800x480
-                   instrument stage keeps a scrollable band for the narration below. #}
-                {{ prev_step(loop.first) }}
-                <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
               {% if stage != 'demo' %}
@@ -785,23 +755,20 @@
             {% endif %}
           {% endif %}
 
-          {# A real instrument stage carries Next on its tune strip, and the predict and check carry
-             theirs in their own action row; every other stage (the text stages, and the no-hardware
-             instrument stages that render as text) keeps the footer. #}
-          {% if stage not in ('predict', 'check') and not (stage in INSTRUMENT and lesson.needs_hardware) %}
+          {# Every stage keeps its navigation controls in one fixed footer row; predict and check
+             render their action row inside their form above. #}
+          {% if stage not in ('predict', 'check') %}
             <footer class="stage-foot{% if loop.last %} predict__actions{% endif %}">
               {{ prev_step(loop.first) }}
-              {% if safety_notice and not lesson.uses_lora %}
-              {{ panels.safety_notice(safety_notice) }}
-              {% endif %}
-              {% if not (safety_notice and not lesson.uses_lora) %}
               <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>
               <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
+              {% if safety_notice and not lesson.uses_lora %}
+              {{ panels.safety_notice(safety_notice) }}
               {% endif %}
               {% if loop.last %}
               {{ complete_lesson() }}
               {% else %}
-              <button class="btn btn--primary" type="button" data-nav="next">Next step</button>
+              <button class="btn btn--primary{% if stage in INSTRUMENT and lesson.needs_hardware %} tune__next{% endif %}" type="button" data-nav="next">Next step</button>
               {% endif %}
             </footer>
           {% endif %}

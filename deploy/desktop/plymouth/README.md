@@ -6,8 +6,8 @@ Pre-rendered 800x480 artwork and Plymouth `script` theme for the SpecFive Nomad 
 
 | File | Size | SHA-256 |
 | --- | --- | --- |
-| `deploy/desktop/plymouth/sigint/splash.png` | 800x480 | `dbc4dff1fb57983276d9660106644b088dec919bbb46c5a8dd3ad188513136a8` |
-| `deploy/desktop/boot-theme-wallpaper.png` | 800x480 | `2971ddcc9a37a867f315ad02c4d3066965fcd54b7cfcc66e78b1fdcbd38c7c60` |
+| `deploy/desktop/plymouth/sigint/splash.png` | 800x480 | `8ec0e491e57c76425978857836b351b5b787aa58f33b90dbfd7013c1e1e215b1` |
+| `deploy/desktop/boot-theme-wallpaper.png` | 800x480 | `8ec0e491e57c76425978857836b351b5b787aa58f33b90dbfd7013c1e1e215b1` |
 | `deploy/desktop/plymouth/sigint/sigint.plymouth` | descriptor | `Name=SIGINT`, `ModuleName=script` |
 | `deploy/desktop/plymouth/sigint/sigint.script` | script | centres `splash.png` with no scaling and no status text callback |
 
@@ -15,14 +15,10 @@ Pre-rendered 800x480 artwork and Plymouth `script` theme for the SpecFive Nomad 
 
 ## Pixel provenance
 
-- **Boot splash (`sigint/splash.png`, 800x480):**
-  - Emblem cropped from `deploy/desktop/sigint101-wallpaper.png` at box `(372, 60, 636, 326)`.
-  - Rendered deterministically with seed 1917 on a 1280x768 (5:3) canvas and Lanczos-downscaled to 800x480 without distortion (emblem y 30, title y 572, log y 648), using Pillow 13.0.0 and ParaType PT Mono (`PTM55F.ttf` / `PTM75F.ttf`, Debian 12 `fonts-paratype`).
-  - First log row (47 characters):
-    `СИСТЕМА SIGINT // ЗАГРУЗКА ............. [ OK ]`
-  - No host name, user name, or dynamic Plymouth status text is rendered (`sigint.script` registers no status or message callback and leaves shutdown behaviour unchanged).
-- **Desktop wallpaper (`deploy/desktop/boot-theme-wallpaper.png`, 800x480):**
-  - Derived from the 1280x720 source wallpaper scaled to 853x480 and centre-cropped 26 px each side to 800x480 with no distortion.
+- **Boot splash (`deploy/desktop/plymouth/sigint/splash.png`, 800x480) and desktop wallpaper (`deploy/desktop/boot-theme-wallpaper.png`, 800x480):**
+  - Both pictures share one source and carry identical bytes (`8ec0e491e57c76425978857836b351b5b787aa58f33b90dbfd7013c1e1e215b1`, 800x480 RGB PNG with `IHDR`, `IDAT`, and `IEND` chunks only).
+  - Made from the 1280x720 source art (SHA-256 `c5ae52d62c0ac19d0d9b608434dd307a7fdac9e240493d299a43f68b1e7b7641`) by centre-cropping with box `(40, 0, 1240, 720)` to 1200x720, then resizing with Lanczos to 800x480 using Pillow 11.1.0.
+  - The picture reads `SIGINT`. No host name, user name, or dynamic Plymouth status text is rendered (`sigint.script` registers no status or message callback and leaves shutdown behaviour unchanged).
 
 ## Opt-in deployment and routine provisioning
 
@@ -31,7 +27,7 @@ Pre-rendered 800x480 artwork and Plymouth `script` theme for the SpecFive Nomad 
   - Prints the skip notice for the boot splash, probes no boot files, and touches neither `/boot/firmware` nor `/etc/plymouth`.
 - **Opt-in `deploy/provision.sh --with-boot-theme` (engineering manager approval required):**
   - Preview with `deploy/provision.sh --check --with-boot-theme` (writes nothing and runs no `sudo`, `mkinitramfs`, `plymouth-set-default-theme`, or `sync`).
-  - Installs `/usr/share/plymouth/themes/sigint/{sigint.plymouth,sigint.script,splash.png}`, selects `sigint` without `-R`, builds a staged initramfs via `mkinitramfs -o <staged> $(uname -r)`, verifies required members before and after swapping `/boot/firmware/initramfs8`, appends only missing `splash` and `quiet` tokens to `/boot/firmware/cmdline.txt`, and installs the system wallpaper only after the live boot image is verified.
+  - Installs `/usr/share/plymouth/themes/sigint/{sigint.plymouth,sigint.script,splash.png}`, selects `sigint` without `-R`, copies `/etc/initramfs-tools` into the temporary stage directory (leaving `/etc/initramfs-tools` unchanged while keeping existing hooks and settings), ensures one active `vc4` request in the staged `modules` file and writes the comment-only marker `conf/conf.d/sigint101-early-vc4`, builds a staged initramfs with `mkinitramfs -d` (`mkinitramfs -o <staged> -d <staged-conf> $(uname -r)`), verifies required EDID, theme, and early `vc4` members before and after swapping `/boot/firmware/initramfs8`, appends only missing `splash` and `quiet` tokens to `/boot/firmware/cmdline.txt`, and installs the system wallpaper only after the live boot image is verified.
   - Never calls `update-initramfs`, never passes `-R`, never writes root `/boot/initrd.img-*` or `/boot/firmware/initramfs_2712`, and never reboots automatically.
 
 ## Prerequisites
@@ -44,8 +40,8 @@ Pre-rendered 800x480 artwork and Plymouth `script` theme for the SpecFive Nomad 
 
 - **Pre-flight refusal (no boot files changed):** refuses nonzero if `/boot/firmware/cmdline.txt` lacks either panel pin or if `/boot/firmware/initramfs8` is unreadable or lacks `usr/lib/firmware/edid/nomad-mpi5001.bin`.
 - **Pre-swap backup:** before selecting the theme, copies `/boot/firmware/initramfs8`, `/boot/firmware/cmdline.txt`, and `/etc/plymouth/plymouthd.conf` (or records absence via `plymouthd.conf.absent`) under `/var/backups/sigint101-boot-theme/<timestamp>-<pid>/`.
-- **Staged verification and atomic FAT publish:** refuses and restores the prior Plymouth theme selection if `mkinitramfs` fails, if `lsinitramfs` on the staged archive lacks the exact panel EDID member, `usr/share/plymouth/themes/sigint/sigint.script`, or `usr/share/plymouth/themes/sigint/splash.png`, or if staging/sync onto the FAT sibling fails before `mv` (never `ln`).
-- **Post-swap verification and rollback:** re-lists `/boot/firmware/initramfs8` after `mv`. If verification fails (or `cmdline.txt` publication fails), restores the backed-up `initramfs8`, `cmdline.txt`, and `plymouthd.conf` (or removes `plymouthd.conf` if previously absent) and refuses nonzero.
+- **Staged verification and atomic FAT publish:** refuses and restores the prior Plymouth theme selection if staging the private initramfs config or `mkinitramfs` fails, if `lsinitramfs` on the staged archive lacks the exact panel EDID member, `usr/share/plymouth/themes/sigint/sigint.script`, `usr/share/plymouth/themes/sigint/splash.png`, `conf/modules`, `conf/conf.d/sigint101-early-vc4`, or a `vc4.ko` module (`.ko`, `.ko.gz`, `.ko.xz`, or `.ko.zst`) under `lib/modules/$(uname -r)/` or `usr/lib/modules/$(uname -r)/`, or if staging/sync onto the FAT sibling fails before `mv` (never `ln`).
+- **Post-swap verification and rollback:** re-lists `/boot/firmware/initramfs8` after `mv` with the same EDID, theme, and early `vc4` checks. If verification fails (or `cmdline.txt` publication fails), restores the backed-up `initramfs8`, `cmdline.txt`, and `plymouthd.conf` (or removes `plymouthd.conf` if previously absent) and refuses nonzero.
 - **Incomplete rollback:** if restoration cannot be confirmed, keeps the retained backups under `/var/backups/sigint101-boot-theme/` and prints `boot theme rollback incomplete — do not reboot; use the retained backup`. Do not reboot until the retained backup files have been copied back onto `/boot/firmware/initramfs8`, `/boot/firmware/cmdline.txt`, and `/etc/plymouth/plymouthd.conf` and verified with `lsinitramfs`.
 
 ## Acceptance
