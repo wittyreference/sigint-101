@@ -88,10 +88,11 @@ def test_m67_provides_labelled_offline_practice_example_and_accurate_false_alarm
 def test_m67_teaches_4g_blind_spot_with_non_colour_key():
     assert PACK.is_file(), f"missing pack {PACK.name}"
     lesson = load_lesson_file(PACK)
-    _assert_key(lesson, "nothing-reported", 0)
+    _assert_key(lesson, "nothing-either", 0)
     assert not re.search(r"\b(?:green|blue|white|yellow|orange|red)\b", lesson.choices[0]["label"],
                          re.I)
-    _assert_cues(lesson.stages["predict"], r"\b5G standalone\b", r"\b5G without 4G\b|5G[- ]only")
+    _assert_cues(lesson.stages["predict"], r"\b5G standalone\b")
+    assert "A 5G standalone tower uses 5G with no 4G." in lesson.stages["frame"]
     _assert_cues(lesson.stages["observe"], r"\bbroadcasts?\b", r"\bbefore (?:join|attach)\w*",
                  r"\b(?:enabled|known|selected) rules\b")
     _assert_cues(lesson.stages["explain"], r"4G(?: LTE)? modem", r"\b5G(?:-only| standalone)\b",

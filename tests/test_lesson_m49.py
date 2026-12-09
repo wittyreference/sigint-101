@@ -187,10 +187,12 @@ def test_m49_identifies_ant_and_fits_antenna_before_power():
     lesson = _load_pack()
     check_pack(PACK, lesson, identity=(49, "meet-portapack", "Meet the PortaPack", "intro"),
                hardware=[], panels=[],
-               choices=[("console", "The Recon receiver"), ("hackrf", "Its built-in receiver"),
-                        ("nearby", "A third receiver")],
-               answer="hackrf",
-               verdict="The HackRF in the kit supplies the signal to the PortaPack.")
+               choices=[("needs-recon", "No, it needs the Recon"),
+                        ("works-alone", "Yes, it works alone"),
+                        ("cable-only", "Only with a cable")],
+               answer="works-alone",
+               verdict=("Yes, it works alone: the HackRF inside the kit is its own radio "
+                        "and needs no Recon."))
     assert lesson.tune is None
     assert lesson.stages["frame"].startswith("Comrade,")
     assert len(COMRADE_RE.findall(lesson.stages["frame"])) == 1
@@ -203,18 +205,18 @@ def test_m49_identifies_ant_and_fits_antenna_before_power():
                     "Switch on", "startup version, battery and card status")
     assert_in_order(lesson.stages["explain"], "ANT takes that plug",
                     "CLKIN and CLKOUT carry timing signals")
-    assert_in_order(lesson.stages["try"], "Turn the wheel", "Press the center to open Receive",
+    assert_in_order(lesson.stages["try"], "turn the wheel", "Press the center to open Receive",
                     "tap Receive", "back arrow", "main menu")
 
 
 def test_m49_separate_charge_and_uncabled_observe_match_prediction():
     lesson = _load_pack()
     assert "a separate charger with the USB cable that fits" in lesson.stages["demo"]
-    assert "no cable joins it to the Recon" in lesson.stages["predict"]
+    assert "Imagine the Recon is switched off in its bag." in lesson.stages["predict"]
     assert_in_order(lesson.stages["observe"], "each device has its own antenna",
                     "no cable joins them", "The kit shows its own Receive menu",
                     "The Recon shows this lesson")
-    assert lesson.answer == ("hackrf",)
+    assert lesson.answer == ("works-alone",)
     explain = lesson.stages["explain"]
     antenna_lines = re.split(r"(?<=[.!?])\s+", explain)
     tire_lines = [line for line in antenna_lines if re.search(r"\btire sensors\b", line)]

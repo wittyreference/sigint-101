@@ -63,7 +63,8 @@ def test_m68_teaches_sdr_independence_and_observe_checks_band_sweep():
     _assert_cues(lesson.stages["observe"], r"Operator mode", r"Band sweep",
                  r"\bwhile\b.{0,22}\bOrbic\b.{0,16}\brecord\w*")
     explain = lesson.stages["explain"]
-    _assert_cues(explain, r"Band sweep", r"Tower clues", r"\b(?:separate|one view at a time)\b",
+    _assert_cues(explain, r"^It keeps running, and the Recon still receives other signals\.",
+                 r"Band sweep", r"Tower clues", r"\b(?:separate|one view at a time)\b",
                  r"(?:SDR|receiver).{0,35}\b(?:free|available|independent)\b|"
                  r"\b(?:free|available|independent)\b.{0,30}\b(?:SDR|receiver)\b")
     assert any(_orbic_talks(s) and re.search(r"\bonly\b", s, re.I)
@@ -134,7 +135,7 @@ def test_orbic_lessons_complete_offline_without_pairing_or_prediction(tmp_path, 
     order = CONSOLIDATION_STAGES if lid == 68 else INTRO_STAGES
     live_stages = {65: {"demo", "try", "observe"}, 66: {"demo", "try", "observe"},
                    68: {"operate", "observe"}}.get(lid, set())
-    key = {65: "inactive-sim", 66: "paused-now", 67: "nothing-reported",
+    key = {65: "p-and-r", 66: "paused-now", 67: "nothing-either",
            68: "sdr-free", 69: "keep-copy"}[lid]
 
     for predict in (False, True):

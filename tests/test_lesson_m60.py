@@ -19,6 +19,7 @@ from tests.test_lesson_reading_load import (
 from tests.test_voice import _learner_texts
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "60-baofeng-channel-plan.yaml"
+TEACHING_PACK = PACK.with_name("59-baofeng-chirp.yaml")
 
 # Tuple fields: (slot, name, frequency_mhz, duplex, csv_step_khz).
 EXPECTED_PUBLIC_ROWS = (
@@ -117,15 +118,17 @@ def _validate_m60_public_plan(*, concept: str, operate: str, observe: str) -> li
     return issues
 
 
-# --- claim helper (RF matching, CSV sharing, tone silence, predict rule order) -------------
+# --- claim helper (RF matching, CSV sharing, tone silence, prior teaching) -----------------
 
-_PREDICT_TONE_RULE_RE = re.compile(
-    r"\b(?:receive[- ]tone\s+filter|tone\s+filter|filter)\b[^.?!]*\bopens?\b[^.?!]*"
-    r"\bspeaker\b[^.?!]*\bonly\b[^.?!]*\bmatching\s+tone\b",
+_TONE_RULE_RE = re.compile(
+    r"\btone\s+filter\b[^.?!]*(?:\bopens?\b[^.?!]*\bspeaker\b[^.?!]*\bonly\b[^.?!]*"
+    r"\bmatching\s+tone\b|\bkeeps\s+the\s+speaker\s+quiet\s+until\s+a\s+signal\s+"
+    r"carries\s+that\s+tone\b)",
     re.I,
 )
 _PREDICT_QUESTION_RE = re.compile(
-    r"\bwhat\s+does\s+Radio\s+A(?:'s)?\s+speaker\s+do\?",
+    r"\b(?:what\s+does\s+Radio\s+A(?:'s)?\s+speaker\s+do|"
+    r"whose\s+signal\s+opens\s+A's\s+speaker)\?",
     re.I,
 )
 _SAME_FREQ_ANY_SLOT_RE = re.compile(
@@ -145,7 +148,7 @@ _CSV_INTO_OWN_IMG_RE = re.compile(
 )
 _WORKED_100HZ_MUTED_RE = re.compile(
     r"\b100(?:\.0)?\s*Hz\b[^.?!]*\b(?:mutes?|silent|stays\s+silent)\b"
-    r"|\b100(?:\.0)?\s*Hz\b.*?\bmutes?\s+(?:its\s+)?speaker\b",
+    r"|\b100(?:\.0)?\s*Hz\b.*?\bmutes?\s+(?:(?:its\s+)?speaker|for\s+both)\b",
     re.I | re.S,
 )
 _ONE_HANDHELD_FALLBACK_RE = re.compile(
@@ -177,20 +180,15 @@ _COPY_IMG_ACROSS_MODELS_DEFECT_RE = re.compile(
 
 
 def _check_m60_claims(
-    *, predict: str, operate: str, observe: str, explain: str, prose: str
+    *, teaching: str, predict: str, operate: str, observe: str, explain: str, prose: str
 ) -> list[str]:
     issues: list[str] = []
-    rule_match = _PREDICT_TONE_RULE_RE.search(predict)
-    q_match = _PREDICT_QUESTION_RE.search(predict)
-    if not rule_match:
-        issues.append(
-            "predict must state the receive-tone rule (the filter opens the speaker only for a "
-            "matching tone)"
-        )
-    if not q_match:
+    if not _TONE_RULE_RE.search(teaching):
+        issues.append("pack 59 frame must state the receive-tone rule")
+    if not _PREDICT_QUESTION_RE.search(predict):
         issues.append("predict must ask what Radio A's speaker does")
-    if rule_match and q_match and rule_match.start() >= q_match.start():
-        issues.append("predict must state the receive-tone rule before asking about Radio A")
+    if _TONE_RULE_RE.search(predict):
+        issues.append("teach the receive-tone rule in pack 59 before asking about Radio A")
 
     if not _SAME_FREQ_ANY_SLOT_RE.search(explain):
         issues.append("explain must state simplex uses the same frequency regardless of slot")
@@ -249,8 +247,8 @@ def test_m60_pack_is_a_valid_text_consolidation_lesson():
         assert len(lesson.stages[stage].split()) <= NARRATION_MAX_WORDS, stage
 
     keys = [c["key"] for c in lesson.choices]
-    assert keys == ["plays-static", "stays-silent", "changes-band"]
-    assert lesson.answer == ("stays-silent",)
+    assert keys == ["all-three", "only-b", "none"]
+    assert lesson.answer == ("only-b",)
     assert keys.index(lesson.answer[0]) == 1  # position B
     assert (
         lesson.verdict and "\n" not in lesson.verdict and len(lesson.verdict) <= VERDICT_MAX_CHARS
@@ -329,10 +327,14 @@ def test_m60_public_plan_uses_national_frequencies_6char_names_low_power_and_dup
 
 def test_m60_teaches_rf_matching_csv_sharing_and_tone_silence():
     good_a = {
+        "teaching": (
+            "Each channel also has Tone columns. A receive tone filter, such as a CTCSS tone of "
+            "100 Hz, keeps the speaker quiet until a signal carries that tone."
+        ),
         "predict": (
-            "A receive-tone filter opens the speaker only for a matching tone. Radio A expects a "
-            "tone. Radio B sends on the same frequency with no tone. What does Radio A's speaker "
-            "do? Lock it in."
+            "Radio A expects a 100 Hz receive tone. Radio B sends on A's frequency with a "
+            "100 Hz tone, C with a 123 Hz tone, D with none. Whose signal opens A's speaker? "
+            "Lock it in."
         ),
         "operate": (
             "Import the CSV into a copy of each radio's own .img and confirm the destination "
@@ -353,9 +355,10 @@ def test_m60_teaches_rf_matching_csv_sharing_and_tone_silence():
     assert _check_m60_claims(**good_a) == []
 
     good_b = {
+        "teaching": "The tone filter opens the speaker only when a matching tone arrives.",
         "predict": (
-            "The tone filter opens the speaker only when a matching tone arrives. Radio A expects "
-            "a tone and Radio B sends none on the same frequency. What does Radio A's speaker do?"
+            "Radio A expects a tone and Radio B sends none on the same frequency. "
+            "What does Radio A's speaker do?"
         ),
         "operate": "Paste the CSV rows into the target radio's own .img file.",
         "observe": (
@@ -377,16 +380,13 @@ def test_m60_teaches_rf_matching_csv_sharing_and_tone_silence():
         case["prose"] = " ".join(case[k] for k in ("predict", "operate", "observe", "explain"))
         return _check_m60_claims(**case)
 
-    # Defect 1: Predict omits the receive-tone rule before asking about Radio A.
+    # Defect 1: The earlier lesson omits the receive-tone rule.
     assert any("receive-tone rule" in i for i in _mutate(
-        predict="Radio A expects a tone. Radio B sends none. What does Radio A's speaker do?"
+        teaching="Each channel also has Tone columns."
     ))
-    # Defect 2: Predict puts the rule AFTER the question.
+    # Defect 2: Predict teaches the rule instead of leaving it to the earlier lesson.
     assert any("before asking" in i for i in _mutate(
-        predict=(
-            "What does Radio A's speaker do? A receive-tone filter opens the speaker only for a "
-            "matching tone."
-        )
+        predict=good_a["predict"] + " " + good_a["teaching"]
     ))
     # Defect 3: Treating identical slot numbers as necessary.
     assert any("slot numbers" in i for i in _mutate(
@@ -414,6 +414,7 @@ def test_m60_teaches_rf_matching_csv_sharing_and_tone_silence():
         key_why,
     ))
     issues = _check_m60_claims(
+        teaching=load_lesson_file(TEACHING_PACK).stages["frame"],
         predict=lesson.stages["predict"],
         operate=lesson.stages["operate"],
         observe=lesson.stages["observe"],

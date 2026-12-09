@@ -37,10 +37,6 @@
       "owner": "unowned"
     },
     {
-      "id": "kit.class|lesson:54|stage:predict|computer",
-      "owner": "unowned"
-    },
-    {
       "id": "kit.class|lesson:57|stage:frame|charger",
       "owner": "unowned"
     },
@@ -67,10 +63,6 @@
     {
       "id": "kit.class|lesson:65|stage:frame|charger",
       "owner": "unowned"
-    },
-    {
-      "id": "kit.class|lesson:65|stage:predict|phone",
-      "owner": "scanner limitation: \"Only after a phone call\" is a wrong Predict distractor, not a phone requirement or learner step (lesson_packs/65-meet-orbic.yaml:46-50)."
     },
     {
       "id": "kit.class|lesson:66|stage:explain|phone",
@@ -259,35 +251,11 @@
       "owner": "unowned"
     },
     {
-      "id": "term.order|lesson:39|stage:predict|wifi-metadata",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.order|lesson:39|stage:predict|wifi-open",
-      "owner": "unowned"
-    },
-    {
       "id": "term.order|lesson:3|stage:predict|deaf",
       "owner": "456"
     },
     {
-      "id": "term.order|lesson:49|stage:predict|portapack-receiver",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.order|lesson:50|stage:predict|portapack-audio",
-      "owner": "unowned"
-    },
-    {
       "id": "term.order|lesson:52|stage:predict|adsb",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.order|lesson:54|stage:predict|firmware",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.order|lesson:54|stage:predict|hackrf-mode",
       "owner": "unowned"
     },
     {
@@ -295,15 +263,7 @@
       "owner": "unowned"
     },
     {
-      "id": "term.order|lesson:58|stage:predict|weather-fm",
-      "owner": "unowned"
-    },
-    {
       "id": "term.order|lesson:59|stage:check|model-match",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.order|lesson:59|stage:predict|img-backup",
       "owner": "unowned"
     },
     {
@@ -311,19 +271,7 @@
       "owner": "unowned"
     },
     {
-      "id": "term.order|lesson:60|stage:predict|tone-filter",
-      "owner": "unowned"
-    },
-    {
       "id": "term.order|lesson:66|stage:predict|rayhunter-recording-state",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.order|lesson:67|stage:predict|orbic-4g-limits",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.order|lesson:68|stage:predict|rayhunter-wifi-separation",
       "owner": "unowned"
     },
     {
@@ -463,27 +411,11 @@
       "owner": "460"
     },
     {
-      "id": "term.unresolved_locator|lesson:49|stage:predict|portapack-receiver",
-      "owner": "unowned"
-    },
-    {
       "id": "term.unresolved_locator|lesson:4|stage:check|dial-error",
       "owner": "456"
     },
     {
-      "id": "term.unresolved_locator|lesson:50|stage:predict|portapack-audio",
-      "owner": "unowned"
-    },
-    {
       "id": "term.unresolved_locator|lesson:51|stage:predict|portapack-capture",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:54|stage:predict|firmware",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:54|stage:predict|hackrf-mode",
       "owner": "unowned"
     },
     {
@@ -519,15 +451,7 @@
       "owner": "unowned"
     },
     {
-      "id": "term.unresolved_locator|lesson:62|stage:check|firmware",
-      "owner": "unowned"
-    },
-    {
       "id": "term.unresolved_locator|lesson:62|stage:check|hardware-revision",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:62|stage:predict|firmware",
       "owner": "unowned"
     },
     {
@@ -536,10 +460,6 @@
     },
     {
       "id": "term.unresolved_locator|lesson:67|stage:predict|orbic-4g-limits",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:68|stage:predict|rayhunter-wifi-separation",
       "owner": "unowned"
     },
     {

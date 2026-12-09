@@ -20,9 +20,6 @@ from tests.test_templates import _section
 PACK = PACK_DIR / "50-portapack-find-hear.yaml"
 
 BENCH_LOOKING_GLASS_MENU = "main menu"
-BENCH_WFM_PATH = ("Receive", "Audio", "WFM")
-BENCH_WFM_ALT_APP = "Radio"
-
 PLANNED_FM_HZ = (88_000_000, 98_000_000, 108_000_000)
 
 
@@ -71,10 +68,10 @@ def test_m50_reads_a_station_without_retuning_the_sweep():
     check_pack(
         PACK, lesson, identity=(50, "portapack-find-hear", "Find it, then hear it", "intro"),
         hardware=["rtl-sdr", "portapack"], panels=[], fit=((58, 3),),
-        choices=[("place", "Station frequency"), ("strength", "Signal strength"),
-                 ("sound", "Program sound")],
-        answer="sound",
-        verdict="The kit plays the program sound. The waterfall shows signal energy.",
+        choices=[("mixed", "Both mixed together"), ("silence", "Silence, stripes equal"),
+                 ("one", "Just the 96.3 one")],
+        answer="one",
+        verdict="Just the 96.3 one: the listening app turns one tuned signal into sound.",
     )
     assert lesson.tune is None
     assert "No kit today? Watch the Recon or tap Next step." in lesson.stages["frame"]
@@ -82,21 +79,20 @@ def test_m50_reads_a_station_without_retuning_the_sweep():
                     "MIN to 88 MHz", "MAX to 108 MHz", "SPECTR, the scrolling waterfall")
     assert_in_order(lesson.stages["try"], "Tap the Recon's dial for stations",
                     "Read a listed frequency", "tap Cancel",
-                    "that frequency on the kit's waterfall")
+                    "Find it on the PortaPack's waterfall.")
 
 
 def test_m50_audio_follows_predict_and_distinguishes_no_sound_from_no_stripe():
     lesson = _load_pack()
-    receive, audio, wfm = BENCH_WFM_PATH
-    assert "WFM" not in lesson.stages["try"]
-    assert "same frequency on both waterfalls" in lesson.stages["predict"]
+    assert "Then open Receive, Audio, WFM and listen." in lesson.stages["try"]
+    assert "Two stations draw equal stripes, at 96.3 and 101.5 MHz." in lesson.stages["predict"]
     assert_in_order(lesson.stages["observe"],
-                    f"Open {receive}, then {audio} or {BENCH_WFM_ALT_APP}",
-                    f"Pick {wfm} (wide FM)", "Tune to that frequency", "Listen",
-                    "Look for the stripe")
+                    "Tune the listening app to a frequency with no stripe, "
+                    "then back to the stripe.",
+                    "Listen to each.", "Look at the waterfall for the stripe.")
     assert "No sound and no stripe are different observations." in lesson.stages["explain"]
     assert "Match frequency, not color or brightness." in lesson.stages["explain"]
-    assert lesson.answer == ("sound",)
+    assert lesson.answer == ("one",)
 
 
 def test_m50_receive_gain_and_passive_antenna_power_are_separate():

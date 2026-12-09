@@ -145,16 +145,16 @@ def test_m25_loaded_copy_distinguishes_the_vis_header_from_line_sync():
     assert lesson.id == 25 and lesson.hardware == ["rtl-sdr"]
     assert_stage_copy(lesson, {
         "demo": (
-            "Watch — hands off. The worked strip marks the VIS header, which names the picture "
-            "format. A sync tone starts each line. Pitch sets each pixel's brightness."
+            "Watch — hands off. The worked strip marks the VIS header: it opens a transmission "
+            "and names the picture format. A sync tone starts each line. Pitch sets brightness."
         ),
         "try": (
             "Give it a minute or two and watch the gallery build. ARISS events have used 437.550 "
             "since 2026 (ariss.org lists each event's frequency and mode)."
         ),
         "predict": (
-            "You join halfway through a pass. The line sync is clear, but the decoder has not "
-            "seen the VIS header. What cue is it still missing? Lock it in."
+            "You join a pass halfway. Line sync is clear, but the decoder cannot tell which "
+            "picture format to expect. Which cue did you miss? Lock it in."
         ),
         "observe": (
             "Clear sync lines up each row, but the format came from the header. What did the "
