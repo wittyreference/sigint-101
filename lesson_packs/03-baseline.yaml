@@ -14,30 +14,33 @@ panels: [provenance]
 
 stages:
   frame: >-
-    Tonight, you learn the most unsettling way a radio can fail — quietly — and the one
-    plain habit that catches it.
+    Tonight you learn the most unsettling way a radio can fail — quietly — and the one plain habit
+    that catches it. A band is a stretch of frequencies, like the 88–108 MHz FM band you watched
+    on the waterfall. A deaf radio is a receiver whose sensitivity has fallen so low it stops
+    hearing signals it should hear. A baseline is a saved known-good reading. Worked panel:
+    [REF −50 dB | base −50 dB] shows a match. [REF −65 dB | base −50 dB] shows weaker reception,
+    not deafness. Worked antenna-off case: [station peak merges with noise | no distinct stripe].
+    An unchanged station disappearing into noise means the receiver is deaf to it in that setup.
+    No reading? Use this worked panel.
   demo: >-
-    Watch, hands off. The provenance panel shows the radio: gain, temp, whether power is clean,
-    and REF, a local FM station's level.
+    Watch the provenance panel. It shows the radio: gain, temp, whether power is clean, and REF,
+    a local FM station's level beside base.
   try: >-
-    Tap Capture baseline — that stamps tonight's radio, settings, temperature and
-    reference level. The lesson is in the repeat: do it again tomorrow.
+    With REF reading, tap Capture baseline. Watch REF sit beside base. Keep the same span and
+    gain. No reference reading? Use the worked panel in Frame.
   predict: >-
-    Two pictures of the same empty stretch of band: one from a healthy radio, one from a
-    radio whose antenna cable has corroded through. From the pictures alone, could you tell which
-    radio is deaf? Lock it in.
+    On an empty stretch of the FM band, one receiver hears normally and the other is deaf with its
+    ANT500 collapsed. Can either waterfall alone tell you which receiver is deaf?
   observe: >-
-    Imagine this radio goes deaf tonight. From the waterfall alone — showing only a flat noise
-    floor — could you tell? Which number on the provenance panel would tell you?
+    Watch an empty FM stretch. Collapse the ANT500. Compare REF with base as fresh rows arrive,
+    then extend it again. No REF? Use the worked panel.
   explain: >-
     They look alike: this screen rescales its colours to whatever noise reaches it, so a deaf
-    radio and an empty sky both paint a plain noise floor. A blank waterfall alone never proves the air is
-    empty. If your known station holds its baseline, the radio hears strong signals at that frequency,
-    so a quiet band is likelier real; if it has dropped or vanished while nothing else changed, the
-    radio hears worse there. That's why you logged radio, gain, temperature and power: that context is
-    provenance, making one reading comparable to the next. Takeaway: a number on
-    the screen is not ground truth; a number beside its known-good baseline is — keep the
-    baseline, trust the reference.
+    radio and an empty sky both paint a plain noise floor. Collapsing the ANT500 may lower REF.
+    If your known station holds its baseline, the radio hears strong signals at that frequency, so
+    a quiet band is likelier real. If REF drops, the receiver read less power there; the change
+    could be in the antenna, the receiver or the signal. Gain, temperature and power help explain
+    a change. Takeaway: compare REF with a known-good baseline before trusting an empty waterfall.
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}: the key is what the commit records, the label is what the
@@ -51,24 +54,24 @@ choices:
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: [alike]
 verdict: >-
-  They look alike: the screen rescales its colours to whatever noise it gets, so a deaf radio
-  paints the same noise floor. Only your reference tells.
+  A deaf radio can paint the same noise floor as a quiet band. REF versus the baseline adds
+  evidence at one known frequency.
 
 # The post-lesson check: one new situation on this lesson's idea (only the reference against your
 # baseline tells a deaf radio from a quiet band), scored after the explain. Each chip's `why` is the
 # feedback for choosing it.
 check:
   prompt: >-
-    Your target band looks empty tonight. Your FM reference sits 15 dB under its baseline, same
-    gain, same temperature. Likeliest verdict?
+    With the same receiver settings and an unchanged FM station, REF is 15 dB below base. What
+    does that comparison show?
   choices:
     - key: deaf
       label: Your radio hears worse
-      why: A steady station 15 dB down, with gain and temperature unchanged, puts the loss in your radio.
+      why: The same FM signal reads 15 dB lower. That shows weaker reception, not proof of deafness.
     - key: quiet
       label: The band is just quiet
-      why: A quiet band leaves your reference at baseline; yours dropped 15 dB.
+      why: A quiet FM stretch alone would not explain an unchanged reference station reading lower.
     - key: unknown
       label: Can't tell from this
-      why: The picture alone can't, but your reference can; 15 dB under baseline is the tell.
+      why: The waterfall alone can't tell, but your FM reference against base shows weaker reception.
   answer: deaf

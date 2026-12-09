@@ -8,6 +8,9 @@ from sigint101.lessons import load_lesson_file
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "04-ppm-error.yaml"
 
+# The reference Recon's rounded reading, not a target for the learner's radio.
+L4_REFERENCE_CLOCK_PPM = 145
+
 _SENTENCE_BREAK = re.compile(r"(?<=[.?!])\s+")
 _FORBIDDEN_RADIO_TERMS = re.compile(r"\bbuilt[\s-]+in\b|\bthe\s+(?:raspberry\s+)?pi\b", re.I)
 _CUT_EXPLAIN_TERMS = re.compile(r"\bads[\s-]?b\b|\bdump1090\b|\bv3\b|\bppm[\s-]+raw\b", re.I)
@@ -82,14 +85,14 @@ def test_m4_frame_defines_ppm_the_clock_and_a_sample():
 def test_m4_demo_gives_the_build_units_latest_reading():
     demo = _collapse(load_lesson_file(PACK).stages["demo"])
     assert demo == (
-        "Watch, hands off. Stereo FM stations send a steady 19 kHz tone, the pilot. "
-        "The panel times it with the radio's clock. Ours was about +145 ppm off."
+        "Stereo FM stations send a steady 19 kHz tone, the pilot. The CLOCK · PPM panel uses it "
+        f"to estimate clock error. Ours was about {L4_REFERENCE_CLOCK_PPM:+d} ppm off."
     )
 
 
 def test_m4_explain_answers_first_and_ends_on_the_two_errors():
     explain = _collapse(load_lesson_file(PACK).stages["explain"])
-    assert _first_sentence(explain) == "Bigger, about eleven times bigger."
+    assert _first_sentence(explain) == "Bigger, ten times bigger."
     assert re.search(
         r"[Yy]our panel's number is the error of the clock that times the samples; "
         r"the dial has its own, separate error\.",
@@ -131,5 +134,59 @@ def test_m4_frame_names_both_errors_and_the_pilot():
         "timing clock runs a little fast or slow. That clock sets when the radio measures the "
         "incoming wave; each measurement is a sample. The tuning error: the dial has its own, "
         "separate error. Both are a fixed share, counted in parts per million (ppm). You measure "
-        "the clock error against the pilot, a steady 19 kHz tone stereo FM stations send."
+        "the clock error against the pilot, a steady 19 kHz tone stereo FM stations send. "
+        "Worked clock example: [10 kHz tone: 1 Hz off] [20 kHz tone: 2 Hz off]. Same ppm, "
+        "different error in Hz."
     )
+
+
+def test_m4_predict_and_observe_target_sampling_clock_error():
+    lesson = load_lesson_file(PACK)
+    assert _collapse(lesson.stages["try"]) == (
+        "Tune a strong FM station, tap Measure ppm, and read your clock-error number, not ours. "
+        "No clear pilot? It may be mono or too weak. No reading? Use Frame's clock example."
+    )
+    predict = _collapse(lesson.stages["predict"])
+    assert predict == (
+        "Say a radio's sampling clock shifts a 19 kHz tone by 3 Hz. In a worked case at 190 kHz, "
+        "is that fixed-ppm clock error in Hz SMALLER, about the SAME or BIGGER?"
+    )
+    assert "sampling clock" in predict
+    assert "dial" not in predict.casefold()
+    assert _collapse(lesson.stages["observe"]) == (
+        "Read CLOCK · PPM if available. For the worked tone ten times higher, compare the "
+        "radio's sampling clock error in Hz. The panel value stays in ppm."
+    )
+    assert _collapse(lesson.verdict) == (
+        "Bigger: a fixed ppm clock error gives ten times the Hz shift on a tone ten times higher."
+    )
+    for field, value in vars(lesson).items():
+        assert "1090" not in str(value), f"M4 still mentions 1090 in {field}"
+
+
+def test_m4_shows_dial_error_scaling_before_the_check():
+    lesson = load_lesson_file(PACK)
+    assert _collapse(lesson.stages["explain"]) == (
+        "Bigger, ten times bigger. In the clock example, 3 Hz at 19 kHz becomes 30 Hz at "
+        "190 kHz. The dial has a separate scale error. Say its own error is 4 kHz at 80 MHz: "
+        "[80 MHz: 4 kHz off] [160 MHz: 8 kHz off]. Both errors scale with frequency, but the "
+        "clock reading does not give the dial's error. Takeaway: your panel's number is the "
+        "error of the clock that times the samples; the dial has its own, separate error. "
+        'The course corrects neither; the panel\'s "correction RAW" label says so.'
+    )
+    check = lesson.check
+    assert check is not None
+    assert _collapse(check["prompt"]) == (
+        "Say your dial reads a station 5 kHz high at 100 MHz. "
+        "About how far off is it near 400 MHz?"
+    )
+    assert [(choice["key"], _collapse(choice["label"]), _collapse(choice["why"]))
+            for choice in check["choices"]] == [
+        ("five", "About 5 kHz",
+         "A fixed share of a frequency four times higher is four times as many kHz, not the same."),
+        ("twenty", "About 20 kHz",
+         "If 100 MHz is 5 kHz off, 400 MHz is four times that: about 20 kHz."),
+        ("one", "About 1 kHz",
+         "The share stays fixed, so a higher frequency means more kHz, not fewer."),
+    ]
+    assert check["answer"] == "twenty"

@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
+from tests.test_instrument_fit import wrapped_lines
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "01-see-the-invisible.yaml"
 
@@ -48,21 +49,34 @@ def test_m1_frame_and_try_are_the_editorial_texts():
     lesson = load_lesson_file(PACK)
     assert _collapse(lesson.stages["frame"]) == (
         "Radio is invisible, comrade, but tonight you will see it. A radio wave repeats many "
-        "times a second; that rate is its frequency, counted in hertz (Hz). kHz means thousands "
-        "and MHz means millions. The waterfall is a live picture of the radio waves around you. "
-        "Your first skill is to see a real signal as a shape on it."
+        "times a second. That rate is its frequency, counted in hertz (Hz). kHz means thousands "
+        "and MHz means millions. The waterfall pictures the FM band. Across is frequency, sliced "
+        "into narrow bins. Each pixel is energy in one bin. A new row goes at the top about once "
+        "a second. If fewer than three stripes show, use this worked dial: "
+        "[left: 88 MHz | middle: 98 MHz | right: 108 MHz]. These are positions, not stations."
     )
     assert _collapse(lesson.stages["try"]) == (
-        "Tap a different bright stripe and the dial jumps to it, or step there with \u2212 and +. "
-        "Read its frequency off the dial. That's it: you just tuned a radio."
+        "Tap a bright stripe at the left and read the frequency dial. Tap the next stripe and "
+        "read it too. Fewer than three stripes? Read the first two Frame positions."
     )
+
+
+def test_m1_demo_shows_pixel_bin_and_row_rate():
+    demo = _collapse(load_lesson_file(PACK).stages["demo"])
+    assert demo == (
+        "On the waterfall, each pixel is energy in one bin. Watch a new row at the top about "
+        "once a second. A bright vertical stripe can be an FM station."
+    )
+    assert "each pixel is energy in one bin" in demo
+    assert "about once a second" in demo
+    assert len(wrapped_lines(demo, 58)) <= 3
 
 
 def test_m1_predict_asks_where_the_next_stripe_reads_on_the_dial():
     lesson = load_lesson_file(PACK)
     assert _collapse(lesson.stages["predict"]) == (
-        "You read one stripe's frequency off the dial. Tap the next bright stripe to its right: "
-        "will the dial read HIGHER, LOWER or the SAME?"
+        "Before tapping, compare: what would the frequency dial read for a third stripe to the "
+        "right of your second stripe: HIGHER, LOWER or the SAME?"
     )
     assert lesson.choices == [
         {"key": "higher", "label": "Higher"},
@@ -75,15 +89,19 @@ def test_m1_predict_asks_where_the_next_stripe_reads_on_the_dial():
 def test_m1_observe_has_the_learner_read_the_dial():
     lesson = load_lesson_file(PACK)
     assert _collapse(lesson.stages["observe"]) == (
-        "Tap the next bright stripe to its right and read the dial."
+        "Tap a third stripe to the right of the second. Read the frequency dial. "
+        "With no third stripe, use the right-hand position in Frame."
     )
 
 
 def test_m1_explain_and_verdict_answer_first_on_the_three_axes():
     lesson = load_lesson_file(PACK)
     assert _collapse(lesson.stages["explain"]) == (
-        "Higher: frequency runs low to high, left to right. Down is time, newest at top. "
-        "Brightness is power: a brighter stripe is a stronger station, not a wider one."
+        "Higher: frequency runs low to high, left to right across the waterfall's bins. Down is "
+        "time, newest at top, with a new row about once a second. Brightness is power: each "
+        "pixel is energy in one bin, so a brighter stripe is a stronger station, not a wider "
+        "one. Worked waterfall, top to bottom: [stripe] [no stripe] [stripe]. The middle rows "
+        "show no detectable station at that frequency."
     )
     assert _collapse(lesson.verdict) == "Higher: frequency runs low to high, left to right."
 
@@ -93,18 +111,26 @@ def test_m1_check_asks_about_the_time_axis():
     check = lesson.check
     assert check is not None
     assert _collapse(check["prompt"]) == (
-        "A bright stripe has a dark gap partway down, then carries on. What happened?"
+        "A bright stripe on the waterfall has a horizontal dark band across it, then returns "
+        "at the same frequency. What did the waterfall show during that break?"
     )
-    assert [(choice["key"], choice["label"]) for choice in check["choices"]] == [
-        ("gap", "Nothing arrived for a while"),
+    assert [(choice["key"], _collapse(choice["label"])) for choice in check["choices"]] == [
+        ("gap", "No signal stood out"),
         ("moved", "It changed frequency"),
         ("weaker", "A weaker station"),
     ]
     assert check["answer"] == "gap"
+    whys = {
+        "gap": "No signal stood out at that frequency. The waterfall alone cannot say why.",
+        "moved": "A detectable move to another frequency would put a stripe beside the old column.",
+        "weaker": ("A weaker signal can fade into noise. This picture shows no detectable stripe "
+                   "in those rows."),
+    }
     for choice in check["choices"]:
         why = choice["why"]
         assert why.strip(), f"check choice {choice['key']!r} must keep a non-empty why"
         assert "\n" not in why, f"check choice {choice['key']!r} why must be one line"
+        assert _collapse(why) == whys[choice["key"]]
 
 
 def test_m1_says_noise_floor_or_nothing_never_grass_or_hd():
