@@ -889,3 +889,211 @@ def test_guard_packs_still_offering_old_keys_move_nothing(tmp_path, generation):
 
     with TestClient(_public_app(pack_dir, generation)):
         assert _rows(db, "responses") == before
+
+
+def test_m2_mixed_retired_check_and_valid_retry_complete_enrols_and_serves_recall(
+    pack_dir, generation
+):
+    db = generation / "progress.db"
+    at = 1_700_000_000.0
+    with closing(Progress(db, managed=True)) as progress:
+        progress.record_check(2, "contrast", correct=False, clock=lambda: at)
+        progress.record_check(2, "antenna", correct=True, clock=lambda: at + 1)
+    archived_first, surviving_retry = _rows(db, "responses")
+    fields = ("lesson_id", "kind", "body", "correct", "updated")
+    now = [at + 3600.0]
+
+    app = create_app(
+        pack_dir=pack_dir,
+        data_dir=generation,
+        probe=_absent,
+        list_devices=lambda: [],
+        managed=True,
+        clock=lambda: now[0],
+    )
+    with TestClient(app, headers=KIOSK) as client:
+        progress = client.app.state.progress
+        assert _rows(db, "responses") == [surviving_retry]
+        assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == [archived_first]
+        assert progress.get_check(2) is None
+
+        initial = client.get("/lesson/2")
+        assert initial.status_code == 200
+        initial_check = initial.text.partition(
+            '<section class="stage-panel" data-stage="check"'
+        )[2].partition("</section>")[0]
+        assert 'data-committed-choice="antenna"' in initial_check
+        assert "Try another" in initial_check
+
+        posted = client.post(
+            "/api/check?lesson_id=2", data={"choice": "gain"}, follow_redirects=False
+        )
+        assert posted.status_code == 303 and posted.headers["location"] == "/lesson/2"
+
+        completed = client.post("/api/complete?lesson_id=2")
+        assert completed.status_code == 200 and completed.json() == {"completed": True, "lesson": 2}
+        assert 2 in progress.get_retrieval([2]), (
+            "completing upgraded Lesson 2 with a valid surviving retry did not enrol recall"
+        )
+
+        now[0] += 86400.0
+        due = client.get("/lesson/3")
+        assert due.status_code == 200
+        assert 'data-stage="recall"' in due.text
+        assert "RECALL &middot; CARD 1 OF 1 &middot; FROM LESSON 2" in due.text
+        assert 'action="/api/recall?lesson_id=3&amp;source=2&amp;card=1"' in due.text
+
+        answered = client.post(
+            "/api/recall?lesson_id=3&source=2&card=1",
+            data={"choice": "antenna"},
+            follow_redirects=False,
+        )
+        assert answered.status_code == 303
+        assert answered.headers["location"] == "/lesson/3?recall=answered&source=2&card=1"
+
+        feedback = client.get(answered.headers["location"])
+        assert feedback.status_code == 200
+        assert 'data-stage="recall"' in feedback.text
+        assert "verdict--hit" in feedback.text
+        assert '<span class="verdict__tag">Right</span>' in feedback.text
+        assert 'href="/lesson/3?recall=done"' in feedback.text
+
+        ret = progress.get_retrieval([2])[2]
+        assert (ret["box"], ret["seen"], ret["correct"], ret["last_choice"]) == (2, 1, 1, "antenna")
+        recall_event, = (
+            e for e in read_events(generation / "events.jsonl") if e["kind"] == "recall"
+        )
+        assert recall_event["payload"] == {"lesson": 3, "source": 2, "correct": True, "box": 2}
+        assert progress.get_check(2) is None
+        rows = [row for row in _rows(db, "responses") if row["lesson_id"] == 2]
+        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [("check_retry", "gain", 0)]
+        assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == [archived_first]
+
+
+def test_m2_already_completed_mixed_upgrade_keeps_due_recall_card_and_submission(
+    pack_dir, generation
+):
+    db = generation / "progress.db"
+    at = 1_700_000_000.0
+    with closing(Progress(db, managed=True)) as progress:
+        progress.record_check(2, "contrast", correct=False, clock=lambda: at)
+        progress.record_check(2, "antenna", correct=True, clock=lambda: at + 1)
+        progress.mark_completed(2, clock=lambda: at + 2)
+        progress.enroll_recall([2], now=at + 2)
+    archived_first, surviving_retry = _rows(db, "responses")
+    fields = ("lesson_id", "kind", "body", "correct", "updated")
+    now = [at + 86400.0 + 10.0]
+
+    app = create_app(
+        pack_dir=pack_dir,
+        data_dir=generation,
+        probe=_absent,
+        list_devices=lambda: [],
+        managed=True,
+        clock=lambda: now[0],
+    )
+    with TestClient(app, headers=KIOSK) as client:
+        progress = client.app.state.progress
+        assert _rows(db, "responses") == [surviving_retry]
+        assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == [archived_first]
+        assert progress.get_check(2) is None
+        assert 2 in progress.get_retrieval([2])
+
+        due = client.get("/lesson/3")
+        assert due.status_code == 200
+        assert 'data-stage="recall"' in due.text, (
+            "already-completed mixed upgrade kept a due retrieval row but hid its recall card"
+        )
+        assert "RECALL &middot; CARD 1 OF 1 &middot; FROM LESSON 2" in due.text
+        assert 'action="/api/recall?lesson_id=3&amp;source=2&amp;card=1"' in due.text
+
+        answered = client.post(
+            "/api/recall?lesson_id=3&source=2&card=1",
+            data={"choice": "antenna"},
+            follow_redirects=False,
+        )
+        assert answered.status_code == 303
+        assert answered.headers["location"] == "/lesson/3?recall=answered&source=2&card=1"
+
+        feedback = client.get(answered.headers["location"])
+        assert feedback.status_code == 200
+        assert 'data-stage="recall"' in feedback.text
+        assert "verdict--hit" in feedback.text
+        assert '<span class="verdict__tag">Right</span>' in feedback.text
+
+        ret = progress.get_retrieval([2])[2]
+        assert (ret["box"], ret["seen"], ret["correct"], ret["last_choice"]) == (2, 1, 1, "antenna")
+        recall_event, = (
+            e for e in read_events(generation / "events.jsonl") if e["kind"] == "recall"
+        )
+        assert recall_event["payload"] == {"lesson": 3, "source": 2, "correct": True, "box": 2}
+        assert progress.get_check(2) is None
+        rows = [row for row in _rows(db, "responses") if row["lesson_id"] == 2]
+        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [
+            ("check_retry", "antenna", 1),
+        ]
+        assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == [archived_first]
+
+
+def test_m2_already_completed_mixed_upgrade_backfills_recall_and_serves_after_retry(
+    pack_dir, generation
+):
+    db = generation / "progress.db"
+    at = 1_700_000_000.0
+    with closing(Progress(db, managed=True)) as progress:
+        progress.record_check(2, "contrast", correct=False, clock=lambda: at)
+        progress.record_check(2, "antenna", correct=True, clock=lambda: at + 1)
+        progress.mark_completed(2, clock=lambda: at + 2)
+    archived_first, surviving_retry = _rows(db, "responses")
+    fields = ("lesson_id", "kind", "body", "correct", "updated")
+    now = [at + 3600.0]
+
+    app = create_app(
+        pack_dir=pack_dir,
+        data_dir=generation,
+        probe=_absent,
+        list_devices=lambda: [],
+        managed=True,
+        clock=lambda: now[0],
+    )
+    with TestClient(app, headers=KIOSK) as client:
+        progress = client.app.state.progress
+        assert _rows(db, "responses") == [surviving_retry]
+        assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == [archived_first]
+        assert progress.get_check(2) is None
+        assert 2 in progress.get_retrieval([2]), (
+            "startup backfill did not enrol already-completed Lesson 2 with a valid surviving retry"
+        )
+
+        posted = client.post(
+            "/api/check?lesson_id=2", data={"choice": "gain"}, follow_redirects=False
+        )
+        assert posted.status_code == 303 and posted.headers["location"] == "/lesson/2"
+
+        now[0] += 86400.0
+        due = client.get("/lesson/3")
+        assert due.status_code == 200
+        assert 'data-stage="recall"' in due.text
+        assert "RECALL &middot; CARD 1 OF 1 &middot; FROM LESSON 2" in due.text
+        assert 'action="/api/recall?lesson_id=3&amp;source=2&amp;card=1"' in due.text
+
+        answered = client.post(
+            "/api/recall?lesson_id=3&source=2&card=1",
+            data={"choice": "antenna"},
+            follow_redirects=False,
+        )
+        assert answered.status_code == 303
+        assert answered.headers["location"] == "/lesson/3?recall=answered&source=2&card=1"
+
+        feedback = client.get(answered.headers["location"])
+        assert feedback.status_code == 200
+        assert 'data-stage="recall"' in feedback.text
+        assert "verdict--hit" in feedback.text
+        assert '<span class="verdict__tag">Right</span>' in feedback.text
+
+        ret = progress.get_retrieval([2])[2]
+        assert (ret["box"], ret["seen"], ret["correct"], ret["last_choice"]) == (2, 1, 1, "antenna")
+        assert progress.get_check(2) is None
+        rows = [row for row in _rows(db, "responses") if row["lesson_id"] == 2]
+        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [("check_retry", "gain", 0)]
+        assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == [archived_first]
