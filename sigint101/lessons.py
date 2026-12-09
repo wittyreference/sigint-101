@@ -108,7 +108,7 @@ HARDWARE_BADGES = {
     "marauder-wifi": "Marauder Wi-Fi board",
     "orbic-rayhunter": "Orbic",
     "lora": "Cardputer",
-    "flipper": "Flipper",
+    "flipper": "Your own Flipper",
     "baofeng": "Baofeng",
     "portapack": "PortaPack",
 }

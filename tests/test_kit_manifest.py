@@ -1,0 +1,1312 @@
+# ABOUTME: Offline kit lock for the equipment and settings the course puts in front of a learner.
+# ABOUTME: Collects located source claims and compares them against the reviewed curriculum ledger.
+
+import json
+import os
+import re
+import unicodedata
+from collections import Counter
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+from sigint101.bandmap import RADIO_NOTE, build_map
+from sigint101.lessons import (
+    BUILT_IN_HARDWARE,
+    DEFAULT_TYPE,
+    HARDWARE_BADGES,
+    REQUIRED_STAGES,
+    Lesson,
+    parse_lesson,
+)
+from sigint101.operate import instrument
+from sigint101.solos import SOLO_AUDITS, SOLOS, solo_is_audited
+from sigint101.spectrum import DEFAULT_HIGH, DEFAULT_LOW
+from sigint101.units import UNITS, teaching_order, teaching_position
+
+ROOT = Path(__file__).resolve().parents[1]
+QUICKSTART = "docs/quickstart.md"
+README = "README.md"
+KIT_MANIFEST = "docs/curriculum/kit_manifest.json"
+KNOWN_GAPS = "docs/curriculum/known_gaps.json"
+LESSONS_SOURCE = "sigint101/lessons.py"
+UNITS_SOURCE = "sigint101/units.py"
+BANDMAP_SOURCE = "sigint101/bandmap.py"
+SOLOS_SOURCE = "sigint101/solos.py"
+TILE_TEMPLATE = "sigint101/templates/_tilegrid.html"
+KIT_HEADING = "## Kit pieces some lessons use"
+OWNER_MARKER = "your own"
+REFERENCE_LENGTHS = {
+    88_000_000: 85,
+    100_000_000: 75,
+    108_000_000: 69,
+    162_550_000: 46,
+    915_000_000: 8.2,
+    1_090_000_000: 6.9,
+}
+
+OWNED_ROWS = (
+    "| Your own Flipper Zero (not shipped; use a **data** USB cable) | L30 meets it. "
+    "The shipped Marauder Wi-Fi board fits it |",
+    "| Marauder Wi-Fi board (shipped; it fits your own Flipper Zero) | L25 Flock detector "
+    "and L75 compare two receivers use it as the Wi-Fi monitor |",
+    "| Orbic hotspot running Rayhunter | L26 and Unit 15's live panels (L65 to L69). "
+    "Power it from its own battery, or from a charger if you have one. Join the Orbic's Wi-Fi "
+    "to read its reports. You can finish the lessons without pairing. |",
+    "| A second Meshtastic node | L11 LoRa and L29 Meshtastic need someone to hear. "
+    "Attach the antenna before powering it and leave it on. Match the box's region, "
+    "Long Turbo preset and default primary channel |",
+)
+RETIRED_CELLS = (
+    "RTL-SDR Blog V3 (1 ppm clock)",
+    "USB Wi-Fi adapter (RTL8821CU) + a **self-powered USB hub**",
+    "An antenna for the band",
+)
+
+
+def _text(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def _line(path, phrase):
+    return next((i for i, text in enumerate(_text(path).splitlines(), 1) if phrase in text), 1)
+
+
+def _json(path, keys):
+    source = ROOT / path
+    if not source.is_file():
+        raise AssertionError(f"curriculum data missing: {path}")
+
+    def unique_object(pairs):
+        data = {}
+        for key, value in pairs:
+            assert key not in data, f"{path}: duplicate JSON key {key!r}"
+            data[key] = value
+        return data
+
+    try:
+        # Read the original line endings so CRLF cannot pass the canonical form check.
+        with source.open(encoding="utf-8", newline="") as handle:
+            raw = handle.read()
+        data = json.loads(raw, object_pairs_hook=unique_object)
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise AssertionError(f"{path}: invalid UTF-8 JSON: {exc}") from exc
+
+    assert raw == json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n", (
+        f"{path}: expected sorted, two-space UTF-8 JSON with LF and one final newline"
+    )
+    assert isinstance(data, dict) and data.keys() == set(keys) | {"version"}, (
+        f"{path}: unexpected top-level keys"
+    )
+    assert type(data["version"]) is int and data["version"] == 1, f"{path}: expected version 1"
+
+    def sorted_rows(value, field_path):
+        if isinstance(value, dict):
+            for key, child in value.items():
+                sorted_rows(child, f"{field_path}.{key}")
+        elif isinstance(value, list):
+            if any(isinstance(row, dict) and "id" in row for row in value):
+                assert all(
+                    isinstance(row, dict) and isinstance(row.get("id"), str) for row in value
+                ), f"{field_path}: expected string ids"
+                ids = [row["id"] for row in value]
+                assert ids == sorted(set(ids)), f"{field_path}: expected unique ids sorted by id"
+            for i, child in enumerate(value):
+                sorted_rows(child, f"{field_path}[{i}]")
+
+    sorted_rows(data, path)
+    return data
+
+
+def _read_manifest():
+    data = _json(
+        KIT_MANIFEST,
+        (
+            "parts",
+            "hardware_keys",
+            "aliases",
+            "off_list",
+            "tiles",
+            "reference_lengths_cm",
+            "owner_marker",
+        ),
+    )
+    for key in ("parts", "hardware_keys", "aliases", "off_list", "tiles"):
+        assert isinstance(data[key], dict), f"{KIT_MANIFEST}: {key} must be an object"
+    for part, row in data["parts"].items():
+        at = f"{KIT_MANIFEST}: parts.{part}"
+        required = {
+            "kit_class",
+            "integrated",
+            "type",
+            "rated_hz",
+            "length_cm",
+            "nominal_hz",
+            "nominal_cm",
+            "connector",
+            "source",
+            "lessons",
+        }
+        assert isinstance(row, dict) and required <= row.keys(), f"{at}: incomplete part facts"
+        assert type(row["integrated"]) is bool, f"{at}: integrated must be a boolean"
+        for key in ("type", "source"):
+            assert isinstance(row[key], str) and row[key].strip(), f"{at}: {key} must be text"
+        for key in ("rated_hz", "length_cm"):
+            bounds = row[key]
+            assert bounds is None or (
+                isinstance(bounds, list)
+                and len(bounds) == 2
+                and all(type(n) in (int, float) and n > 0 for n in bounds)
+                and bounds[0] <= bounds[1]
+            ), f"{at}: {key} needs ordered numeric endpoints or null"
+        for key in ("nominal_hz", "nominal_cm"):
+            assert row[key] is None or type(row[key]) in (int, float), f"{at}: invalid {key}"
+        assert isinstance(row["lessons"], list), f"{at}: lessons must be a list of pack ids"
+    for key, row in data["hardware_keys"].items():
+        at = f"{KIT_MANIFEST}: hardware_keys.{key}"
+        assert isinstance(row, dict) and set(row) == {"parts", "built_in", "badge"}, (
+            f"{at}: expected parts, built_in and badge"
+        )
+        assert _strings(row["parts"]) and type(row["built_in"]) is bool, f"{at}: invalid binding"
+        assert row["badge"] is None or isinstance(row["badge"], str), f"{at}: invalid badge"
+    for part, aliases in data["aliases"].items():
+        assert _strings(aliases), f"{KIT_MANIFEST}: aliases.{part} must be a list of phrases"
+    for phrase, row in data["off_list"].items():
+        assert isinstance(row, dict) and set(row) == {"reason", "scope"}, (
+            f"{KIT_MANIFEST}: off_list.{phrase} needs a reason and scope"
+        )
+    for tile, row in data["tiles"].items():
+        assert isinstance(row, dict) and set(row) == {"title", "disposition", "parts"}, (
+            f"{KIT_MANIFEST}: tiles.{tile} needs title, disposition and parts"
+        )
+        assert _strings(row["parts"]), f"{KIT_MANIFEST}: tiles.{tile}.parts is not a part list"
+    return data
+
+
+def _strings(value):
+    return isinstance(value, list) and all(isinstance(text, str) and text.strip() for text in value)
+
+
+def _difference(issues, known, *, strict):
+    """Compare the same collector's full result in both modes. Keep witnesses for added ids."""
+    expected = set() if strict else set(known())
+    lines = [
+        f"{'issue' if strict else 'added'} {issue}: {'; '.join(sorted(issues[issue]))}"
+        for issue in sorted(issues.keys() - expected)
+    ]
+    lines.extend(
+        f"stale {issue}: no longer found in source" for issue in sorted(expected - issues.keys())
+    )
+    return lines
+
+
+def _assert_lock(lock, issues):
+    def known():
+        rows = _json(KNOWN_GAPS, ("kit", "term"))[lock]
+        assert isinstance(rows, list), f"{KNOWN_GAPS}: {lock} must be a list"
+        for row in rows:
+            assert isinstance(row, dict) and set(row) == {"id", "owner"}, (
+                f"{KNOWN_GAPS}: {lock} rows need id and owner"
+            )
+            assert isinstance(row["id"], str) and row["id"].startswith(f"{lock}."), (
+                f"{KNOWN_GAPS}: misplaced {lock} id {row['id']!r}"
+            )
+        return (row["id"] for row in rows)
+
+    lines = _difference(issues, known, strict=os.getenv("SIGINT101_STRICT_CURRICULUM") == "1")
+    if lines:
+        raise AssertionError("\n".join(lines))
+
+
+def _check_comparer(lock):
+    scope = "lesson:2|stage:predict|term" if lock == "term" else "unit:3|field:title|part"
+    current, stale = f"{lock}.rule|{scope}", f"{lock}.other_rule|{scope}"
+    issues = {current: {"located source witness"}}
+    assert _difference(issues, lambda: [current], strict=False) == [], "equal id sets must pass"
+    assert _difference(issues, lambda: [stale], strict=False) == [
+        f"added {current}: located source witness",
+        f"stale {stale}: no longer found in source",
+    ], "a new gap and a fixed gap must both be actionable"
+
+    def forbidden():
+        pytest.fail("strict mode must not read known gaps")
+
+    assert _difference(issues, forbidden, strict=True) == [
+        f"issue {current}: located source witness"
+    ]
+    assert _difference({}, forbidden, strict=True) == []
+
+
+def _add(issues, lock, rule, scope, where, subject, witness):
+    issue = f"{lock}.{rule}|{scope}|{where}|{subject}"
+    issues.setdefault(issue, set()).add(witness)
+
+
+@dataclass
+class Pack:
+    id: int
+    raw: dict
+    source: str
+    position: int | None
+    lines: dict = field(default_factory=dict)
+
+    @property
+    def scope(self):
+        return f"lesson:{self.id}"
+
+    @property
+    def stage_order(self):
+        # Keep missing raw stages addressable. The validator must name their consumers, even
+        # though parse_lesson would already refuse the cut pack.
+        shape = SimpleNamespace(
+            type=self.raw.get("type") or DEFAULT_TYPE, check=self.raw.get("check")
+        )
+        return Lesson.stage_order.fget(shape)
+
+    def at(self, *keys):
+        for end in range(len(keys), 0, -1):
+            if keys[:end] in self.lines:
+                return f"{self.source}:{self.lines[keys[:end]]}"
+        return f"{self.source}:1"
+
+    def witness(self, where, at, detail):
+        return f"pack {self.id} (L{self.position}) {where}, {at}: {detail}"
+
+    def parsed(self):
+        try:
+            return parse_lesson(self.raw)
+        except (KeyError, TypeError, ValueError) as exc:
+            keys = re.findall(r"'([\w.-]+)'", str(exc))
+            where = next(
+                (path for key in keys for path in (("stages", key), (key,)) if path in self.lines),
+                ("id",),
+            )
+            raise AssertionError(self.witness("schema", self.at(*where), str(exc))) from exc
+
+
+def _load_packs():
+    def marks(node, keys=()):
+        if isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                child = (*keys, key.value)
+                yield child, key.start_mark.line + 1
+                yield from marks(value, child)
+        elif isinstance(node, yaml.SequenceNode):
+            for i, value in enumerate(node.value):
+                child = (*keys, i)
+                yield child, value.start_mark.line + 1
+                yield from marks(value, child)
+
+    packs = {}
+    order = teaching_order()
+    for path in sorted((ROOT / "lesson_packs").glob("*.yaml")):
+        source = path.relative_to(ROOT).as_posix()
+        try:
+            raw = _text(source)
+            data = yaml.safe_load(raw)
+            lines = dict(marks(yaml.compose(raw, Loader=yaml.SafeLoader)))
+        except (OSError, UnicodeError, yaml.YAMLError) as exc:
+            line = getattr(getattr(exc, "problem_mark", None), "line", 0) + 1
+            pytest.fail(f"{source}:{line}: invalid pack YAML: {exc}", pytrace=False)
+        assert isinstance(data, dict), f"{source}:1: pack must be a mapping"
+        lid = data.get("id")
+        pack = Pack(lid, data, source, teaching_position(lid), lines)
+        assert type(lid) is int and lid in order, f"{pack.at('id')}: unplaced pack id {lid!r}"
+        assert lid not in packs, f"{pack.at('id')}: duplicate pack id {lid}"
+        shape = data.get("type") or DEFAULT_TYPE
+        assert isinstance(shape, str) and shape in REQUIRED_STAGES, (
+            f"{pack.at('type')}: pack {lid} has an unknown stage shape"
+        )
+        for key, typ in (
+            ("stages", dict),
+            ("hardware", list),
+            ("panels", list),
+            ("choices", list),
+            ("check", dict),
+            ("recordings", dict),
+        ):
+            if key in data and (key != "check" or data[key] is not None):
+                assert isinstance(data[key], typ), f"{pack.at(key)}: pack {lid} has invalid {key}"
+        for key in ("hardware", "panels"):
+            assert _strings(data.get(key, [])), f"{pack.at(key)}: pack {lid} {key} must be text"
+        assert _strings(list((data.get("recordings") or {}).values())), (
+            f"{pack.at('recordings')}: pack {lid} recordings must be text"
+        )
+        packs[lid] = pack
+    assert packs, "lesson_packs/: no built lessons"
+    return {lid: packs[lid] for lid in order if lid in packs}
+
+
+@dataclass(frozen=True)
+class Claim:
+    scope: str
+    where: str
+    source: str
+    text: str
+    pack: Pack | None = None
+    scan_range: bool = True
+
+    def add(self, issues, rule, subject, detail):
+        witness = (
+            self.pack.witness(self.where, self.source, detail)
+            if self.pack
+            else f"{self.scope} {self.where}, {self.source}: {detail}"
+        )
+        _add(issues, "kit", rule, self.scope, self.where, subject, witness)
+
+
+def _pack_claims(pack):
+    def claim(where, keys, value):
+        return Claim(pack.scope, where, pack.at(*keys), value, pack)
+
+    def prose(value, keys=()):
+        if isinstance(value, str):
+            yield keys, value
+        elif isinstance(value, list):
+            for i, child in enumerate(value):
+                yield from prose(child, (*keys, i))
+        elif isinstance(value, dict):
+            for key, child in value.items():
+                if key not in {
+                    "answer",
+                    "answers",
+                    "key",
+                    "id",
+                    "cite",
+                    "source",
+                    "sources",
+                    "command",
+                    "correct",
+                    "file",
+                    "path",
+                    "kind",
+                }:
+                    yield from prose(child, (*keys, key))
+
+    for key, where in (
+        ("title", "field:title"),
+        ("concept", "stage:explain"),
+        ("verdict", "stage:explain"),
+    ):
+        for keys, text in prose(pack.raw.get(key), (key,)):
+            yield claim(where, keys, text)
+    for stage in pack.stage_order:
+        for keys, text in prose(pack.raw.get("stages", {}).get(stage), ("stages", stage)):
+            yield claim(f"stage:{stage}", keys, text)
+    for root, key, stage in (
+        (pack.raw, (), "predict"),
+        (pack.raw.get("check") or {}, ("check",), "check"),
+    ):
+        if "prompt" in root:
+            for keys, text in prose(root["prompt"], (*key, "prompt")):
+                yield claim(f"stage:{stage}", keys, text)
+        for i, choice in enumerate(root.get("choices", [])):
+            if isinstance(choice, dict):
+                for role in ("label", "why") if stage == "check" else ("label",):
+                    for keys, text in prose(choice.get(role), (*key, "choices", i, role)):
+                        yield claim(f"stage:{stage}", keys, text)
+    for key in ("hints", "quiz", "artifact", "sort"):
+        for keys, text in prose(pack.raw.get(key), (key,)):
+            yield claim(f"field:{key}", keys, text)
+
+
+_DASHES = r"[-‐‑‒–—−]"
+_SENTENCES = re.compile(r"\.(?=\s|$)|[;!?\n]+")
+_CLAUSES = re.compile(r"\s+(?:but|whereas|instead of)\s+|,(?=\s+(?:then|now|use|fit|set)\b)", re.I)
+_GENERICS = {
+    "antenna": r"\b(fit|attach|extend|kit|stock|tune|need|ship|plug|band|second|supply)\w*\b",
+    "rod": r"\b(antenna|dipole|telescop|radiat|element|cm|extend)\w*\b",
+    "rods": r"\b(antenna|dipole|telescop|radiat|element|cm|extend)\w*\b",
+    "load": r"\b(ohm|antenna|dummy|match|jack|power|transmit|rf)\w*\b",
+    "handheld": r"\b(radio|screen|antenna|battery|receiver|detector|alert|baofeng|cardputer)\b",
+}
+_NUMBER = r"\d+(?:\.\d+)?"
+_UNIT = r"ghz|mhz|khz|hz|cm|m"
+_SETTING = re.compile(
+    rf"(?<![\w.])(?:(?P<start>{_NUMBER})\s*(?P<first>{_UNIT})?\s*(?:{_DASHES}|\bto\b)\s*)?"
+    rf"(?P<end>{_NUMBER})\s*(?P<last>{_UNIT})(?!\w)",
+    re.I,
+)
+_SCALE = {"hz": 1, "khz": 1000, "mhz": 10**6, "ghz": 10**9, "cm": 1, "m": 100}
+_NOT_LIVE = re.compile(
+    r"\b(replay|recording|recorded|hypothetical|imagine|calculate|calculation|in theory|on paper"
+    r"|quarter wave reference|mathematical example)\b"
+)
+_OPTIONAL_BENCH = re.compile(
+    r"\b(optional|historical|historically|used to|not shipped|on a bench)\b"
+)
+_SIGNAL_SOURCE = re.compile(
+    r"\b(hears?|hearing|heard|signals? from|bursts from|being heard|emits?)\b"
+)
+_EXTERNAL_DEVICES = ("phone", "computer", "charger")
+
+
+def _norm(text):
+    text = unicodedata.normalize("NFKC", text).casefold().replace("’", "'")
+    return " ".join(re.sub(_DASHES, " ", text).split())
+
+
+def _word(phrase):
+    return rf"(?<!\w){re.escape(phrase)}(?!\w)"
+
+
+def _settings(text):
+    text = unicodedata.normalize("NFKC", text)
+    for match in _SETTING.finditer(text):
+        end = match["last"].casefold()
+        start = (match["first"] or end).casefold()
+        dimension = "rated_hz" if end.endswith("hz") else "length_cm"
+        if start.endswith("hz") != end.endswith("hz"):
+            continue
+        if dimension == "length_cm" and (
+            re.match(r"\s+(?:amateur\s+)?band\b", text[match.end() :], re.I)
+            or re.match(
+                r"\s+(?:amateur\s+)?(?:operator|repeater|allocation)\b", text[match.end() :], re.I
+            )
+        ):
+            continue
+        high = Decimal(match["end"]) * _SCALE[end]
+        low = Decimal(match["start"]) * _SCALE[start] if match["start"] else high
+        offset = len(_norm(text[: match.start()]))
+        yield dimension, min(low, high), max(low, high), match.group(), offset
+
+
+def _optional_external(sentence, word):
+    # "Use a phone if you have an antenna" still requires a phone.
+    return bool(re.search(rf"\bif you have (?:one\b|[^,.;!?]*{_word(word)})", sentence))
+
+
+def _allowed(part_id, part):
+    if not part:
+        return False
+    kit_class = part.get("kit_class")
+    if kit_class == "recipient-owned":
+        return part_id == "flipper-zero"
+    if kit_class == "handover":
+        return part.get("unit") in range(12, 17) and part.get("integrated") is not True
+    return kit_class == "shipped"
+
+
+def _flipper_owned(pack, manifest, badges):
+    return bool(pack) and any(
+        "flipper-zero" in manifest["hardware_keys"].get(key, {}).get("parts", ())
+        and manifest["owner_marker"].casefold() in badges.get(key, "").casefold()
+        for key in pack.raw.get("hardware", ())
+    )
+
+
+def _check_range(issues, claim, manifest, part, dimension, low, high, description):
+    row = manifest["parts"].get(part, {})
+    limits = row.get(dimension)
+    # Null is not an unlimited rating. An explicit nominal value can prove that point only.
+    nominal = row.get({"rated_hz": "nominal_hz", "length_cm": "nominal_cm"}[dimension])
+    if limits is None and nominal is not None:
+        limits = (nominal, nominal)
+    if limits is None or not Decimal(str(limits[0])) <= low <= high <= Decimal(str(limits[1])):
+        limit = (
+            f"rated {limits[0]}–{limits[1]} {dimension}" if limits else f"no sourced {dimension}"
+        )
+        claim.add(issues, "range", part, f"{description} is not supported by {part} ({limit})")
+
+
+def _stock_path(pack, manifest):
+    """An explicit approved receive antenna wins. A tuner binding is not an antenna rating."""
+    for key in pack.raw.get("hardware", []):
+        for part in manifest["hardware_keys"].get(key, {}).get("parts", []):
+            row = manifest["parts"].get(part)
+            if (
+                part != "ant500"
+                and _allowed(part, row)
+                and "antenna" in row.get("type", "").lower()
+                and key != "lora"
+            ):
+                return part
+    return "ant500"
+
+
+class KitScanner:
+    def __init__(self, manifest, badges):
+        self.manifest = manifest
+        self.badges = badges
+        terms = [
+            (_norm(phrase), "part", part)
+            for part, phrases in manifest["aliases"].items()
+            for phrase in phrases
+        ]
+        terms += [(_norm(phrase), "off_list", phrase) for phrase in manifest["off_list"]]
+        terms += [(word, "external", word) for word in _EXTERNAL_DEVICES]
+        self.terms = sorted(terms, key=lambda term: (-len(term[0]), term))
+
+    def hits(self, local):
+        """Prefer a specific phrase over a generic word inside it, even across aliases."""
+        occupied = []
+        for phrase, kind, key in self.terms:
+            if not phrase or (phrase in _GENERICS and not re.search(_GENERICS[phrase], local)):
+                continue
+            for match in re.finditer(_word(phrase), local):
+                start, end = match.span()
+                if any(start < hi and end > lo for lo, hi in occupied):
+                    continue
+                occupied.append((start, end))
+                yield start, end, kind, key
+
+    def scan(self, claim, issues, *, default_antenna=None, document_parts=None):
+        for sentence in _SENTENCES.split(claim.text):
+            sentence_norm = _norm(sentence)
+            for clause in _CLAUSES.split(sentence):
+                local = _norm(clause)
+                parts = set(document_parts or ())
+                antennas = []
+                if re.search(_word("reference recon"), local):
+                    claim.add(
+                        issues, "class", "reference Recon", 'learner copy names "reference Recon"'
+                    )
+                for start, end, kind, key in self.hits(local):
+                    before = local[:start]
+                    if kind == "external" or (
+                        kind == "off_list" and _norm(key) in _EXTERNAL_DEVICES
+                    ):
+                        # Optional permission must be in this sentence. Do not count the Recon's
+                        # computer or the Orbic's phone radio as external equipment.
+                        if (
+                            _optional_external(sentence_norm, _norm(key))
+                            or re.search(r"\b(?:no|without|not a|pocket|own)\s*$", before)
+                            or "that is the computer" in local
+                            or local[start:].startswith("phone radio")
+                        ):
+                            continue
+                        claim.add(issues, "class", key, f"unbound external {key}: {clause.strip()}")
+                    elif kind == "off_list":
+                        if _OPTIONAL_BENCH.search(local) or _SIGNAL_SOURCE.search(before):
+                            continue
+                        if re.search(
+                            r"\b(no|without|never need|not another)\s+(extra\s+)?$", before
+                        ):
+                            continue
+                        reason = self.manifest["off_list"][key]["reason"]
+                        claim.add(issues, "off_list", key, f"{reason}: {clause.strip()}")
+                        if re.search(r"antenna|dipole|\brods?\b|notch", _norm(key)):
+                            antennas.append((start, end, None))
+                    else:
+                        part = self.manifest["parts"].get(key)
+                        parts.add(key)
+                        if part and (
+                            "antenna" in part.get("type", "").lower() or key.endswith("whip")
+                        ):
+                            antennas.append((start, end, key))
+                        if not _allowed(key, part):
+                            claim.add(
+                                issues, "class", key, f"{key} is outside the three kit classes"
+                            )
+                if (
+                    "flipper-zero" in parts
+                    and claim.pack
+                    and not _flipper_owned(claim.pack, self.manifest, self.badges)
+                ):
+                    claim.add(
+                        issues,
+                        "owner_label",
+                        "flipper-zero",
+                        "Flipper Zero needs a hardware key with an owner-labelled badge "
+                        f"({claim.pack.at('hardware')})",
+                    )
+                if not claim.scan_range or _NOT_LIVE.search(local):
+                    continue
+                for dimension, low, high, token, offset in _settings(clause):
+                    if low == high == 162_550_000 and re.search(r"\b(?:weather|national)\b", local):
+                        continue
+                    # Off-kit rods and the stock antenna can occur in the same sentence.
+                    # A nearby off-kit part has no stock range to check.
+                    if antennas:
+                        nearest = min(
+                            antennas, key=lambda a: min(abs(a[0] - offset), abs(a[1] - offset))
+                        )[2]
+                        candidates = {nearest} if nearest else set()
+                    else:
+                        candidates = self._setting_parts(parts, default_antenna, dimension, local)
+                    for key in candidates:
+                        _check_range(issues, claim, self.manifest, key, dimension, low, high, token)
+        return issues
+
+    def _setting_parts(self, parts, stock, dimension, local):
+        if stock and (not parts or parts <= {"recon-sdr"}):
+            return {stock}
+        # A sourced device setting is a claim about that device only in actionable context.
+        if dimension == "rated_hz" and re.search(
+            r"\b(tune|set|cover|rated|range|dial)\w*\b", local
+        ):
+            return parts - {"recon-sdr"}
+        return set()
+
+
+def _hardware_claim(issues, claim, manifest, key, badges, built_in):
+    binding = manifest["hardware_keys"].get(key)
+    badge = badges.get(key)
+    if (
+        not binding
+        or not binding.get("parts")
+        or (key not in built_in and key not in badges)
+        or binding.get("built_in") is not (key in built_in)
+        or binding.get("badge") != badge
+    ):
+        claim.add(
+            issues,
+            "hardware_key",
+            key,
+            f"{key!r} has no matching manifest and console hardware binding",
+        )
+    for part_id in (binding or {}).get("parts", []):
+        if not _allowed(part_id, manifest["parts"].get(part_id)):
+            claim.add(issues, "class", part_id, f"{key!r} binds an unavailable part")
+        if (
+            part_id == "flipper-zero"
+            and manifest["owner_marker"].casefold() not in (badge or "").casefold()
+        ):
+            claim.add(
+                issues, "owner_label", part_id, f"{key!r} badge {badge!r} does not name ownership"
+            )
+
+
+def _tile_claim(issues, claim, binding, parts):
+    if (
+        not binding
+        or binding.get("title") != claim.text
+        or binding.get("disposition")
+        not in {
+            "topic",
+            "part",
+            "non-equipment",
+        }
+    ):
+        claim.add(
+            issues, "tile", claim.text, "no reviewed disposition for this tile title or subtitle"
+        )
+        return
+    bound_parts = binding.get("parts", [])
+    if binding["disposition"] == "part" and not bound_parts:
+        claim.add(issues, "tile", claim.text, "part tile has no manifest parts")
+    for key in bound_parts:
+        if not _allowed(key, parts.get(key)):
+            claim.add(issues, "class", key, f"tile binds unavailable part {key!r}")
+
+
+def _kit_table(text):
+    lines = text.splitlines()
+    assert lines.count(KIT_HEADING) == 1, f"{QUICKSTART}: expected one {KIT_HEADING} heading"
+    start = lines.index(KIT_HEADING) + 1
+    assert lines[start : start + 2] == ["| Piece | Lessons |", "|---|---|"], (
+        f"{QUICKSTART}:{start + 1}: cannot locate the kit table"
+    )
+    for i in range(start + 2, len(lines)):
+        row = lines[i]
+        if not row.startswith("|"):
+            break
+        cells = [cell.strip() for cell in row.strip("|").split("|")]
+        assert len(cells) == 2, f"{QUICKSTART}:{i + 1}: expected two kit-table cells"
+        yield i + 1, row, *cells
+
+
+def _quickstart_labels(claim, row_parts, manifest, positions, issues):
+    allowed = {
+        int(lid)
+        for part in row_parts
+        for lid in manifest["parts"].get(part, {}).get("lessons", [])
+        if str(lid).isdigit()
+    }
+    for match in re.finditer(
+        r"\b(?:M\d+|Lesson\s+\d+|L\d+)(?:\s*(?:to|[-–])\s*L\d+)?\b", claim.text
+    ):
+        label = match.group()
+        if not label.startswith("L") or label.startswith("Lesson"):
+            claim.add(issues, "quickstart_label", label, "use the learner-facing L-number")
+            continue
+        numbers = [int(n) for n in re.findall(r"\d+", label)]
+        for number in range(min(numbers), max(numbers) + 1):
+            if positions.get(number) not in allowed:
+                claim.add(
+                    issues,
+                    "quickstart_label",
+                    f"L{number}",
+                    "no built lesson using this row's part",
+                )
+
+
+def _quickstart_row(scanner, issues, line, part, text, positions):
+    scope = f"doc:{QUICKSTART}"
+    where = f"row:{part}"
+    source = f"{QUICKSTART}:{line}"
+    first = Claim(scope, where, source, part)
+    second = Claim(scope, where, source, text)
+    row_parts = {key for _, _, kind, key in scanner.hits(_norm(part)) if kind == "part"}
+    # Fit/ownership notes can name another part, but they do not own the row's L-number.
+    primary = re.sub(r"\([^()]*\)", "", part)
+    hits = [list(scanner.hits(_norm(piece))) for piece in re.split(r"\s+\+\s+", primary)]
+    primary_parts = {key for piece in hits for _, _, kind, key in piece if kind == "part"}
+    if (
+        any(not any(kind == "part" for _, _, kind, _ in piece) for piece in hits)
+        or any(not _allowed(key, scanner.manifest["parts"].get(key)) for key in row_parts)
+        or any(kind == "off_list" for piece in hits for _, _, kind, _ in piece)
+    ):
+        first.add(issues, "quickstart_row", part, "table lists equipment outside the approved kit")
+    scanner.scan(first, issues)
+    scanner.scan(
+        second,
+        issues,
+        document_parts=primary_parts,
+        default_antenna="ant500" if not primary_parts else None,
+    )
+    _quickstart_labels(second, primary_parts, scanner.manifest, positions, issues)
+
+
+def _stock_range(issues, pack, lesson, manifest):
+    if (
+        "rtl-sdr" not in lesson.hardware
+        or lesson.uses_apt
+        or (lesson.band_map or {}).get("status") == "replay-only"
+    ):
+        return
+    tune = lesson.tune or {"low_hz": DEFAULT_LOW, "high_hz": DEFAULT_HIGH}
+    field_name = "tune" if lesson.tune else "default_sweep"
+    claim = Claim(pack.scope, f"field:{field_name}", pack.at("tune", "center_hz"), "", pack)
+    low, high = tune["low_hz"], tune["high_hz"]
+    _check_range(
+        issues,
+        claim,
+        manifest,
+        _stock_path(pack, manifest),
+        "rated_hz",
+        low,
+        high,
+        f"live SDR sweep {low}–{high} Hz",
+    )
+
+
+def _static_tiles(source):
+    # Only literal labels are subject to reviewed classification here. Unit names and lesson
+    # needs are handled from their structured sources, not by matching the generic Jinja markup.
+    for match in re.finditer(r'<a class="tile tile--track"[^>]*>(.*?)</a>', source, re.S):
+        href = re.search(r'href="([^"]+)"', match.group()).group(1)
+        for role in ("name", "sub"):
+            for label in re.finditer(rf'class="tile__{role}"[^>]*>(.*?)<', match[1], re.S):
+                for text in re.split(r"{%.*?%}", label[1], flags=re.S):
+                    if text.strip():
+                        line = source.count("\n", 0, match.start(1) + label.start(1)) + 1
+                        yield href, role, text.strip(), line
+
+
+def _collect_kit(manifest, packs):
+    issues = {}
+    scanner = KitScanner(manifest, HARDWARE_BADGES)
+    for key in sorted(
+        set(HARDWARE_BADGES) | set(BUILT_IN_HARDWARE) | manifest["hardware_keys"].keys()
+    ):
+        label = HARDWARE_BADGES.get(key, key)
+        entry = f'"{key}":' if key in HARDWARE_BADGES else "BUILT_IN_HARDWARE ="
+        claim = Claim(
+            "catalog:hardware",
+            f"field:{key}",
+            f"{LESSONS_SOURCE}:{_line(LESSONS_SOURCE, entry)}",
+            label,
+        )
+        _hardware_claim(issues, claim, manifest, key, HARDWARE_BADGES, BUILT_IN_HARDWARE)
+        scanner.scan(claim, issues)
+    for part, row in manifest["parts"].items():
+        claim = Claim("catalog:parts", f"field:{part}", KIT_MANIFEST, part)
+        if not _allowed(part, row) or (
+            row.get("integrated")
+            and not (row.get("kit_class") == "shipped" and part.startswith("recon-"))
+        ):
+            claim.add(
+                issues, "class", part, "invalid kit class, hand-over unit or integrated binding"
+            )
+    for part, aliases in manifest["aliases"].items():
+        for alias in aliases:
+            if not _allowed(part, manifest["parts"].get(part)) or "reference recon" in _norm(alias):
+                Claim("catalog:aliases", f"field:{part}", KIT_MANIFEST, alias).add(
+                    issues, "class", part, f"invalid alias binding: {alias!r}"
+                )
+
+    lessons = {lid: pack.parsed() for lid, pack in packs.items()}
+    for lid, pack in packs.items():
+        lesson = lessons[lid]
+        for i, key in enumerate(pack.raw.get("hardware", [])):
+            claim = Claim(pack.scope, "field:hardware", pack.at("hardware", i), key, pack)
+            _hardware_claim(issues, claim, manifest, key, HARDWARE_BADGES, BUILT_IN_HARDWARE)
+            if key not in BUILT_IN_HARDWARE:
+                scanner.scan(
+                    Claim(
+                        pack.scope, "field:tile", claim.source, HARDWARE_BADGES.get(key, key), pack
+                    ),
+                    issues,
+                )
+        for claim in _pack_claims(pack):
+            stock = (
+                _stock_path(pack, manifest)
+                if (
+                    "rtl-sdr" in lesson.hardware
+                    and claim.where
+                    in {
+                        "stage:demo",
+                        "stage:try",
+                        "stage:operate",
+                        "stage:observe",
+                    }
+                    and not lesson.uses_apt
+                    and (lesson.band_map or {}).get("status") != "replay-only"
+                    and re.search(
+                        r"\b(antenna|whip|tune|dial|sweep|extend)\w*\b", _norm(claim.text)
+                    )
+                )
+                else None
+            )
+            scanner.scan(claim, issues, default_antenna=stock)
+        _stock_range(issues, pack, lesson, manifest)
+
+    for unit in UNITS:
+        scope = f"unit:{unit.id}"
+        claim = Claim(
+            scope,
+            "field:title",
+            f"{UNITS_SOURCE}:{_line(UNITS_SOURCE, f'Unit({unit.id},')}",
+            unit.title,
+        )
+        _tile_claim(issues, claim, manifest["tiles"].get(scope), manifest["parts"])
+        scanner.scan(claim, issues)
+    # These fixed tracks are topics, not equipment. Any other literal title/subtitle needs review.
+    static = {
+        ("/exam", "name"): {"Licence exam"},
+        ("/exam", "sub"): {"Trainer disabled", "Technician study"},
+        ("/operate", "name"): {"Operator mode"},
+        ("/operate", "sub"): {"The radios, no script"},
+    }
+    for href, role, label, line in _static_tiles(_text(TILE_TEMPLATE)):
+        claim = Claim(
+            "catalog:home",
+            f"field:{'title' if role == 'name' else 'subtitle'}",
+            f"{TILE_TEMPLATE}:{line}",
+            label,
+        )
+        binding = (
+            {"title": label, "disposition": "non-equipment"}
+            if label in static.get((href, role), ())
+            else None
+        )
+        _tile_claim(issues, claim, binding, manifest["parts"])
+        scanner.scan(claim, issues)
+
+    positions = {pack.position: lid for lid, pack in packs.items()}
+    quickstart = _text(QUICKSTART)
+    for line, _, part, text in _kit_table(quickstart):
+        _quickstart_row(scanner, issues, line, part, text, positions)
+    in_box = False
+    for line, text in enumerate(quickstart.splitlines(), 1):
+        if text.startswith("## "):
+            in_box = text == "## What's in the box"
+        if in_box and text and not text.startswith("## "):
+            # The listed tuner coverage is not an antenna rating.
+            scanner.scan(
+                Claim(
+                    f"doc:{QUICKSTART}",
+                    "field:contents",
+                    f"{QUICKSTART}:{line}",
+                    text,
+                    scan_range=False,
+                ),
+                issues,
+            )
+    for line, text in enumerate(_text(README).splitlines(), 1):
+        if line > 1 and text.startswith("#"):
+            break
+        scanner.scan(Claim(f"doc:{README}", "field:intro", f"{README}:{line}", text), issues)
+
+    # Source model of /bands. Catalog notes are only visible when a built row uses them.
+    band_eligible = {}
+    for lid, lesson in lessons.items():
+        if (
+            not lesson.hardware
+            or lesson.tune is not None
+            or "rtl-sdr" in lesson.hardware
+            or (lesson.band_map or {}).get("note")
+            or any(key in RADIO_NOTE for key in lesson.hardware)
+        ):
+            band_eligible[lid] = lesson
+        else:
+            pack = packs[lid]
+            Claim(pack.scope, "field:band-map", pack.at("hardware"), "", pack).add(
+                issues,
+                "hardware_key",
+                lesson.hardware[0],
+                "off-dial lesson has no RADIO_NOTE or pack note",
+            )
+    band_map = build_map(band_eligible)
+    for row in (*band_map.dial_rows, *band_map.off_dial):
+        pack = packs[row.lesson_id]
+        lesson = lessons[row.lesson_id]
+        stock = (
+            _stock_path(pack, manifest)
+            if row.kind != "off-dial" and row.status != "replay-only"
+            else None
+        )
+        scanner.scan(
+            Claim(pack.scope, "field:band-map-title", pack.at("title"), row.title, pack),
+            issues,
+            default_antenna=stock,
+        )
+        if row.note:
+            source = (
+                pack.at("band_map", "note")
+                if (lesson.band_map or {}).get("note")
+                else f"{BANDMAP_SOURCE}:{_line(BANDMAP_SOURCE, row.note)}"
+            )
+            scanner.scan(
+                Claim(pack.scope, "field:band-map-note", source, row.note, pack),
+                issues,
+                default_antenna=stock,
+            )
+
+    for solo in SOLOS:
+        if not solo_is_audited(solo, SOLO_AUDITS):
+            continue
+        scope = f"unit:{solo.unit_id}" if solo.unit_id is not None else "catalog:capstone"
+        scanner.scan(
+            Claim(
+                scope,
+                f"field:{solo.id}.title",
+                f"{SOLOS_SOURCE}:{_line(SOLOS_SOURCE, solo.title)}",
+                solo.title,
+            ),
+            issues,
+        )
+        for leg in solo.legs:
+            stock = "ant500" if instrument(leg.instrument).radio == "rtl-sdr" else None
+            for field_name in ("clue", "hardware_note"):
+                text = getattr(leg, field_name)
+                claim = Claim(
+                    scope,
+                    f"field:{solo.id}.{leg.slot}.{field_name}",
+                    f"{SOLOS_SOURCE}:{_line(SOLOS_SOURCE, text[:35])}",
+                    text,
+                )
+                scanner.scan(claim, issues, default_antenna=stock)
+            if stock:
+                claim = Claim(
+                    scope,
+                    f"field:{solo.id}.{leg.slot}.band_hz",
+                    f"{SOLOS_SOURCE}:{_line(SOLOS_SOURCE, leg.band_label.split('–')[0])}",
+                    "",
+                )
+                for lo, hi in leg.band_hz:
+                    _check_range(
+                        issues,
+                        claim,
+                        manifest,
+                        stock,
+                        "rated_hz",
+                        lo,
+                        hi,
+                        f"live Solo {lo}–{hi} Hz",
+                    )
+    return issues
+
+
+def _kit_controls():
+    def part(kit_class, **fields):
+        return {"kit_class": kit_class, "type": "device", **fields}
+
+    manifest = {
+        "parts": {
+            "ant500": part(
+                "shipped",
+                type="telescopic antenna",
+                rated_hz=[75_000_000, 1_000_000_000],
+                length_cm=[20, 88],
+            ),
+            "flipper-zero": part("recipient-owned"),
+            "orbic": part("handover", unit=15, lessons=[19]),
+            "power-supply": part("shipped"),
+            "unlisted": part("bench"),
+        },
+        "hardware_keys": {
+            "flipper": {"parts": ["flipper-zero"], "built_in": False, "badge": "Your own Flipper"},
+        },
+        "aliases": {
+            "ant500": ["ANT500"],
+            "orbic": ["Orbic"],
+            "flipper-zero": ["Flipper Zero", "Flipper"],
+            "power-supply": ["power supply"],
+            "unlisted": ["special widget"],
+        },
+        "off_list": {
+            key: {"reason": "not on the kit", "scope": "local claim"}
+            for key in ("test fixture", "rod", "load", "handheld")
+        },
+        "owner_marker": OWNER_MARKER,
+    }
+    badges = {"flipper": "Your own Flipper"}
+    scanner = KitScanner(manifest, badges)
+    issues = {}
+    tile = Claim("unit:1", "field:title", "control:1", "No vocabulary here")
+    _tile_claim(issues, tile, None, manifest["parts"])
+    _hardware_claim(
+        issues, Claim("lesson:1", "field:hardware", "control:2", "extra"), manifest, "extra", {}, ()
+    )
+    assert set(issues) == {
+        "kit.tile|unit:1|field:title|No vocabulary here",
+        "kit.hardware_key|lesson:1|field:hardware|extra",
+    }, "an unreviewed title and a hardware need without a binding must fail independently"
+
+    token = "Fit the test‑fixture."
+    raw = {
+        "type": "intro",
+        "title": token,
+        "concept": token,
+        "verdict": token,
+        "stages": dict.fromkeys(REQUIRED_STAGES["intro"], token),
+        "choices": [{"key": "test fixture", "label": token}],
+        "check": {
+            "prompt": token,
+            "choices": [{"key": "test fixture", "label": token, "why": token}],
+        },
+        "hints": [token],
+        "quiz": [{"prompt": token, "answer": token}],
+        "artifact": token,
+        "sort": [{"text": token, "why": token, "cite": token}],
+        "answer": [token],
+        "sources": [token],
+        "command": token,
+    }
+    pack = Pack(1, raw, "control.yaml", 1)
+    claims = list(_pack_claims(pack))
+    assert Counter(claim.where for claim in claims) == {
+        "field:title": 1,
+        "stage:frame": 1,
+        "stage:demo": 1,
+        "stage:try": 1,
+        "stage:predict": 2,
+        "stage:observe": 1,
+        "stage:explain": 3,
+        "stage:check": 3,
+        "field:hints": 1,
+        "field:quiz": 1,
+        "field:artifact": 1,
+        "field:sort": 2,
+    }, "scan every kind of visible pack copy but not answers, identifiers, sources or commands"
+    for claim in claims:
+        assert set(scanner.scan(claim, {})) == {f"kit.off_list|lesson:1|{claim.where}|test fixture"}
+
+    def scan(text, pack=None, stock=None, scanner=scanner):
+        return scanner.scan(
+            Claim("lesson:1", "stage:try", "control:3", text, pack), {}, default_antenna=stock
+        )
+
+    assert not scan("Rod and staff. Load the file. On the handheld")
+    assert set(scan("Fit the antenna rod.")) == {"kit.off_list|lesson:1|stage:try|rod"}
+    assert not scan("Use the Orbic and the power supply.")
+    assert set(scan("Fit the special widget.")) == {"kit.class|lesson:1|stage:try|unlisted"}
+    assert set(scan("Read the Flipper Zero.", pack)) == {
+        "kit.owner_label|lesson:1|stage:try|flipper-zero"
+    }
+    pack.raw["hardware"] = ["flipper"]
+    assert set(
+        scan("Read the Flipper Zero.", pack, scanner=KitScanner(manifest, {"flipper": "Flipper"}))
+    ) == {
+        "kit.owner_label|lesson:1|stage:try|flipper-zero",
+    }
+    assert not scan("Read the Flipper Zero.", pack)
+    for words in (
+        "75 MHz",
+        "1 GHz",
+        "20 cm",
+        "88 cm",
+        "0.20 m",
+        "75000 kHz",
+        "1000000000 Hz",
+        "88–108 MHz",
+    ):
+        assert not scan(f"Set the ANT500 to {words}."), words
+    for words in ("6.9 cm", "8.2 cm", "1090 MHz", "0.069 m", "74–88 MHz", "990 MHz–1.09 GHz"):
+        assert set(scan(f"Set the ANT500 to {words}.")) == {
+            "kit.range|lesson:1|stage:try|ant500"
+        }, words
+    for words in (
+        "Calculate 1090 MHz on paper for the ANT500.",
+        "Replay the ANT500 capture at 1090 MHz.",
+        "Tune the ANT500 for the 70 cm band.",
+        "162.55 MHz is a national Weather Radio channel.",
+    ):
+        assert not scan(words, stock="ant500"), words
+    for word in ("phone", "computer"):
+        assert not scan(f"If you have a {word}, use it.")
+        assert set(scan(f"Use your {word} to finish.")) == {f"kit.class|lesson:1|stage:try|{word}"}
+    assert set(scan("Plug in a separate charger.")) == {"kit.class|lesson:1|stage:try|charger"}
+    assert not scan("Use the power supply or a charger if you have one.")
+    assert set(scan("Use a phone if you have an antenna.")) == {
+        "kit.class|lesson:1|stage:try|phone",
+    }
+
+    for label in ("M7", "Lesson 19", "L19", "L26"):
+        issues = {}
+        _quickstart_row(scanner, issues, 1, "Orbic", label, {26: 19, 19: 39})
+        assert bool(issues) == (label != "L26"), (label, issues)
+    issues = {}
+    _quickstart_row(scanner, issues, 1, "Orbic", "L26", {26: 39})
+    assert set(issues) == {f"kit.quickstart_label|doc:{QUICKSTART}|row:Orbic|L26"}
+    issues = {}
+    _quickstart_row(scanner, issues, 1, "Orbic", "Set it next to the reference Recon.", {26: 19})
+    assert set(issues) == {f"kit.class|doc:{QUICKSTART}|row:Orbic|reference Recon"}
+    _check_comparer("kit")
+
+
+def test_quickstart_kit_table_rows():
+    # Other lanes own the dipole row and the paragraphs around this table.
+    table = list(_kit_table(_text(QUICKSTART)))
+    rows = [raw for _, raw, _, _ in table]
+    problems = [
+        f"expected exactly one byte-exact row: {row}" for row in OWNED_ROWS if rows.count(row) != 1
+    ]
+    problems.extend(
+        f"{QUICKSTART}:{i}: retired equipment row still listed: {part}"
+        for i, _, part, _ in table
+        if part.startswith(RETIRED_CELLS)
+    )
+    if all(rows.count(row) == 1 for row in OWNED_ROWS):
+        order = [rows.index(row) for row in OWNED_ROWS]
+        if order != sorted(order):
+            problems.append("the four owned rows are not in their documented order")
+    problems.extend(
+        f"{QUICKSTART}:{i}: use 'the Recon' in the kit table"
+        for i, row, _, _ in table
+        if "reference recon" in _norm(row)
+    )
+    assert not problems, "\n".join(problems)
+
+
+def test_kit_manifest_lock():
+    _kit_controls()
+    manifest = _read_manifest()
+    assert manifest["owner_marker"] == OWNER_MARKER, f"{KIT_MANIFEST}: wrong owner marker"
+    assert manifest["reference_lengths_cm"] == {
+        str(hz): cm for hz, cm in REFERENCE_LENGTHS.items()
+    }, f"{KIT_MANIFEST}: quarter-wave reference lengths are not attainable ANT500 settings"
+    stock = manifest["parts"].get("ant500", {})
+    assert stock.get("rated_hz") == [75_000_000, 1_000_000_000], (
+        f"{KIT_MANIFEST}: ANT500 rating is 75 MHz to 1 GHz, not the receiver's tuner range"
+    )
+    assert stock.get("length_cm") == [20, 88], (
+        f"{KIT_MANIFEST}: ANT500 attainable length is 20 to 88 cm"
+    )
+    _assert_lock("kit", _collect_kit(manifest, _load_packs()))
+
+
+def test_flipper_owner_label():
+    # The same ownership fact must be visible before choosing the lesson and in the repo overview.
+    problems = []
+    badge = HARDWARE_BADGES.get("flipper", "")
+    if OWNER_MARKER not in badge.casefold():
+        problems.append(f"{LESSONS_SOURCE}: Flipper tile badge {badge!r} needs 'your own'")
+    lines = [
+        (i, line)
+        for i, line in enumerate(_text(README).splitlines(), 1)
+        if re.search(r"\bflipper\b", line, re.I)
+    ]
+    if not lines:
+        problems.append(f"{README}: missing recipient-owned Flipper description")
+    problems.extend(
+        f"{README}:{i}: Flipper description needs 'your own': {line}"
+        for i, line in lines
+        if OWNER_MARKER not in line.casefold()
+    )
+    assert not problems, "\n".join(problems)
+
+
+def test_lesson_60_programming_cable_is_named_in_kit_work_list():
+    manifest = _read_manifest()
+    packs = _load_packs()
+    scanner = KitScanner(manifest, HARDWARE_BADGES)
+    issues = {}
+    for claim in _pack_claims(packs[60]):
+        scanner.scan(claim, issues)
+    cable_issues = {
+        issue
+        for issue in issues
+        if issue.startswith("kit.off_list|lesson:60|stage:operate|") and "cable" in issue
+    }
+    assert cable_issues, (
+        "lesson 60 operate requires an off-list programming cable that the kit lock must emit"
+    )
+    known_kit = {row["id"] for row in _json(KNOWN_GAPS, ("kit", "term"))["kit"]}
+    assert cable_issues <= known_kit, (
+        f"known_gaps.json must list lesson 60's programming cable gap(s): {sorted(cable_issues)}"
+    )
+    for phrase in (
+        "No app or cable? Tap Next step.",
+        "Without a cable, you can tune a frequency with the keypad.",
+        "Read the version without a cable or a write.",
+        "Send it to another radio with no phone or cable.",
+    ):
+        assert not scanner.scan(
+            Claim("lesson:60", "stage:operate", "control:cable", phrase), {}
+        ), phrase
+    for phrase in (
+        "On a computer with CHIRP-next and a cable, fill a CSV.",
+        "Connect a programming cable to upload channels.",
+    ):
+        found = scanner.scan(Claim("lesson:60", "stage:operate", "control:cable", phrase), {})
+        assert any(
+            issue.startswith("kit.off_list|lesson:60|stage:operate|") and "cable" in issue
+            for issue in found
+        ), (phrase, found)
+
+
+def test_unit_15_seated_sim_is_named_in_kit_manifest():
+    manifest = _read_manifest()
+    packs = _load_packs()
+    orbic_fields = set(manifest["parts"]["orbic"])
+    sim_parts = {
+        part_id: row
+        for part_id, row in manifest["parts"].items()
+        if row.get("kit_class") == "handover"
+        and row.get("unit") == 15
+        and ("sim" in part_id.casefold() or "sim" in row.get("type", "").casefold())
+    }
+    assert sim_parts, "Unit 15 hand-over must name the seated SIM in kit_manifest.json"
+    for part_id, row in sim_parts.items():
+        assert _allowed(part_id, row), (
+            f"{KIT_MANIFEST}: parts.{part_id} must be an allowed handover part"
+        )
+        assert set(row) == orbic_fields, (
+            f"{KIT_MANIFEST}: parts.{part_id} must use the existing handover field shape"
+        )
+        assert 65 in row["lessons"], f"{KIT_MANIFEST}: parts.{part_id} must include lesson 65"
+        assert part_id in manifest["hardware_keys"]["orbic-rayhunter"]["parts"], (
+            f"{KIT_MANIFEST}: hardware_keys.orbic-rayhunter must bind {part_id}"
+        )
+        assert part_id in manifest["tiles"]["unit:15"]["parts"], (
+            f"{KIT_MANIFEST}: tiles.unit:15 must bind {part_id}"
+        )
+
+    scanner = KitScanner(manifest, HARDWARE_BADGES)
+    explain_claims = [c for c in _pack_claims(packs[65]) if c.where == "stage:explain"]
+    recognized = {
+        key
+        for claim in explain_claims
+        for _, _, kind, key in scanner.hits(_norm(claim.text))
+        if kind == "part" and key in sim_parts
+    }
+    assert recognized, "KitScanner must recognize lesson 65's seated SIM claims as the Unit 15 SIM"
+    for phrase in (
+        "Use a seated SIM card for normal cellular signalling.",
+        "Without a working SIM card, SIM-dependent checks can miss events.",
+    ):
+        assert not scanner.scan(
+            Claim("lesson:65", "stage:explain", "control:sim", phrase, packs[65]), {}
+        ), phrase
+    known_kit = {row["id"] for row in _json(KNOWN_GAPS, ("kit", "term"))["kit"]}
+    assert not any(
+        issue.startswith("kit.") and "|lesson:65|" in issue and "sim" in issue.casefold()
+        for issue in known_kit
+    ), "known_gaps.json must not list a kit gap for lesson 65's seated SIM"

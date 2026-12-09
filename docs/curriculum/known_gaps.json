@@ -1,0 +1,563 @@
+{
+  "kit": [
+    {
+      "id": "kit.class|lesson:17|stage:demo|phone",
+      "owner": "scanner limitation: the phone belongs to a fictional IMSI-catcher example with no phone step (lesson_packs/17-counter-surveillance-framing.yaml:12,27-29)."
+    },
+    {
+      "id": "kit.class|lesson:17|stage:frame|phone",
+      "owner": "scanner limitation: the phone belongs to a fictional scenario introducing fake towers with no phone step (lesson_packs/17-counter-surveillance-framing.yaml:12,18-21)."
+    },
+    {
+      "id": "kit.class|lesson:41|stage:try|charger",
+      "owner": "460"
+    },
+    {
+      "id": "kit.class|lesson:49|stage:demo|charger",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:51|stage:predict|computer",
+      "owner": "scanner limitation: the computer's disk is a wrong Predict distractor while the answer is the PortaPack microSD card, not a learner hardware step (lesson_packs/51-portapack-capture.yaml:42-47)."
+    },
+    {
+      "id": "kit.class|lesson:54|field:title|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:54|stage:explain|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:54|stage:frame|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:54|stage:observe|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:54|stage:predict|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:57|stage:frame|charger",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:59|stage:demo|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:59|stage:frame|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:59|stage:try|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:60|stage:operate|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:65|stage:explain|charger",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:65|stage:frame|charger",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:65|stage:predict|phone",
+      "owner": "scanner limitation: \"Only after a phone call\" is a wrong Predict distractor, not a phone requirement or learner step (lesson_packs/65-meet-orbic.yaml:46-50)."
+    },
+    {
+      "id": "kit.class|lesson:66|stage:explain|phone",
+      "owner": "scanner limitation: concept names phone or desktop browser alternatives and Explain excludes nearby phone calls from PCAP exports, with no phone step in Explain (lesson_packs/66-rayhunter-web-page.yaml:8-10,18-23,39-44)."
+    },
+    {
+      "id": "kit.class|lesson:66|stage:frame|phone",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:68|stage:explain|charger",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:69|stage:demo|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:69|stage:explain|charger",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:69|stage:explain|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:69|stage:observe|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:69|stage:try|computer",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.class|lesson:73|stage:explain|charger",
+      "owner": "460"
+    },
+    {
+      "id": "kit.class|lesson:73|stage:predict|charger",
+      "owner": "scanner limitation: \"Wall charger\" is a wrong Predict distractor for an explicitly unplugged handheld whose answer is its internal pack, not a charger step (lesson_packs/73-meet-handheld-detector.yaml:29-31,45-51)."
+    },
+    {
+      "id": "kit.class|lesson:73|stage:try|charger",
+      "owner": "460"
+    },
+    {
+      "id": "kit.class|lesson:76|stage:observe|computer",
+      "owner": "scanner limitation: the computer on USB is a contrast explaining why saved sessions are not read over USB, while the Observe step uses a written note or taps Next step (lesson_packs/76-keep-handheld-reading.yaml:23-26)."
+    },
+    {
+      "id": "kit.off_list|lesson:57|stage:frame|cradle",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.off_list|lesson:59|stage:demo|two-pin k1 plug",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.off_list|lesson:59|stage:explain|two-pin (k1) usb serial cable",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.off_list|lesson:59|stage:frame|k1 cable",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.off_list|lesson:60|stage:operate|chirp-next and a cable",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.owner_label|lesson:18|stage:frame|flipper-zero",
+      "owner": "464"
+    },
+    {
+      "id": "kit.owner_label|lesson:75|stage:explain|flipper-zero",
+      "owner": "460"
+    },
+    {
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:ANT500 telescopic antenna (75 MHz–1 GHz, 20–88 cm, SMA male)|M1",
+      "owner": "458"
+    },
+    {
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:ANT500 telescopic antenna (75 MHz–1 GHz, 20–88 cm, SMA male)|M12",
+      "owner": "458"
+    },
+    {
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:ANT500 telescopic antenna (75 MHz–1 GHz, 20–88 cm, SMA male)|M4",
+      "owner": "458"
+    },
+    {
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:ANT500 telescopic antenna (75 MHz–1 GHz, 20–88 cm, SMA male)|M6",
+      "owner": "458"
+    },
+    {
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:ANT500 telescopic antenna (75 MHz–1 GHz, 20–88 cm, SMA male)|M7",
+      "owner": "458"
+    },
+    {
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:Fitted 915 MHz LoRa whip (about 17 cm)|M11",
+      "owner": "458"
+    },
+    {
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:Fitted 915 MHz LoRa whip (about 17 cm)|M28",
+      "owner": "458"
+    },
+    {
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:Fitted 915 MHz LoRa whip (about 17 cm)|M44",
+      "owner": "458"
+    },
+    {
+      "id": "kit.quickstart_label|doc:docs/quickstart.md|row:Fitted 915 MHz LoRa whip (about 17 cm)|M6",
+      "owner": "458"
+    },
+    {
+      "id": "kit.range|lesson:13|field:tune|ant500",
+      "owner": "466"
+    },
+    {
+      "id": "kit.range|lesson:13|stage:explain|ant500",
+      "owner": "scanner limitation: concept and Explain explicitly state 1090 MHz exceeds the ANT500's 75 MHz-1 GHz rating and use a worked scope rather than live reception (lesson_packs/13-adsb.yaml:9-15,45-51)."
+    },
+    {
+      "id": "kit.range|lesson:13|stage:frame|ant500",
+      "owner": "scanner limitation: Frame explicitly states 1090 MHz exceeds the ANT500's 75 MHz-1 GHz rating and introduces a worked scope rather than live reception (lesson_packs/13-adsb.yaml:27-31)."
+    },
+    {
+      "id": "kit.range|lesson:49|stage:explain|h4m-antennas",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.range|lesson:51|stage:demo|ant500",
+      "owner": "scanner limitation: 500 kHz is the PortaPack Capture sample rate while tuned to an FM station, not an ANT500 tuned RF frequency (lesson_packs/51-portapack-capture.yaml:17-22)."
+    },
+    {
+      "id": "kit.range|lesson:52|field:tune|ant500",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.range|lesson:52|stage:operate|h4m-antennas",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.range|lesson:53|stage:operate|h4m-antennas",
+      "owner": "unowned"
+    },
+    {
+      "id": "kit.range|lesson:57|stage:observe|ant500",
+      "owner": "scanner limitation: 20 MHz is the Recon's 88-108 MHz FM sweep width in steps, not an ANT500 tuned RF frequency (lesson_packs/57-meet-baofeng.yaml:24-26,32-36)."
+    },
+    {
+      "id": "kit.range|lesson:61|stage:demo|ant500",
+      "owner": "scanner limitation: \"2 m\" names the 146.520 MHz amateur simplex band, not an ANT500 antenna length (lesson_packs/61-baofeng-with-recon.yaml:14-18,29-32)."
+    },
+    {
+      "id": "kit.tile|unit:10|field:title|Flipper",
+      "owner": "464"
+    }
+  ],
+  "term": [
+    {
+      "id": "term.order|lesson:11|stage:predict|long-turbo",
+      "owner": "462"
+    },
+    {
+      "id": "term.order|lesson:13|stage:predict|adsb",
+      "owner": "466"
+    },
+    {
+      "id": "term.order|lesson:13|stage:predict|broadcast-in-clear",
+      "owner": "466"
+    },
+    {
+      "id": "term.order|lesson:17|stage:predict|detector-limits",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:19|stage:predict|rayhunter-alert",
+      "owner": "464"
+    },
+    {
+      "id": "term.order|lesson:24|stage:predict|checksum",
+      "owner": "466"
+    },
+    {
+      "id": "term.order|lesson:26|stage:predict|mmsi",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:39|stage:predict|wifi-metadata",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:39|stage:predict|wifi-open",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:3|stage:predict|deaf",
+      "owner": "456"
+    },
+    {
+      "id": "term.order|lesson:49|stage:predict|portapack-receiver",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:50|stage:predict|portapack-audio",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:52|stage:predict|adsb",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:54|stage:predict|firmware",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:54|stage:predict|hackrf-mode",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:57|stage:predict|handheld-audio",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:58|stage:predict|weather-fm",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:59|stage:check|model-match",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:59|stage:predict|img-backup",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:60|stage:check|model-match",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:60|stage:predict|tone-filter",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:66|stage:predict|rayhunter-recording-state",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:67|stage:predict|orbic-4g-limits",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:68|stage:predict|rayhunter-wifi-separation",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:69|stage:predict|rayhunter-backup",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:73|stage:predict|detector-battery",
+      "owner": "460"
+    },
+    {
+      "id": "term.order|lesson:75|stage:predict|receiver-comparison",
+      "owner": "460"
+    },
+    {
+      "id": "term.order|lesson:8|stage:predict|carrier",
+      "owner": "462"
+    },
+    {
+      "id": "term.same_case|lesson:41|stage:predict|41.predict",
+      "owner": "460"
+    },
+    {
+      "id": "term.same_case|lesson:69|stage:predict|69.predict",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.show_kind|lesson:13|stage:predict|adsb",
+      "owner": "scanner limitation: Try shows plane A on the rendered worked ADS-B scope SVG before Predict, but the worked_picture matcher rejects its aria-hidden SVG (lesson_packs/13-adsb.yaml:35-40)."
+    },
+    {
+      "id": "term.show_kind|lesson:52|stage:predict|adsb",
+      "owner": "scanner limitation: Predict relies on the pack 13 worked ADS-B scope shown earlier, which the worked_picture matcher rejects due to its aria-hidden SVG (lesson_packs/13-adsb.yaml:35-40, lesson_packs/52-portapack-adsb.yaml:20-23)."
+    },
+    {
+      "id": "term.show_kind|lesson:58|stage:check|squelch",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.show_kind|lesson:59|stage:check|model-match",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.show_kind|lesson:59|stage:predict|chirp-program",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.show_kind|lesson:60|stage:check|model-match",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.show_kind|lesson:66|stage:predict|rayhunter-web-page",
+      "owner": "scanner limitation: Frame gives the browser paths and Try opens Rayhunter's web page on the hand-over Orbic before Predict, but the lock does not recognize panel:orbic-web as a show kind (lesson_packs/66-rayhunter-web-page.yaml:17-23,29-34)."
+    },
+    {
+      "id": "term.show_kind|lesson:6|stage:check|wavelength",
+      "owner": "scanner limitation: Demo shows the inline quartered-scale wavelength diagram before Check, but the worked_picture matcher requires image or SVG markup (lesson_packs/06-resonance.yaml:16-25,60-63)."
+    },
+    {
+      "id": "term.show_kind|lesson:6|stage:predict|wavelength",
+      "owner": "scanner limitation: Demo shows the inline quartered-scale wavelength diagram and Try points back to it before Predict, but the worked_picture matcher requires image or SVG markup (lesson_packs/06-resonance.yaml:20-29)."
+    },
+    {
+      "id": "term.show_kind|lesson:7|stage:predict|wavelength",
+      "owner": "scanner limitation: Predict uses the pack 6 Demo inline quartered-scale wavelength diagram shown earlier, which the worked_picture matcher rejects for lacking image or SVG markup (lesson_packs/06-resonance.yaml:16-25, lesson_packs/07-build-and-aim.yaml:27-29)."
+    },
+    {
+      "id": "term.unresolved_locator|lesson:11|stage:predict|long-turbo",
+      "owner": "462"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:13|stage:predict|broadcast-in-clear",
+      "owner": "466"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:15|stage:predict|encryption",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:16|stage:predict|encryption",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:17|stage:predict|detector-limits",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:18|stage:predict|detector-limits",
+      "owner": "464"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:18|stage:predict|ie-fingerprint",
+      "owner": "464"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:18|stage:predict|mac-prefix",
+      "owner": "464"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:19|stage:predict|detector-limits",
+      "owner": "464"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:19|stage:predict|heuristic",
+      "owner": "464"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:20|stage:predict|front-end",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:20|stage:predict|noise-figure",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:24|stage:predict|checksum",
+      "owner": "466"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:27|stage:predict|encryption",
+      "owner": "scanner limitation: Demo visibly contrasts clear and encrypted voice in the rendered worked DMR/P25 log before Predict, but the single global show slot stays null for earlier gaps and the matcher does not recognize HTML worked logs (lesson_packs/27-digital-voice.yaml:32-42)."
+    },
+    {
+      "id": "term.unresolved_locator|lesson:29|stage:predict|flipper-bench",
+      "owner": "464"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:40|stage:predict|shared-sdr",
+      "owner": "464"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:44|stage:predict|auto-slot",
+      "owner": "460"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:44|stage:predict|primary-chat",
+      "owner": "460"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:49|stage:predict|portapack-receiver",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:4|stage:check|dial-error",
+      "owner": "456"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:50|stage:predict|portapack-audio",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:51|stage:predict|portapack-capture",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:54|stage:predict|firmware",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:54|stage:predict|hackrf-mode",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:59|stage:check|img-backup",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:59|stage:predict|img-backup",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:60|stage:check|channel-csv",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:60|stage:check|img-backup",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:60|stage:predict|tone-filter",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:61|stage:check|matched-load",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:61|stage:predict|front-end",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:61|stage:predict|overload",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:62|stage:check|firmware",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:62|stage:check|hardware-revision",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:62|stage:predict|firmware",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:65|stage:predict|sim-card",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:67|stage:predict|orbic-4g-limits",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:68|stage:predict|rayhunter-wifi-separation",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:69|stage:predict|rayhunter-backup",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:69|stage:predict|rayhunter-installer",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:75|stage:predict|detector-limits",
+      "owner": "460"
+    },
+    {
+      "id": "term.unresolved_locator|lesson:76|stage:predict|saved-match",
+      "owner": "460"
+    }
+  ],
+  "version": 1
+}

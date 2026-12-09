@@ -1,7 +1,7 @@
 # SIGINT 101
 
 A touch-screen, learn-by-doing course that takes a complete beginner to competent
-signals-intelligence fundamentals, running on the Recon paired with a Flipper Zero.
+signals-intelligence fundamentals, running on the Recon paired with your own Flipper Zero (not shipped).
 
 The console *is* the curriculum: each lesson drives the device's real radios — read the spectrum,
 tell modulations apart, tune an antenna, and decode real signals — then transmit once you're

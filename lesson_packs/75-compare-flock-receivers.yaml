@@ -54,4 +54,4 @@ sources:
   - title: "ESP32 port README (Wi-Fi rules, optional BLE clues, internal storage and live matches over USB serial)"
     url: "https://github.com/simeononsecurity/flock-you-esp32/blob/main/README.md"
     read: "2026-12-08"
-# Bench reference: self-powered USB hub for the Wi-Fi monitor adapter (docs/quickstart.md).
+# Bench reference: docs/quickstart.md lists the shipped Marauder Wi-Fi board; an optional USB Wi-Fi adapter still needs a self-powered USB hub via deploy/provision.sh --with-flock-adapter.

@@ -1,0 +1,740 @@
+{
+  "aliases": {
+    "ant500": [
+      "ANT500",
+      "SDR antenna",
+      "telescopic SDR antenna"
+    ],
+    "baofeng": [
+      "5RM",
+      "Baofeng",
+      "Baofeng Handhelds",
+      "UV-5R",
+      "UV-5RM",
+      "UV-5RM Plus",
+      "UV-5Rs",
+      "UV5R"
+    ],
+    "cardputer": [
+      "2nd node",
+      "Cardputer",
+      "second Meshtastic node",
+      "second mesh node"
+    ],
+    "cardputer-lora-cap": [
+      "Cardputer LoRa cap",
+      "LoRa add-on",
+      "LoRa cap"
+    ],
+    "flipper-zero": [
+      "Flipper",
+      "Flipper Zero"
+    ],
+    "flock-handheld": [
+      "Flock-You",
+      "Flock-You Handheld",
+      "Flock-You detector",
+      "handheld detector"
+    ],
+    "h4m-antennas": [
+      "700-2700 MHz antenna",
+      "H4M antennas",
+      "PortaPack antennas",
+      "kit antennas",
+      "sliding metal rod",
+      "sliding rod"
+    ],
+    "lora-whip": [
+      "915 MHz LoRa whip",
+      "LoRa antenna",
+      "LoRa whip",
+      "fitted LoRa whip",
+      "stock LoRa whip"
+    ],
+    "marauder": [
+      "Marauder",
+      "Marauder Wi-Fi board",
+      "Marauder board",
+      "Wi-Fi devboard",
+      "Wi-Fi monitor"
+    ],
+    "orbic": [
+      "Orbic",
+      "Orbic hotspot",
+      "Rayhunter hotspot"
+    ],
+    "orbic-sim": [
+      "SIM",
+      "SIM card",
+      "seated SIM",
+      "seated SIM card",
+      "working SIM",
+      "working SIM card"
+    ],
+    "portapack-h4m": [
+      "H4M",
+      "PortaPack",
+      "PortaPack H4M"
+    ],
+    "power-supply": [
+      "DC barrel power supply",
+      "DC barrel supply",
+      "power supply"
+    ],
+    "recon-lora": [
+      "LoRa HAT",
+      "LoRa radio",
+      "built-in LoRa"
+    ],
+    "recon-sdr": [
+      "RTL-SDR",
+      "RTL-SDR dongle",
+      "RTL-SDR receiver",
+      "built-in RTL-SDR",
+      "built-in SDR",
+      "dongle"
+    ],
+    "recon-wifi": [
+      "Recon's Wi-Fi",
+      "Recon's Wi-Fi radio",
+      "built-in Wi-Fi",
+      "host Wi-Fi radio"
+    ]
+  },
+  "hardware_keys": {
+    "baofeng": {
+      "badge": "Baofeng",
+      "built_in": false,
+      "parts": [
+        "baofeng"
+      ]
+    },
+    "flipper": {
+      "badge": "Your own Flipper",
+      "built_in": false,
+      "parts": [
+        "flipper-zero"
+      ]
+    },
+    "lora": {
+      "badge": "Cardputer",
+      "built_in": false,
+      "parts": [
+        "recon-lora",
+        "lora-whip",
+        "cardputer",
+        "cardputer-lora-cap"
+      ]
+    },
+    "marauder-wifi": {
+      "badge": "Marauder Wi-Fi board",
+      "built_in": false,
+      "parts": [
+        "marauder"
+      ]
+    },
+    "orbic-rayhunter": {
+      "badge": "Orbic",
+      "built_in": false,
+      "parts": [
+        "orbic",
+        "orbic-sim"
+      ]
+    },
+    "portapack": {
+      "badge": "PortaPack",
+      "built_in": false,
+      "parts": [
+        "portapack-h4m"
+      ]
+    },
+    "rtl-sdr": {
+      "badge": null,
+      "built_in": true,
+      "parts": [
+        "recon-sdr"
+      ]
+    },
+    "wifi": {
+      "badge": null,
+      "built_in": true,
+      "parts": [
+        "recon-wifi"
+      ]
+    },
+    "wifi-monitor": {
+      "badge": "Wi-Fi monitor",
+      "built_in": false,
+      "parts": [
+        "marauder"
+      ]
+    }
+  },
+  "off_list": {
+    "433 mhz remote": {
+      "reason": "not shipped in the kit",
+      "scope": "local claim"
+    },
+    "70 cm band antenna": {
+      "reason": "unbound specialty antenna is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "an antenna for the band": {
+      "reason": "unbound specialty antenna is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "blog v3": {
+      "reason": "external SDR is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "chirp-next and a cable": {
+      "reason": "programming cable is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "cradle": {
+      "reason": "separate charging cradle is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "dipole": {
+      "reason": "not shipped in the kit",
+      "scope": "local claim"
+    },
+    "extra mesh node": {
+      "reason": "not shipped in the kit",
+      "scope": "local claim"
+    },
+    "extra telescopic antenna": {
+      "reason": "not shipped in the kit",
+      "scope": "local claim"
+    },
+    "fm notch": {
+      "reason": "not shipped in the kit",
+      "scope": "FM context"
+    },
+    "fm notch filter": {
+      "reason": "not shipped in the kit",
+      "scope": "local claim"
+    },
+    "h4m pro": {
+      "reason": "kit ships the regular H4M, not the Pro",
+      "scope": "local claim"
+    },
+    "k1 cable": {
+      "reason": "programming cable is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "k1 programming cable": {
+      "reason": "programming cable is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "measuring stick": {
+      "reason": "not shipped in the kit",
+      "scope": "antenna context"
+    },
+    "notch": {
+      "reason": "FM notch filter is not shipped in the kit",
+      "scope": "FM context"
+    },
+    "notch filter": {
+      "reason": "not shipped in the kit",
+      "scope": "local claim"
+    },
+    "portapack pro": {
+      "reason": "kit ships the regular H4M, not the Pro",
+      "scope": "local claim"
+    },
+    "powered usb hub": {
+      "reason": "not shipped in the kit",
+      "scope": "local claim"
+    },
+    "programming cable": {
+      "reason": "programming cable is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "rod": {
+      "reason": "dipole rod is not shipped in the kit",
+      "scope": "antenna context"
+    },
+    "rods": {
+      "reason": "dipole rods are not shipped in the kit",
+      "scope": "antenna context"
+    },
+    "rtl-sdr blog v3": {
+      "reason": "external SDR is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "rtl8821cu": {
+      "reason": "alternate USB Wi-Fi adapter is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "ruler": {
+      "reason": "not shipped in the kit",
+      "scope": "antenna context"
+    },
+    "second telescopic antenna": {
+      "reason": "not shipped in the kit",
+      "scope": "local claim"
+    },
+    "self-powered usb hub": {
+      "reason": "not shipped in the kit",
+      "scope": "local claim"
+    },
+    "supplied dummy load": {
+      "reason": "dummy load is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "supplied matched load": {
+      "reason": "matched load is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "telescopic dipole": {
+      "reason": "not shipped in the kit",
+      "scope": "local claim"
+    },
+    "third node": {
+      "reason": "not shipped in the kit",
+      "scope": "local claim"
+    },
+    "two-pin (k1) usb serial cable": {
+      "reason": "programming cable is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "two-pin k1 plug": {
+      "reason": "programming cable is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "usb hub": {
+      "reason": "not shipped in the kit",
+      "scope": "local claim"
+    },
+    "usb wi-fi adapter": {
+      "reason": "alternate USB Wi-Fi adapter is not shipped in the kit",
+      "scope": "local claim"
+    }
+  },
+  "owner_marker": "your own",
+  "parts": {
+    "ant500": {
+      "connector": "SMA male",
+      "integrated": false,
+      "kit_class": "shipped",
+      "length_cm": [
+        20,
+        88
+      ],
+      "lessons": [
+        1,
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        9,
+        10,
+        12,
+        13,
+        14,
+        15,
+        16,
+        24,
+        25,
+        26,
+        27,
+        50,
+        51,
+        52,
+        57,
+        58,
+        61
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": [
+        75000000,
+        1000000000
+      ],
+      "source": "run38-requirements 0.4",
+      "type": "telescopic SDR antenna"
+    },
+    "baofeng": {
+      "connector": null,
+      "integrated": false,
+      "kit_class": "handover",
+      "length_cm": null,
+      "lessons": [
+        57,
+        58,
+        59,
+        60,
+        61,
+        62
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "run38-requirements 0.4",
+      "type": "hand-over VHF/UHF handheld radio",
+      "unit": 14
+    },
+    "cardputer": {
+      "connector": null,
+      "integrated": false,
+      "kit_class": "handover",
+      "length_cm": null,
+      "lessons": [
+        11,
+        28,
+        41,
+        43,
+        44
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "run38-requirements 0.4",
+      "type": "hand-over pocket computer",
+      "unit": 12
+    },
+    "cardputer-lora-cap": {
+      "connector": null,
+      "integrated": false,
+      "kit_class": "handover",
+      "length_cm": null,
+      "lessons": [
+        11,
+        28,
+        41,
+        43,
+        44
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "run38-requirements 0.4",
+      "type": "hand-over LoRa add-on module",
+      "unit": 12
+    },
+    "flipper-zero": {
+      "connector": null,
+      "integrated": false,
+      "kit_class": "recipient-owned",
+      "length_cm": null,
+      "lessons": [
+        29
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "em-rulings 2026-12-08",
+      "type": "recipient-owned multi-tool"
+    },
+    "flock-handheld": {
+      "connector": null,
+      "integrated": false,
+      "kit_class": "handover",
+      "length_cm": null,
+      "lessons": [
+        73,
+        74,
+        75,
+        76
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "em-rulings 2026-12-08",
+      "type": "hand-over handheld detector",
+      "unit": 16
+    },
+    "h4m-antennas": {
+      "connector": null,
+      "integrated": false,
+      "kit_class": "shipped",
+      "length_cm": null,
+      "lessons": [
+        49,
+        50,
+        51,
+        52,
+        53,
+        54
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "run38-requirements 0.4",
+      "type": "included PortaPack antennas"
+    },
+    "lora-whip": {
+      "connector": null,
+      "integrated": false,
+      "kit_class": "shipped",
+      "length_cm": null,
+      "lessons": [
+        11,
+        28,
+        44
+      ],
+      "nominal_cm": 17,
+      "nominal_hz": 915000000,
+      "rated_hz": null,
+      "source": "run38-requirements 0.4",
+      "type": "stock flexible LoRa whip antenna"
+    },
+    "marauder": {
+      "connector": null,
+      "integrated": false,
+      "kit_class": "shipped",
+      "length_cm": null,
+      "lessons": [
+        18,
+        75
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "run38-requirements 0.4",
+      "type": "Wi-Fi monitor board"
+    },
+    "orbic": {
+      "connector": null,
+      "integrated": false,
+      "kit_class": "handover",
+      "length_cm": null,
+      "lessons": [
+        19,
+        65,
+        66,
+        67,
+        68,
+        69
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "run38-requirements 0.4",
+      "type": "hand-over cellular hotspot",
+      "unit": 15
+    },
+    "orbic-sim": {
+      "connector": null,
+      "integrated": false,
+      "kit_class": "handover",
+      "length_cm": null,
+      "lessons": [
+        19,
+        65,
+        66,
+        67,
+        68,
+        69
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "em-ruling-green-r2 2026-12-08",
+      "type": "hand-over seated SIM card (no paid plan)",
+      "unit": 15
+    },
+    "portapack-h4m": {
+      "connector": null,
+      "integrated": false,
+      "kit_class": "shipped",
+      "length_cm": null,
+      "lessons": [
+        49,
+        50,
+        51,
+        52,
+        53,
+        54
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "run38-requirements 0.4",
+      "type": "handheld SDR transceiver"
+    },
+    "power-supply": {
+      "connector": "DC barrel",
+      "integrated": false,
+      "kit_class": "shipped",
+      "length_cm": null,
+      "lessons": [],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "run38-requirements 0.4",
+      "type": "DC barrel power supply"
+    },
+    "recon-lora": {
+      "connector": null,
+      "integrated": true,
+      "kit_class": "shipped",
+      "length_cm": null,
+      "lessons": [
+        11,
+        28,
+        44
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "run38-requirements 0.4",
+      "type": "integrated LoRa transceiver"
+    },
+    "recon-sdr": {
+      "connector": null,
+      "integrated": true,
+      "kit_class": "shipped",
+      "length_cm": null,
+      "lessons": [
+        1,
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        9,
+        10,
+        12,
+        13,
+        14,
+        15,
+        16,
+        24,
+        25,
+        26,
+        27,
+        50,
+        51,
+        52,
+        57,
+        58,
+        61
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "run38-requirements 0.4",
+      "type": "integrated SDR receiver"
+    },
+    "recon-wifi": {
+      "connector": null,
+      "integrated": true,
+      "kit_class": "shipped",
+      "length_cm": null,
+      "lessons": [
+        39
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "run38-requirements 0.4",
+      "type": "integrated Wi-Fi interface"
+    }
+  },
+  "reference_lengths_cm": {
+    "100000000": 75,
+    "108000000": 69,
+    "1090000000": 6.9,
+    "162550000": 46,
+    "88000000": 85,
+    "915000000": 8.2
+  },
+  "tiles": {
+    "unit:1": {
+      "disposition": "non-equipment",
+      "parts": [],
+      "title": "Instrument"
+    },
+    "unit:10": {
+      "disposition": "part",
+      "parts": [
+        "flipper-zero"
+      ],
+      "title": "Your own Flipper"
+    },
+    "unit:11": {
+      "disposition": "non-equipment",
+      "parts": [],
+      "title": "Field"
+    },
+    "unit:12": {
+      "disposition": "part",
+      "parts": [
+        "cardputer",
+        "cardputer-lora-cap"
+      ],
+      "title": "Cardputer"
+    },
+    "unit:13": {
+      "disposition": "part",
+      "parts": [
+        "portapack-h4m",
+        "h4m-antennas"
+      ],
+      "title": "PortaPack"
+    },
+    "unit:14": {
+      "disposition": "part",
+      "parts": [
+        "baofeng"
+      ],
+      "title": "Baofeng Handhelds"
+    },
+    "unit:15": {
+      "disposition": "part",
+      "parts": [
+        "orbic",
+        "orbic-sim"
+      ],
+      "title": "Orbic + Rayhunter"
+    },
+    "unit:16": {
+      "disposition": "part",
+      "parts": [
+        "flock-handheld"
+      ],
+      "title": "Flock-You Handheld"
+    },
+    "unit:3": {
+      "disposition": "topic",
+      "parts": [],
+      "title": "Antennas"
+    },
+    "unit:4": {
+      "disposition": "non-equipment",
+      "parts": [],
+      "title": "Modulation"
+    },
+    "unit:5": {
+      "disposition": "non-equipment",
+      "parts": [],
+      "title": "Decode"
+    },
+    "unit:6": {
+      "disposition": "non-equipment",
+      "parts": [],
+      "title": "Under the Hood"
+    },
+    "unit:7": {
+      "disposition": "non-equipment",
+      "parts": [],
+      "title": "Counter-Surveillance"
+    },
+    "unit:8": {
+      "disposition": "non-equipment",
+      "parts": [],
+      "title": "Images"
+    },
+    "unit:9": {
+      "disposition": "non-equipment",
+      "parts": [],
+      "title": "Mesh"
+    }
+  },
+  "version": 1
+}

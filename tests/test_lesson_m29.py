@@ -55,6 +55,7 @@ def test_m29_tile_reads_l30_and_badges_the_flipper_before_the_lesson_starts(tmp_
     assert 'href="/unit/10"' in home and "Flipper" in home
     assert re.search(r'tile__code">\s*L30\s*<', unit)
     assert 'href="/lesson/29"' in unit
+    assert re.findall(r'tile__need">\s*([^<]*?)\s*<', unit) == ["Your own Flipper"]
     tile = unit.split('href="/lesson/29"', 1)[1].split("</a>", 1)[0]
     assert "Meet the Flipper" in tile
 

@@ -704,8 +704,8 @@ def test_the_answer_rides_the_reveal_with_predicted_flag():
     (["wifi-monitor"], ["Wi-Fi monitor"]),          # wlan1's adapter or Marauder's devboard
     (["orbic-rayhunter"], ["Orbic"]),
     (["lora"], ["Cardputer"]),  # the LoRa radio is built in; add the Cardputer
-    (["flipper"], ["Flipper"]),
-    (["rtl-sdr", "flipper"], ["Flipper"]),
+    (["flipper"], ["Your own Flipper"]),
+    (["rtl-sdr", "flipper"], ["Your own Flipper"]),
     pytest.param(["rtl-sdr", "portapack"], ["PortaPack"], id="rtl-sdr-portapack"),
     pytest.param(["portapack"], ["PortaPack"], id="portapack"),
 ])
