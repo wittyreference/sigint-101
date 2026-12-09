@@ -1329,6 +1329,49 @@ def test_rayhunter_render_check_is_discovered_on_all_lesson_and_rack_pages():
     assert set(check.pages) <= set(RENDER_CHECK_PAGES)
 
 
+def test_platform_layout_check_is_discovered():
+    """QA05, QA07, QA10a: discover the layout tool's own non-scratch check."""
+    check = next((c for c in CHECKS if c.path == render_tool("platform_layout")), None)
+    assert check is not None, "the platform-layout render check must be discovered"
+    assert (check.name, check.scratch, check.pages, check.order) == (
+        "platform-layout", False, ("/lesson/10",), 135,
+    )
+
+
+@pytest.mark.parametrize("defect", [
+    {}, {"greedyPrompts": False}, {"checkSizes": False}, {"controlDriftPx": 1.25},
+    {"statusOverlap": True}, {"sendOverlap": True}, {"narrationWholeLine": False},
+    {"nativeScrollbar": True}, {"pageKeysPresent": False}, {"pageKeysWork": False},
+    {"missingStages": ["10:try"]},
+], ids=["fits", "balanced-prompt", "wrong-check-size", "moved-control", "status-overlap",
+        "send-overlap", "short-narration", "native-scrollbar", "missing-page-keys",
+        "inert-page-keys", "missing-stage"])
+def test_platform_layout_check_passes_and_fails(devtools, defect):
+    """QA05, QA07, QA10a: report and return failure for each platform layout defect."""
+    # DevTools answers the call measurePlatformLayout("<theme>") with the summary below.
+    # doc is [width, height], controlDriftPx is the largest edge/size delta for any role,
+    # and missingStages lists expected but unmeasured lesson:stage IDs. Each boolean reports
+    # the named condition across applicable screens in that theme (not just the active panel).
+    script = render_tool("platform_layout")
+    assert script.is_file(), "the platform-layout render script must exist"
+    good = {
+        "doc": [800, 480], "greedyPrompts": True, "checkSizes": True, "controlDriftPx": 0,
+        "statusOverlap": False, "sendOverlap": False, "narrationWholeLine": True,
+        "nativeScrollbar": False, "pageKeysPresent": True, "pageKeysWork": True,
+        "missingStages": [],
+    }
+    answers = {f"measurePlatformLayout({json.dumps(theme)})": {
+        **good, "theme": theme, **(defect if theme == "red-night" else {}),
+    } for theme in THEMES}
+    proc = run(script, TEST_CONSOLE, port=devtools(answers))
+    assert proc.returncode == bool(defect), (proc.stdout, proc.stderr)
+    verdicts = _verdicts(proc)
+    assert len(verdicts) >= len(THEMES), verdicts
+    assert all(re.fullmatch(r"VERDICT: (PASS|FAIL) - .+", line) for line in verdicts), verdicts
+    assert any(line.startswith("VERDICT: FAIL - ") for line in verdicts) == bool(defect), verdicts
+    _leaves_blank_before_closing(devtools.made[-1].settled())
+
+
 def test_decode_lessons_render_check_is_discovered_on_all_five_lesson_pages():
     path = render_tool("decode_lessons")
     check = next((check for check in CHECKS if check.path == path), None)
@@ -3896,3 +3939,93 @@ console.log(JSON.stringify(measureUncommittedSurfaces("dark", "Long reason", not
     else:
         assert measured["predictNoticeFits"] is True
         assert measured["checkNoticeFits"] is False
+
+
+@pytest.mark.parametrize(("surface", "constant", "invocation", "key"), [
+    ("uncommitted", "MEASURE_UNCOMMITTED",
+     'measureUncommittedSurfaces("dark", "Long reason", savedNotice)', "checkFits"),
+    ("saved-notice", "MEASURE_UNCOMMITTED",
+     'measureUncommittedSurfaces("dark", "Long reason", savedNotice)', "checkNoticeFits"),
+    ("committed-predict", "MEASURE_COMMITTED",
+     'measureCommittedSurfaces("dark", "Revised call:")', "committedPredictFits"),
+    ("answered-check", "MEASURE_COMMITTED",
+     'measureCommittedSurfaces("dark", "After reveal:")', "answeredCheckFits"),
+    ("check-retry", "MEASURE_CHECK_RETRY", 'measureCheckRetry("dark")', "checkRetryFits"),
+], ids=["uncommitted", "saved-notice", "committed-predict", "answered-check", "check-retry"])
+@pytest.mark.parametrize(("notice_bottom", "fits"), [(396.5, True), (402, False)],
+                         ids=["fully-above", "overlaps"])
+def test_lesson_surfaces_status_uses_both_axes(surface, constant, invocation, key,
+                                               notice_bottom, fits):
+    """QA07: the status may span the controls horizontally if its own row is above them."""
+    snippet = _page_snippet(render_tool("lesson_surfaces"), constant)
+    measured = _run_page_snippet(f"""
+const savedNotice = "Saved progress unavailable — reading in unscored mode";
+const uncommitted = {json.dumps(surface == "uncommitted")};
+const saved = {json.dumps(surface == "saved-notice")};
+const footerTop = 401;
+const noticeBottom = {notice_bottom};
+globalThis.innerWidth = 800;
+globalThis.innerHeight = 480;
+globalThis.getComputedStyle = () => ({{ visibility: "visible",
+                                      overflowX: "visible", overflowY: "visible" }});
+function box(left, top, width, height, extra = {{}}) {{
+  const bounds = () => ({{
+    left, top, width, height, right: left + width, bottom: top + height,
+  }});
+  return Object.assign({{ getClientRects: () => [bounds()], getBoundingClientRect: bounds }},
+                       extra);
+}}
+function panel(probe) {{
+  const buttons = [box(18, footerTop, 100, 76), box(350, footerTop, 195, 76),
+                   box(576, footerTop, 206, 76)];
+  const tryBtn = buttons[1];
+  tryBtn.disabled = true;
+  const radios = [0, 1, 2].map(i => ({{ checked: i === 0, disabled: false,
+    dispatchEvent() {{ tryBtn.disabled = false; }},
+  }}));
+  const chips = [0, 1, 2].map(i => box(18 + i * 256, 245, 245, 76));
+  const note = box(18, 375, 530, noticeBottom - 375,
+                   {{ textContent: "First answer stays on record." }});
+  const status = box(130, footerTop, 204, 25,
+                     {{ textContent: "Not locked in — Next skips your call" }});
+  const normalBox = status.getBoundingClientRect;
+  status.getBoundingClientRect = () =>
+    probe && ((saved && status.textContent === savedNotice) || uncommitted)
+      ? note.getBoundingClientRect() : normalBox();
+  return {{
+    querySelector(sel) {{
+      return ({{
+        '[data-choice-status]': status, '.predict__committed-note': note,
+        '.check__result': box(18, 328, 764, 40), 'button.btn-commit': tryBtn,
+      }})[sel] || null;
+    }},
+    querySelectorAll(sel) {{
+      return ({{
+        '.predict-chip': chips, '.predict__actions button': buttons,
+        'input[type="radio"]': radios,
+      }})[sel] || [];
+    }},
+  }};
+}}
+const predict = panel(false), check = panel(true), observe = panel(false);
+const pips = Array.from({{ length: 7 }}, (_, i) => box(10 + 28 * i, 72, 24, 24));
+globalThis.document = {{
+  documentElement: {{ scrollWidth: 800, scrollHeight: 480 }},
+  querySelector(sel) {{
+    return ({{
+      '.app': {{dataset: {{theme: 'dark'}}}}, '.rail': box(0, 66, 800, 40),
+      '.rail__steps': box(10, 70, 210, 32, {{querySelectorAll: () => pips}}),
+      '.rail__gate': box(240, 72, 200, 24),
+      '[data-lesson-tuning]': box(460, 72, 320, 24),
+      '[data-lesson-tuning-head]': {{}}, '[data-lesson-tuning-why]': {{}},
+      '.stage-panel[data-stage="predict"]': predict,
+      '.stage-panel[data-stage="check"]': check,
+      '.stage-panel[data-stage="observe"]': observe,
+    }})[sel] || null;
+  }},
+  querySelectorAll: () => [predict, check, observe],
+}};
+{snippet}
+console.log(JSON.stringify({invocation}));
+""")
+    assert measured[key] is fits, (surface, key, notice_bottom, measured)
