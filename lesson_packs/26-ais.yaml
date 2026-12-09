@@ -9,8 +9,9 @@ concept: >-
   In "The Sky Talks" the sky talked; here the sea does. Big ships broadcast who they are, where they sit
   and which way they are steaming — in the clear, on marine VHF around 162 MHz, to anyone with a
   receiver. AIS rides two channels at once, 161.975 and 162.025 MHz, as 9600-bps GMSK bursts. rtl_ais
-  demodulates them into AIVDM sentences; the console sorts the sentences into a roster, one row per
-  vessel, keyed by the ship's MMSI — the sea's twin of the ADS-B radar, keyed by the aircraft address.
+  demodulates them into AIVDM sentences. The console files the reports it decodes in a roster, one
+  row per vessel, keyed by the ship's MMSI — the sea's twin of the ADS-B radar, keyed by the aircraft
+  address.
 requires_tx: false
 hardware: [rtl-sdr]
 panels: [ais]
@@ -25,34 +26,36 @@ stages:
     names into the sky; down here every big ship does the same across the harbour. AIS — the sea's own
     collision-avoidance chatter — rides marine VHF around 162 megahertz: a vessel announces who it is,
     where it sits, which way it is steaming, several times a minute, in the clear, to anyone listening.
-    No key, no secret. Tonight you build the radar again, this time for the sea.
+    No key, no secret. The position and name reports this console decodes carry their sender's MMSI,
+    a nine-digit ID. The console files them by that ID, joining both sentences of a name report first.
+    Tonight you build the radar again, this time for the sea.
   demo: >-
     Watch — hands off. A decoder program called rtl_ais hears both AIS channels.
-    Bursts become AIVDM sentences. Position and name arrive separately but share a row.
+    Bursts become AIVDM sentences. Position and name arrive separately but share a row, filed by MMSI.
   try: >-
     Read a row: the nine-digit MMSI, position, course; the name fills in with the slower
     static message. Empty? Inland, an empty roster is the honest answer.
   predict: >-
-    A ship's position and its name ride in two different AIS messages. What stitches them into one
-    vessel? Lock it in.
+    The tug reported its position a second ago, the ferry ten seconds ago. A complete name report
+    arrives with the ferry's MMSI. Which vessel does the console name? Lock it in.
   observe: >-
     Position arrived in one burst, name in another, yet both land on one row. What did the console
     match to link them — and did the sky's radar do anything different?
   explain: >-
-    The MMSI. AIS — the Automatic Identification System, ITU recommendation M.1371 —
-    splits a ship's story across message types. A position report (types 1, 2 and 3) carries the
-    MMSI, position, course and speed; a static-and-voyage report (type 5) carries the same MMSI
-    plus name, call sign, dimensions and destination, long enough to arrive as two AIVDM sentences
-    the console rejoins. Every message opens with that nine-digit Maritime Mobile Service Identity,
-    so the roster keys on it. Nothing is cracked: safety at sea means everyone hears everyone,
+    The ferry. The console uses the complete name report's MMSI to update the ferry's row, even
+    though the tug checked in more recently. AIS — the Automatic Identification System, ITU recommendation
+    M.1371 — splits a ship's story across message types. A position report (types 1, 2 and 3)
+    carries the MMSI, position, course and speed; a static-and-voyage report (type 5) carries the
+    same MMSI plus name, call sign, dimensions and destination, long enough to arrive as two AIVDM
+    sentences the console rejoins. Nothing is cracked: safety at sea means everyone hears everyone,
     AIVDM is a published format, and ship-tracking websites run on exactly this.
     Takeaway: same instrument, new water; an empty inland sea means no ships, not a broken decoder.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text.
 choices:
-  - {key: "timing", label: "Timing — same instant"}
-  - {key: "onemsg", label: "One message holds both"}
-  - {key: "mmsi", label: "A shared ID (MMSI)"}
+  - {key: "tug", label: "The tug"}
+  - {key: "mmsi", label: "The ferry"}
+  - {key: "neither", label: "Neither one"}
 
 # The predict asks what is true, not what the radio will show, so the reveal reads "In fact".
 predict_kind: knowledge
@@ -60,5 +63,5 @@ predict_kind: knowledge
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: ["mmsi"]
 verdict: >-
-  A shared ID: every AIS message opens with the ship's MMSI, so the console files position and name
-  under it.
+  The ferry: the complete name report carries the ferry's MMSI, so the console updates that row,
+  whatever arrived last.

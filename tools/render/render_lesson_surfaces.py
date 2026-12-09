@@ -268,7 +268,7 @@ function measureCommittedSurfaces(expectedTheme, expectedPrefix) {
   const eyebrowEl = observe.querySelector('.stage-panel__eyebrow');
   const observeCallFits = !!callEl && !!titleEl && !!eyebrowEl &&
     callEl.textContent.includes(expectedPrefix) &&
-    callEl.textContent.includes('They released push-to-talk') &&
+    callEl.textContent.includes('Stopped sending, then resumed') &&
     inViewport(callEl.getBoundingClientRect()) &&
     callEl.scrollWidth <= callEl.clientWidth + 1 &&
     noHorizontalOverlap([titleEl, callEl, eyebrowEl]);

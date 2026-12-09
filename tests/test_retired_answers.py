@@ -194,6 +194,93 @@ def test_unit46_old_predictions_are_archived_without_regrading(
         assert bool(progress.get(lesson_id)["completed"]) == complete
 
 
+LANE472_OLD_KEYS = {
+    3: ("glance", "dimming", "alike"),
+    15: ("encryption", "console", "signal"),
+    26: ("timing", "onemsg"),
+    73: ("wall-charger", "power-bank"),
+}
+LANE472_CHOICES = {
+    3: (("left", "right", "unknown"), "right"),
+    15: (("shorter", "longer", "both"), "longer"),
+    26: (("tug", "mmsi", "neither"), "mmsi"),
+    73: (("recon-on", "built-in-battery", "cable"), "built-in-battery"),
+}
+
+
+@pytest.mark.parametrize("lesson_id,old_key", [
+    pytest.param(lesson_id, key, id=f"{lesson_id}-{key}")
+    for lesson_id, keys in LANE472_OLD_KEYS.items() for key in keys
+])
+def test_lane472_old_predictions_are_archived_without_regrading(
+    tmp_path, monkeypatch, generation, lesson_id, old_key,
+):
+    lesson = load_lessons(PACK_DIR)[lesson_id]
+    old_keys = LANE472_OLD_KEYS[lesson_id]
+    keys, answer = LANE472_CHOICES[lesson_id]
+    complete = old_key == old_keys[1]
+    stage = lesson.stage_order[-1] if complete else "predict"
+    db = generation / "progress.db"
+    saved_at = time.time() - 86400
+    saved = [
+        dict(lesson_id=lesson_id, kind=kind, body=old_key, updated=saved_at + offset,
+             correct=int(offset == int(complete)))
+        for offset, kind in enumerate((PREDICTION, PREDICTION_AFTER_REVEAL))
+    ]
+    with closing(Progress(db, managed=True)) as progress:
+        progress.mark_opened(lesson_id, clock=lambda: saved_at - 3)
+        progress.record_stage(lesson_id, stage, lesson.stage_order.index(stage),
+                              clock=lambda: saved_at - 2)
+        if complete:
+            progress.mark_completed(lesson_id, clock=lambda: saved_at + 2)
+    for row in saved:
+        _write(db, "INSERT INTO responses VALUES (?, ?, ?, ?, ?)", *row.values())
+    before = {table: _rows(db, table) for table in ("progress", "stages")}
+
+    def check_current_predict(html):
+        view = _view(html, "predict")
+        values = [el.attrs.get("value") for el in view.descendants()
+                  if el.tag == "input" and el.attrs.get("name") == "prediction"]
+        assert values == list(keys)
+        assert not set(values) & set(old_keys)
+
+    def score(client, kind):
+        response = client.post(f"/api/predict?lesson_id={lesson_id}", data={"prediction": answer},
+                               follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers["location"] == f"/lesson/{lesson_id}"
+        progress = client.app.state.progress
+        assert progress.get_latest_prediction(lesson_id, lesson=lesson)["choice"] == answer
+        rows = _rows(progress.db_path, "responses")
+        assert [(row["kind"], row["body"], row["correct"]) for row in rows] == [(kind, answer, 1)]
+
+    with _unit46_client(tmp_path, monkeypatch, data_dir=generation, managed=True) as client:
+        progress = client.app.state.progress
+        for row in saved:
+            assert (lesson_id, row["kind"], old_key) in RETIRED_ANSWER_KEYS
+            assert is_retired_answer(lesson, row["kind"], old_key)
+        archived = sorted(progress.retired_answers(), key=_answer_id)
+        assert [{k: row[k] for k in saved[0]} for row in archived] == saved
+        assert _rows(db, "responses") == []
+        assert progress.get_latest_prediction(lesson_id, lesson=lesson) is None
+        assert progress.get_correct(lesson_id) is None
+        page = client.get(f"/lesson/{lesson_id}")
+        assert page.status_code == 200
+        assert {table: _rows(db, table) for table in before} == before
+        html = _lesson_page(client, lesson_id, "predict") if complete else page.text
+        check_current_predict(html)
+        score(client, PREDICTION_AFTER_REVEAL if complete else PREDICTION)
+        assert progress.retired_answers() == archived
+        assert bool(progress.get(lesson_id)["completed"]) == complete
+
+    if complete:
+        # Completed lessons must stay late. A clean store proves the same current answer fresh.
+        with _unit46_client(tmp_path, monkeypatch) as client:
+            check_current_predict(_lesson_page(client, lesson_id, "predict"))
+            score(client, PREDICTION)
+            assert client.app.state.progress.get(lesson_id)["completed"] == 0
+
+
 @pytest.mark.parametrize("answers", [C2_ANSWERS, C3_ANSWERS], ids=["c2-lesson-1", "c3-lesson-4"])
 def test_readiness_reports_retired_answers_without_writing(pack_dir, generation, answers):
     db = generation / "progress.db"
@@ -557,7 +644,7 @@ def test_guard_unknown_key_still_blocks_readiness_and_stays_current(pack_dir, ge
 
 
 M5_TABLES = ("progress", "stages", "responses", "sort_answers", "retrieval")
-OLD_CALLS = ((13, "13-adsb.yaml", "licence", "signal"), (15, "15-pocsag.yaml", "law", "console"))
+OLD_CALLS = ((13, "13-adsb.yaml", "licence"), (15, "15-pocsag.yaml", "law"))
 KIOSK = {"Accept": "text/html"}
 
 
@@ -1048,18 +1135,19 @@ def test_l7_unlisted_key_still_fails_private_trial_readiness(pack_dir, generatio
 def _b_packs(pack_dir, *, keep_offered=None):
     """The real shipped pack shape with only B's deletion and technical prediction changes."""
     (pack_dir / "05-the-rules.yaml").unlink(missing_ok=True)
-    for lid, filename, old_key, current in OLD_CALLS:
+    for lid, filename, old_key in OLD_CALLS:
         path = pack_dir / filename
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         if lid == 13:
             data["stages"]["predict"] = "Why can the receiver decode this burst?"
             data["verdict"] = "The messages follow a published format."
             data["choices"] = [
-                {"key": current, "label": "Published format"},
+                {"key": "signal", "label": "Published format"},
                 {"key": "key", "label": "Decryption key"},
                 {"key": "strength", "label": "Signal strength alone"},
             ]
-            data["answer"] = [current]
+            data["answer"] = ["signal"]
+        current, = data["answer"]
         choices = {c["key"] for c in data["choices"]}
         assert current in choices and old_key not in choices
         if keep_offered == lid:
@@ -1362,13 +1450,14 @@ def test_decode_retirement_is_read_only_until_public_start(
 
 
 @pytest.mark.parametrize("kind", ["prediction", "prediction_after_reveal"], ids=["fresh", "late"])
-@pytest.mark.parametrize("lid,filename,key,current", OLD_CALLS, ids=["m13", "m15"])
+@pytest.mark.parametrize("lid,filename,key", OLD_CALLS, ids=["m13", "m15"])
 def test_b_retires_named_calls_only_when_no_longer_offered(
-    pack_dir, generation, kind, lid, filename, key, current
+    pack_dir, generation, kind, lid, filename, key
 ):
-    keep_lid, _, keep_key, _ = next(case for case in OLD_CALLS if case[0] != lid)
+    keep_lid, _, keep_key = next(case for case in OLD_CALLS if case[0] != lid)
     packs = _b_packs(pack_dir, keep_offered=keep_lid)
     lessons = load_lessons(packs)
+    current, = lessons[lid].answer
     db = generation / "progress.db"
     at = time.time() - 86400
     _seed_prediction(db, lessons[lid], key, kind, at=at)
@@ -1396,13 +1485,14 @@ def test_b_retires_named_calls_only_when_no_longer_offered(
     assert trial.json()["retired"] == [{"lesson_id": lid, "kind": kind, "key": key}]
 
 
-@pytest.mark.parametrize("lid,filename,key,current", OLD_CALLS, ids=["m13", "m15"])
+@pytest.mark.parametrize("lid,filename,key", OLD_CALLS, ids=["m13", "m15"])
 @pytest.mark.parametrize("space", ["restored", "still-full"])
 def test_b_late_prediction_preserves_old_row_after_startup_disk_full(
-    pack_dir, generation, monkeypatch, caplog, lid, filename, key, current, space
+    pack_dir, generation, monkeypatch, caplog, lid, filename, key, space
 ):
     packs = _b_packs(pack_dir)
     lesson = load_lessons(packs)[lid]
+    current, = lesson.answer
     assert key not in {choice["key"] for choice in lesson.choices}
     assert lesson.is_correct(current)
     db = generation / "progress.db"

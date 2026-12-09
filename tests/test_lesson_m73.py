@@ -301,8 +301,8 @@ def _check_m73_power_observation(
     issues = []
     if not _UNTETHERED_RE.search(predict) or not _LIT_SEARCH_RE.search(predict):
         issues.append("predict must pose an untethered handheld with its search screen on")
-    if not _RECON_OFF_RE.search(predict):
-        issues.append("predict must have the reference Recon switched off")
+    if not _RECON_OFF_RE.search(verdict):
+        issues.append("verdict must show it can run with the reference Recon switched off")
     if not _UNTETHERED_RE.search(observe) or not _LIT_SEARCH_RE.search(observe):
         issues.append("observe must link a lit search screen with no cable to own power")
     if not _DARK_VS_QUIET_RE.search(observe):
@@ -382,16 +382,16 @@ def _check_m73_controls_and_anatomy(demo: str, try_text: str, explain: str) -> l
 def test_untethered_power_key_matches_observation():
     # Prove semantic validator both directions before loading the pack.
     fair_args = (
-        "The Recon is powered down. With no cable attached, the search screen is on. "
-        "What powers it?",
+        "With no cable attached, the search screen is on. How long can it keep searching?",
         "With no cable connected, a lit search screen shows own power. "
         "A dark screen is different from a search screen with no alert.",
         "The handheld runs from its own battery.",
-        "Without a cable, it runs on its own battery.",
+        "Without a cable, it runs on its own battery when the Recon is powered down.",
     )
     assert _check_m73_power_observation(*fair_args) == []
-    assert "predict must have the reference Recon switched off" in _check_m73_power_observation(
-        fair_args[0].replace("powered down", "on"), *fair_args[1:],
+    recon_on = fair_args[3].replace("powered down", "on")
+    assert "verdict must show it can run with the reference Recon switched off" in (
+        _check_m73_power_observation(*fair_args[:3], recon_on)
     )
     assert _check_m73_power_observation(
         fair_args[0],
@@ -403,12 +403,14 @@ def test_untethered_power_key_matches_observation():
     lesson = read_pack()
     assert lesson.type == "intro" and lesson.stage_order == REQUIRED_STAGES["intro"]
     _check_teaching_order(73, 74, 75, 76)
-    _assert_ordered("L73 Predict", lesson.stages["predict"], "The Recon is off", "no cable",
-                    "search screen is on", "What powers")
+    assert lesson.stages["predict"] == (
+        "You charged the handheld, unplugged it and carried it to a field with no outlet. Its "
+        "search screen is on. How long can it keep searching?"
+    )
     assert [(c["key"], c["label"]) for c in lesson.choices] == [
-        ("wall-charger", "Wall charger"),
-        ("built-in-battery", "Internal pack"),
-        ("power-bank", "Power bank"),
+        ("recon-on", "As long as the Recon stays on"),
+        ("built-in-battery", "Until its charge runs out"),
+        ("cable", "Only while a cable is attached"),
     ]
     assert lesson.answer == ("built-in-battery",)
     assert [c["key"] for c in lesson.choices].index(lesson.answer[0]) == 1

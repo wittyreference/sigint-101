@@ -48,3 +48,19 @@ def test_m26_names_the_mmsi_keying_in_the_reveal():
     lesson = load_lesson_file(PACK)
     assert "explain" in lesson.sealed_stages
     assert "mmsi" in lesson.stages["explain"].lower()
+
+
+def test_m26_predict_files_the_complete_report_by_mmsi_not_recency():
+    lesson = load_lesson_file(PACK)
+    for text in (lesson.concept, *lesson.stages.values(), lesson.verdict):
+        for old_claim in (
+            "files each message",
+            "files the name under the ferry's row, not the newest",
+            "A name sentence now arrives",
+            "Every AIS message opens",
+        ):
+            assert old_claim.casefold() not in text.casefold()
+    predict = lesson.stages["predict"]
+    assert "tug reported its position a second ago, the ferry ten seconds ago" in predict
+    assert "complete name report arrives with the ferry's MMSI" in predict
+    assert lesson.answer == ("mmsi",)

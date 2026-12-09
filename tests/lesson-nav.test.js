@@ -6,6 +6,14 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { runInNewContext } = require("node:vm");
 const nav = require("../sigint101/static/lesson-nav.js");
+const L08_PTT_LABEL = "Stopped sending, then resumed";
+
+test("L08 navigation fixtures use the pack's ptt chip label", () => {
+  const pack = readFileSync(require.resolve("../lesson_packs/08-am-vs-fm.yaml"), "utf8");
+  const chip = pack.match(/^\s*- \{key: ptt, label: "([^"]+)"\}$/m);
+  assert.ok(chip, "L08 must offer a ptt chip");
+  assert.equal(L08_PTT_LABEL, chip[1]);
+});
 
 test("Next and Previous step one panel at a time", () => {
   assert.equal(nav.stepTo(2, 1, 6), 3);
@@ -741,7 +749,7 @@ test("unlocked predict choice stays selected and noted; committed Update call di
     }[k] ?? null),
   };
   submit.parentElement = { querySelector: s => s === "[data-choice-status]" ? status : null };
-  const labelNode = { textContent: "They released push-to-talk" };
+  const labelNode = { textContent: L08_PTT_LABEL };
   const radio = {
     checked: false,
     value: "ptt",
@@ -778,9 +786,9 @@ test("unlocked predict choice stays selected and noted; committed Update call di
   assert.equal(submit.disabled, false);
   assert.equal(status.textContent, "Not locked in — Next skips your call");
   assert.equal(unlockedCall.hidden, false);
-  assert.equal(unlockedLabel.textContent, "They released push-to-talk");
+  assert.equal(unlockedLabel.textContent, L08_PTT_LABEL);
   assert.match(explainNudge.textContent, /not locked in/i);
-  assert.match(explainNudge.textContent, /They released push-to-talk/);
+  assert.match(explainNudge.textContent, /Stopped sending, then resumed/);
 
   // 2. Committed predict form keeps Update call disabled until a different chip is chosen.
   const updBtn = { disabled: false, classList: { contains: n => n === "btn-commit" } };
@@ -839,7 +847,7 @@ test("check form never overwrites unlocked predict notes on load, reveal, chip t
     }[k] ?? null),
   };
   predSubmit.parentElement = { querySelector: s => s === "[data-choice-status]" ? predStatus : null };
-  const predLabel = { textContent: "They released push-to-talk" };
+  const predLabel = { textContent: L08_PTT_LABEL };
   const predRadio = {
     checked: true,
     value: "ptt",
@@ -908,8 +916,8 @@ test("check form never overwrites unlocked predict notes on load, reveal, chip t
 
   // 1. On boot with a selected predict chip and an unanswered check form, check must not clobber notes.
   assert.equal(unlockedCall.hidden, false, "unanswered check form must not hide observe unlocked-call line");
-  assert.equal(unlockedLabel.textContent, "They released push-to-talk");
-  assert.match(explainNudge.textContent, /They released push-to-talk/);
+  assert.equal(unlockedLabel.textContent, L08_PTT_LABEL);
+  assert.match(explainNudge.textContent, /Stopped sending, then resumed/);
   assert.match(explainNudge.textContent, /not locked in/i);
   assert.equal(predSubmit.disabled, false);
   assert.equal(chkSubmit.disabled, true);
@@ -919,8 +927,8 @@ test("check form never overwrites unlocked predict notes on load, reveal, chip t
   await new Promise(setImmediate);
   assert.equal(panels[1].hidden, false);
   assert.equal(unlockedCall.hidden, false);
-  assert.equal(unlockedLabel.textContent, "They released push-to-talk");
-  assert.match(explainNudge.textContent, /They released push-to-talk/);
+  assert.equal(unlockedLabel.textContent, L08_PTT_LABEL);
+  assert.match(explainNudge.textContent, /Stopped sending, then resumed/);
   assert.equal(predStatus.textContent, "Not locked in — call stays unscored");
 
   nav.next(); // explain
@@ -935,13 +943,13 @@ test("check form never overwrites unlocked predict notes on load, reveal, chip t
   nav.prev(); // explain
   nav.prev(); // observe
   assert.equal(unlockedCall.hidden, false);
-  assert.equal(unlockedLabel.textContent, "They released push-to-talk");
-  assert.match(explainNudge.textContent, /They released push-to-talk/);
+  assert.equal(unlockedLabel.textContent, L08_PTT_LABEL);
+  assert.match(explainNudge.textContent, /Stopped sending, then resumed/);
   assert.doesNotMatch(explainNudge.textContent, /The narrow peak/);
 
   // 4. pageshow with both forms checked keeps the predict label, not the check label.
   pageshowHandlers.forEach(fn => fn());
-  assert.equal(unlockedLabel.textContent, "They released push-to-talk");
+  assert.equal(unlockedLabel.textContent, L08_PTT_LABEL);
   assert.doesNotMatch(explainNudge.textContent, /The narrow peak/);
 
   // 5. With no predict chip checked, tapping a check chip + Prev keeps unlocked note hidden and default nudge.
