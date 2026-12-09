@@ -136,7 +136,7 @@
       } else if (requiredStem && catalogueState === "loading") {
         key.disabled = true;
         key.textContent = "Checking for replay\u2026";
-      } else if (requiredStem && catalogueState === "unavailable") {
+      } else if (requiredStem && (catalogueState === "unavailable" || catalogueState === "refused")) {
         key.disabled = true;
         key.textContent = "Replay unavailable";
       } else {
@@ -179,7 +179,10 @@
       if (item.instrument !== "ism") return false;
       return requiredStem ? item.stem === requiredStem : true;
     }) || null;
-    catalogueState = "ready";
+    var refused = Boolean(requiredStem && (body.refused || []).some(function (item) {
+      return item && item.stem === requiredStem;
+    }));
+    catalogueState = refused ? "refused" : "ready";
     if (catalogueRetryTimer !== null) {
       clearTimeout(catalogueRetryTimer);
       catalogueRetryTimer = null;
