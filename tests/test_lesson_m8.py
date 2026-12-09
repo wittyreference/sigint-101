@@ -78,8 +78,8 @@ def _try_uses_picture_and_key(text):
 
 
 def _predict_is_controlled(text):
-    return (re.search(r"\b(?:steady|constant) (?:signal|reception)\b", text, re.I)
-            and re.search(r"\b(?:three|3) rows\b[^.]*\b(?:dark|unlit)\b", text, re.I)
+    return (re.search(r"\ba different airband transmitter\b", text, re.I)
+            and re.search(r"\blit\b[^.]*\b(?:dark|unlit)\b[^.]*\blit\b", text, re.I)
             and not re.search(r"\b(?:watch|live|fade)\b", text, re.I))
 
 
@@ -100,7 +100,7 @@ def _scopes_dark_rows(text):
     ("try", _try_uses_picture_and_key, "The line lights while someone talks.",
      "While the key is held, compare the AM trace with the diagram."),
     ("predict", _predict_is_controlled, "Watch the live carrier go dark; what happened?",
-     "Reception holds a constant signal. It lights 3 rows and then goes unlit."),
+     "A different airband transmitter is lit, then unlit, then lit once more."),
     ("observe", _observe_names_line_and_release,
      "Watch the AM column after release and find its speech pauses.",
      "Observe the AM carrier when the sender unkeys."),
@@ -115,6 +115,11 @@ def test_m8_scopes_airband_cues(field, claim, restatement, rewording):
     lesson = load_lesson_file(PACK)
     text = lesson.verdict if field == "verdict" else lesson.stages[field]
     assert claim(text), f"Lesson 8 {field} does not teach the controlled airband example: {text}"
+    if field == "predict":
+        assert text == (
+            "A different airband transmitter's AM line is lit for five rows, dark for two, then "
+            "lit for four more. What did the speaker do? Lock it in."
+        )
 
 
 def test_m8_declares_a_worked_picture_without_changing_the_prediction_keys():

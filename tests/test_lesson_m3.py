@@ -7,6 +7,9 @@ from pathlib import Path
 from sigint101.lessons import load_lesson_file
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "03-baseline.yaml"
+EXPLAIN_OPENING = (
+    "The right one: the waterfalls match, but its known station sank into the noise."
+)
 
 # The explain said "Your reference settles it" and then, if the known station holds its baseline
 # level, "the radio is healthy and the band is quiet". A steady FM station shows only that the
@@ -219,9 +222,14 @@ def _calls_the_radio_deaf(clause):
 
 
 def test_m3_explain_never_calls_a_dropped_reference_a_deaf_radio():
-    about_a_drop = _about_a_drop(load_lesson_file(PACK).stages["explain"])
+    explain = load_lesson_file(PACK).stages["explain"]
+    assert _sentences(explain)[0] == EXPLAIN_OPENING
+    about_a_drop = _about_a_drop(explain)
     assert about_a_drop, "the explain must still speak of a reference that has dropped"
-    claims = [clause for sentence in about_a_drop for clause in _clauses(sentence)
+    # An unchanged station sinking into the noise is deafness to that station, not just a drop.
+    # Exempt only the opening sentence, leaving even the sentence immediately after it checked.
+    assert about_a_drop[0] == EXPLAIN_OPENING
+    claims = [clause for sentence in about_a_drop[1:] for clause in _clauses(sentence)
               if _calls_the_radio_deaf(clause)]
     assert not claims, f"M3's explain calls a dropped reference a deaf radio: {claims}"
 
@@ -260,10 +268,11 @@ def test_m3_check_scores_the_chip_that_says_the_radio_hears_worse():
 
 def test_m3_demo_names_ref_as_a_local_station_level():
     demo = " ".join(load_lesson_file(PACK).stages["demo"].split())
-    assert demo == (
+    assert "No waterfall shows this." in demo
+    assert (
         "Watch the provenance panel. It shows the radio: gain, temp, whether power is clean, "
         "and REF, a local FM station's level beside base."
-    )
+    ) in demo
 
 
 DARK = re.compile(r"\bdark\w*\b", re.I)
@@ -275,7 +284,11 @@ def _collapse(text: str) -> str:
 
 def test_m3_frame_defines_band_and_deaf():
     frame = _collapse(load_lesson_file(PACK).stages["frame"])
-    assert frame == (
+    assert (
+        "The waterfall repaints its colours to whatever noise arrives, so a quiet band and a "
+        "deaf receiver draw the same plain floor."
+    ) in frame
+    original = (
         "Tonight you learn the most unsettling way a radio can fail — quietly — and the one "
         "plain habit that catches it. A band is a stretch of frequencies, like the 88–108 MHz "
         "FM band you watched on the waterfall. A deaf radio is a receiver whose sensitivity "
@@ -286,6 +299,8 @@ def test_m3_frame_defines_band_and_deaf():
         "disappearing into noise means the receiver is deaf to it in that setup. No reading? "
         "Use this worked panel."
     )
+    for sentence in _sentences(original):
+        assert sentence in frame
 
 
 def test_m3_observe_shows_a_flat_noise_floor():
@@ -299,17 +314,14 @@ def test_m3_observe_shows_a_flat_noise_floor():
 
 def test_m3_explain_opening_paints_a_plain_noise_floor():
     explain = _collapse(load_lesson_file(PACK).stages["explain"])
-    assert _sentences(explain)[0] == (
-        "They look alike: this screen rescales its colours to whatever noise reaches it, so a "
-        "deaf radio and an empty sky both paint a plain noise floor."
-    )
+    assert _sentences(explain)[0] == EXPLAIN_OPENING
 
 
 def test_m3_verdict_paints_the_same_noise_floor():
     verdict = _collapse(load_lesson_file(PACK).verdict)
     assert verdict == (
-        "A deaf radio can paint the same noise floor as a quiet band. "
-        "REF versus the baseline adds evidence at one known frequency."
+        "The right one: the waterfalls match, but its known station sank below its baseline. "
+        "REF against base is the evidence."
     )
 
 
@@ -320,19 +332,19 @@ def test_m3_uses_ant500_not_corroded_cable_and_shows_ref_vs_base():
         "and gain. No reference reading? Use the worked panel in Frame."
     )
     assert _collapse(lesson.stages["predict"]) == (
-        "On an empty stretch of the FM band, one receiver hears normally and the other is deaf "
-        "with its ANT500 collapsed. Can either waterfall alone tell you which receiver is deaf?"
+        "Two receivers paint the same plain noise floor on an empty FM stretch. On the left one, "
+        "your known station still reads at its baseline. On the right one it has sunk into the "
+        "noise. Which receiver is deaf?"
     )
     assert _collapse(lesson.stages["explain"]) == (
-        "They look alike: this screen rescales its colours to whatever noise reaches it, so a "
-        "deaf radio and an empty sky both paint a plain noise floor. Collapsing the ANT500 may "
-        "lower REF. If your known station holds its baseline, the radio hears strong signals "
+        f"{EXPLAIN_OPENING} Collapsing the ANT500 may lower REF. "
+        "If your known station holds its baseline, the radio hears strong signals "
         "at that frequency, so a quiet band is likelier real. If REF drops, the receiver read "
         "less power there; the change could be in the antenna, the receiver or the signal. "
         "Gain, temperature and power help explain a change. Takeaway: compare REF with a "
         "known-good baseline before trusting an empty waterfall."
     )
-    for stage in ("predict", "observe", "explain"):
+    for stage in ("observe", "explain"):
         assert "ANT500" in lesson.stages[stage]
         assert re.search(r"collaps", lesson.stages[stage], re.I)
     for field, value in vars(lesson).items():

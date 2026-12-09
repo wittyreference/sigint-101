@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import subprocess
 from contextlib import closing
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -626,12 +627,13 @@ def test_m39_renders_predict_then_survey_panel_without_payload_field(tmp_path):
         assert 'data-stage="explain" hidden' in first
         assert "data-survey-panel" in first
         assert "data-survey-payload" not in first
-        assert "An open network has no password." in first
-        assert "No, metadata only" in first
+        assert "A network is open when it has no password" in first
+        assert _M39_STEM in unescape(first)
+        assert "How crowded the air is" in first
 
         commit = client.post(
             "/api/predict?lesson_id=39",
-            data={"prediction": "envelope-only"},
+            data={"prediction": _M39_ANSWER},
             follow_redirects=False,
         )
         assert commit.status_code == 303
@@ -643,7 +645,7 @@ def test_m39_renders_predict_then_survey_panel_without_payload_field(tmp_path):
         assert 'src="/static/survey.js"' in open_html
         assert 'class="waterfall"' not in open_html
         assert "data-survey-payload" not in open_html
-        assert "No, metadata only" in open_html
+        assert "How crowded the air is" in open_html
         assert client.app.state.progress.get_correct(39) is True
         census = client.get("/api/survey")
         assert census.status_code == 200
@@ -678,13 +680,13 @@ _CASE_COURT_OR_STATUTE = re.compile(
 def test_m39_scores_metadata_only_without_quizzing_the_law():
     lesson = load_lesson_file(PACK_M39)
     labels = {c["key"]: c["label"] for c in lesson.choices}
-    assert [c["key"] for c in lesson.choices] == ["everything", "envelope-only", "nothing"]
-    assert lesson.answer == ("envelope-only",)
-    scored = labels["envelope-only"]
-    assert re.search(r"\bmetadata\b", scored, re.I), scored
+    assert tuple(c["key"] for c in lesson.choices) == _M39_KEYS
+    assert lesson.answer == (_M39_ANSWER,)
+    scored = labels[_M39_ANSWER]
+    assert scored == "How crowded the air is"
     assert not _LAWFUL_CLAIM.search(scored), scored
     for key, label in labels.items():
-        if key != "envelope-only":
+        if key != _M39_ANSWER:
             assert not re.search(r"\bmetadata\s+only\b", label, re.I), label
     for text in (lesson.stages.get("predict", ""), *labels.values(), lesson.verdict):
         assert not _CASE_COURT_OR_STATUTE.search(text), text
@@ -711,7 +713,19 @@ def test_m39_copy_describes_the_rendered_census_columns():
     assert not issues, "\n".join(issues)
 
 
-_M39_KEYS = ("everything", "envelope-only", "nothing")
+_M39_STEM = (
+    "One row reads: channel 6, 3 access points, 1 open. Which of these can that row tell you? "
+    "Lock it in."
+)
+_M39_KEYS = ("letters", "crowding", "joiners")
+_M39_ANSWER = "crowding"
+_M39_OLD_CHOICES = (
+    ("everything", "Yes, open traffic shows too"),
+    ("envelope-only", "No, metadata only"),
+    ("nothing", "Only once you join it"),
+)
+_M39_OLD_ANSWER = "envelope-only"
+_M39_OLD_KEYS = tuple(key for key, _ in _M39_OLD_CHOICES)
 _M39_SECTIONS = re.compile(r'<section\b(?P<attrs>[^>]*)>(?P<body>.*?)</section>', re.S)
 
 
@@ -846,11 +860,11 @@ def _m39_census_copy_issues(stages, verdict):
         if not all(columns) or any(a.end() > b.start() for a, b in zip(columns, columns[1:])):
             issues.append(f"{stage} must follow the row's band/channel, names and counts, "
                           "AP count, strongest signal order")
-    if not re.search(r"\bno\s*[,.:—–-]\s*metadata\s+only\b", verdict, re.I):
-        issues.append("verdict must answer no, metadata only")
+    if not verdict.startswith("How crowded the air is:"):
+        issues.append("verdict must answer how crowded the air is")
     if not re.search(
         rf"\b(?:a|each|one|every)\s+row\s+(?:counts?|tallies?|totals?)\s+"
-        rf"(?:the\s+)?{_CENSUS_AP}\s+(?:for|on|per|by)\s+(?:one|a|each|the)\s+{_CENSUS_PAIR}\b",
+        rf"(?:the\s+)?{_CENSUS_AP}\s+(?:for|on|per|by)\s+(?:(?:one|a|each|the)\s+)?{_CENSUS_PAIR}\b",
         verdict, re.I,
     ):
         issues.append("verdict must say that a row counts access points for one band and channel")
@@ -872,7 +886,11 @@ def m39_consolidation_packs(tmp_path):
     pack = yaml.safe_load(path.read_text(encoding="utf-8"))
     # The saved rows came from the consolidation layout, not an intro with a renamed stage.
     stages = pack["stages"]
-    pack.update(type="consolidation", predict_kind="knowledge", stages={
+    pack.update(type="consolidation", predict_kind="knowledge",
+                choices=[{"key": key, "label": label} for key, label in _M39_OLD_CHOICES],
+                answer=[_M39_OLD_ANSWER],
+                verdict="No, metadata only. A row counts access points for one band and channel "
+                        "and never shows what people send.", stages={
         "predict": (
             'An open Wi-Fi network has no encryption. Under Joffe v. Google (9th Cir.), does '
             'that make its payload exempt "radio" — and where does this panel stop? Lock it in.'
@@ -995,15 +1013,24 @@ def _m39_call(client, generation, key, *, after_reveal=False, revised=False):
               if event["kind"] == "prediction"]
     assert len(events) == 1, events
     assert events[0]["lesson"] == 39
-    assert events[0]["correct"] is (key == "envelope-only")
+    assert events[0]["correct"] is (key in (_M39_OLD_ANSWER, _M39_ANSWER))
     assert events[0]["after_reveal"] is after_reveal
     assert events[0]["revised"] is revised
 
 
-@pytest.mark.parametrize("key", _M39_KEYS)
+def _m39_retired(*keys):
+    return tuple({"lesson_id": 39, "kind": "prediction", "key": key} for key in keys)
+
+
+def _m39_archived_rows(client):
+    return [tuple(row[field] for field in ("lesson_id", "kind", "body", "correct", "updated"))
+            for row in client.app.state.progress.retired_answers() if row["lesson_id"] == 39]
+
+
+@pytest.mark.parametrize("key", _M39_OLD_KEYS)
 def test_m39_upgrade_resumes_after_an_old_prediction(tmp_path, m39_consolidation_packs, key):
     generation = _m39_generation(tmp_path)
-    correct = key == "envelope-only"
+    correct = key == _M39_OLD_ANSWER
     with _m39_managed(generation, m39_consolidation_packs) as old:
         _m39_call(old, generation, key)
         _m39_saved(old, generation, "operate", 1)
@@ -1016,13 +1043,14 @@ def test_m39_upgrade_resumes_after_an_old_prediction(tmp_path, m39_consolidation
     with _m39_managed(generation, m39_consolidation_packs) as old:
         _m39_saved(old, generation, "operate", 1)
 
-    _m39_ready(generation)
+    _m39_ready(generation, retired=_m39_retired(key))
     with _m39_managed(generation) as intro:
         _m39_saved(intro, generation, "observe", 4)
-        assert _m39_responses(generation) == before
-        assert intro.app.state.progress.get_correct(39) is correct
+        assert _m39_responses(generation) == []
+        assert _m39_archived_rows(intro) == before
+        assert intro.app.state.progress.get_correct(39) is None
         assert 'data-stage="frame" hidden' in _m39_resume(
-            intro, "observe", 4, exposed=True, committed=True
+            intro, "observe", 4, exposed=True, committed=False
         )
         db = generation / "progress.db"
         with closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)) as conn:
@@ -1030,8 +1058,9 @@ def test_m39_upgrade_resumes_after_an_old_prediction(tmp_path, m39_consolidation
             assert schema_signature(conn) == reviewed_signatures("progress")["v1"]
     with _m39_managed(generation) as restarted:
         _m39_saved(restarted, generation, "observe", 4)
-        _m39_resume(restarted, "observe", 4, exposed=True, committed=True)
-        assert _m39_responses(generation) == before
+        _m39_resume(restarted, "observe", 4, exposed=True, committed=False)
+        assert _m39_responses(generation) == []
+        assert _m39_archived_rows(restarted) == before
     _m39_ready(generation)
     assert _m39_stages(generation) == [(39, "observe", 4)]
 
@@ -1041,26 +1070,27 @@ def test_m39_upgrade_preserves_reveal_history_and_classifies_revision(
 ):
     generation = _m39_generation(tmp_path)
     with _m39_managed(generation, m39_consolidation_packs) as old:
-        _m39_call(old, generation, "envelope-only")
+        _m39_call(old, generation, _M39_OLD_ANSWER)
         for stage in ("observe", "explain", "observe", "operate"):
             _m39_step(old, stage)
         _m39_saved(old, generation, "operate", 3)
     first_call = _m39_responses(generation)
 
-    _m39_ready(generation)
+    _m39_ready(generation, retired=_m39_retired(_M39_OLD_ANSWER))
     with _m39_managed(generation) as intro:
         _m39_saved(intro, generation, "observe", 5)
-        html = _m39_resume(intro, "observe", 5, exposed=True, committed=True)
+        html = _m39_resume(intro, "observe", 5, exposed=True, committed=False)
         assert re.search(r'<li class="rail-pip rail-pip--done" data-stage="explain"', html)
         _m39_step(intro, "predict", furthest=5, exposed=True)
         _m39_saved(intro, generation, "predict", 5)
-        _m39_resume(intro, "predict", 5, exposed=True, committed=True)
+        _m39_resume(intro, "predict", 5, exposed=True, committed=False)
 
-        _m39_call(intro, generation, "nothing", after_reveal=True, revised=True)
-        fresh, late = _m39_responses(generation)
-        assert [fresh] == first_call
-        assert late[:4] == (39, "prediction_after_reveal", "nothing", 0)
-        assert intro.app.state.progress.get_correct(39) is True
+        _m39_call(intro, generation, _M39_ANSWER, after_reveal=True, revised=False)
+        _m39_call(intro, generation, "joiners", after_reveal=True, revised=True)
+        late, = _m39_responses(generation)
+        assert _m39_archived_rows(intro) == first_call
+        assert late[:4] == (39, "prediction_after_reveal", "joiners", 0)
+        assert intro.app.state.progress.get_correct(39) is None
 
 
 @pytest.mark.parametrize(("walk", "old_pair", "new_pair"), [
@@ -1098,9 +1128,9 @@ def test_m39_upgrade_keeps_skipped_calls_late(
             _m39_saved(intro, generation, prev, reached)
         _m39_resume(intro, "predict", reached, exposed=True)
         assert _m39_responses(generation) == []
-        _m39_call(intro, generation, "envelope-only", after_reveal=True)
+        _m39_call(intro, generation, _M39_ANSWER, after_reveal=True)
         assert [row[:4] for row in _m39_responses(generation)] == [
-            (39, "prediction_after_reveal", "envelope-only", 1)
+            (39, "prediction_after_reveal", _M39_ANSWER, 1)
         ]
         assert intro.app.state.progress.get_prediction(39) is None
         assert intro.app.state.progress.get_correct(39) is None
@@ -1141,9 +1171,9 @@ def _m39_assert_first_call_is_fresh(client, generation):
     _m39_saved(client, generation, "predict", 3)
     _m39_resume(client, "predict", 3, exposed=False)
     assert _m39_responses(generation) == []
-    _m39_call(client, generation, "envelope-only")
+    _m39_call(client, generation, _M39_ANSWER)
     assert [row[:4] for row in _m39_responses(generation)] == [
-        (39, "prediction", "envelope-only", 1)
+        (39, "prediction", _M39_ANSWER, 1)
     ]
 
 
@@ -1214,9 +1244,9 @@ def test_m39_upgrade_retries_after_startup_disk_full(
         _m39_step(intro, "predict", furthest=5, exposed=True)
         _m39_saved(intro, generation, "predict", 5)
         _m39_resume(intro, "predict", 5, exposed=True)
-        _m39_call(intro, generation, "envelope-only", after_reveal=True)
+        _m39_call(intro, generation, _M39_ANSWER, after_reveal=True)
         assert [row[:4] for row in _m39_responses(generation)] == [
-            (39, "prediction_after_reveal", "envelope-only", 1)
+            (39, "prediction_after_reveal", _M39_ANSWER, 1)
         ]
 
 
@@ -1247,7 +1277,7 @@ def test_m39_upgrade_retries_on_prediction_after_startup_disk_full(
 
     def assert_late_only(client):
         assert [row[:4] for row in _m39_responses(generation)] == [
-            (39, "prediction_after_reveal", "envelope-only", 1)
+            (39, "prediction_after_reveal", _M39_ANSWER, 1)
         ]
         assert client.app.state.progress.get_prediction(39) is None
         assert client.app.state.progress.get_correct(39) is None
@@ -1262,13 +1292,13 @@ def test_m39_upgrade_retries_on_prediction_after_startup_disk_full(
         restore_space()
 
         # Do not post /api/stage first: this write must translate the stage before classifying.
-        _m39_call(intro, generation, "envelope-only", after_reveal=True)
+        _m39_call(intro, generation, _M39_ANSWER, after_reveal=True)
         _m39_saved(intro, generation, "observe", 5)
         [marker] = _m39_sql(generation, marker_query)
         assert marker[:2] == ("__stage_layout__:39", "intro")
         assert_late_only(intro)
 
-        _m39_call(intro, generation, "envelope-only", after_reveal=True, revised=True)
+        _m39_call(intro, generation, _M39_ANSWER, after_reveal=True, revised=True)
         _m39_saved(intro, generation, "observe", 5)
         assert _m39_sql(generation, marker_query) == [marker]
         assert_late_only(intro)
@@ -1302,7 +1332,7 @@ def test_m39_upgrade_preserves_an_existing_archive_and_moves_a_pending_answer(
     with closing(Progress(db, managed=True)) as progress:
         progress.record_prediction(1, "wider", correct=True, clock=lambda: 1.0)
     with _m39_managed(generation, m39_consolidation_packs) as old:
-        _m39_call(old, generation, "envelope-only")
+        _m39_call(old, generation, _M39_OLD_ANSWER)
         _m39_saved(old, generation, "operate", 1)
     existing = _m39_archived_bytes(generation)
     assert len(existing) == 1 and json.loads(existing[0][1])["body"] == "wider"
@@ -1312,20 +1342,23 @@ def test_m39_upgrade_preserves_an_existing_archive_and_moves_a_pending_answer(
     before_responses = _m39_responses(generation)
     pending, saved_call = before_responses
     assert pending[:4] == (1, "check", "power", 0)
-    assert saved_call[:4] == (39, "prediction", "envelope-only", 1)
+    assert saved_call[:4] == (39, "prediction", _M39_OLD_ANSWER, 1)
 
-    _m39_ready(generation, retired=[{"lesson_id": 1, "kind": "check", "key": "power"}])
+    _m39_ready(generation, retired=(
+        {"lesson_id": 1, "kind": "check", "key": "power"}, *_m39_retired(_M39_OLD_ANSWER),
+    ))
     assert _m39_responses(generation) == before_responses
     assert _m39_archived_bytes(generation) == existing
     with _m39_managed(generation) as intro:
         _m39_saved(intro, generation, "observe", 4)
         progress = intro.app.state.progress
-        assert _m39_responses(generation) == [saved_call]
-        assert progress.get_prediction(39) == "envelope-only"
-        assert progress.get_correct(39) is True
+        assert _m39_responses(generation) == []
+        assert _m39_archived_rows(intro) == [saved_call]
+        assert progress.get_prediction(39) is None
+        assert progress.get_correct(39) is None
         assert {c["key"] for c in intro.app.state.lessons[39].choices} == set(_M39_KEYS)
         archive = _m39_archived_bytes(generation)
-        assert len(archive) == 2
+        assert len(archive) == 3
         assert existing[0] in archive
         [moved] = [row for row in progress.retired_answers() if row["kind"] == "check"]
         fields = ("lesson_id", "kind", "body", "correct", "updated")
@@ -1334,10 +1367,11 @@ def test_m39_upgrade_preserves_an_existing_archive_and_moves_a_pending_answer(
     with _m39_managed(generation) as restarted:
         _m39_saved(restarted, generation, "observe", 4)
         assert _m39_archived_bytes(generation) == archive
-        assert _m39_responses(generation) == [saved_call]
+        assert _m39_responses(generation) == []
+        assert _m39_archived_rows(restarted) == [saved_call]
     _m39_ready(generation)
     assert _m39_archived_bytes(generation) == archive
-    assert _m39_responses(generation) == [saved_call]
+    assert _m39_responses(generation) == []
 
 
 @pytest.mark.parametrize("field", ["concept", "explain"])

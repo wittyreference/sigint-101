@@ -2172,11 +2172,11 @@ def test_skipped_predict_pip_shows_skipped_not_done_and_committed_shows_done(tmp
 def test_hardware_observe_uses_short_prefix_for_late_and_revised_calls(tmp_path):
     app = create_app(data_dir=tmp_path, probe=_absent)
     with TestClient(app) as client:
-        # Lesson 8 is a hardware lesson with long label "They released push-to-talk".
+        # Lesson 8 is a hardware lesson with a long label.
         client.post("/api/stage?lesson_id=8", data={"stage": "observe"})
         client.post("/api/predict?lesson_id=8", data={"prediction": "ptt"}, follow_redirects=False)
         late_html = client.get("/lesson/8").text
-        assert "After reveal: <b>They released push-to-talk</b>" in late_html
+        assert "After reveal: <b>Stopped sending, then resumed</b>" in late_html
         assert '<div class="observe-call">Your call (after reveal):' not in late_html
 
     # Revised call on a fresh hardware lesson.
@@ -2190,7 +2190,7 @@ def test_hardware_observe_uses_short_prefix_for_late_and_revised_calls(tmp_path)
             "/api/predict?lesson_id=8", data={"prediction": "ptt"}, follow_redirects=False
         )
         rev_html = client.get("/lesson/8").text
-        assert "Revised call: <b>They released push-to-talk</b>" in rev_html
+        assert "Revised call: <b>Stopped sending, then resumed</b>" in rev_html
         assert '<div class="observe-call">Your call (revised):' not in rev_html
 
 

@@ -109,10 +109,6 @@
       "owner": "460"
     },
     {
-      "id": "kit.class|lesson:73|stage:predict|charger",
-      "owner": "scanner limitation: \"Wall charger\" is a wrong Predict distractor for an explicitly unplugged handheld whose answer is its internal pack, not a charger step (lesson_packs/73-meet-handheld-detector.yaml:29-31,45-51)."
-    },
-    {
       "id": "kit.class|lesson:73|stage:try|charger",
       "owner": "460"
     },
@@ -255,22 +251,6 @@
       "owner": "466"
     },
     {
-      "id": "term.order|lesson:26|stage:predict|mmsi",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.order|lesson:39|stage:predict|wifi-metadata",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.order|lesson:39|stage:predict|wifi-open",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.order|lesson:3|stage:predict|deaf",
-      "owner": "456"
-    },
-    {
       "id": "term.order|lesson:49|stage:predict|portapack-receiver",
       "owner": "unowned"
     },
@@ -331,16 +311,8 @@
       "owner": "unowned"
     },
     {
-      "id": "term.order|lesson:73|stage:predict|detector-battery",
-      "owner": "460"
-    },
-    {
       "id": "term.order|lesson:75|stage:predict|receiver-comparison",
       "owner": "460"
-    },
-    {
-      "id": "term.order|lesson:8|stage:predict|carrier",
-      "owner": "462"
     },
     {
       "id": "term.same_case|lesson:41|stage:predict|41.predict",
@@ -397,10 +369,6 @@
     {
       "id": "term.unresolved_locator|lesson:13|stage:predict|broadcast-in-clear",
       "owner": "466"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:15|stage:predict|encryption",
-      "owner": "unowned"
     },
     {
       "id": "term.unresolved_locator|lesson:16|stage:predict|encryption",

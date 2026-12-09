@@ -233,7 +233,6 @@ def test_check_chips_more_than_twice_apart_trip_check_chip_length():
 
 WAIVERS = {
     (4, "chip-length"): "OK in the review: the long chip is the 'About the same' lure, not the key",
-    (8, "giveaway"): "The demo introduces push-to-talk before Predict asks about releasing it",
     (9, "giveaway"): "MINOR (T, R+, H) in the review: the demo already says the carrier goes",
     (10, "giveaway"): "MINOR (R+, D) in the review: the screens name 'frequency-shift'",
     (14, "giveaway"): "MINOR (S, D, R+) in the review: frame and demo list callsign and path",
@@ -242,7 +241,6 @@ WAIVERS = {
     (20, "giveaway"): "MINOR (R+, D) in the review: the demo says the first stage sets sensitivity",
     (22, "giveaway"): "Only the unit MHz is shared, not the rate asked in the Predict",
     (24, "giveaway"): "MINOR (K, H) in the review: 'picture' is the lesson's subject, not a cue",
-    (26, "giveaway"): "MINOR (D) in the review, which notes the demo and try cue the shared ID",
 }
 
 

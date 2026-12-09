@@ -20,7 +20,6 @@ _TECHNICAL_ANSWER = re.compile(
     r"(?:does(?:n['’]t|\s+not)|never)\s+(?:show|keep|display))\b",
     re.I,
 )
-_DISPLAY_ANSWER = re.compile(r"\b(?:console|display|panel|software|parser|app)\b", re.I)
 
 
 def test_m15_pack_is_a_valid_intro_lesson():
@@ -74,7 +73,7 @@ def test_m15_scores_the_framing_display_not_a_legal_answer():
     assert "law" not in labels, "the retired law chip must not be offered or scored"
     [key] = lesson.answer
     label = labels[key]
-    assert _TECHNICAL_ANSWER.search(label) or _DISPLAY_ANSWER.search(label), label
+    assert key == "longer" and label == "The longer one"
     assert _TECHNICAL_ANSWER.search(lesson.verdict), lesson.verdict
 
 
@@ -107,9 +106,11 @@ def test_m15_route_predicts_and_reveals_why_the_row_has_no_words(tmp_path):
                          + r"</b>\s*</div>", reveal.text)
         assert app.state.progress.get_prediction(15) == key
         assert app.state.progress.get_correct(15) is True
-        assert _TECHNICAL_ANSWER.search(label) or _DISPLAY_ANSWER.search(label), (
-            f"the reveal still answers {label!r}"
-        )
+        assert label == "The longer one"
+        assert escape(
+            "The longer one: length 0 is a tone-only page, which rings the pager and carries no "
+            "text, so nothing was dropped.", quote=False,
+        ) in reveal.text
         assert "The Envelope Only" in reveal.text
         assert not _STATUTES.search(reveal.text)
 
