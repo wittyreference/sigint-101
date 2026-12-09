@@ -1137,7 +1137,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             sources = [lid for lid, item in state.lessons.items()
                        if item.check
                        and (state.progress.get(lid) or {}).get("completed")
-                       and state.progress.get_check(lid, lesson=item) is not None]
+                       and state.progress.get_latest_check(lid, lesson=item) is not None]
             state.progress.enroll_recall(sources, now=clock())
         except (OSError, sqlite3.Error) as exc:
             logging.getLogger(__name__).error("recall enrolment backfill: %s", exc)
@@ -1646,7 +1646,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             if (
                 row
                 and row["completed"]
-                and app.state.progress.get_check(lid, lesson=item) is not None
+                and app.state.progress.get_latest_check(lid, lesson=item) is not None
             ):
                 sources.append(lid)
         return sources
@@ -1823,7 +1823,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             latest_prediction = app.state.progress.get_latest_prediction(lesson_id, lesson=lesson)
             has_any = app.state.progress.has_any_response(lesson_id)
             if lesson.check:
-                answered_check = app.state.progress.get_latest_check(lesson_id)
+                answered_check = app.state.progress.get_latest_check(lesson_id, lesson=lesson)
             if allow_recall and saved_stage is None and not has_any:
                 # Read-only: completed check lessons enrol on /api/complete, /api/check, or startup.
                 sources = _recall_sources()
@@ -2084,7 +2084,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 status_code=503,
             )
         try:
-            if (app.state.progress.get(lesson_id) or {}).get("completed"):
+            if ((app.state.progress.get(lesson_id) or {}).get("completed")
+                    and app.state.progress.get_latest_check(lesson_id, lesson=lesson) is not None):
                 app.state.progress.enroll_recall([lesson_id], now=clock())
         except sqlite3.Error as exc:
             logging.getLogger(__name__).warning("recall enrolment after check: %s", exc)
@@ -2128,7 +2129,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         src_lesson = app.state.lessons.get(source)
         src_progress = app.state.progress.get(source) if src_lesson is not None else None
         src_check = (
-            app.state.progress.get_check(source, lesson=src_lesson)
+            app.state.progress.get_latest_check(source, lesson=src_lesson)
             if src_lesson is not None
             else None
         )
@@ -2316,7 +2317,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         # Enrol in pre-lesson recall only once the lesson's own check has been answered, so recall
         # never reveals the check's answer before the learner's first fresh check.
         if (lesson.check
-                and app.state.progress.get_check(lesson_id, lesson=lesson) is not None):
+                and app.state.progress.get_latest_check(lesson_id, lesson=lesson) is not None):
             app.state.progress.enroll_recall([lesson_id], now=clock())
         try:
             log_event(

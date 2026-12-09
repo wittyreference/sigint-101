@@ -62,7 +62,7 @@
   // found, or an honest "no clear pilot" with the reason when it was not — never a guessed figure.
   // The resolution is the width of one spectral bin for the capture's length, not the reading's
   // error, so it is named and never written as a ±. The reference has a tolerance of its own:
-  // 47 CFR 73.322 sets the pilot at 19 kHz ±2 Hz, and 2 Hz in 19 000 Hz is ±105 ppm.
+  // the pilot sits at 19 kHz ±2 Hz, and 2 Hz in 19 000 Hz is ±105 ppm.
   function ppmResultText(r) {
     r = r || {};
     if (r.ppm === null || r.ppm === undefined) {
@@ -74,6 +74,6 @@
       ? " · resolution " + r.resolution_ppm.toFixed(1) + " ppm" : "";
     return { text: sign + r.ppm + " ppm", kind: "ok",
              detail: "pilot " + (r.pilot_ratio_db === undefined ? "?" : r.pilot_ratio_db) +
-                     " dB" + res + "\npilot held to ±2 Hz (±105 ppm) by rule" };
+                     " dB" + res + "\npilot tolerance ±2 Hz (±105 ppm)" };
   }
 })();

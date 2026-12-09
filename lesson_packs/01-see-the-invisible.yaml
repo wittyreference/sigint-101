@@ -15,23 +15,29 @@ panels: []
 stages:
   frame: >-
     Radio is invisible, comrade, but tonight you will see it. A radio wave repeats many times a
-    second; that rate is its frequency, counted in hertz (Hz). kHz means thousands and MHz means
-    millions. The waterfall is a live picture of the radio waves around you. Your first skill is
-    to see a real signal as a shape on it.
+    second. That rate is its frequency, counted in hertz (Hz). kHz means thousands and MHz means
+    millions. The waterfall pictures the FM band. Across is frequency, sliced into narrow bins.
+    Each pixel is energy in one bin. A new row goes at the top about once a second. If fewer than
+    three stripes show, use this worked dial: [left: 88 MHz | middle: 98 MHz | right: 108 MHz].
+    These are positions, not stations.
   demo: >-
-    Watch — hands off. That bright stripe, about 200 kHz wide, is an FM station. Across is
-    frequency; down is time, newest at top; brightness is power.
+    On the waterfall, each pixel is energy in one bin. Watch a new row at the top about once a
+    second. A bright vertical stripe can be an FM station.
   try: >-
-    Tap a different bright stripe and the dial jumps to it, or step there with − and +.
-    Read its frequency off the dial. That's it: you just tuned a radio.
+    Tap a bright stripe at the left and read the frequency dial. Tap the next stripe and read it
+    too. Fewer than three stripes? Read the first two Frame positions.
   predict: >-
-    You read one stripe's frequency off the dial. Tap the next bright stripe to its right:
-    will the dial read HIGHER, LOWER or the SAME?
+    Before tapping, compare: what would the frequency dial read for a third stripe to the right
+    of your second stripe: HIGHER, LOWER or the SAME?
   observe: >-
-    Tap the next bright stripe to its right and read the dial.
+    Tap a third stripe to the right of the second. Read the frequency dial. With no third stripe,
+    use the right-hand position in Frame.
   explain: >-
-    Higher: frequency runs low to high, left to right. Down is time, newest at top.
-    Brightness is power: a brighter stripe is a stronger station, not a wider one.
+    Higher: frequency runs low to high, left to right across the waterfall's bins. Down is time,
+    newest at top, with a new row about once a second. Brightness is power: each pixel is energy
+    in one bin, so a brighter stripe is a stronger station, not a wider one. Worked waterfall, top
+    to bottom: [stripe] [no stripe] [stripe]. The middle rows show no detectable station at that
+    frequency.
 
 # The predict chips ask which way frequency runs as the learner moves right on the waterfall.
 # Their labels stay neutral so they do not give away the explain.
@@ -52,15 +58,16 @@ verdict: >-
 # Each chip's `why` explains what that choice would look like on the waterfall.
 check:
   prompt: >-
-    A bright stripe has a dark gap partway down, then carries on. What happened?
+    A bright stripe on the waterfall has a horizontal dark band across it, then returns at the
+    same frequency. What did the waterfall show during that break?
   choices:
     - key: gap
-      label: Nothing arrived for a while
-      why: Time runs down the waterfall, so nothing arrived in those dark rows.
+      label: No signal stood out
+      why: No signal stood out at that frequency. The waterfall alone cannot say why.
     - key: moved
       label: It changed frequency
-      why: Changing frequency would move the stripe sideways.
+      why: A detectable move to another frequency would put a stripe beside the old column.
     - key: weaker
       label: A weaker station
-      why: A weaker station would draw a dimmer stripe, not a gap.
+      why: A weaker signal can fade into noise. This picture shows no detectable stripe in those rows.
   answer: gap
