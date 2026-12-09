@@ -183,3 +183,113 @@ test("a persisted pageshow revalidates before the periodic tick", async () => {
   assert.deepStrictEqual(p.display(), ["0%", "0%", "Battery 12.00 V"]);
   assert.strictEqual(p.timers.size, 1, "persisted pageshow must not duplicate the poll");
 });
+
+function dashedBatteryPage(initialReply) {
+  const view = b.batteryView(null);
+  const value = { textContent: view.text };
+  const fill = { style: { width: view.width + "%" } };
+  const bolt = { hidden: !view.charging };
+  const attrs = new Map([["title", view.title]]);
+  const gauge = {
+    dataset: {},
+    classList: { toggle() {} },
+    get title() { return attrs.get("title"); },
+    set title(next) { attrs.set("title", next); },
+    setAttribute: (name, val) => attrs.set(name, String(val)),
+    getAttribute: name => attrs.get(name) ?? null,
+    removeAttribute: name => attrs.delete(name),
+    querySelector: selector => ({
+      ".readout__value": value, ".batt__fill": fill, ".batt__bolt": bolt,
+    })[selector],
+  };
+  const requests = [];
+  const timers = new Map();
+  let now = 0, timerId = 0;
+  let reply = initialReply;
+  function schedule(fn, delay, repeat) {
+    timers.set(++timerId, { due: now + delay, fn, delay, repeat });
+    return timerId;
+  }
+  const scope = {
+    document: {
+      readyState: "complete",
+      querySelector: selector => selector === ".readout--batt" ? gauge : null,
+    },
+    addEventListener() {},
+    setTimeout: (fn, delay) => schedule(fn, delay, false),
+    setInterval: (fn, delay) => schedule(fn, delay, true),
+    clearTimeout: id => timers.delete(id),
+    clearInterval: id => timers.delete(id),
+    async fetch(url, init) {
+      requests.push([now, url, init?.method || "GET"]);
+      return reply();
+    },
+  };
+  scope.window = scope;
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/battery.js"), "utf8"), scope);
+  return {
+    requests, timers,
+    display: () => [value.textContent, fill.style.width, attrs.get("title")],
+    stale: () => attrs.get("data-battery-stale") ?? gauge.dataset.batteryStale,
+    reply: body => { reply = () => ({ ok: true, json: async () => body }); },
+    fail: fn => { reply = fn; },
+    async advance(ms) {
+      const target = now + ms;
+      while (timers.size) {
+        const [id, next] = [...timers].sort((a, b) => a[1].due - b[1].due)[0];
+        if (next.due > target) break;
+        now = next.due;
+        if (next.repeat) next.due += next.delay;
+        else timers.delete(id);
+        next.fn();
+        await turn();
+      }
+      now = target;
+    },
+  };
+}
+
+for (const [kind, fail] of [
+  ["a rejected arrival poll", () => { throw new TypeError("Lost connection"); }],
+  ["an HTTP 503 arrival poll", () => ({ ok: false, status: 503, json: async () => ({}) })],
+]) {
+  test("an initially dashed header retries at 1000 ms then 5000 ms after " + kind, async () => {
+    const p = dashedBatteryPage(fail);
+    await turn();
+    assert.deepStrictEqual(p.requests, [[0, "/api/battery", "GET"]]);
+    assert.deepStrictEqual(p.display(), unknown);
+    assert.strictEqual(p.stale(), undefined);
+
+    // First failure retries after 1000 ms.
+    await p.advance(999);
+    assert.strictEqual(p.requests.length, 1);
+    await p.advance(1);
+    assert.deepStrictEqual(p.requests.at(-1), [1000, "/api/battery", "GET"]);
+    assert.deepStrictEqual(p.display(), unknown);
+    assert.strictEqual(p.stale(), undefined);
+
+    // Continued failure backs off to 5000 ms.
+    await p.advance(4999);
+    assert.strictEqual(p.requests.length, 2);
+    await p.advance(1);
+    assert.deepStrictEqual(p.requests.at(-1), [6000, "/api/battery", "GET"]);
+
+    // Confirmed absence (valid present: false) keeps the 5000 ms schedule.
+    p.reply({ present: false });
+    await p.advance(5000);
+    assert.deepStrictEqual(p.requests.at(-1), [11000, "/api/battery", "GET"]);
+    assert.deepStrictEqual(p.display(), unknown);
+    await p.advance(4999);
+    assert.strictEqual(p.requests.length, 4);
+    p.reply(measured);
+    await p.advance(1);
+    assert.deepStrictEqual(p.requests.at(-1), [16000, "/api/battery", "GET"]);
+    assert.deepStrictEqual(p.display(), known);
+
+    // Measured reading keeps the 30000 ms schedule.
+    await p.advance(29999);
+    assert.strictEqual(p.requests.length, 5);
+    await p.advance(1);
+    assert.deepStrictEqual(p.requests.at(-1), [46000, "/api/battery", "GET"]);
+  });
+}

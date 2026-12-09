@@ -529,3 +529,165 @@ test("the ISM panel's replay status read does not wait for the lesson's tuning",
   await page.answer(200, { tuned: true, lesson_id: 7 });
   assert.equal(page.polls("/api/decode").length, 1);
 });
+
+test("persisted pageshow in lesson replay reruns tuning and returns to live after entry readiness",
+     async () => {
+  let now = 0;
+  let seq = 0;
+  const timers = [];
+  const requests = [];
+  const classes = new Set();
+  const node = () => ({
+    children: [], hidden: false, textContent: "", className: "",
+    appendChild(child) { this.children.push(child); },
+    prepend(text) { this.textContent = text + this.textContent; },
+    replaceChildren() { this.children = []; },
+    addEventListener(type, fn) { this[type] = fn; },
+    setAttribute() {},
+  });
+  const list = node(), empty = node(), badge = node(), key = node();
+  const dial = node(), freq = node(), caption = node();
+  const lessonEl = {
+    getAttribute: name => name === "data-lesson-id" ? "10" : null,
+    dataset: { lessonId: "10" },
+  };
+  key.getAttribute = name => name === "data-replay-stem" ? "u4-ism-bench" : null;
+  key.disabled = true;
+  key.textContent = "Checking for replay…";
+  dial.querySelector = sel => ({
+    "[data-replay-freq]": freq, "[data-replay-caption]": caption,
+  })[sel];
+  const strip = {
+    classList: { toggle(name, on) { on ? classes.add(name) : classes.delete(name); } },
+    querySelector: sel => sel === "[data-replay-dial]" ? dial : null,
+  };
+  key.closest = sel => sel === ".tune" ? strip : lessonEl;
+  const mark = { content: { cloneNode: () => ({ textContent: "REPLAY" }) } };
+  const panelEl = {
+    closest: sel => ([".stage", "[data-lesson-id]"].includes(sel) ? lessonEl : null),
+    querySelector: sel => ({
+      "[data-decode-list]": list, "[data-decode-empty]": empty,
+      "[data-decode-badge]": badge, "[data-replay-mark]": mark,
+    })[sel] || null,
+  };
+
+  let tuningAnswer = null;
+  const pending = [];
+  const fetch = (url, opts = {}) => {
+    const method = opts.method || "GET";
+    requests.push({ url, method, body: opts.body });
+    if (url.startsWith("/api/tuning") && method === "POST") {
+      return new Promise(resolve => {
+        tuningAnswer = (status, body) => resolve({
+          ok: status >= 200 && status < 300, status, json: async () => body,
+        });
+      });
+    }
+    return new Promise((resolve, reject) => {
+      pending.push({ url, method, body: opts.body, resolve, reject });
+    });
+  };
+  const take = (route, method = "GET") => {
+    const idx = pending.findIndex(q => q.url.split("?")[0] === route && q.method === method);
+    assert.ok(idx >= 0, `missing ${method} ${route}`);
+    return pending.splice(idx, 1)[0];
+  };
+  const answerReq = async (route, body, method = "GET", ok = true) => {
+    take(route, method).resolve({ ok, status: ok ? 200 : 503, json: async () => body });
+    await settle();
+  };
+
+  const listeners = new Map();
+  const context = {
+    document: {
+      currentScript: null,
+      querySelector: sel => ([".stage", "[data-lesson-id]"].includes(sel) ? lessonEl : null),
+      querySelectorAll: sel => ({
+        "[data-decode-panel]": [panelEl],
+        "[data-replay-toggle]": [key],
+      })[sel] || [],
+      createElement: () => node(),
+    },
+    fetch,
+    setTimeout: (fn, ms) => { const id = ++seq; timers.push({ id, at: now + (ms || 0), fn }); return id; },
+    clearTimeout: id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); },
+    console,
+    addEventListener(type, fn) {
+      const listFns = listeners.get(type) || [];
+      listeners.set(type, [...listFns, fn]);
+    },
+  };
+  context.window = context;
+  let clockAt = 1000;
+  context.ActionClock = {
+    stamp: () => ({ epoch: "5eed", at: clockAt }),
+    navigationStamp: () => ({ epoch: "5eed", at: 900 }),
+  };
+
+  const run = (name, attrs = {}) => {
+    context.document.currentScript = { getAttribute: k => (k in attrs ? attrs[k] : null) };
+    runInNewContext(source(name), context);
+    context.document.currentScript = null;
+  };
+  run("lesson-tuning", { "data-lesson-id": "10" });
+  run("decoder-panel");
+  run("decode");
+
+  const catalogue = { recordings: [{ stem: "u4-ism-bench", instrument: "ism" }], refused: [] };
+  await answerReq("/api/replay/recordings", catalogue);
+  tuningAnswer(200, { tuned: true, lesson_id: 10 });
+  await settle();
+  await answerReq("/api/decode", { available: true, state: "running", decodes: [] });
+
+  // Start lesson replay.
+  key.click();
+  await answerReq("/api/replay/recordings", catalogue);
+  await answerReq("/api/replay/ism/start", {
+    mode: "replay", replay: true, state: "replaying", recording: "u4-ism-bench",
+    run_id: "run-m10-1", frequency_hz: 433920000, decodes: [],
+  }, "POST");
+  assert.equal(badge.textContent, "REPLAY");
+  assert.equal(key.textContent, "Back to live");
+  assert.ok(classes.has("tune--replay"));
+
+  // Leave lesson and restore through bfcache (persisted pageshow).
+  clockAt = 5000;
+  const beforeRestore = requests.length;
+  for (const fn of listeners.get("pageshow") || []) fn({ persisted: true });
+  await settle();
+
+  const tuningPosts = requests.slice(beforeRestore).filter(
+    r => r.method === "POST" && r.url.startsWith("/api/tuning?lesson_id=10"),
+  );
+  assert.equal(tuningPosts.length, 1, "persisted pageshow must rerun /api/tuning");
+  assert.notEqual(badge.textContent, "REPLAY", "old REPLAY badge must drop on persisted pageshow");
+  assert.notEqual(key.textContent, "Back to live", "old Back to live label must drop");
+  assert.ok(!classes.has("tune--replay"), "old replay strip state must drop");
+
+  // Even if the frozen 500 ms replay timer fires before tuning answers, no panel read runs yet.
+  while (timers.length) {
+    timers.sort((a, b) => a.at - b.at || a.id - b.id);
+    if (timers[0].at > now + 600) break;
+    const next = timers.shift();
+    now = next.at;
+    next.fn();
+    await settle();
+  }
+  const panelReadsBeforeReady = requests.slice(beforeRestore).filter(
+    r => r.url.startsWith("/api/decode") || r.url.startsWith("/api/replay/ism"),
+  );
+  assert.deepEqual(panelReadsBeforeReady, [],
+                   "no replay or live panel read may fire before entry readiness");
+
+  // Once entry tuning answers, the next panel read is live (/api/decode).
+  tuningAnswer(200, { tuned: true, lesson_id: 10 });
+  await settle();
+  const afterReady = requests.slice(beforeRestore).filter(
+    r => r.url.startsWith("/api/decode") || r.url.startsWith("/api/replay/ism"),
+  );
+  assert.equal(afterReady.length, 1, "expected one panel read after entry readiness");
+  assert.ok(afterReady[0].url.startsWith("/api/decode"),
+            `expected live /api/decode read, got ${afterReady[0].url}`);
+  await answerReq("/api/decode", { available: true, state: "running", decodes: [] });
+  assert.equal(badge.textContent, "LIVE");
+});
