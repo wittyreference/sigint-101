@@ -722,6 +722,32 @@ class Progress:
             return {"choice": row["body"], "correct": bool(row["correct"]), "retry": False}
         return None
 
+    def has_recall_check(self, lesson) -> bool:
+        """True when `lesson` has a live check answer eligible for recall.
+
+        Recognizes a non-retired first `check` row or an offered `check_retry` row (for example
+        when a retired first answer was archived while a valid retry survived) without promoting
+        a retry into first-only `get_check()`.
+        """
+        if lesson is None or not lesson.check:
+            return False
+        offered = {choice["key"] for choice in lesson.check["choices"]}
+        with self._lock:
+            self._require_usable_unlocked()
+            rows = {
+                row["kind"]: row["body"]
+                for row in self._conn.execute(
+                    "SELECT kind, body FROM responses "
+                    "WHERE lesson_id=? AND kind IN (?, ?)",
+                    (lesson.id, CHECK, CHECK_RETRY),
+                ).fetchall()
+            }
+        first = rows.get(CHECK)
+        if first is not None and not is_retired_answer(lesson, CHECK, first):
+            return True
+        retry = rows.get(CHECK_RETRY)
+        return retry is not None and retry in offered
+
     def record_sort_answer(self, lesson_id: int, card_key: str, choice: str, *,
                            correct: bool, clock=None) -> None:
         """Store one card-sort answer, updating in place if re-sorted."""
