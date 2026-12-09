@@ -802,7 +802,11 @@ body {
   gap: 4px;
   overflow-y: auto;
 }
+.stage-panel--instrument .instrument > .decoder {
+  flex: 0 1 auto;
+}
 .stage-panel--instrument .instrument > .scroll-frame {
+  flex: 1 1 0;
   min-height: 30px;
 }
 .stage-panel--instrument > .stage-foot {
