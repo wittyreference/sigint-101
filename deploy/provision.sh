@@ -943,6 +943,12 @@ step_kiosk() {
   did "run deploy/install.sh (differs: ${stale[*]})"
 }
 
+# Request the vc4 KMS display driver in the staged initramfs so Plymouth can open a DRM device
+# before its timeout expires on a cold boot (GK-1 section 2 option 4; Raspberry Pi Linux #4667).
+BOOT_EARLY_DISPLAY_MODULE="vc4"
+BOOT_EARLY_DISPLAY_MARKER="conf/conf.d/sigint101-early-vc4"
+BOOT_EARLY_DISPLAY_MARKER_LINE="# SIGINT 101 staged early vc4"
+
 cmdline_has_token() {
   local line="$1" token="$2"
   line="${line//$'\t'/ }"
@@ -955,6 +961,71 @@ cmdline_has_token() {
 archive_has_member() {
   local listing="$1" member="$2"
   [ -n "$listing" ] && [ -n "$member" ] && grep -qxF -- "$member" <<< "$listing"
+}
+
+archive_has_early_display() {
+  local listing="$1" kver="$2" module="$3" marker="$4"
+  [ -n "$listing" ] && [ -n "$kver" ] && [ -n "$module" ] && [ -n "$marker" ] || return 1
+  archive_has_member "$listing" "conf/modules" || return 1
+  archive_has_member "$listing" "$marker" || return 1
+  KVER="$kver" MOD="$module" awk '
+    BEGIN {
+      kver = ENVIRON["KVER"]
+      mod = ENVIRON["MOD"]
+      p1 = "lib/modules/" kver "/"
+      p2 = "usr/lib/modules/" kver "/"
+      b0 = "/" mod ".ko"
+      b1 = "/" mod ".ko.gz"
+      b2 = "/" mod ".ko.xz"
+      b3 = "/" mod ".ko.zst"
+    }
+    index($0, p1) == 1 || index($0, p2) == 1 {
+      len = length($0)
+      if ((len >= length(b0) && substr($0, len - length(b0) + 1) == b0) ||
+          (len >= length(b1) && substr($0, len - length(b1) + 1) == b1) ||
+          (len >= length(b2) && substr($0, len - length(b2) + 1) == b2) ||
+          (len >= length(b3) && substr($0, len - length(b3) + 1) == b3)) {
+        found = 1
+      }
+    }
+    END { exit(found ? 0 : 1) }
+  ' <<< "$listing"
+}
+
+module_list_has_entry() {
+  local file="$1" module="$2"
+  [ -f "$file" ] || return 1
+  MOD="$module" awk '
+    BEGIN { mod = ENVIRON["MOD"] }
+    $1 == mod { found = 1; exit 0 }
+    END { exit(found ? 0 : 1) }
+  ' "$file"
+}
+
+file_ends_with_newline() {
+  local file="$1" line=""
+  [ -s "$file" ] || return 0
+  while IFS= read -r line; do
+    :
+  done < "$file"
+  [ -z "$line" ]
+}
+
+stage_boot_initramfs_conf() {
+  local src_dir="$1" dst_dir="$2" module="$3" marker="$4" marker_line="$5"
+  [ -d "$src_dir" ] && [ ! -e "$dst_dir" ] || return 1
+  cp -aL --no-preserve=ownership -- "$src_dir" "$dst_dir" || return 1
+  local staged_modules="$dst_dir/modules"
+  if ! module_list_has_entry "$staged_modules" "$module"; then
+    if [ -s "$staged_modules" ] && ! file_ends_with_newline "$staged_modules"; then
+      printf '\n%s\n' "$module" >> "$staged_modules" || return 1
+    else
+      printf '%s\n' "$module" >> "$staged_modules" || return 1
+    fi
+  fi
+  local staged_marker="$dst_dir/${marker#conf/}"
+  mkdir -p -- "${staged_marker%/*}" || return 1
+  printf '%s\n' "$marker_line" > "$staged_marker" || return 1
 }
 
 plymouth_theme_is_sigint() {
@@ -994,11 +1065,13 @@ boot_theme_is_applied() {
   cmdline_has_token "$BOOT_CMDLINE_RAW" "$panel_edid" || return 1
   cmdline_has_token "$BOOT_CMDLINE_RAW" "splash" || return 1
   cmdline_has_token "$BOOT_CMDLINE_RAW" "quiet" || return 1
-  local listing=""
+  local listing="" kver=""
   listing="$(lsinitramfs "$boot_live" 2>/dev/null)" || return 1
   archive_has_member "$listing" "$edid_member" || return 1
   archive_has_member "$listing" "$script_member" || return 1
   archive_has_member "$listing" "$splash_member" || return 1
+  kver="$(uname -r 2>/dev/null)" || return 1
+  archive_has_early_display "$listing" "$kver" "$BOOT_EARLY_DISPLAY_MODULE" "$BOOT_EARLY_DISPLAY_MARKER" || return 1
   return 0
 }
 
@@ -1122,6 +1195,7 @@ restore_boot_from_backup() {
 abort_boot_theme_before_swap() {
   local stage_dir="$1" backup_root="$2" pending_record="$3" selection_existed="$4"
   local backup_dir="$5" plymouth_conf="$6"
+  local refusal_msg="${7:-boot theme refused — staged initramfs lacks the panel EDID or the sigint theme; boot files unchanged}"
   if [ -n "$stage_dir" ]; then
     rm -rf "$stage_dir" || true
   fi
@@ -1129,7 +1203,7 @@ abort_boot_theme_before_swap() {
      ! retire_boot_pending_record "$backup_root" "$pending_record"; then
     die "boot theme rollback incomplete — do not reboot; use the retained backup"
   fi
-  die "boot theme refused — staged initramfs lacks the panel EDID or the sigint theme; boot files unchanged"
+  die "$refusal_msg"
 }
 
 rollback_boot_theme() {
@@ -1195,7 +1269,9 @@ apply_boot_theme() {
   local current_refusal="boot theme refused — panel EDID missing or unreadable in the current boot image; boot files unchanged"
   local cmdline_refusal="boot theme refused — kernel command line lacks the panel EDID pin; boot files unchanged"
   local staged_refusal="boot theme refused — staged initramfs lacks the panel EDID or the sigint theme; boot files unchanged"
+  local staged_early_refusal="boot theme refused — staged initramfs lacks the early vc4 configuration or module; boot files unchanged"
   local swap_refusal="boot theme refused — the swapped boot image did not keep the panel EDID; previous boot image, command line and theme selection restored"
+  local swap_early_refusal="boot theme refused — the swapped boot image lacks the early vc4 configuration or module; previous boot image, command line and theme selection restored"
 
   local tf
   for tf in sigint.plymouth sigint.script splash.png; do
@@ -1302,14 +1378,21 @@ apply_boot_theme() {
     abort_boot_theme_before_swap "" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
   fi
 
-  local kver="" stage_dir="" staged_img=""
+  local kver="" stage_dir="" staged_img="" staged_conf=""
+  local initramfs_src="/etc/initramfs-tools"
   kver="$(uname -r)" || abort_boot_theme_before_swap "" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
   [ -n "$kver" ] || abort_boot_theme_before_swap "" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
   stage_dir="$(mktemp -d /tmp/sigint101-boot-XXXXXX)" ||
     abort_boot_theme_before_swap "" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
   staged_img="$stage_dir/initramfs8.staged"
+  staged_conf="$stage_dir/initramfs-tools"
 
-  if ! sudo mkinitramfs -o "$staged_img" "$kver" 7>&-; then
+  if ! stage_boot_initramfs_conf "$initramfs_src" "$staged_conf" \
+      "$BOOT_EARLY_DISPLAY_MODULE" "$BOOT_EARLY_DISPLAY_MARKER" "$BOOT_EARLY_DISPLAY_MARKER_LINE"; then
+    abort_boot_theme_before_swap "$stage_dir" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
+  fi
+
+  if ! sudo mkinitramfs -o "$staged_img" -d "$staged_conf" "$kver" 7>&-; then
     abort_boot_theme_before_swap "$stage_dir" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
   fi
 
@@ -1319,6 +1402,9 @@ apply_boot_theme() {
      ! archive_has_member "$staged_listing" "$script_member" ||
      ! archive_has_member "$staged_listing" "$splash_member"; then
     abort_boot_theme_before_swap "$stage_dir" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
+  fi
+  if ! archive_has_early_display "$staged_listing" "$kver" "$BOOT_EARLY_DISPLAY_MODULE" "$BOOT_EARLY_DISPLAY_MARKER"; then
+    abort_boot_theme_before_swap "$stage_dir" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf" "$staged_early_refusal"
   fi
 
   local live_sibling="${boot_live}.sigint101-tmp.$$"
@@ -1346,6 +1432,10 @@ apply_boot_theme() {
      ! archive_has_member "$post_listing" "$splash_member"; then
     rm -rf "$stage_dir" || true
     rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" "$swap_refusal"
+  fi
+  if ! archive_has_early_display "$post_listing" "$kver" "$BOOT_EARLY_DISPLAY_MODULE" "$BOOT_EARLY_DISPLAY_MARKER"; then
+    rm -rf "$stage_dir" || true
+    rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" "$swap_early_refusal"
   fi
 
   local cmdline_new="$cmdline_raw"
