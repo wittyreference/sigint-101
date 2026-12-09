@@ -56,7 +56,7 @@ def test_m14_predict_choices_are_well_formed_string_key_label():
 @pytest.mark.parametrize("stage, anchors", [
     ("frame", ("The course server is the program that runs your lessons and the rack panels.",)),
     ("demo", ("One program at a time holds the SDR dongle.", "APRS rack panel says STOPPED",
-              "the program multimon-ng holds it")),
+              "the program rtl_fm holds it")),
 ], ids=["frame", "demo"])
 def test_l14_teaches_course_server_and_exclusive_receiver(stage, anchors):
     lesson = load_lesson_file(PACK)

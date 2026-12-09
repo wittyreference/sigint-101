@@ -31,7 +31,7 @@ stages:
     runs your lessons and the rack panels. The rack gives you the same instruments outside the
     lessons.
   demo: >-
-    One program at a time holds the SDR dongle. In this worked picture, the program multimon-ng
+    One program at a time holds the SDR dongle. In this worked picture, the program rtl_fm
     holds it, so the APRS rack panel says STOPPED.
   try: >-
     Give it a few minutes — stations beacon in bursts. Read a row: who sent it, its
