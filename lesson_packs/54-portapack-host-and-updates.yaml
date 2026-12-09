@@ -32,28 +32,28 @@ stages:
     stable release.
   predict: >-
     On Monday a laptop tunes the kit in host mode over USB. On Tuesday you power the kit off and
-    on. What does its startup screen show?
+    on. Which firmware version appears at startup?
   observe: >-
     For separate computer use, the path is HackRF, then Yes. A USB data cable that fits the kit
     links it to the computer. Desktop receive software such as Gqrx tunes and displays the signal.
     The computer supplies USB power and the kit's app controls pause. The physical Reset button
     returns the kit to its menu.
   explain: >-
-    Exactly as it was. A change of mode keeps the installed software. An update rewrites it. Back
-    up captures and settings first. Match the stable release to the exact hardware. In Utilities,
-    Flash Utility writes firmware (built-in software) and card apps from a .ppfw.tar package. A
-    .bin writes firmware only. Check the version and Receive menu afterward. Takeaway: switching
-    modes and updating software are different jobs.
+    The same firmware version appears at startup. A change of mode keeps the installed software.
+    An update rewrites it. Back up captures and settings first. Match the stable release to the
+    exact hardware. In Utilities, Flash Utility writes firmware (built-in software) and card apps
+    from a .ppfw.tar package. A .bin writes firmware only. Check the version and Receive menu
+    afterward. Takeaway: switching modes and updating software are different jobs.
 
 choices:
-  - {key: "unchanged", label: "Exactly as it was"}
-  - {key: "updated", label: "A newer release"}
-  - {key: "blank", label: "A blank start screen"}
+  - {key: "unchanged", label: "The same one"}
+  - {key: "updated", label: "A newer one"}
+  - {key: "blank", label: "None shown"}
 
 answer: ["unchanged"]
 verdict: >-
-  Exactly as it was: host mode lets a computer use the receiver and leaves the installed software
-  alone.
+  The same firmware version. Host mode lets a computer use the receiver without rewriting the
+  installed software.
 
 sources:
   - title: "PortaPack HackRF mode (host receiver software, USB power, physical Reset)"
