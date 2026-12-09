@@ -106,13 +106,6 @@ KNOWN_LEARNER_NAME_HITS = frozenset({
     ("pack", "lesson_packs/11-lora.yaml", "frame"),  # 23
     ("pack", "lesson_packs/11-lora.yaml", "demo"),  # 26
     ("pack", "lesson_packs/11-lora.yaml", "try"),  # 29
-    ("pack", "lesson_packs/29-meet-flipper.yaml", "concept"),  # 11
-    ("pack", "lesson_packs/29-meet-flipper.yaml", "frame"),  # 24
-    ("pack", "lesson_packs/29-meet-flipper.yaml", "demo"),  # 26
-    ("pack", "lesson_packs/29-meet-flipper.yaml", "try"),  # 30
-    ("pack", "lesson_packs/29-meet-flipper.yaml", "predict"),  # 32
-    ("pack", "lesson_packs/29-meet-flipper.yaml", "observe"),  # 34
-    ("pack", "lesson_packs/29-meet-flipper.yaml", "explain"),  # 39
     ("template", "sigint101/templates/_panels.html", "lora panel aria-label"),  # 160
 })
 
