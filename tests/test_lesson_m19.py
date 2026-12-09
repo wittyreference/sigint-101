@@ -4,6 +4,7 @@
 import re
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from sigint101.app import create_app
@@ -16,6 +17,11 @@ PACK = (Path(__file__).resolve().parent.parent / "lesson_packs" / "19-catch-the-
 
 # The caption under a fixed dial, in the lesson console and in the rack.
 CAPTION = re.compile(r'<div class="tune__caption"[^>]*>([^<]*)</div>')
+RECORDING_CAPTION = "Recording · Rayhunter on the Orbic"
+ORBIC_STATUS_LINE_TRY = (
+    "Green means recording with no warning. Yellow dots, orange dashes and solid red mark "
+    "warnings. White means paused."
+)
 
 # The pack called the console's link to the Orbic "receive-only" (the try: "polls its page ...:
 # receive-only"), the whole set-up the same ("awareness, bounded and receive-only") and, in its
@@ -172,22 +178,26 @@ def test_m19_carries_the_counter_surveillance_honesty_in_the_reveal():
 def test_m19_explain_says_misfires_not_false_positives():
     lesson = load_lesson_file(PACK)
     explain = " ".join(lesson.stages["explain"].split())
-    assert "its IMSI-request rule misfires on landing aircraft" in explain
-    assert '"on its own might just be a misconfigured base station."' in explain
+    assert "IMSI-request rule misfires on landing aircraft" in explain
     found = [field for field, text in _learner_fields(lesson)
              if re.search(r"\bfalse[-‐‑–—\s]*positiv\w*\b", " ".join(text.split()), re.I)]
     assert not found, f"M19 still uses false-positive wording in: {found}"
+    assert "a misconfigured base station can also give an incomplete broadcast." in explain
 
 
-def test_m19_try_is_in_full_sentences():
+def test_m19_try_is_in_full_sentences(tmp_path):
     lesson = load_lesson_file(PACK)
     attempt = " ".join(lesson.stages["try"].split())
-    address = ADDRESS.search(attempt)
-    assert address and ":" in address.group(), "M19's try must name the Orbic's address and port"
-    assert attempt == (
-        f"Over the Orbic's own WiFi, the console only reads {address.group()}. "
-        "Towers hear the Orbic, never those reads. Watch its line. What would red tell you?"
-    )
+    with TestClient(_m19_app(tmp_path)) as client:
+        pages = {path: client.get(path) for path in ("/lesson/19", "/operate/rayhunter")}
+    assert all(page.status_code == 200 for page in pages.values())
+    assert attempt == "Read the status line. " + ORBIC_STATUS_LINE_TRY
+    assert not [field for field, text in _learner_fields(lesson) if ADDRESS.search(text)]
+    for path, page in pages.items():
+        captions = CAPTION.findall(page.text) + re.findall(
+            r"<figcaption\b[^>]*>(.*?)</figcaption>", page.text, re.S)
+        assert captions, path
+        assert all(not ADDRESS.search(caption) for caption in captions), path
 
 
 def test_unit7_lessons_never_say_never_means_no():
@@ -231,17 +241,23 @@ def _no_orbic(url, timeout):
     raise OSError("no Orbic in a test")
 
 
+def _m19_app(data_dir):
+    return create_app(pack_dir=PACK.parent, data_dir=data_dir, recordings_dir=data_dir / "empty",
+                      probe=lambda: RadioProbe(False, "lsusb", "none"), list_devices=lambda: [],
+                      rayhunter_factory=lambda: RayhunterMonitor(fetch=_no_orbic))
+
+
 def test_no_rayhunter_caption_calls_the_orbic_link_receive_only(tmp_path):
-    """The caption under the Rayhunter dial, on lesson 19's screens and in the rack, is read while
-    the try says the console only reads. "Receive-only" there said the WiFi link sends nothing."""
-    app = create_app(pack_dir=PACK.parent, data_dir=tmp_path,
-                     probe=lambda: RadioProbe(False, "lsusb", "none"),
-                     rayhunter_factory=lambda: RayhunterMonitor(fetch=_no_orbic))
-    with TestClient(app) as client:
+    """Neither the recorded figure nor the rack dial calls the console link receive-only."""
+    with TestClient(_m19_app(tmp_path)) as client:
         pages = {"lesson 19": client.get("/lesson/19").text,
                  "the rack": client.get("/operate/rayhunter").text}
-    captions = {where: [c for c in CAPTION.findall(html) if "Rayhunter" in c]
-                for where, html in pages.items()}
+    rack = [c for c in CAPTION.findall(pages["the rack"]) if "Rayhunter" in c]
+    assert rack, "the rack must retain its fixed-dial caption"
+    figure_captions = re.findall(r"<figcaption\b[^>]*>(.*?)</figcaption>",
+                                 _section(pages["lesson 19"], "demo"), re.S)
+    assert any(RECORDING_CAPTION in caption for caption in figure_captions)
+    captions = {"lesson 19": figure_captions, "the rack": rack}
     assert all(captions.values()), f"each page must carry its Rayhunter caption: {captions}"
     labelled = [f"{where}: {c}" for where, found in captions.items() for c in found
                 if RECEIVE_ONLY.search(c)]
@@ -249,22 +265,22 @@ def test_no_rayhunter_caption_calls_the_orbic_link_receive_only(tmp_path):
 
 
 def test_m19_live_stages_keep_navigation_with_rayhunter_refusal_fit(tmp_path):
-    app = create_app(pack_dir=PACK.parent, data_dir=tmp_path, recordings_dir=tmp_path / "empty",
-                     probe=lambda: RadioProbe(False, "lsusb", "none"),
-                     rayhunter_factory=lambda: RayhunterMonitor(fetch=_no_orbic))
-    with TestClient(app) as client:
+    with TestClient(_m19_app(tmp_path)) as client:
         page = client.get("/lesson/19")
+        rack = client.get("/operate/rayhunter")
         assert page.status_code == 200
+        assert rack.status_code == 200 and "data-rayhunter-panel" in rack.text
         assert 'href="/unit/7"' in page.text
         for stage in ("demo", "try", "observe"):
             section = _section(page.text, stage)
-            panel = re.search(r'<div\b[^>]*\bdata-rayhunter-panel\b[^>]*>', section)
-            assert panel is not None, stage
-            assert "decoder--fits-refusal" in panel[0], stage
-            assert 'aria-label="Rayhunter recording status and warnings"' in panel[0]
+            figure = re.search(r"<figure\b[^>]*>.*?</figure>", section, re.S)
+            assert figure is not None, f"{stage} lacks the labelled Rayhunter recording"
+            assert RECORDING_CAPTION in figure[0]
+            assert "No recording on this kit yet" in figure[0]
+            assert "data-rayhunter-panel" not in section
             assert 'data-nav="prev"' in section and 'data-nav="next"' in section
         predict = _section(page.text, "predict")
-        assert "decoder--frozen" in predict and "FINDINGS HIDDEN" in predict
+        assert "decoder--frozen" in predict and "Recording shown earlier" in predict
         assert "data-rayhunter-panel" not in predict
         poll = client.get("/api/rayhunter?limit=20")
         assert poll.status_code == 503
@@ -274,3 +290,36 @@ def test_m19_live_stages_keep_navigation_with_rayhunter_refusal_fit(tmp_path):
         completed = client.post("/api/complete?lesson_id=19")
         assert completed.status_code == 200
         assert completed.json()["completed"] is True
+
+
+@pytest.mark.parametrize("part", ["kit-and-line", "legend", "report-tags", "address", "reconnect"])
+def test_l26_orbic_terms_and_reconnect_predict(part):
+    lesson = load_lesson_file(PACK)
+    assert lesson.id == 19 and lesson.type == "intro"
+    assert lesson.answer == ("look-closer",)
+    assert {c["key"]: c["label"] for c in lesson.choices}["look-closer"] == "No"
+    if part == "kit-and-line":
+        frame = lesson.stages["frame"]
+        assert "The Orbic hotspot is part of your hand-over kit in Unit 15." in frame
+        assert ("Its status line is the strip on the Orbic's screen that shows whether it is "
+                "recording or has a warning.") in frame
+    elif part == "legend":
+        assert lesson.stages["try"] == "Read the status line. " + ORBIC_STATUS_LINE_TRY
+    elif part == "report-tags":
+        assert "A heuristic is a rule of thumb." in lesson.stages["demo"]
+        assert "status line and the low, medium and high tags" in lesson.stages["demo"]
+        assert "severity of a finding" in lesson.stages["observe"]
+    elif part == "address":
+        addressed = [field for field, text in _learner_fields(lesson) if ADDRESS.search(text)]
+        assert not addressed, f"Hotspot address exposed in {addressed}"
+        assert not [field for field, text in _learner_fields(lesson)
+                    if re.search(r"\busb\b|\bplug\w*\s+(?:it\s+)?into\b", text, re.I)]
+    else:
+        assert lesson.stages["predict"] == (
+            "At two stops, Rayhunter's status line turns solid red just after the Orbic "
+            "reconnects. "
+            "Do the two alerts prove a cell-site simulator was nearby?")
+        assert [(c["key"], c["label"]) for c in lesson.choices] == [
+            ("proves-catcher", "Yes"), ("look-closer", "No"),
+        ]
+        assert "Repeating an alert does not turn a rule of thumb into proof." in lesson.verdict

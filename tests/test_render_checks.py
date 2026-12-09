@@ -1318,6 +1318,7 @@ RAYHUNTER_RENDER_STAGES = {
     "/operate/rayhunter": ("rack",),
     "/operate/waterfall": ("rack",),
 }
+RAYHUNTER_RECORDING_PAGE = "/lesson/19"
 RAYHUNTER_RENDER_STATES = ("warning", "waiting", "stopped", "unavailable")
 
 
@@ -1413,8 +1414,9 @@ def test_rayhunter_render_check_requires_a_readable_panel_and_touch_targets(devt
                     with refusal:
                         fence_replies.append((path, refusal.code, status))
 
-        panel = page not in ("/lesson/67", "/lesson/69", "/operate/waterfall") and stage in (
-            "demo", "try", "operate", "observe", "rack")
+        no_live_panel = {RAYHUNTER_RECORDING_PAGE, "/lesson/67", "/lesson/69", "/operate/waterfall"}
+        panel = page not in no_live_panel and stage in ("demo", "try", "operate", "observe", "rack")
+        chips = ("A", "B") if page == RAYHUNTER_RECORDING_PAGE else ("A", "B", "C")
         result = {
             "doc": [800, 480], "theme": theme, "stage": stage, "state": state,
             "panel": panel, "waterfall": page == "/operate/waterfall",
@@ -1424,7 +1426,7 @@ def test_rayhunter_render_check_requires_a_readable_panel_and_touch_targets(devt
             "controls": [{"name": name, "width": 80, "height": 72, "inView": True,
                           "clipped": False} for name in (
                               "Back", *({"frame": ("Next step",),
-                                         "predict": ("A", "B", "C", "Lock it in", "Next step"),
+                                         "predict": (*chips, "Lock it in", "Next step"),
                                          "explain": ("Prev", "Complete lesson"),
                                          "rack": ("Tower clues", "Band sweep")}.get(
                                              stage, ("Prev", "Next step"))))],
@@ -1455,6 +1457,10 @@ def test_rayhunter_render_check_requires_a_readable_panel_and_touch_targets(devt
 
     assert all(method == "GET" and "/api/" not in path for method, path in upstream_calls)
     assert fence_replies and all(actual == expected for _, actual, expected in fence_replies)
+    recording_passes = {(theme, stage, state) for page, theme, stage, state in measured
+                        if page == RAYHUNTER_RECORDING_PAGE}
+    assert recording_passes == {(theme, stage, "static") for theme in THEMES
+                                for stage in RAYHUNTER_RENDER_STAGES[RAYHUNTER_RECORDING_PAGE]}
     assert proc.returncode == (0 if defect is None else 1), (proc.stdout, proc.stderr)
     calls = devtools.made[-1].settled()
     assert fenced_origins and upstream not in fenced_origins
@@ -1470,8 +1476,7 @@ def test_rayhunter_render_check_requires_a_readable_panel_and_touch_targets(devt
             (page, theme, stage) for page, stages in RAYHUNTER_RENDER_STAGES.items()
             for stage in stages for theme in THEMES
         }
-        for page in ("/lesson/19", "/lesson/65", "/lesson/66", "/lesson/68",
-                     "/operate/rayhunter"):
+        for page in ("/lesson/65", "/lesson/66", "/lesson/68", "/operate/rayhunter"):
             for theme in THEMES:
                 for stage in set(RAYHUNTER_RENDER_STAGES[page]) & {
                     "demo", "try", "operate", "observe", "rack"

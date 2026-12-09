@@ -1217,3 +1217,78 @@ def test_guard_packs_still_offering_old_keys_move_nothing(tmp_path, generation):
 
     with TestClient(_public_app(pack_dir, generation)):
         assert _rows(db, "responses") == before
+
+
+LANE464_RETIRED = (
+    (18, "weak-hint", 1), (18, "strong-hit", 0), (18, "certain", 0),
+    (19, "near-proof", 0),
+    (29, "a-bench", 1), (29, "more-range", 0), (29, "faster-radios", 0),
+    (40, "shares-radio", 0), (40, "radio-busy", 1), (40, "server-stops", 0),
+)
+LANE464_CURRENT = {
+    18: "neither-row", 19: "look-closer", 29: "handheld-alone", 40: "receiver-stopped",
+}
+
+
+@pytest.mark.parametrize("kind", (PREDICTION, PREDICTION_AFTER_REVEAL))
+@pytest.mark.parametrize("lesson_id, old_key, stored_correct", LANE464_RETIRED,
+                         ids=[f"m{lid}-{key}" for lid, key, _ in LANE464_RETIRED])
+def test_lane464_predict_history_survives_pack_update(
+    tmp_path, generation, kind, lesson_id, old_key, stored_correct,
+):
+    packs = load_lessons(PACK_DIR)
+    lesson = packs[lesson_id]
+    db = generation / "progress.db"
+    at = time.time() - 86400
+    stage = "explain" if kind == PREDICTION_AFTER_REVEAL else "predict"
+    with closing(Progress(db, managed=True)) as progress:
+        progress.mark_opened(lesson_id, clock=lambda: at - 3)
+        position = lesson.stage_order.index(stage)
+        progress.record_stage(lesson_id, stage, position, clock=lambda: at - 1)
+        progress.mark_completed(lesson_id, clock=lambda: at + 1)
+        progress.record_prediction(2, packs[2].answer[0], correct=True, clock=lambda: at - 5)
+    old = dict(lesson_id=lesson_id, kind=kind, body=old_key, updated=at, correct=stored_correct)
+    _write(db, "INSERT INTO responses VALUES (?, ?, ?, ?, ?)", *old.values())
+    _write(db, "INSERT INTO responses VALUES (19, ?, 'look-closer', ?, 1)",
+           PREDICTION if lesson_id != 19 or kind == PREDICTION_AFTER_REVEAL
+           else PREDICTION_AFTER_REVEAL, at - 2)
+    kept = [row for row in _rows(db, "responses") if row != old]
+    saved = {table: _rows(db, table) for table in ("progress", "stages")}
+    app = _public_app(PACK_DIR, generation)
+    with TestClient(app) as client:
+        page = client.get(f"/lesson/{lesson_id}")
+        assert page.status_code == 200
+        archived = app.state.progress.retired_answers()
+        assert [{key: row[key] for key in old} for row in archived] == [old]
+        assert _rows(db, "responses") == kept
+        assert {table: _rows(db, table) for table in saved} == saved
+        predict = _section(page.text, "predict")
+        assert f'value="{old_key}"' not in predict
+        assert f'data-committed-choice="{old_key}"' not in predict
+
+    with TestClient(_public_app(PACK_DIR, generation)) as client:
+        assert client.app.state.progress.retired_answers() == archived
+        assert _rows(db, "responses") == kept
+        assert {table: _rows(db, table) for table in saved} == saved
+
+    # An untouched cohort gets the current choice and grade, not an archived reply or its score.
+    fresh = create_app(pack_dir=PACK_DIR, data_dir=tmp_path / "fresh", probe=_absent,
+                       list_devices=lambda: [], recordings_dir=tmp_path / "empty")
+    endpoint = f"/api/predict?lesson_id={lesson_id}"
+    with TestClient(fresh) as client:
+        page = client.get(f"/lesson/{lesson_id}")
+        assert page.status_code == 200
+        assert 'data-committed-choice=' not in _section(page.text, "predict")
+        current = LANE464_CURRENT[lesson_id]
+        assert f'value="{current}"' in _section(page.text, "predict")
+        assert f'value="{old_key}"' not in _section(page.text, "predict")
+        assert _rows(tmp_path / "fresh" / "progress.db", "responses") == []
+        graded = client.post(endpoint, data={"prediction": current}, follow_redirects=False)
+        assert graded.status_code == 303 and graded.headers["location"] == f"/lesson/{lesson_id}"
+        rows = _rows(tmp_path / "fresh" / "progress.db", "responses")
+        assert [(row["kind"], row["body"], row["correct"]) for row in rows] == [
+            (PREDICTION, current, 1),
+        ]
+        assert fresh.state.progress.retired_answers() == []
+        completed = client.post(f"/api/complete?lesson_id={lesson_id}")
+        assert completed.status_code == 200 and completed.json()["completed"] is True

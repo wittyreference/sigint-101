@@ -1,5 +1,5 @@
 # ABOUTME: Tests the M29 "Meet the Flipper" pack loads as a valid six-stage intro — id 29, the
-# ABOUTME: flipper instrument on a separate USB device, and the field-tool-plus-bench thesis.
+# ABOUTME: standalone Flipper and Marauder jobs, shown without a live USB link.
 
 import re
 from pathlib import Path
@@ -33,7 +33,7 @@ def test_m29_uses_the_flipper_instrument_on_a_separate_device_not_the_sdr():
     assert lesson.panels == ["flipper"]
     assert lesson.needs_hardware is True
     assert lesson.requires_tx is False
-    # The Flipper is read over USB serial, its own device, not the SDR tuner — no tune band.
+    # The Flipper recording does not use the SDR tuner — no tune band.
     assert lesson.tune is None
 
 
@@ -43,8 +43,7 @@ def test_m29_offers_the_bench_answer_as_a_predict_choice():
     for choice in lesson.choices:
         assert isinstance(choice.get("key"), str) and choice["key"]
         assert isinstance(choice.get("label"), str) and choice["label"]
-    # Plugged into the nomad the Flipper gains a bench (screen, storage, lessons), not more radios.
-    assert any(c["key"] == "a-bench" for c in lesson.choices)
+    assert any(c["key"] == "handheld-alone" for c in lesson.choices)
 
 
 def test_m29_tile_reads_l30_and_badges_the_flipper_before_the_lesson_starts(tmp_path):
@@ -56,16 +55,18 @@ def test_m29_tile_reads_l30_and_badges_the_flipper_before_the_lesson_starts(tmp_
     assert 'href="/unit/10"' in home and "Flipper" in home
     assert re.search(r'tile__code">\s*L30\s*<', unit)
     assert 'href="/lesson/29"' in unit
-    assert re.findall(r'tile__need">\s*([^<]*?)\s*<', unit) == ["Flipper"]
+    tile = unit.split('href="/lesson/29"', 1)[1].split("</a>", 1)[0]
+    assert "Meet the Flipper" in tile
+    assert "Marauder" in tile
 
 
 def test_m29_carries_the_field_tool_plus_bench_thesis_in_the_reveal():
-    """Standalone it is the field tool; plugged into the nomad it gains the analyst's bench."""
+    """The reveal distinguishes the handheld's contact key from the board's Wi-Fi probes."""
     lesson = load_lesson_file(PACK)
     assert "explain" in lesson.sealed_stages
     reveal = lesson.stages["explain"].lower()
-    assert "bench" in reveal
-    assert "field tool" in reveal
+    assert "handheld can read a compatible contact key without the marauder board" in reveal
+    assert "listens for probes, not for data on a key's contact" in reveal
 
 
 # --- whose radio the panel calls alive ----------------------------------------------------------
@@ -171,9 +172,12 @@ def test_m29_gives_the_panels_radio_state_to_no_radio_but_bluetooth():
 
 
 def test_m29_demo_still_says_the_panel_shows_whether_the_radio_is_alive():
-    """The demo names the radio the panel reads; it does not drop the radio from the answer."""
-    assert _demo_radio_states(load_lesson_file(PACK)), (
-        "M29's demo must still say the panel shows whether the Flipper's radio is alive")
+    """The demo uses the two tools' recorded native views, never a live status card."""
+    lesson = load_lesson_file(PACK)
+    demo = lesson.stages["demo"]
+    assert "See the Flipper Zero handle a short-range signal and a wired connection." in demo
+    assert "the Marauder board listens for Wi-Fi probes. Both views are recorded." in demo
+    assert not _demo_radio_states(lesson)
 
 
 # --- what the unit holds -------------------------------------------------------------------------
@@ -189,3 +193,35 @@ def test_m29_promises_no_further_lessons_in_its_unit():
     text = " ".join(" ".join(line.split()) for _, line in _learner_lines(load_lesson_file(PACK)))
     promises = [promise for promise in UNIT_PROMISES if promise.lower() in text.lower()]
     assert not promises, f"M29 promises lessons its unit does not ship: {promises}"
+
+
+def test_l30_offline_functions_and_contact_key():
+    lesson = load_lesson_file(PACK)
+    assert lesson.id == 29 and lesson.type == "intro"
+    assert not _states_given_to_another_radio(lesson)
+    lines = dict(_learner_lines(lesson))
+    assert not [where for where, line in _learner_lines(lesson)
+                if any(promise in line for promise in UNIT_PROMISES)]
+    assert lines["frame"].startswith("New unit, comrade.")
+    offline = "Nothing plugs into the Recon for this lesson."
+    assert offline in lines["frame"]
+    host_link = re.compile(r"\busb\b|\bserial\b|\bplug\w*\s+(?:it\s+)?into\b|\bnomad\b", re.I)
+    assert not [where for where, line in _learner_lines(lesson)
+                if host_link.search(line.replace(offline, ""))]
+    for field, anchors in {
+        "concept": ("Flipper Zero and its Marauder board are different instruments", "The Recon"),
+        "frame": ("short-range radios and wired protocols", "kit adds the Marauder board"),
+        "demo": ("short-range signal and a wired connection",
+                 "Marauder board listens for Wi-Fi probes"),
+        "try": ("two tools in the recording", "board listening for probes"),
+        "observe": ("wired contact in the Flipper Zero view", "probe list in the Marauder view"),
+        "predict": ("shares data only through its metal contact",
+                    "a compatible contact key on its own"),
+        "verdict": ("handheld reads the contact key", "Marauder board listens for Wi-Fi probes"),
+    }.items():
+        assert all(anchor in lines[field] for anchor in anchors), (field, anchors)
+    assert [(c["key"], c["label"]) for c in lesson.choices] == [
+        ("board-alone", "Board alone"), ("neither-tool", "Neither alone"),
+        ("handheld-alone", "Handheld alone"),
+    ]
+    assert lesson.answer == ("handheld-alone",)
