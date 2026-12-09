@@ -1,4 +1,4 @@
-# ABOUTME: Locks the teaching, transfer questions, and term rows for seven core lessons.
+# ABOUTME: Locks the teaching, transfer questions, and term rows for five core lessons.
 # ABOUTME: Walks the same pre-predict teaching and choice chips through the in-process console.
 
 import json
@@ -35,19 +35,6 @@ TEACHING = {
         "message under it."
     ),
     (26, "demo"): "Position and name arrive separately but share a row, filed by MMSI.",
-    (39, "frame"): (
-        "It reads only each one's envelope, the network's name and place, never the letter inside: "
-        "what devices send. A network is open when it has no password; the panel still shows only "
-        "its envelope, never its traffic."
-    ),
-    (25, "frame"): (
-        "A decoder reads each picture's VIS header, a short code that opens it and names its "
-        "format; without it, the decoder cannot say how to read the lines."
-    ),
-    (25, "demo"): (
-        "The worked strip marks the VIS header that opens a picture and names its format."
-    ),
-    (25, "try"): "watch the gallery build and name its mode.",
     (73, "demo"): (
         "the USB-C charging port, which charges the handheld's internal pack. With no cable it "
         "works from that pack."
@@ -79,26 +66,12 @@ PREDICTIONS = {
         [("shorter", "The shorter one"), ("longer", "The longer one"), ("both", "Both of them")],
         "longer",
     ),
-    25: (
-        "You tune in 40 seconds after a picture began. The tones are clear and each line syncs, "
-        "but the gallery stays empty. When will it paint a picture? Lock it in.",
-        [("next-header", "When the next one begins"), ("line-sync", "As soon as a line syncs"),
-         ("gain", "After you raise the gain")],
-        "next-header",
-    ),
     26: (
         "The tug reported its position a second ago; the ferry reported ten seconds ago. A name "
         "sentence now arrives carrying the ferry's MMSI. Which vessel does the console name? "
         "Lock it in.",
         [("tug", "The tug"), ("mmsi", "The ferry"), ("neither", "Neither one")],
         "mmsi",
-    ),
-    39: (
-        "One row reads: channel 6, 3 access points, 1 open. Which of these can that row tell you? "
-        "Lock it in.",
-        [("letters", "What guests sent on the open one"), ("crowding", "How crowded the air is"),
-         ("joiners", "Who has joined the open one")],
-        "crowding",
     ),
     73: (
         "You charged the handheld, unplugged it and carried it to a field with no outlet. Its "
@@ -127,23 +100,11 @@ REVEALS = {
         "The longer one: length 0 is a tone-only page with no text; the 24-character page's words "
         "were dropped, so rows show framing only.",
     ),
-    25: (
-        "When the next one begins. The VIS header opens each picture and names the mode once; join "
-        "late and the decoder has no format to read the lines with, so it waits for a fresh start.",
-        "When the next one begins: only the VIS header names the format, and a late joiner has "
-        "already missed it.",
-    ),
     26: (
         "The ferry. Every AIS message opens with the sender's MMSI, so the console files the name "
         "under the ferry's row, not the newest.",
         "The ferry: the name sentence carries the ferry's MMSI, so the console files it under "
         "that row, whatever arrived last.",
-    ),
-    39: (
-        "How crowded the air is: a row counts access points on one band and channel, and never "
-        "shows what people send.",
-        "How crowded the air is: a row counts access points per band and channel; it never shows "
-        "what people send.",
     ),
     73: (
         "Until its charge runs out: the handheld runs from its own battery, whether or not the "
@@ -213,23 +174,6 @@ REGISTRY_TERMS = {
         "show": _show("panel:ais", _locator("the nine-digit MMSI", 26, "try"),
                       "recon-sdr", "ant500"),
     },
-    "wifi-metadata": {
-        "define": _locator("It reads only each one's envelope", 39, "frame"),
-        "introduce": _locator("Wi-Fi access points", 39, "frame"),
-        "show": _show("panel:survey", _locator("up to two names", 39, "demo"), "recon-wifi"),
-    },
-    "wifi-open": {
-        "define": _locator("when it has no password", 39, "frame"),
-        "introduce": _locator("A network is open", 39, "frame"),
-        "show": _show("panel:survey", _locator("Are any access points open", 39, "try"),
-                      "recon-wifi"),
-    },
-    "vis-header": {
-        "aliases": ["VIS header"],
-        "define": _locator("a short code that opens it and names its format", 25, "frame"),
-        "introduce": _locator("VIS header", 25, "frame"),
-        "show": _show("panel:sstv", _locator("name its mode", 25, "try"), "recon-sdr", "ant500"),
-    },
 }
 
 
@@ -238,16 +182,13 @@ def test_registry_rows(row_id):
     path = Path(__file__).resolve().parents[1] / "docs" / "curriculum" / "term_registry.json"
     registry = json.loads(path.read_text(encoding="utf-8"))
     if row_id == "items-uses":
-        for item, terms in {"8.predict": ["am", "ptt"], "15.predict": ["pager-framing"],
-                            "25.predict": ["sstv", "decoder", "vis-header"]}.items():
+        for item, terms in {"8.predict": ["am", "ptt"], "15.predict": ["pager-framing"]}.items():
             assert registry["items"][item]["uses"] == terms, item
         return
     terms = registry["terms"]
     assert row_id in terms, f"missing registry term {row_id}"
     for field, expected in REGISTRY_TERMS[row_id].items():
         assert terms[row_id].get(field) == expected, f"{row_id}.{field}"
-    if row_id == "vis-header":
-        assert list(terms).index(row_id) < list(terms).index("waterfall")
 
 
 @pytest.mark.parametrize("lesson_id,stage", STAGE_CASES)

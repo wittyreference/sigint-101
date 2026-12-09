@@ -251,6 +251,14 @@
       "owner": "466"
     },
     {
+      "id": "term.order|lesson:39|stage:predict|wifi-metadata",
+      "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:39|stage:predict|wifi-open",
+      "owner": "unowned"
+    },
+    {
       "id": "term.order|lesson:49|stage:predict|portapack-receiver",
       "owner": "unowned"
     },

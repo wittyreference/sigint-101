@@ -197,17 +197,13 @@ def test_unit46_old_predictions_are_archived_without_regrading(
 LANE472_OLD_KEYS = {
     3: ("glance", "dimming", "alike"),
     15: ("encryption", "console", "signal"),
-    25: ("vis-format", "more-sync", "more-brightness"),
     26: ("timing", "onemsg"),
-    39: ("everything", "envelope-only", "nothing"),
     73: ("wall-charger", "power-bank"),
 }
 LANE472_CHOICES = {
     3: (("left", "right", "unknown"), "right"),
     15: (("shorter", "longer", "both"), "longer"),
-    25: (("next-header", "line-sync", "gain"), "next-header"),
     26: (("tug", "mmsi", "neither"), "mmsi"),
-    39: (("letters", "crowding", "joiners"), "crowding"),
     73: (("recon-on", "built-in-battery", "cable"), "built-in-battery"),
 }
 
@@ -235,8 +231,6 @@ def test_lane472_old_predictions_are_archived_without_regrading(
         progress.mark_opened(lesson_id, clock=lambda: saved_at - 3)
         progress.record_stage(lesson_id, stage, lesson.stage_order.index(stage),
                               clock=lambda: saved_at - 2)
-        if lesson_id == 39:
-            progress.record_place("__stage_layout__:39", "intro", clock=lambda: saved_at - 1)
         if complete:
             progress.mark_completed(lesson_id, clock=lambda: saved_at + 2)
     for row in saved:
@@ -650,7 +644,7 @@ def test_guard_unknown_key_still_blocks_readiness_and_stays_current(pack_dir, ge
 
 
 M5_TABLES = ("progress", "stages", "responses", "sort_answers", "retrieval")
-OLD_CALLS = ((13, "13-adsb.yaml", "licence", "signal"), (15, "15-pocsag.yaml", "law", "longer"))
+OLD_CALLS = ((13, "13-adsb.yaml", "licence"), (15, "15-pocsag.yaml", "law"))
 KIOSK = {"Accept": "text/html"}
 
 
@@ -1141,18 +1135,19 @@ def test_l7_unlisted_key_still_fails_private_trial_readiness(pack_dir, generatio
 def _b_packs(pack_dir, *, keep_offered=None):
     """The real shipped pack shape with only B's deletion and technical prediction changes."""
     (pack_dir / "05-the-rules.yaml").unlink(missing_ok=True)
-    for lid, filename, old_key, current in OLD_CALLS:
+    for lid, filename, old_key in OLD_CALLS:
         path = pack_dir / filename
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         if lid == 13:
             data["stages"]["predict"] = "Why can the receiver decode this burst?"
             data["verdict"] = "The messages follow a published format."
             data["choices"] = [
-                {"key": current, "label": "Published format"},
+                {"key": "signal", "label": "Published format"},
                 {"key": "key", "label": "Decryption key"},
                 {"key": "strength", "label": "Signal strength alone"},
             ]
-            data["answer"] = [current]
+            data["answer"] = ["signal"]
+        current, = data["answer"]
         choices = {c["key"] for c in data["choices"]}
         assert current in choices and old_key not in choices
         if keep_offered == lid:
@@ -1455,13 +1450,14 @@ def test_decode_retirement_is_read_only_until_public_start(
 
 
 @pytest.mark.parametrize("kind", ["prediction", "prediction_after_reveal"], ids=["fresh", "late"])
-@pytest.mark.parametrize("lid,filename,key,current", OLD_CALLS, ids=["m13", "m15"])
+@pytest.mark.parametrize("lid,filename,key", OLD_CALLS, ids=["m13", "m15"])
 def test_b_retires_named_calls_only_when_no_longer_offered(
-    pack_dir, generation, kind, lid, filename, key, current
+    pack_dir, generation, kind, lid, filename, key
 ):
-    keep_lid, _, keep_key, _ = next(case for case in OLD_CALLS if case[0] != lid)
+    keep_lid, _, keep_key = next(case for case in OLD_CALLS if case[0] != lid)
     packs = _b_packs(pack_dir, keep_offered=keep_lid)
     lessons = load_lessons(packs)
+    current, = lessons[lid].answer
     db = generation / "progress.db"
     at = time.time() - 86400
     _seed_prediction(db, lessons[lid], key, kind, at=at)
@@ -1489,13 +1485,14 @@ def test_b_retires_named_calls_only_when_no_longer_offered(
     assert trial.json()["retired"] == [{"lesson_id": lid, "kind": kind, "key": key}]
 
 
-@pytest.mark.parametrize("lid,filename,key,current", OLD_CALLS, ids=["m13", "m15"])
+@pytest.mark.parametrize("lid,filename,key", OLD_CALLS, ids=["m13", "m15"])
 @pytest.mark.parametrize("space", ["restored", "still-full"])
 def test_b_late_prediction_preserves_old_row_after_startup_disk_full(
-    pack_dir, generation, monkeypatch, caplog, lid, filename, key, current, space
+    pack_dir, generation, monkeypatch, caplog, lid, filename, key, space
 ):
     packs = _b_packs(pack_dir)
     lesson = load_lessons(packs)[lid]
+    current, = lesson.answer
     assert key not in {choice["key"] for choice in lesson.choices}
     assert lesson.is_correct(current)
     db = generation / "progress.db"

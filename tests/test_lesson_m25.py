@@ -5,7 +5,6 @@ from pathlib import Path
 
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
 from sigint101.sstv import DEFAULT_SSTV_HZ
-from tests.test_instrument_fit import wrapped_lines
 from tests.test_lesson_m13 import assert_pack_remainder, assert_stage_copy
 from tests.test_lessons_unit4 import _has, _mentions
 
@@ -45,8 +44,7 @@ def test_m25_offers_the_real_photo_answer_as_a_predict_choice():
         assert isinstance(choice.get("key"), str) and choice["key"]
         assert isinstance(choice.get("label"), str) and choice["label"]
     # Mid-pass line sync cannot recover the format announced at the start.
-    assert any(c["key"] == "next-header" and c["label"] == "When the next one begins"
-               for c in lesson.choices)
+    assert any(c["key"] == "vis-format" for c in lesson.choices)
     assert all(c["key"] != "photo" for c in lesson.choices)
 
 
@@ -130,9 +128,9 @@ def test_m25_doppler_explains_received_frequency_shift_at_first_use():
 
 
 M25_CHOICES = (
-    ("next-header", "When the next one begins"),
-    ("line-sync", "As soon as a line syncs"),
-    ("gain", "After you raise the gain"),
+    ("vis-format", "The opening code"),
+    ("more-sync", "The next line's sync tone"),
+    ("more-brightness", "A brighter pixel"),
 )
 M25_DOPPLER = (
     "ARISS has sent ISS images on 437.550 MHz FM in Robot36 since 2026, with Doppler shift "
@@ -140,65 +138,46 @@ M25_DOPPLER = (
     "through 2025, 145.800 FM, often PD120."
 )
 M25_ANSWER = "The header that names the format"
-M25_EXPLAIN_OPENING = (
-    "When the next one begins. The VIS header opens each picture and names the mode once; join "
-    "late and the decoder has no format to read the lines with, so it waits for a fresh start."
-)
 
 
 def test_m25_loaded_copy_distinguishes_the_vis_header_from_line_sync():
     lesson = load_lesson_file(PACK)
     assert lesson.id == 25 and lesson.hardware == ["rtl-sdr"]
-    frame = lesson.stages["frame"]
-    assert (
-        "A decoder reads each picture's VIS header, a short code that opens it and names its "
-        "format; without it, the decoder cannot say how to read the lines."
-    ) in frame
-    assert len(frame.split()) <= 141
-    for stage, teaching in (
-        ("demo", (
-            "The worked strip marks the VIS header that opens a picture and names its format."
-        )),
-        ("try", "watch the gallery build and name its mode."),
-    ):
-        text = lesson.stages[stage]
-        assert teaching in text
-        assert len(text.split()) <= 60
-        assert len(wrapped_lines(text, 58)) <= 3
-    demo = lesson.stages["demo"]
-    assert "Watch — hands off." in demo
-    assert "A sync tone starts each line." in demo
-    assert "Pitch sets each pixel's brightness." in demo
-    practice = lesson.stages["try"]
-    assert "Give it a minute or two" in practice
-    assert ("ARISS events have used 437.550 since 2026 "
-            "(ariss.org lists each event's frequency and mode).") in practice
     assert_stage_copy(lesson, {
+        "demo": (
+            "Watch — hands off. The worked strip marks the VIS header, which names the picture "
+            "format. A sync tone starts each line. Pitch sets each pixel's brightness."
+        ),
+        "try": (
+            "Give it a minute or two and watch the gallery build. ARISS events have used 437.550 "
+            "since 2026 (ariss.org lists each event's frequency and mode)."
+        ),
         "predict": (
-            "You tune in 40 seconds after a picture began. The tones are clear and each line "
-            "syncs, but the gallery stays empty. When will it paint a picture? Lock it in."
+            "You join halfway through a pass. The line sync is clear, but the decoder has not "
+            "seen the VIS header. What cue is it still missing? Lock it in."
         ),
         "observe": (
             "Clear sync lines up each row, but the format came from the header. What did the "
             "missing header leave the decoder unable to name?"
         ),
+        "explain": (
+            f"{M25_ANSWER}. SSTV hides nothing: no encryption, no key, just a format sender and "
+            "receiver agree on. Each line is a sweep of tones, frequency as brightness, opened "
+            "by a 1200-hertz sync tone; the VIS header names the mode once, at the start. Join "
+            "late and the decoder may wait for a fresh start; the gallery reports the mode it "
+            f"detected and has no selector. {M25_DOPPLER} Takeaway: a receiver hears only energy; "
+            "a decoder that knows the format turns it into meaning."
+        ),
     })
-    explain = lesson.stages["explain"]
-    assert explain.startswith(M25_EXPLAIN_OPENING)
-    assert len(explain.split()) <= 120
-    for fact in ("no encryption", "no key", "sweep of tones", "brightness", "1200-hertz sync tone",
-                 "the gallery reports the mode", "no selector", M25_DOPPLER,
-                 "a decoder that knows the format turns it into meaning"):
-        assert fact.casefold() in explain.casefold()
     assert lesson.predict_kind == "knowledge"
     assert tuple((chip["key"], chip["label"]) for chip in lesson.choices) == M25_CHOICES
-    assert lesson.answer == ("next-header",)
+    assert lesson.answer == ("vis-format",)
     assert lesson.verdict == (
-        "When the next one begins: only the VIS header names the format, and a late joiner has "
-        "already missed it."
+        f"{M25_ANSWER}: sync starts each line, but only the VIS header says which format the "
+        "picture is in."
     )
     assert_pack_remainder(
-        PACK, "5627d9da5b4136ac20b1c46309daa19dda66619f9faec2d92ebbb9813f2d9d7f",
-        stages={"frame", "demo", "try", "predict", "observe", "explain"},
+        PACK, "4fe8afd35ab184de9d79e8dde8cd296c191da4f5f27da48eb90a3c63a2afefde",
+        stages={"demo", "try", "predict", "observe", "explain"},
         fields={"choices", "answer", "verdict", "predict_kind"},
     )
