@@ -2262,6 +2262,377 @@ def test_stale_token_refuses_replay_restore(tmp_path, monkeypatch):
 
 
 
+@pytest.fixture
+def boundary_replay(tmp_path, monkeypatch):
+    """Use real routes and lifecycle with a controllable file decoder and live receiver."""
+    stdin = tmp_path / "process-input"
+    stdin.touch()
+    monkeypatch.setattr(replay, "digest_of", lambda _recording: DIGEST)
+    monkeypatch.setattr(replay, "open_data", lambda _recording: os.open(stdin, os.O_RDONLY))
+    children, live_children = [], []
+
+    def spawn(argv, **_kwargs):
+        child = LateProc(argv)
+        children.append(child)
+        return child
+
+    def live_spawn(argv):
+        child = Child(argv, said=RTL433_ASK)
+        live_children.append(child)
+        return child
+
+    with _client(
+        tmp_path,
+        probe=_present,
+        pack_dir=LESSON_PACKS,
+        sweeper_factory=_sweeper,
+        decoder_factory=lambda: Decoder(spawn=live_spawn, **_tools()),
+        replay_factory=lambda **deps: replay.ReplayDecoder(
+            spawn=spawn, which=lambda name: name, **deps,
+        ),
+    ) as client:
+        _entry(client, 10, 1000)
+        try:
+            yield client, children, live_children
+        finally:
+            for child in children:
+                child.close_pipe()
+
+
+def _lesson_replay(client, at):
+    return client.post("/api/replay/ism/start", json={
+        "recording": "u4-ism-bench", "lesson_id": 10, "epoch": _epoch(client), "at": at,
+    })
+
+
+def _lesson_stop(client, started, **extra):
+    body = started.json()
+    return client.post("/api/replay/ism/stop", json={
+        "run_id": body["run_id"], "entry_token": body["entry_token"], **extra,
+    })
+
+
+def test_reload_between_owner_check_and_run_publication_keeps_live_poll_clear(
+    boundary_replay, monkeypatch,
+):
+    client, children, _ = boundary_replay
+    state = client.app.state
+    checked, publish, resume_restore = (threading.Event() for _ in range(3))
+    real_commit = state.replay_guard.commit_publish
+    before_entry = []
+
+    def hold_after_owner_check(*args, **kwargs):
+        real_commit(*args, **kwargs)
+        before_entry.append((state.lesson_replay_owner is not None, state.replay.running))
+        checked.set()
+        assert publish.wait(JOIN_S)
+
+    real_step = state.tuning_gate.restore_step
+
+    def hold_restore_step(receiver, *args):
+        assert resume_restore.wait(JOIN_S)
+        return real_step(receiver, *args)
+
+    monkeypatch.setattr(state.replay_guard, "commit_publish", hold_after_owner_check)
+    monkeypatch.setattr(state.tuning_gate, "restore_step", hold_restore_step)
+    start = _Request(lambda: _lesson_replay(client, 1100))
+    reload = _Request(lambda: _entry(client, 10, 1200))
+    start.start()
+    try:
+        assert checked.wait(JOIN_S)
+        reload.start()
+        _until(lambda: state.lesson_boundary_at == 1200)
+        publish.set()
+        reply = start.finish()
+        if reply.status_code == 200:
+            children[0].feed(RTL433_ASK)
+        poll = client.get("/api/decode")
+    finally:
+        publish.set()
+        resume_restore.set()
+    reload.finish()
+    assert not (poll.status_code == 503 and poll.json().get("cause") == "replaying"), (
+        f"outgoing start answered {reply.status_code}, incoming poll saw {poll.json()}"
+    )
+    assert before_entry in ([(False, False)], [(True, True)]), before_entry
+    assert state.progress.replays_seen() == {}
+    assert state.lesson_replay_owner is None
+    assert client.get("/api/decode").status_code == 200
+
+
+def test_reload_between_owner_drop_and_cancel_does_not_advertise_old_replay(
+    boundary_replay, monkeypatch,
+):
+    client, _, _ = boundary_replay
+    state = client.app.state
+    started = _lesson_replay(client, 1100)
+    assert started.status_code == 200, started.text
+    checked, cancel = threading.Event(), threading.Event()
+    real_commit = state.replay_guard.commit_stop
+
+    def hold_after_owner_drop(*args, **kwargs):
+        real_commit(*args, **kwargs)
+        checked.set()
+        assert cancel.wait(JOIN_S)
+
+    monkeypatch.setattr(state.replay_guard, "commit_stop", hold_after_owner_drop)
+    back = _Request(lambda: _lesson_stop(client, started))
+    back.start()
+    try:
+        assert checked.wait(JOIN_S)
+        _entry(client, 10, 1200)
+        poll = client.get("/api/decode")
+        advertised = state.replay.running
+    finally:
+        cancel.set()
+    assert back.finish().status_code == 200
+    assert (poll.status_code, advertised) == (200, False), poll.json()
+
+
+def test_fresh_replay_tap_waits_for_superseded_start_without_overlapping_claims(
+    boundary_replay, monkeypatch,
+):
+    client, _, live_children = boundary_replay
+    state = client.app.state
+    real_spawn = state.replay._spawn
+    real_reserve = state.radio_arbiter.reserve
+    spawn_entered, unblock, fresh_token = (threading.Event() for _ in range(3))
+    reserve_owners, overlaps = [], []
+    first = True
+
+    def held_spawn(argv, **kwargs):
+        nonlocal first
+        if first:
+            first = False
+            spawn_entered.set()
+            assert unblock.wait(JOIN_S)
+        else:
+            overlaps.append(sum(child.poll() is None for child in live_children))
+        return real_spawn(argv, **kwargs)
+
+    @contextmanager
+    def observed_reserve(owner, *args):
+        with real_reserve(owner, *args):
+            overlaps.append(len(reserve_owners))
+            reserve_owners.append(owner)
+            try:
+                yield
+            finally:
+                assert reserve_owners.pop() == owner
+
+    real_issue = state.replay_guard.issue_start_token
+
+    def observe_issue(**kwargs):
+        token = real_issue(**kwargs)
+        if kwargs["at"] == 1300:
+            fresh_token.set()
+        return token
+
+    monkeypatch.setattr(state.replay, "_spawn", held_spawn)
+    monkeypatch.setattr(state.radio_arbiter, "reserve", observed_reserve)
+    monkeypatch.setattr(state.replay_guard, "issue_start_token", observe_issue)
+    assert client.get("/api/decode").status_code == 200
+    old = _Request(lambda: _lesson_replay(client, 1100))
+    reload = _Request(lambda: _entry(client, 10, 1200))
+    fresh = _Request(lambda: _lesson_replay(client, 1300))
+    old.start()
+    try:
+        assert spawn_entered.wait(JOIN_S)
+        reload.start()
+        _until(lambda: state.lesson_boundary_at == 1200)
+        fresh.start()
+        assert fresh_token.wait(JOIN_S)
+        early = _Request(lambda: client.get("/api/decode"))
+        early.start()
+        early.join(0.75)
+        live_while_held = early.response
+        refused_while_held = fresh.response
+    finally:
+        unblock.set()
+    reload.finish()
+    early.finish()
+    old_reply = old.finish()
+    fresh_reply = fresh.finish()
+    assert old_reply.status_code == 409, old_reply.text
+    assert fresh_reply.status_code == 200, (
+        refused_while_held.text if refused_while_held is not None else fresh_reply.text
+    )
+    assert live_while_held is not None and live_while_held.status_code == 200
+    assert overlaps == [0] * len(overlaps), overlaps
+
+
+def test_registered_restore_timeout_recovers_exact_run_before_restore_replay_step(
+    boundary_replay, monkeypatch,
+):
+    client, children, _ = boundary_replay
+    state = client.app.state
+    started = _lesson_replay(client, 1100)
+    assert started.status_code == 200, started.text
+    held, resume = threading.Event(), threading.Event()
+    real_step = state.tuning_gate.restore_step
+
+    def hold_before_replay(receiver, *args):
+        if receiver != "replay" and not held.is_set():
+            held.set()
+            assert resume.wait(JOIN_S)
+        return real_step(receiver, *args)
+
+    monkeypatch.setattr(state.tuning_gate, "restore_step", hold_before_replay)
+    restore = _Request(lambda: _entry(client, 10, 1200))
+    restore.start()
+    try:
+        assert held.wait(JOIN_S)
+        assert state.lesson_boundary_at == 1200 and restore.is_alive()
+        recovered = _lesson_stop(client, started, recover=True)
+        still_running = state.replay.running
+        terminated = children[-1].terminated
+    finally:
+        resume.set()
+    restore.finish()
+    assert recovered.status_code == 200, recovered.text
+    assert not still_running and terminated
+    assert client.get("/api/decode").status_code == 200
+
+    rack = client.post("/api/replay/ism/start", json={"recording": "u4-ism-bench"})
+    assert rack.status_code == 200, rack.text
+    _lesson_stop(client, started, recover=True)
+    assert state.replay.running and not children[-1].terminated
+
+
+def test_delayed_same_run_stop_fences_before_newer_entry_can_miss_owner(
+    boundary_replay, monkeypatch,
+):
+    client, _, _ = boundary_replay
+    state = client.app.state
+    started = _lesson_replay(client, 1100)
+    assert started.status_code == 200, started.text
+    run = state.replay._run
+    committed, resume = threading.Event(), threading.Event()
+    real_commit = state.replay_guard.commit_stop
+
+    def pause_after_commit(*args, **kwargs):
+        real_commit(*args, **kwargs)
+        committed.set()
+        assert resume.wait(JOIN_S)
+
+    monkeypatch.setattr(state.replay_guard, "commit_stop", pause_after_commit)
+    stop = _Request(lambda: _lesson_stop(client, started))
+    stop.start()
+    try:
+        assert committed.wait(JOIN_S)
+        _entry(client, 10, 1200)
+        fenced_before_entry_returned = run.cancel.is_set()
+    finally:
+        resume.set()
+    stopped = stop.finish()
+    assert stopped.status_code == 200, stopped.text
+    assert fenced_before_entry_returned, "the same-run stop dropped ownership but fenced too late"
+
+
+def test_restore_overtaken_after_check_cannot_leave_an_unowned_uncancelled_run(
+    boundary_replay, monkeypatch,
+):
+    client, _, _ = boundary_replay
+    state = client.app.state
+    started = _lesson_replay(client, 1100)
+    assert started.status_code == 200, started.text
+    run = state.replay._run
+    committed, resume = threading.Event(), threading.Event()
+    real_commit = state.replay_guard.commit_stop
+
+    def pause_after_restore_check(*args, **kwargs):
+        real_commit(*args, **kwargs)
+        committed.set()
+        assert resume.wait(JOIN_S)
+
+    monkeypatch.setattr(state.replay_guard, "commit_stop", pause_after_restore_check)
+    older = _Request(lambda: _entry(client, 10, 1200))
+    newer = _Request(lambda: _entry(client, 10, 1300))
+    older.start()
+    try:
+        assert committed.wait(JOIN_S)
+        newer.start()
+        _until(lambda: state.lesson_boundary_at == 1300)
+        orphaned = state.lesson_replay_owner is None and not run.cancel.is_set()
+    finally:
+        resume.set()
+    older.finish()
+    newer.finish()
+    assert not orphaned, "the overtaken restore cleared ownership before cancelling the run"
+    assert client.get("/api/decode").status_code == 200
+
+
+def test_complete_answers_with_progress_saved_while_replay_journal_is_held(
+    boundary_replay, monkeypatch,
+):
+    client, children, _ = boundary_replay
+    state = client.app.state
+    writing, resume = threading.Event(), threading.Event()
+    real_append = state.replay._append_event
+
+    def held_append(kind, payload):
+        if kind == "replay":
+            writing.set()
+            assert resume.wait(JOIN_S)
+        return real_append(kind, payload)
+
+    monkeypatch.setattr(state.replay, "_append_event", held_append)
+    assert _lesson_replay(client, 1100).status_code == 200
+    children[0].feed(RTL433_ASK)
+    complete = _Request(lambda: _complete(client, 10, 1200))
+    try:
+        assert writing.wait(JOIN_S)
+        complete.start()
+        _until(lambda: any(event["payload"].get("lesson") == 10
+                           for event in read_events(state.events_path)
+                           if event["kind"] == "completed"))
+        complete.join(0.75)
+        reply_while_writing = complete.response
+        saved = state.progress.get(10)["completed"]
+    finally:
+        resume.set()
+    assert complete.finish().status_code == 200
+    assert saved and reply_while_writing is not None, "saved completion waited for replay I/O"
+    assert reply_while_writing.status_code == 200
+
+
+@pytest.mark.parametrize("edge", ["row-before-journal", "journal-before-ledger"])
+def test_completion_fences_replay_at_each_evidence_edge(boundary_replay, monkeypatch, edge):
+    client, children, _ = boundary_replay
+    state = client.app.state
+    reached, resume = threading.Event(), threading.Event()
+    real_journal = state.replay._journal
+
+    def held_journal(playback, kind, payload):
+        if kind == "replay" and edge == "row-before-journal":
+            reached.set()
+            assert resume.wait(JOIN_S)
+        result = real_journal(playback, kind, payload)
+        if kind == "replay" and edge == "journal-before-ledger":
+            reached.set()
+            assert resume.wait(JOIN_S)
+        return result
+
+    monkeypatch.setattr(state.replay, "_journal", held_journal)
+    assert _lesson_replay(client, 1100).status_code == 200
+    children[0].feed(RTL433_ASK)
+    complete = _Request(lambda: _complete(client, 10, 1200))
+    try:
+        assert reached.wait(JOIN_S)
+        complete.start()
+        complete.join(0.75)
+        registered = state.lesson_boundary_at == 1200
+    finally:
+        resume.set()
+        children[0].close_pipe()
+    assert complete.finish().status_code == 200
+    children[0].reader.join(JOIN_S)
+    assert not children[0].reader.is_alive()
+    assert registered, f"the boundary could not register at {edge}"
+    assert len(_events(state.events_path.parent, "replay")) == (edge == "journal-before-ledger")
+    assert state.progress.replays_seen() == {}, "a journalled row alone does not grant seen credit"
+
+
 class _PausedRegistration:
     """Holds the next restore just before it registers with the gate, as a slow request is held
     in transit or in a busy worker after the learner has already moved on."""

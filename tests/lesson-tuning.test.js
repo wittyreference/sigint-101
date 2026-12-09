@@ -875,3 +875,107 @@ test("persisted pageshow in replay recovers the page's own run when tuning POST 
                 `lesson sent unscoped stop: ${req.body}`);
     }
   });
+
+test("persisted pageshow timeout hands off only the exact run after restore registration", async () => {
+  const badge = stub();
+  const lesson = { getAttribute: () => "10" };
+  const handlers = {};
+  const timers = new Map();
+  const requests = [];
+  const token = "5eed:1:10:1100";
+  const runId = "lesson-replay";
+  let timerSeq = 0, restoreCount = 0, epochBoundary = 1000, replaying = false;
+  const key = {
+    textContent: "", disabled: true,
+    getAttribute: name => name === "data-replay-stem" ? "u4-ism-bench" : null,
+    closest: () => stub(),
+    addEventListener: (_, fn) => { handlers.click = fn; },
+  };
+  const list = { replaceChildren() {} };
+  const panel = {
+    closest: () => null,
+    querySelector: sel => ({
+      "[data-decode-badge]": badge, "[data-decode-list]": list, "[data-decode-empty]": stub(),
+    })[sel] || null,
+  };
+  const result = (status, body) => Promise.resolve({
+    ok: status === 200, status, json: async () => body,
+  });
+  const context = {
+    document: {
+      currentScript: null, createElement: () => stub(),
+      querySelector: sel => [".stage", "[data-lesson-id]"].includes(sel) ? lesson : null,
+      querySelectorAll: sel => ({
+        "[data-replay-toggle]": [key], "[data-decode-panel]": [panel],
+      })[sel] || [],
+    },
+    ActionClock: {
+      stamp: () => ({ epoch: "5eed", at: replaying ? 1200 : 1100 }),
+      navigationStamp: () => ({ epoch: "5eed", at: 1000 }),
+    },
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    setTimeout: (fn, ms) => { timers.set(++timerSeq, { fn, ms }); return timerSeq; },
+    clearTimeout: id => timers.delete(id),
+    fetch(url, opts = {}) {
+      const body = opts.body ? JSON.parse(opts.body) : null;
+      requests.push({ url, body });
+      if (url.startsWith("/api/tuning?")) {
+        if (++restoreCount === 1) return result(200, { tuned: true, lesson_id: 10 });
+        epochBoundary = Number(new URL(url, "http://console").searchParams.get("at"));
+        return new Promise(() => {}); // Registered, but held before the server's replay step.
+      }
+      if (url.startsWith("/api/decode")) {
+        return replaying
+          ? result(503, { cause: "replaying", available: false })
+          : result(200, { available: true, state: "running", decodes: [] });
+      }
+      if (url === "/api/replay/recordings") {
+        return result(200, { recordings: [{ stem: "u4-ism-bench", instrument: "ism" }] });
+      }
+      if (url === "/api/replay/ism/start") {
+        replaying = true;
+        return result(200, {
+          state: "replaying", mode: "replay", recording: "u4-ism-bench",
+          run_id: runId, entry_token: token, decodes: [],
+        });
+      }
+      if (url === "/api/replay/ism/stop") {
+        if (epochBoundary > 1100 &&
+            !(body.recover && body.run_id === runId && body.entry_token === token)) {
+          return result(409, { reason: "a newer lesson was opened" });
+        }
+        replaying = false;
+        return result(200, { state: "stopped" });
+      }
+      return result(404, {});
+    },
+  };
+  context.window = context;
+  context.document.currentScript = { getAttribute: () => "10" };
+  runInNewContext(source("lesson-tuning"), context);
+  context.document.currentScript = null;
+  runInNewContext(source("decoder-panel"), context);
+  runInNewContext(source("decode"), context);
+  await settle();
+  handlers.click();
+  await settle();
+  assert.equal(key.textContent, "Back to live");
+
+  const before = requests.length;
+  handlers.pageshow({ persisted: true });
+  assert.equal(epochBoundary, 1200);
+  assert.equal(requests.slice(before).filter(r => r.url.includes("/stop")).length, 0);
+  for (const [id, timer] of timers) {
+    if (timer.ms === TIMEOUT_MS) {
+      timers.delete(id);
+      timer.fn();
+    }
+  }
+  await settle();
+
+  assert.equal(replaying, false, "the registered timeout stranded the page's own replay");
+  assert.deepEqual(requests.slice(before).filter(r => r.url === "/api/replay/ism/stop").map(r => r.body),
+                   [{ run_id: runId, entry_token: token, recover: true }]);
+  assert.equal(badge.textContent, "LIVE");
+  assert.equal(key.textContent, "Replay");
+});
