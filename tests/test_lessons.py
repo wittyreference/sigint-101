@@ -7,7 +7,7 @@ from types import MappingProxyType
 import pytest
 import yaml
 
-from sigint101 import radio_control, spectrum
+from sigint101 import lessons, radio_control, spectrum
 from sigint101.bandmap import RADIO_NOTE
 from sigint101.lessons import (
     DEFAULT_TYPE,
@@ -121,6 +121,38 @@ def test_intro_pack_loads_with_the_six_stage_order():
     assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain")
     for stage in REQUIRED_STAGES["intro"]:
         assert lesson.stages[stage]
+
+
+def test_lesson_visuals_mapping_and_known_ids(tmp_path):
+    _write(tmp_path / "02-visual.yaml", yaml.safe_dump(
+        _intro(visuals={"frame": "lora-dechirp"})))
+    _write(tmp_path / "01-plain.yaml", yaml.safe_dump(_consolidation()))
+    packs = load_lessons(tmp_path)
+    assert getattr(packs[2], "visuals", None) == {"frame": "lora-dechirp"}
+    assert getattr(packs[1], "visuals", None) == {}
+    assert getattr(lessons, "KNOWN_VISUALS", None) == (
+        "am-fm-rows", "ook-burst-gap", "ook-pulse-time", "fsk-bin-width", "lora-dechirp",
+        "phase-clock-hand", "mixer-difference", "iq-clock-window", "nyquist-foldback",
+    )
+
+
+@pytest.mark.parametrize("raw", [
+    pytest.param(_intro(visuals=["lora-dechirp"]), id="not-a-mapping"),
+    pytest.param(_consolidation(visuals={"frame": "lora-dechirp"}), id="missing-stage"),
+    pytest.param(_intro(visuals={"predict": "lora-dechirp"}), id="wrong-stage"),
+    pytest.param(_intro(visuals={"demo": "lora-dechirp"}, hardware=["rtl-sdr"]),
+                 id="hardware-demo"),
+    pytest.param(_intro(visuals={"demo": "lora-dechirp"}, panels=["rds"]), id="panel-demo"),
+    pytest.param(_intro(visuals={"frame": "unknown"}), id="unknown-id"),
+    pytest.param(_intro(visuals={"frame": 12}), id="non-text-id"),
+])
+def test_invalid_visuals_are_refused(raw):
+    refused = False
+    try:
+        parse_lesson(raw)
+    except LessonError:
+        refused = True
+    assert refused, "the pack loader accepted an invalid visual declaration"
 
 
 def test_a_pack_without_a_type_defaults_to_consolidation():

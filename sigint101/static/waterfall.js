@@ -26,9 +26,31 @@
       makeGainStepper: makeGainStepper, meterReading: meterReading,
       meterLabelTops: meterLabelTops, sweepBadge: sweepBadge, meterState: meterState,
       restartKey: restartKey, makeRestarter: makeRestarter, restartNote: restartNote,
-      meterNoteText: meterNoteText, liveSnr: liveSnr,
+      meterNoteText: meterNoteText, liveSnr: liveSnr, drawRows: drawRows,
     };
     return;
+  }
+
+  // Filter out sweep rows whose timestamp was already painted so a repeated recent-rows reply
+  // never draws the same row twice.
+  function drawRows(rows, seen) {
+    if (!rows || !rows.length) return [];
+    return rows.filter(function (row) {
+      if (!row) return false;
+      if (!seen) return true;
+      return typeof seen.has === "function" ? !seen.has(row.ts) : seen.indexOf(row.ts) === -1;
+    });
+  }
+
+  if (typeof window !== "undefined") {
+    window.WaterfallHelpers = {
+      drawRows: drawRows,
+      rowBounds: rowBounds,
+      binColour: binColour,
+      parseRamp: parseRamp,
+      formatMHz: formatMHz,
+      sweepBadge: sweepBadge,
+    };
   }
 
   // The frequency of the bin under a tap. `frac` is how far across the canvas the tap landed
@@ -503,7 +525,11 @@
   // one radio). Finding them all — rather than a single #id — is what lets a hidden stage keep its
   // history and be already drawn when the learner steps to it. No wraps means no console on this
   // page (e.g. the predict gate, or the home grid), so there is nothing to do.
-  var wraps = Array.prototype.slice.call(document.querySelectorAll(".waterfall-wrap"));
+  var wraps = Array.prototype.slice.call(document.querySelectorAll(".waterfall-wrap"))
+    .filter(function (wrap) {
+      return !(typeof wrap.getAttribute === "function"
+               && wrap.getAttribute("data-rds-waterfall") !== null);
+    });
   if (!wraps.length) return;
 
   var WF_BG = "#05080b";   // the empty-band colour if the theme's --wf-bg cannot be read
@@ -1204,7 +1230,7 @@
         // The API replays its recent sweeps on every poll; `seen` keeps a row from being painted
         // twice, which would scroll the waterfall faster than time passes.
         var rows = result.body.rows || [];
-        var fresh = rows.filter(function (row) { return seen.indexOf(row.ts) === -1; });
+        var fresh = drawRows(rows, seen);
         fresh.forEach(function (row) {
           remember(row.ts);
           lastRow = { low: row.freq_low, high: row.freq_high, bins: row.dbm.length };

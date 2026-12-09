@@ -1,5 +1,5 @@
 # ABOUTME: Lesson pack M11 "Below the Noise Floor" — LoRa chirp spread spectrum, a signal decoded
-# ABOUTME: from under the noise with processing gain, read off the Nomad's own meshtastic radio.
+# ABOUTME: from under the noise with processing gain, read off the Recon's own meshtastic radio.
 
 id: 11
 slug: lora
@@ -10,52 +10,56 @@ concept: >-
   "de-chirps" it, collapsing the spread-out signal into one narrow tone while the noise stays
   spread and low. That processing gain lets a packet decode at a negative SNR, below the noise
   floor, where a plain data signal as wide would be lost and a waterfall shows nothing. It is why
-  LoRa reaches kilometres on a small battery, and the code the Nomad's own mesh radio speaks.
+  LoRa reaches kilometres on a small battery, and the code the Recon's own mesh radio speaks.
 requires_tx: false
 hardware: [lora]
 panels: [lora]
+visuals:
+  frame: lora-dechirp
 
 stages:
   frame: >-
     Tonight, the strangest carrier yet. You have seen one blink off, one shift its pitch, one
-    swell in height. LoRa does none of these — it sweeps, a chirp sliding across the band, and that
-    chirp can be dug out of noise so deep your SDR could not even see it. No waterfall tonight: the
-    Nomad's own mesh radio listens, and you will watch it read a packet, a short burst of data,
-    from below the noise floor.
+    swell in height. LoRa does none of these — it sweeps, a chirp sliding across the band, and the
+    receiver de-chirps it, collapsing the spread chirp into one narrow tone while noise stays flat
+    (see the worked picture above). No waterfall tonight: the Recon's own mesh radio listens for
+    packets — short bursts of data — sent from the Cardputer with its LoRa cap. The console only
+    listens. For the Recon to hear it in the US LoRa band, region, Long Turbo preset and chat
+    channel must match. No Cardputer, or transmit still off? Follow the worked picture. See
+    LEGAL-NOTICE.md.
   demo: >-
-    Watch — hands off. The Nomad's LoRa radio logs sender, message and SNR — often NEGATIVE,
+    Watch — hands off. The Recon's LoRa radio logs sender, message and SNR — often NEGATIVE,
     weaker than the noise, yet decoded whole where plain data is gone.
   try: >-
-    Send a few from a second Meshtastic node at least 50 cm from the Nomad (antenna always on,
-    region, Long Turbo); read SNR. Alone, an empty list is the honest answer.
+    Fit the antenna before power. On the Cardputer (LoRa cap), type a text, press Enter to send,
+    and repeat at least 50 cm from the Recon. An empty list is the honest answer.
   predict: >-
-    A LoRa packet on this radio's Long Turbo preset arrives twelve dB below the noise floor —
-    weaker than the noise around it. Does it decode cleanly, arrive garbled, or fail outright?
-    Lock it in.
+    On matching Long Turbo radios, a packet arrives twelve dB below the noise floor. Can it still
+    decode cleanly? Lock it in.
   observe: >-
     Check a reception's SNR: above zero or below? If the signal is weaker than the noise, how can
     the radio read it — what does the chirp do a steady carrier can't?
   explain: >-
-    Clean, from below zero. LoRa — Long Range — is chirp spread spectrum: each symbol a chirp
-    sweeping across the band, multiplied by a reference down-chirp. De-chirping collapses the
-    symbol into one tone; unmatched noise stays spread thin. That processing gain lets packets
-    decode at minus ten, even about minus seventeen dB SNR on Long Turbo (SF11, 500 kHz), where a
-    waterfall shows nothing. Bench provisioning caps transmit power at 8 dBm on this preset. You
-    read these because the sender shares your channel's key; another channel lands as "encrypted", its SNR just as real: received, not readable.
-    Takeaway: hearing a signal and reading it are two different things.
+    A clean decode is possible below zero. LoRa — Long Range — is chirp spread spectrum: each
+    symbol a chirp sweeping across the band, multiplied by a reference down-chirp. De-chirping
+    collapses the symbol into one tone; unmatched noise stays spread thin. That processing gain
+    lets packets decode at minus ten, even about minus seventeen dB SNR on Long Turbo (SF11,
+    500 kHz), where a waterfall shows nothing. Bench provisioning caps transmit power at 8 dBm on
+    this preset. You read these because the sender shares your channel's key; another channel lands
+    as "encrypted", its SNR just as real: received, not readable. Takeaway: hearing a signal and
+    reading it are two different things.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
 # (yes/no/on/off/true/false), so they load as plain strings without needing quotes.
 choices:
-  - {key: decodes, label: "Decodes cleanly"}
-  - {key: garbles, label: "Arrives garbled"}
-  - {key: fails, label: "Fails — too weak"}
+  - {key: decodes, label: "Clean is possible"}
+  - {key: garbles, label: "Only garbled"}
+  - {key: fails, label: "Always too weak"}
 
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: [decodes]
 verdict: >-
-  It decodes cleanly on Long Turbo (SF11), to about −17 dB: de-chirping lifts the symbol above the
-  noise. Short and Medium presets fail sooner.
+  Long Turbo (SF11) sometimes decodes to about −17 dB. Short and Medium presets fail sooner.
 
 # Check what de-chirping does to a symbol below the noise floor.
 check:

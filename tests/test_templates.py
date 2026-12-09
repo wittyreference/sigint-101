@@ -965,13 +965,15 @@ def _rds_intro_lesson():
     })
 
 
-def test_an_rds_lesson_shows_the_station_card_not_a_waterfall():
+def test_an_rds_lesson_shows_the_waterfall_beside_the_station_card():
     html = _console(lesson=_rds_intro_lesson(), current_stage="demo", tuned_hz=96_000_000)
     assert "data-rds-panel" in html
     assert "data-rds-ps" in html
     assert "redsea" in html
     assert "96.0" in html                    # the FM station it decodes
-    assert "canvas class=\"waterfall\"" not in html
+    assert "data-rds-waterfall" in html
+    assert "data-rds-mode-toggle" in html
+    assert "canvas class=\"waterfall\"" in html
 
 
 def test_an_rds_lessons_predict_frame_seals_the_station():

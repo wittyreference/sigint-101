@@ -4,10 +4,25 @@
 import re
 from pathlib import Path
 
+import pytest
+
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
-from sigint101.rds import DEFAULT_RDS_HZ, is_fm_channel
+from sigint101.rds import DEFAULT_RDS_HZ, RDSDecoder, is_fm_channel
+from sigint101.spectrum import Sweeper, validate_target_span
+from tests.child_fakes import Child
+from tests.test_app import _absent, _present, _rows, _StubSweeper
+from tests.test_lesson_m9 import (
+    _complete_from_page,
+    _lesson_page,
+    _only,
+    _picture,
+    _text,
+    _unit46_client,
+    _view,
+)
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "12-rds.yaml"
+NONDEFAULT_FM_HZ = 107_900_000  # Existing band-edge test value from tests/test_rds.py.
 
 # The pack said three ways that a phase shift leaves the wave's height and frequency alone: the
 # concept's "leaving the height and the frequency untouched", the observe's "changes neither
@@ -199,3 +214,377 @@ def test_m12_gives_the_rds_rate_in_bits_never_as_phase_flips():
                     for rate in BIT_RATE.finditer(sentence))
              or ONE_FLIP_PER_BIT.search(sentence)]
     assert not flips, f"M12 gives RDS's bit rate as a rate of phase flips: {flips}"
+
+
+def test_m12_teaches_energy_and_phase_before_the_new_radiotext_prediction():
+    lesson = load_lesson_file(PACK)
+    assert getattr(lesson, "visuals", {}) == {"frame": "phase-clock-hand"}
+    frame = lesson.stages["frame"]
+    for sentence in (
+        "Picture a clock hand (above): two hands pointing opposite ways have equal length — "
+        "equal energy — yet opposite phase.",
+        "The FM block is the station's wide stripe on the waterfall; "
+        "RadioText is the scrolling text RDS sends.",
+    ):
+        assert sentence in frame
+    assert "a waterfall plots energy, never phase." in lesson.stages["demo"]
+    assert lesson.stages["predict"] == (
+        "Does the FM block change when the RadioText changes? Lock it in.")
+    assert [(c["key"], c["label"]) for c in lesson.choices] == [
+        ("widens", "Widens with text"), ("same", "Stays the same"),
+        ("brightens", "Brightens with text")]
+    assert list(lesson.answer) == ["same"]
+    assert lesson.stages["explain"].startswith("Stays the same.")
+    assert lesson.verdict.startswith("Stays the same:")
+
+
+def test_m12_try_and_observe_compare_the_same_station_or_use_the_worked_picture():
+    lesson = load_lesson_file(PACK)
+    assert lesson.stages["try"] == (
+        "Tap Sweep FM for the FM block, then Decode RDS for programme type and RadioText. "
+        "No signal or decoder? Use the worked picture in Frame.")
+    assert lesson.stages["observe"] == (
+        "Compare the held FM block with the RDS card. What tool reads the text? "
+        "If either view is empty, use the worked picture in Frame.")
+
+
+def test_m12_renders_the_equal_energy_clock_hands_and_two_messages(tmp_path, monkeypatch):
+    with _unit46_client(tmp_path, monkeypatch) as client:
+        html = _lesson_page(client, 12, "frame")
+    _picture(html, "frame", "phase-clock-hand", "equal energy", "opposite phase",
+             "RadioText", "same FM")
+
+
+@pytest.mark.parametrize("stage", ["demo", "try", "observe"])
+def test_m12_instrument_pairs_the_card_and_waterfall_without_extra_page_keys(
+    tmp_path, monkeypatch, stage,
+):
+    with _unit46_client(tmp_path, monkeypatch) as client:
+        html = _lesson_page(client, 12, stage)
+        rack = client.get("/operate/rds")
+    assert rack.status_code == 200
+    assert "data-rds-panel" in rack.text and "data-rds-mode-toggle" not in rack.text
+    current = _view(html, stage)
+    row = next((el for el in current.descendants() if "instrument__row--rds" in el.classes), None)
+    assert row is not None, "RDS needs the paired instrument row"
+    waterfall = _only(row, "data-rds-waterfall")
+    rds = _only(row, "data-rds-panel")
+    assert "instrument__row" in row.classes and waterfall in row.children and rds in row.children
+    assert any(el.tag == "canvas" and "waterfall" in el.classes for el in waterfall.descendants())
+    toggle = _only(current, "data-rds-mode-toggle")
+    dial = next(el for el in current.descendants() if toggle in el.children)
+    assert "tune" in dial.classes and "stage-foot" not in dial.classes
+    assert toggle.tag == "button" and toggle.attrs["type"] == "button" and "btn" in toggle.classes
+    assert toggle.attrs["data-mode"] == "rds" and toggle.attrs["aria-pressed"] == "false"
+    assert _text(toggle) == "Sweep FM"
+    assert _only(current, "data-nav", "prev").tag == "button"
+    assert _only(current, "data-nav", "next").tag == "button"
+
+
+class _PairedSweeper(_StubSweeper):
+    target = None
+
+    def retune(self, low, high, bin_size=None, *, target=None):
+        super().retune(low, high, bin_size)
+        self.target = target
+
+
+@pytest.mark.parametrize("override", [True, False], ids=["configured", "default"])
+def test_m12_dial_and_both_receiver_claims_use_one_station(tmp_path, monkeypatch, override):
+    if override:
+        monkeypatch.setenv("SIGINT101_RDS_HZ", str(NONDEFAULT_FM_HZ))
+    else:
+        monkeypatch.delenv("SIGINT101_RDS_HZ", raising=False)
+    expected = NONDEFAULT_FM_HZ if override else DEFAULT_RDS_HZ
+    assert is_fm_channel(expected)
+    tuned = []
+
+    def spawn(freq_hz, _device):
+        tuned.append(freq_hz)
+        return Child(("redsea",))
+
+    decoder = RDSDecoder(spawn=spawn, which=lambda name: name, radio_present=lambda: True)
+    sweeper = _PairedSweeper(_rows())
+    with _unit46_client(tmp_path, monkeypatch, probe=_present, rds_factory=lambda: decoder,
+                        sweeper_factory=lambda: sweeper) as client:
+        html = _lesson_page(client, 12, "demo")
+        assert client.post("/api/tuning?lesson_id=12").json()["tuned"]
+        decoded = client.get("/api/rds")
+        assert decoded.status_code == 200 and decoded.json()["freq_hz"] == expected
+        assert tuned == [expected]
+        assert decoder.running and not sweeper.running
+        swept = client.get("/api/spectrum?limit=40")
+        assert swept.status_code == 200
+        assert sweeper.running and not decoder.running
+    dial = _only(_view(html, "demo"), "data-rds-freq")
+    assert _text(dial).replace(" ", "") == f"{expected / 1e6:.1f}MHz"
+    assert swept.json()["center"] == expected
+    tune = load_lesson_file(PACK).tune
+    low, high, bin_hz = validate_target_span(expected, tune["span_hz"], tune["bin_hz"])
+    assert (swept.json()["freq_low"], swept.json()["freq_high"], swept.json()["bin_size"]) == (
+        low, high, bin_hz)
+    # The default path must also exercise the missing paired display, not be a baseline-pass ID.
+    _only(_view(html, "demo"), "data-rds-mode-toggle")
+
+
+@pytest.mark.parametrize("radio_present", [False, True], ids=["no-sdr", "no-decoder"])
+def test_m12_missing_receiver_surfaces_do_not_block_next_or_completion(
+    tmp_path, monkeypatch, radio_present,
+):
+    def which(name):
+        return None if name == "redsea" and radio_present else name
+
+    with _unit46_client(
+        tmp_path, monkeypatch, probe=_present if radio_present else _absent,
+        rds_factory=lambda: RDSDecoder(radio_present=lambda: radio_present, which=which),
+        sweeper_factory=lambda: Sweeper(radio_present=lambda: False),
+    ) as client:
+        html = _lesson_page(client, 12, "demo")
+        for route in ("/api/rds", "/api/spectrum?limit=40"):
+            reply = client.get(route)
+            assert reply.status_code == 503 and not reply.json()["available"]
+            assert reply.json()["reason"]
+            if route == "/api/rds":
+                assert ("redsea" if radio_present else "RTL-SDR") in reply.json()["reason"]
+        assert "disabled" not in _only(_view(html, "demo"), "data-nav", "next").attrs
+        check = _lesson_page(client, 12, "check")
+        _complete_from_page(client, check, "check", 12)
+    _only(_view(html, "demo"), "data-rds-mode-toggle")
+
+
+class _RetuningSweeper(_PairedSweeper):
+    """Paired sweeper stand-in that stops and clears old rows on retune, like Sweeper.retune."""
+
+    def retune(self, low, high, bin_size=None, *, target=None):
+        self.stop()
+        super().retune(low, high, bin_size, target=target)
+        self._rows.clear()
+
+
+def test_m12_spectrum_waits_for_pending_lesson_tuning_instead_of_returning_old_band(
+    tmp_path, monkeypatch,
+):
+    import threading
+    import time
+
+    monkeypatch.setenv("SIGINT101_RDS_HZ", str(NONDEFAULT_FM_HZ))
+    assert is_fm_channel(NONDEFAULT_FM_HZ)
+    sweeper = _RetuningSweeper(_rows())
+    entered, release = threading.Event(), threading.Event()
+    real_retune = sweeper.retune
+    hold_next = {"armed": False}
+
+    def slow_retune(*args, **kwargs):
+        if hold_next["armed"]:
+            hold_next["armed"] = False
+            entered.set()
+            assert release.wait(5.0), "held Lesson 12 retune was never released"
+        return real_retune(*args, **kwargs)
+
+    sweeper.retune = slow_retune
+
+    with _unit46_client(tmp_path, monkeypatch, probe=_present,
+                        sweeper_factory=lambda: sweeper) as client:
+        # Leave the sweeper running on a previous lesson's band (Lesson 9 ISM).
+        assert client.post("/api/tuning?lesson_id=9").json()["tuned"]
+        prev = client.get("/api/spectrum?limit=40")
+        assert prev.status_code == 200 and sweeper.running
+        prev_center = prev.json()["center"]
+        assert prev_center != NONDEFAULT_FM_HZ
+
+        # Open Lesson 12 resumed at Try and hold its tuning restore while it is still pending.
+        _lesson_page(client, 12, "try")
+        hold_next["armed"] = True
+        restore_out = {}
+        restore_thread = threading.Thread(
+            target=lambda: restore_out.setdefault("resp", client.post("/api/tuning?lesson_id=12")),
+            daemon=True,
+        )
+        restore_thread.start()
+        assert entered.wait(5.0)
+        try:
+            sweep_out = {}
+            sweep_thread = threading.Thread(
+                target=lambda: sweep_out.setdefault("resp", client.get("/api/spectrum?limit=40")),
+                daemon=True,
+            )
+            sweep_thread.start()
+            time.sleep(0.15)
+            assert sweep_thread.is_alive(), (
+                "GET /api/spectrum returned the previous lesson's band while tuning was pending: "
+                f"{sweep_out.get('resp') and sweep_out['resp'].json()}"
+            )
+            release.set()
+            restore_thread.join(5.0)
+            sweep_thread.join(5.0)
+        finally:
+            release.set()
+            restore_thread.join(5.0)
+
+        assert not restore_thread.is_alive() and not sweep_thread.is_alive()
+        assert restore_out["resp"].status_code == 200 and restore_out["resp"].json()["tuned"]
+        swept = sweep_out["resp"]
+        assert swept.status_code == 200
+        assert swept.json()["center"] == NONDEFAULT_FM_HZ
+        tune = load_lesson_file(PACK).tune
+        low, high, bin_hz = validate_target_span(NONDEFAULT_FM_HZ, tune["span_hz"], tune["bin_hz"])
+        assert (swept.json()["freq_low"], swept.json()["freq_high"], swept.json()["bin_size"]) == (
+            low, high, bin_hz)
+        assert sweeper.running
+
+
+def test_m12_spectrum_refuses_while_lesson_tuning_remains_pending(tmp_path, monkeypatch):
+    import threading
+
+    from sigint101 import radio_control
+
+    monkeypatch.setattr(radio_control, "TUNING_WAIT_S", 0.2)
+    monkeypatch.setenv("SIGINT101_RDS_HZ", str(NONDEFAULT_FM_HZ))
+    assert is_fm_channel(NONDEFAULT_FM_HZ)
+    sweeper = _RetuningSweeper(_rows())
+    entered, release = threading.Event(), threading.Event()
+    real_retune = sweeper.retune
+    hold_next = {"armed": False}
+
+    def slow_retune(*args, **kwargs):
+        if hold_next["armed"]:
+            hold_next["armed"] = False
+            entered.set()
+            assert release.wait(5.0), "held Lesson 12 retune was never released"
+        return real_retune(*args, **kwargs)
+
+    sweeper.retune = slow_retune
+
+    with _unit46_client(tmp_path, monkeypatch, probe=_present,
+                        sweeper_factory=lambda: sweeper) as client:
+        assert client.post("/api/tuning?lesson_id=9").json()["tuned"]
+        prev = client.get("/api/spectrum?limit=40")
+        assert prev.status_code == 200 and sweeper.running
+        assert prev.json()["center"] != NONDEFAULT_FM_HZ
+
+        _lesson_page(client, 12, "try")
+        hold_next["armed"] = True
+        restore_out = {}
+        restore_thread = threading.Thread(
+            target=lambda: restore_out.setdefault("resp", client.post("/api/tuning?lesson_id=12")),
+            daemon=True,
+        )
+        restore_thread.start()
+        assert entered.wait(5.0)
+        try:
+            busy = client.get("/api/spectrum?limit=40")
+            assert busy.status_code == 503, (
+                "GET /api/spectrum returned HTTP 200 with the previous band while tuning was held: "
+                f"{busy.json()}"
+            )
+            assert busy.json()["available"] is False
+            assert busy.json()["reason"] == radio_control.TUNING_REASON
+            assert busy.json()["rows"] == []
+        finally:
+            release.set()
+            restore_thread.join(5.0)
+
+        assert not restore_thread.is_alive()
+        assert restore_out["resp"].status_code == 200 and restore_out["resp"].json()["tuned"]
+        after = client.get("/api/spectrum?limit=40")
+        assert after.status_code == 200
+        assert after.json()["center"] == NONDEFAULT_FM_HZ
+
+
+@pytest.fixture
+def m12_pending_restore(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    monkeypatch.setenv("SIGINT101_RDS_HZ", str(NONDEFAULT_FM_HZ))
+    sweeper = _RetuningSweeper(_rows())
+    retuning, release = Event(), Event()
+    retune = sweeper.retune
+
+    def held_retune(*args, **kwargs):
+        retuning.set()
+        assert release.wait(10), "the test did not release the lesson's restore"
+        return retune(*args, **kwargs)
+
+    fixture = _unit46_client(tmp_path, monkeypatch, probe=_present,
+                             sweeper_factory=lambda: sweeper)
+    with fixture as client, ThreadPoolExecutor(2) as requests:
+        running = client.get("/api/spectrum?limit=40")
+        assert running.status_code == 200 and sweeper.running
+        assert running.json()["rows"] and running.json()["center"] != NONDEFAULT_FM_HZ
+        _lesson_page(client, 12, "try")
+        sweeper.retune = held_retune
+        restore = requests.submit(client.post, "/api/tuning?lesson_id=12")
+        try:
+            assert retuning.wait(5), "the restore never reached the running sweeper"
+            assert client.get("/api/tuning").json()["restoring"] and sweeper.running
+            yield client, requests, release, running.json()
+        finally:
+            release.set()
+            tuned = restore.result(timeout=5)
+            assert tuned.status_code == 200 and tuned.json()["tuned"]
+
+
+def test_rack_spectrum_keeps_running_rows_after_leaving_a_lesson_with_tuning_pending(
+    m12_pending_restore,
+):
+    client, _, _, running = m12_pending_restore
+    assert client.get("/").status_code == 200
+    rack = client.get("/operate/waterfall")
+    assert rack.status_code == 200 and 'data-instrument="waterfall"' in rack.text
+    assert "lesson-tuning.js" not in rack.text
+
+    # A same-origin fetch sends the rack's page URL, not a lesson id.
+    sweep = client.get("/api/spectrum?limit=40", headers={"Referer": str(rack.url)})
+    assert sweep.status_code == 200, sweep.json()
+    assert sweep.json()["center"] == running["center"]
+    assert sweep.json()["rows"] == running["rows"]
+    assert client.get("/api/tuning").json()["restoring"]
+
+
+@pytest.mark.parametrize("key", [
+    pytest.param("clock", id="clock-keeps-running-rows"),
+    pytest.param("health", id="health-keeps-running-rows"),
+])
+def test_rack_spectrum_views_read_running_sweep_during_pending_lesson_restore(
+    m12_pending_restore, key,
+):
+    client, _, _, running = m12_pending_restore
+    assert client.get("/").status_code == 200
+    rack = client.get(f"/operate/{key}")
+    assert rack.status_code == 200 and f'data-instrument="{key}"' in rack.text
+    assert "lesson-tuning.js" not in rack.text
+
+    sweep = client.get("/api/spectrum?limit=40", headers={"Referer": str(rack.url)})
+    assert sweep.status_code == 200, sweep.json()
+    assert sweep.json()["center"] == running["center"]
+    assert sweep.json()["rows"] == running["rows"]
+    assert client.get("/api/tuning").json()["restoring"]
+
+
+def test_m12_spectrum_enters_tuning_wait_before_returning_restored_band(
+    m12_pending_restore, monkeypatch,
+):
+    from threading import Event
+
+    client, requests, release, _ = m12_pending_restore
+    gate = client.app.state.tuning_gate
+    wait_idle = gate.wait_idle
+    waiter_entered, reached_wait_or_replied = Event(), Event()
+
+    def observe_wait(*args, **kwargs):
+        waiter_entered.set()
+        reached_wait_or_replied.set()
+        return wait_idle(*args, **kwargs)
+
+    monkeypatch.setattr(gate, "wait_idle", observe_wait)
+    poll = requests.submit(client.get, "/api/spectrum?limit=40",
+                           headers={"Referer": str(client.base_url.join("/lesson/12"))})
+    poll.add_done_callback(lambda _: reached_wait_or_replied.set())
+    assert reached_wait_or_replied.wait(5), "the spectrum poll never reached the console"
+    assert waiter_entered.is_set(), "the spectrum poll replied without waiting for lesson tuning"
+
+    release.set()
+    reply = poll.result(timeout=5)
+    assert reply.status_code == 200
+    assert reply.json()["center"] == NONDEFAULT_FM_HZ

@@ -1,9 +1,13 @@
 # ABOUTME: Tests the M8 "Two Shapes: AM vs FM" lesson pack loads as a valid six-stage intro —
 # ABOUTME: id 8, every stage non-empty, and every predict choice a well-formed string key+label.
 
+import re
 from pathlib import Path
 
+import pytest
+
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
+from tests.test_lesson_m9 import _lesson_page, _picture, _unit46_client
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "08-am-vs-fm.yaml"
 
@@ -58,3 +62,69 @@ def test_m8_puts_the_instrument_on_the_airband():
     # and the row stays within what the waterfall can show one bin per pixel.
     assert tune["bin_hz"] and tune["bin_hz"] <= 50_000
     assert tune["span_hz"] // tune["bin_hz"] <= 760
+
+
+def _teaches_key_and_rate(text):
+    return (re.search(r"\bpush[- ]to[- ]talk\b", text, re.I)
+            and re.search(r"\b(?:one|1) (?:waterfall )?row\b[^.]*"
+                          r"\b(?:a|each|per|every) second\b", text, re.I))
+
+
+def _try_uses_picture_and_key(text):
+    return (re.search(r"\b(?:worked (?:picture|example)|diagram)\b", text, re.I)
+            and re.search(r"\b(?:keyed|key (?:is )?held)\b", text, re.I)
+            and not re.search(r"\b(?:lit|lights?)\b[^.]*\b(?:someone talks|speaking)\b",
+                              text, re.I))
+
+
+def _predict_is_controlled(text):
+    return (re.search(r"\b(?:steady|constant) (?:signal|reception)\b", text, re.I)
+            and re.search(r"\b(?:three|3) rows\b[^.]*\b(?:dark|unlit)\b", text, re.I)
+            and not re.search(r"\b(?:watch|live|fade)\b", text, re.I))
+
+
+def _observe_names_line_and_release(text):
+    return (re.search(r"\bAM (?:line|carrier|column)\b", text, re.I)
+            and re.search(r"\b(?:release|unkeys?)\b", text, re.I)
+            and not re.search(r"\b(?:between words|word gaps?|speech pauses?)\b", text, re.I))
+
+
+def _scopes_dark_rows(text):
+    return (re.search(r"\b(?:this (?:steady-signal )?example|this controlled case)\b", text, re.I)
+            and re.search(r"\b(?:dark|unlit)\b", text, re.I))
+
+
+@pytest.mark.parametrize(("field", "claim", "restatement", "rewording"), [
+    ("demo", _teaches_key_and_rate, "Airband AM is thin; FM is wide.",
+     "Push to talk holds the key down to send. One waterfall row appears per second."),
+    ("try", _try_uses_picture_and_key, "The line lights while someone talks.",
+     "While the key is held, compare the AM trace with the diagram."),
+    ("predict", _predict_is_controlled, "Watch the live carrier go dark; what happened?",
+     "Reception holds a constant signal. It lights 3 rows and then goes unlit."),
+    ("observe", _observe_names_line_and_release,
+     "Watch the AM column after release and find its speech pauses.",
+     "Observe the AM carrier when the sender unkeys."),
+    ("explain", _scopes_dark_rows, "A dark row always means the carrier was unkeyed.",
+     "In this controlled case, darkness starts with an unlit row after release."),
+    ("verdict", _scopes_dark_rows, "Dark rows prove the sender stopped.",
+     "The line goes unlit after release in this example."),
+], ids=["demo", "try", "predict", "observe", "explain", "verdict"])
+def test_m8_scopes_airband_cues(field, claim, restatement, rewording):
+    assert not claim(restatement)
+    assert claim(rewording)
+    lesson = load_lesson_file(PACK)
+    text = lesson.verdict if field == "verdict" else lesson.stages[field]
+    assert claim(text), f"Lesson 8 {field} does not teach the controlled airband example: {text}"
+
+
+def test_m8_declares_a_worked_picture_without_changing_the_prediction_keys():
+    lesson = load_lesson_file(PACK)
+    assert [c["key"] for c in lesson.choices] == ["ptt", "words", "faded"]
+    assert list(lesson.answer) == ["ptt"]
+    assert getattr(lesson, "visuals", {}) == {"frame": "am-fm-rows"}
+
+
+def test_m8_renders_the_keyed_and_released_rows_beside_the_fm_block(tmp_path, monkeypatch):
+    with _unit46_client(tmp_path, monkeypatch) as client:
+        html = _lesson_page(client, 8, "frame")
+    _picture(html, "frame", "am-fm-rows", "AM", "FM", "200 kHz", "key", "release")
