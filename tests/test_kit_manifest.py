@@ -1218,3 +1218,92 @@ def test_flipper_owner_label():
         if OWNER_MARKER not in line.casefold()
     )
     assert not problems, "\n".join(problems)
+
+
+def test_lesson_60_programming_cable_is_named_in_kit_work_list():
+    manifest = _read_manifest()
+    packs = _load_packs()
+    scanner = KitScanner(manifest, HARDWARE_BADGES)
+    issues = {}
+    for claim in _pack_claims(packs[60]):
+        scanner.scan(claim, issues)
+    cable_issues = {
+        issue
+        for issue in issues
+        if issue.startswith("kit.off_list|lesson:60|stage:operate|") and "cable" in issue
+    }
+    assert cable_issues, (
+        "lesson 60 operate requires an off-list programming cable that the kit lock must emit"
+    )
+    known_kit = {row["id"] for row in _json(KNOWN_GAPS, ("kit", "term"))["kit"]}
+    assert cable_issues <= known_kit, (
+        f"known_gaps.json must list lesson 60's programming cable gap(s): {sorted(cable_issues)}"
+    )
+    for phrase in (
+        "No app or cable? Tap Next step.",
+        "Without a cable, you can tune a frequency with the keypad.",
+        "Read the version without a cable or a write.",
+        "Send it to another radio with no phone or cable.",
+    ):
+        assert not scanner.scan(
+            Claim("lesson:60", "stage:operate", "control:cable", phrase), {}
+        ), phrase
+    for phrase in (
+        "On a computer with CHIRP-next and a cable, fill a CSV.",
+        "Connect a programming cable to upload channels.",
+    ):
+        found = scanner.scan(Claim("lesson:60", "stage:operate", "control:cable", phrase), {})
+        assert any(
+            issue.startswith("kit.off_list|lesson:60|stage:operate|") and "cable" in issue
+            for issue in found
+        ), (phrase, found)
+
+
+def test_unit_15_seated_sim_is_named_in_kit_manifest():
+    manifest = _read_manifest()
+    packs = _load_packs()
+    orbic_fields = set(manifest["parts"]["orbic"])
+    sim_parts = {
+        part_id: row
+        for part_id, row in manifest["parts"].items()
+        if row.get("kit_class") == "handover"
+        and row.get("unit") == 15
+        and ("sim" in part_id.casefold() or "sim" in row.get("type", "").casefold())
+    }
+    assert sim_parts, "Unit 15 hand-over must name the seated SIM in kit_manifest.json"
+    for part_id, row in sim_parts.items():
+        assert _allowed(part_id, row), (
+            f"{KIT_MANIFEST}: parts.{part_id} must be an allowed handover part"
+        )
+        assert set(row) == orbic_fields, (
+            f"{KIT_MANIFEST}: parts.{part_id} must use the existing handover field shape"
+        )
+        assert 65 in row["lessons"], f"{KIT_MANIFEST}: parts.{part_id} must include lesson 65"
+        assert part_id in manifest["hardware_keys"]["orbic-rayhunter"]["parts"], (
+            f"{KIT_MANIFEST}: hardware_keys.orbic-rayhunter must bind {part_id}"
+        )
+        assert part_id in manifest["tiles"]["unit:15"]["parts"], (
+            f"{KIT_MANIFEST}: tiles.unit:15 must bind {part_id}"
+        )
+
+    scanner = KitScanner(manifest, HARDWARE_BADGES)
+    explain_claims = [c for c in _pack_claims(packs[65]) if c.where == "stage:explain"]
+    recognized = {
+        key
+        for claim in explain_claims
+        for _, _, kind, key in scanner.hits(_norm(claim.text))
+        if kind == "part" and key in sim_parts
+    }
+    assert recognized, "KitScanner must recognize lesson 65's seated SIM claims as the Unit 15 SIM"
+    for phrase in (
+        "Use a seated SIM card for normal cellular signalling.",
+        "Without a working SIM card, SIM-dependent checks can miss events.",
+    ):
+        assert not scanner.scan(
+            Claim("lesson:65", "stage:explain", "control:sim", phrase, packs[65]), {}
+        ), phrase
+    known_kit = {row["id"] for row in _json(KNOWN_GAPS, ("kit", "term"))["kit"]}
+    assert not any(
+        issue.startswith("kit.") and "|lesson:65|" in issue and "sim" in issue.casefold()
+        for issue in known_kit
+    ), "known_gaps.json must not list a kit gap for lesson 65's seated SIM"
