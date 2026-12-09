@@ -1577,3 +1577,294 @@ def test_m2_already_completed_mixed_upgrade_backfills_recall_and_serves_after_re
         rows = [row for row in _rows(db, "responses") if row["lesson_id"] == 2]
         assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [("check_retry", "gain", 0)]
         assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == [archived_first]
+
+
+@pytest.mark.parametrize(
+    "key,correct,retry_key,retry_correct",
+    [
+        ("fiftytwo", True, "sixteen", False),
+        ("sixteen", False, "fiftytwo", True),
+    ],
+    ids=["fiftytwo", "sixteen"],
+)
+def test_m4_historical_check_answers_archive_with_body_grade_and_time_intact(
+    pack_dir, generation, key, correct, retry_key, retry_correct
+):
+    db = generation / "progress.db"
+    at = 1_700_000_000.0
+    with closing(Progress(db, managed=True)) as progress:
+        progress.record_check(4, key, correct=correct, clock=lambda: at)
+        progress.record_check(4, retry_key, correct=retry_correct, clock=lambda: at + 1)
+        progress.record_check(1, "gap", correct=True, clock=lambda: at + 2)
+    before = _rows(db, "responses")
+    assert before == [
+        {"lesson_id": 1, "kind": "check", "body": "gap", "correct": 1, "updated": at + 2},
+        {"lesson_id": 4, "kind": "check", "body": key, "correct": int(correct), "updated": at},
+        {
+            "lesson_id": 4,
+            "kind": "check_retry",
+            "body": retry_key,
+            "correct": int(retry_correct),
+            "updated": at + 1,
+        },
+    ]
+    control, *retired = before
+
+    response = _readiness(pack_dir, generation)
+    body = response.json()
+    assert response.status_code == 200, body
+    assert body["ready"] is True
+    assert sorted(body["retired"], key=_answer_id) == [
+        {"lesson_id": 4, "kind": "check", "key": key},
+        {"lesson_id": 4, "kind": "check_retry", "key": retry_key},
+    ]
+    assert _rows(db, "responses") == before
+
+    fields = ("lesson_id", "kind", "body", "correct", "updated")
+    with TestClient(_public_app(pack_dir, generation)) as client:
+        assert _rows(db, "responses") == [control]
+        progress = client.app.state.progress
+        archived = sorted(progress.retired_answers(), key=_answer_id)
+        assert [{field: row[field] for field in fields} for row in archived] == retired
+        assert progress.get_check(4) is None
+        assert progress.get_latest_check(4) is None
+
+        page = client.get("/lesson/4")
+        assert page.status_code == 200
+        check = _section(page.text, "check")
+        assert 'action="/api/check?lesson_id=4"' in check
+        assert 'name="choice"' in check
+        assert "Commit answer" in check
+        assert "checked" not in check
+        assert "data-committed-choice" not in check
+        assert "check__result" not in check
+
+    with TestClient(_public_app(pack_dir, generation)) as restarted:
+        assert sorted(restarted.app.state.progress.retired_answers(), key=_answer_id) == archived
+
+    after_readiness = _readiness(pack_dir, generation)
+    after_body = after_readiness.json()
+    assert after_readiness.status_code == 200, after_body
+    assert after_body["ready"] is True
+    assert after_body["retired"] == []
+
+
+@pytest.mark.parametrize(
+    "key,correct",
+    [("fiftytwo", True), ("sixteen", False)],
+    ids=["fiftytwo", "sixteen"],
+)
+def test_m4_historical_check_failed_startup_archive_blocks_recall_until_current_check(
+    pack_dir, generation, monkeypatch, key, correct
+):
+    db = generation / "progress.db"
+    lesson4 = load_lessons(pack_dir)[4]
+    at = 1_700_000_000.0
+    with closing(Progress(db, managed=True)) as progress:
+        progress.mark_opened(4, clock=lambda: at - 2)
+        progress.record_stage(4, "check", lesson4.stage_order.index("check"), clock=lambda: at - 1)
+        progress.record_check(4, key, correct=correct, clock=lambda: at)
+        progress.mark_completed(4, clock=lambda: at + 1)
+    before_responses = _rows(db, "responses")
+    assert before_responses == [
+        {"lesson_id": 4, "kind": "check", "body": key, "correct": int(correct), "updated": at},
+    ]
+
+    archive_retired = Progress.archive_retired_answers
+    failures = []
+
+    def disk_full_once(self, lessons, *, now=None):
+        if not failures:
+            failures.append("database or disk is full")
+            raise sqlite3.OperationalError(failures[0])
+        return archive_retired(self, lessons, now=now)
+
+    monkeypatch.setattr(Progress, "archive_retired_answers", disk_full_once)
+    now = [at + 3600.0]
+    app = create_app(
+        pack_dir=pack_dir,
+        data_dir=generation,
+        probe=_absent,
+        list_devices=lambda: [],
+        managed=True,
+        clock=lambda: now[0],
+    )
+    fields = ("lesson_id", "kind", "body", "correct", "updated")
+    with TestClient(app, headers=KIOSK) as client:
+        progress = client.app.state.progress
+        assert failures == ["database or disk is full"]
+        assert _rows(db, "responses") == before_responses
+        assert progress.retired_answers() == []
+        assert progress.get_check(4, lesson=lesson4) is None
+        assert progress.get_latest_check(4, lesson=lesson4) is None
+        assert progress.get_check(4) == {"choice": key, "correct": correct}
+        assert _rows(db, "retrieval") == [], (
+            f"startup backfill enrolled recall on historical lesson 4 check {key!r}"
+        )
+
+        completed = client.post("/api/complete?lesson_id=4")
+        assert completed.status_code == 200
+        assert completed.json() == {"completed": True, "lesson": 4}
+        assert _rows(db, "retrieval") == [], (
+            f"POST /api/complete?lesson_id=4 enrolled recall on historical check {key!r}"
+        )
+
+        now[0] += 86400.0 * 3
+        page = client.get("/lesson/6")
+        assert page.status_code == 200
+        assert 'data-stage="recall"' not in page.text
+        assert 'action="/api/recall?' not in page.text
+
+        refused = client.post(
+            "/api/recall?lesson_id=6&source=4&card=1",
+            data={"choice": "twenty"},
+            follow_redirects=False,
+        )
+        assert refused.status_code == 400
+        assert refused.json()["recorded"] is False
+        assert _rows(db, "retrieval") == []
+        assert [e for e in read_events(generation / "events.jsonl") if e["kind"] == "recall"] == []
+
+        posted = client.post(
+            "/api/check?lesson_id=4", data={"choice": "twenty"}, follow_redirects=False
+        )
+        assert posted.status_code == 303 and posted.headers["location"] == "/lesson/4"
+        assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == before_responses
+        rows = [row for row in _rows(db, "responses") if row["lesson_id"] == 4]
+        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [("check", "twenty", 1)]
+        assert progress.get_check(4) == {"choice": "twenty", "correct": True}
+        assert 4 in progress.get_retrieval([4])
+
+        immediate = client.get("/lesson/6")
+        assert immediate.status_code == 200
+        assert 'data-stage="recall"' not in immediate.text
+
+        now[0] += 86400.0 * 2
+        due = client.get("/lesson/6")
+        assert due.status_code == 200
+        assert 'data-stage="recall"' in due.text
+        assert "RECALL &middot; CARD 1 OF 1 &middot; FROM LESSON 4" in due.text
+        assert 'action="/api/recall?lesson_id=6&amp;source=4&amp;card=1"' in due.text
+
+        answered = client.post(
+            "/api/recall?lesson_id=6&source=4&card=1",
+            data={"choice": "twenty"},
+            follow_redirects=False,
+        )
+        assert answered.status_code == 303
+        assert answered.headers["location"] == "/lesson/6?recall=answered&source=4&card=1"
+
+        feedback = client.get(answered.headers["location"])
+        assert feedback.status_code == 200
+        assert 'data-stage="recall"' in feedback.text
+        assert "verdict--hit" in feedback.text
+        assert '<span class="verdict__tag">Right</span>' in feedback.text
+
+        ret = progress.get_retrieval([4])[4]
+        assert (ret["box"], ret["seen"], ret["correct"], ret["last_choice"]) == (2, 1, 1, "twenty")
+        recall_event, = (
+            e for e in read_events(generation / "events.jsonl") if e["kind"] == "recall"
+        )
+        assert recall_event["payload"] == {"lesson": 6, "source": 4, "correct": True, "box": 2}
+
+
+@pytest.mark.parametrize(
+    "key,correct",
+    [("fiftytwo", True), ("sixteen", False)],
+    ids=["fiftytwo", "sixteen"],
+)
+def test_m4_historical_check_failed_startup_archive_hides_existing_due_recall_until_current_check(
+    pack_dir, generation, monkeypatch, key, correct
+):
+    db = generation / "progress.db"
+    lesson4 = load_lessons(pack_dir)[4]
+    at = 1_700_000_000.0
+    with closing(Progress(db, managed=True)) as progress:
+        progress.mark_opened(4, clock=lambda: at - 2)
+        progress.record_stage(4, "check", lesson4.stage_order.index("check"), clock=lambda: at - 1)
+        progress.record_check(4, key, correct=correct, clock=lambda: at)
+        progress.mark_completed(4, clock=lambda: at + 1)
+    _write(db, "INSERT INTO retrieval VALUES (4, 1, ?, 2, 1, ?)", at + 1, key)
+    before_responses = _rows(db, "responses")
+    before_retrieval = _rows(db, "retrieval")
+
+    archive_retired = Progress.archive_retired_answers
+    failures = []
+
+    def disk_full_once(self, lessons, *, now=None):
+        if not failures:
+            failures.append("database or disk is full")
+            raise sqlite3.OperationalError(failures[0])
+        return archive_retired(self, lessons, now=now)
+
+    monkeypatch.setattr(Progress, "archive_retired_answers", disk_full_once)
+    now = [at + 86400.0 * 3]
+    app = create_app(
+        pack_dir=pack_dir,
+        data_dir=generation,
+        probe=_absent,
+        list_devices=lambda: [],
+        managed=True,
+        clock=lambda: now[0],
+    )
+    fields = ("lesson_id", "kind", "body", "correct", "updated")
+    with TestClient(app, headers=KIOSK) as client:
+        progress = client.app.state.progress
+        assert failures == ["database or disk is full"]
+        assert _rows(db, "responses") == before_responses
+        assert progress.retired_answers() == []
+
+        page = client.get("/lesson/6")
+        assert page.status_code == 200
+        assert 'data-stage="recall"' not in page.text
+        assert 'action="/api/recall?' not in page.text
+        assert _rows(db, "retrieval") == before_retrieval
+
+        refused = client.post(
+            "/api/recall?lesson_id=6&source=4&card=1",
+            data={"choice": "twenty"},
+            follow_redirects=False,
+        )
+        assert refused.status_code == 400
+        assert refused.json()["recorded"] is False
+        assert _rows(db, "retrieval") == before_retrieval
+        assert [e for e in read_events(generation / "events.jsonl") if e["kind"] == "recall"] == []
+
+        posted = client.post(
+            "/api/check?lesson_id=4", data={"choice": "twenty"}, follow_redirects=False
+        )
+        assert posted.status_code == 303 and posted.headers["location"] == "/lesson/4"
+        assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == before_responses
+        assert progress.get_check(4) == {"choice": "twenty", "correct": True}
+        assert progress.get_latest_check(4, lesson=lesson4) == {
+            "choice": "twenty",
+            "correct": True,
+            "retry": False,
+        }
+
+        due = client.get("/lesson/6")
+        assert due.status_code == 200
+        assert 'data-stage="recall"' in due.text
+        assert "RECALL &middot; CARD 1 OF 1 &middot; FROM LESSON 4" in due.text
+        assert 'action="/api/recall?lesson_id=6&amp;source=4&amp;card=1"' in due.text
+
+        answered = client.post(
+            "/api/recall?lesson_id=6&source=4&card=1",
+            data={"choice": "twenty"},
+            follow_redirects=False,
+        )
+        assert answered.status_code == 303
+        assert answered.headers["location"] == "/lesson/6?recall=answered&source=4&card=1"
+
+        feedback = client.get(answered.headers["location"])
+        assert feedback.status_code == 200
+        assert 'data-stage="recall"' in feedback.text
+        assert "verdict--hit" in feedback.text
+        assert '<span class="verdict__tag">Right</span>' in feedback.text
+
+        ret = progress.get_retrieval([4])[4]
+        assert (ret["box"], ret["seen"], ret["correct"], ret["last_choice"]) == (2, 3, 2, "twenty")
+        recall_event, = (
+            e for e in read_events(generation / "events.jsonl") if e["kind"] == "recall"
+        )
+        assert recall_event["payload"] == {"lesson": 6, "source": 4, "correct": True, "box": 2}
