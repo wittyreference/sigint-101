@@ -45,10 +45,10 @@ stages:
     A structured packet. APRS speaks AX.25, amateur radio's packet link protocol; every frame has
     one skeleton: source callsign and SSID, destination, digipeater path and an information field
     whose first character says what follows: a position (often with a comment), a message, or a
-    status. The decoder rebuilds each frame and checks it, so a corrupted burst is dropped,
-    never shown wrong. Open by design: APRS packets go out in the clear, so any receiver can
-    unpack them. Takeaway: a waterfall sees a signal exists; a decoder knowing the frame sees what
-    it says. Next: a message sent as openly, but not meant for you.
+    status. The decoder program, multimon-ng, rebuilds each frame and checks it, so a corrupted
+    burst is dropped, never shown wrong. Open by design: APRS packets go out in the clear, so
+    any receiver can unpack them. Takeaway: a waterfall sees a signal exists; a decoder knowing
+    the frame sees what it says. Next: a message sent as openly, but not meant for you.
 # The closing line sets up M15 (POCSAG pagers): sent in the clear, but not addressed to you.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
