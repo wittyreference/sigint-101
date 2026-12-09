@@ -25,34 +25,35 @@ stages:
     names into the sky; down here every big ship does the same across the harbour. AIS — the sea's own
     collision-avoidance chatter — rides marine VHF around 162 megahertz: a vessel announces who it is,
     where it sits, which way it is steaming, several times a minute, in the clear, to anyone listening.
-    No key, no secret. Tonight you build the radar again, this time for the sea.
+    No key, no secret. Every message opens with its sender's MMSI, a nine-digit ID, and the console
+    files each message under it. Tonight you build the radar again, this time for the sea.
   demo: >-
     Watch — hands off. A decoder program called rtl_ais hears both AIS channels.
-    Bursts become AIVDM sentences. Position and name arrive separately but share a row.
+    Bursts become AIVDM sentences. Position and name arrive separately but share a row, filed by MMSI.
   try: >-
     Read a row: the nine-digit MMSI, position, course; the name fills in with the slower
     static message. Empty? Inland, an empty roster is the honest answer.
   predict: >-
-    A ship's position and its name ride in two different AIS messages. What stitches them into one
-    vessel? Lock it in.
+    The tug reported its position a second ago; the ferry reported ten seconds ago. A name sentence
+    now arrives carrying the ferry's MMSI. Which vessel does the console name? Lock it in.
   observe: >-
     Position arrived in one burst, name in another, yet both land on one row. What did the console
     match to link them — and did the sky's radar do anything different?
   explain: >-
-    The MMSI. AIS — the Automatic Identification System, ITU recommendation M.1371 —
-    splits a ship's story across message types. A position report (types 1, 2 and 3) carries the
-    MMSI, position, course and speed; a static-and-voyage report (type 5) carries the same MMSI
-    plus name, call sign, dimensions and destination, long enough to arrive as two AIVDM sentences
-    the console rejoins. Every message opens with that nine-digit Maritime Mobile Service Identity,
-    so the roster keys on it. Nothing is cracked: safety at sea means everyone hears everyone,
+    The ferry. Every AIS message opens with the sender's MMSI, so the console files the name under
+    the ferry's row, not the newest. AIS — the Automatic Identification System, ITU recommendation
+    M.1371 — splits a ship's story across message types. A position report (types 1, 2 and 3)
+    carries the MMSI, position, course and speed; a static-and-voyage report (type 5) carries the
+    same MMSI plus name, call sign, dimensions and destination, long enough to arrive as two AIVDM
+    sentences the console rejoins. Nothing is cracked: safety at sea means everyone hears everyone,
     AIVDM is a published format, and ship-tracking websites run on exactly this.
     Takeaway: same instrument, new water; an empty inland sea means no ships, not a broken decoder.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text.
 choices:
-  - {key: "timing", label: "Timing — same instant"}
-  - {key: "onemsg", label: "One message holds both"}
-  - {key: "mmsi", label: "A shared ID (MMSI)"}
+  - {key: "tug", label: "The tug"}
+  - {key: "mmsi", label: "The ferry"}
+  - {key: "neither", label: "Neither one"}
 
 # The predict asks what is true, not what the radio will show, so the reveal reads "In fact".
 predict_kind: knowledge
@@ -60,5 +61,5 @@ predict_kind: knowledge
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: ["mmsi"]
 verdict: >-
-  A shared ID: every AIS message opens with the ship's MMSI, so the console files position and name
-  under it.
+  The ferry: the name sentence carries the ferry's MMSI, so the console files it under that row,
+  whatever arrived last.

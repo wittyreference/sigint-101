@@ -20,42 +20,46 @@ stages:
     hearing signals it should hear. A baseline is a saved known-good reading. Worked panel:
     [REF −50 dB | base −50 dB] shows a match. [REF −65 dB | base −50 dB] shows weaker reception,
     not deafness. Worked antenna-off case: [station peak merges with noise | no distinct stripe].
-    An unchanged station disappearing into noise means the receiver is deaf to it in that setup.
-    No reading? Use this worked panel.
+    The waterfall repaints its colours to whatever noise arrives, so a quiet band and a deaf
+    receiver draw the same plain floor. An unchanged station disappearing into noise means the
+    receiver is deaf to it in that setup. No reading? Use this worked panel.
   demo: >-
     Watch the provenance panel. It shows the radio: gain, temp, whether power is clean, and REF,
-    a local FM station's level beside base.
+    a local FM station's level beside base. No waterfall shows this.
   try: >-
     With REF reading, tap Capture baseline. Watch REF sit beside base. Keep the same span and
     gain. No reference reading? Use the worked panel in Frame.
   predict: >-
-    On an empty stretch of the FM band, one receiver hears normally and the other is deaf with its
-    ANT500 collapsed. Can either waterfall alone tell you which receiver is deaf?
+    Two receivers paint the same plain noise floor on an empty FM stretch. On the left one, your
+    known station still reads at its baseline. On the right one it has sunk into the noise. Which
+    receiver is deaf?
   observe: >-
     Watch an empty FM stretch. Collapse the ANT500. Compare REF with base as fresh rows arrive,
     then extend it again. No REF? Use the worked panel.
   explain: >-
-    They look alike: this screen rescales its colours to whatever noise reaches it, so a deaf
-    radio and an empty sky both paint a plain noise floor. Collapsing the ANT500 may lower REF.
-    If your known station holds its baseline, the radio hears strong signals at that frequency, so
-    a quiet band is likelier real. If REF drops, the receiver read less power there; the change
-    could be in the antenna, the receiver or the signal. Gain, temperature and power help explain
-    a change. Takeaway: compare REF with a known-good baseline before trusting an empty waterfall.
+    The right one: the waterfalls match, but its known station sank into the noise. This screen
+    rescales its colours to whatever noise reaches it, so an empty sky and a deaf receiver both
+    paint a plain noise floor; only REF against base tells them apart. Collapsing the ANT500 may
+    lower REF. If your known station holds its baseline, the radio hears strong signals at that
+    frequency, so a quiet band is likelier real. If REF drops, the receiver read less power there;
+    the change could be in the antenna, the receiver or the signal. Gain, temperature and power
+    help explain a change. Takeaway: compare REF with a known-good baseline before trusting an
+    empty waterfall.
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}: the key is what the commit records, the label is what the
 # learner reads. They stay neutral on purpose — the correct answer lives in `explain`, sealed
 # behind the predict commit, so showing the choices never spoils the reveal.
 choices:
-  - {key: glance, label: "Yes, at a glance"}
-  - {key: dimming, label: Only by a faint dimming}
-  - {key: alike, label: "No, they look alike"}
+  - {key: left, label: "The left one"}
+  - {key: right, label: "The right one"}
+  - {key: unknown, label: "Can't tell"}
 
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
-answer: [alike]
+answer: [right]
 verdict: >-
-  A deaf radio can paint the same noise floor as a quiet band. REF versus the baseline adds
-  evidence at one known frequency.
+  The right one: the waterfalls match, but its known station sank below its baseline. REF against
+  base is the evidence.
 
 # The post-lesson check: one new situation on this lesson's idea (only the reference against your
 # baseline tells a deaf radio from a quiet band), scored after the explain. Each chip's `why` is the

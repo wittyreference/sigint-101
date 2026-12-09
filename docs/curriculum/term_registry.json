@@ -77,9 +77,7 @@
     },
     "15.predict": {
       "uses": [
-        "pager-framing",
-        "encryption",
-        "decoder"
+        "pager-framing"
       ]
     },
     "16.predict": {
@@ -474,8 +472,6 @@
     "8.predict": {
       "uses": [
         "am",
-        "modulation",
-        "carrier",
         "ptt"
       ]
     },
@@ -1055,10 +1051,10 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "Collapse the ANT500. Compare REF with base",
+          "anchor": "No waterfall shows this",
           "field": "text",
           "lesson": 3,
-          "stage": "observe"
+          "stage": "demo"
         },
         "parts": [
           "recon-sdr",
@@ -1128,24 +1124,24 @@
         "detector battery"
       ],
       "define": {
-        "anchor": "the handheld runs from its own battery",
+        "anchor": "charges the handheld's internal pack",
         "field": "text",
         "lesson": 73,
-        "stage": "explain"
+        "stage": "demo"
       },
       "introduce": {
-        "anchor": "the handheld runs from its own battery",
+        "anchor": "internal pack",
         "field": "text",
         "lesson": 73,
-        "stage": "explain"
+        "stage": "demo"
       },
       "show": {
         "kind": "panel:detector-display",
         "locator": {
-          "anchor": "a lit search screen",
+          "anchor": "running from its internal pack",
           "field": "text",
           "lesson": 73,
-          "stage": "observe"
+          "stage": "try"
         },
         "parts": [
           "flock-handheld"
@@ -1910,16 +1906,16 @@
         "MMSI"
       ],
       "define": {
-        "anchor": "Maritime Mobile Service Identity",
+        "anchor": "a nine-digit ID",
         "field": "text",
         "lesson": 26,
-        "stage": "explain"
+        "stage": "frame"
       },
       "introduce": {
-        "anchor": "the nine-digit MMSI",
+        "anchor": "sender's MMSI",
         "field": "text",
         "lesson": 26,
-        "stage": "try"
+        "stage": "frame"
       },
       "show": {
         "kind": "panel:ais",

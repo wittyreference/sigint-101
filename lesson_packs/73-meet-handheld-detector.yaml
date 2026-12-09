@@ -19,38 +19,40 @@ stages:
     decides which cues appear.
   demo: >-
     Find the left power button and the bottom reset button. Find the three touch zones below the
-    screen and the USB-C charging port. The speaker makes sound. A motor makes the handheld buzz.
-    The microSD slot holds a small memory card.
+    screen and the USB-C charging port, which charges the handheld's internal pack. With no cable
+    it works from that pack. The speaker makes sound. A motor makes it buzz. The microSD slot holds
+    a small memory card.
   try: >-
-    Press the left power button once. Look for the search screen. If an alert appears, find its
-    match reason, the clue that triggered it. Worked screen:
-    [Match reason | Wi-Fi name pattern]. If the screen stays dark, try a separate USB-C charger. If
-    dark or absent, tap Next step.
+    Press the left power button once, with no cable attached. The search screen is the handheld
+    running from its internal pack. If an alert appears, find its match reason, the clue that
+    triggered it. Worked screen: [Match reason | Wi-Fi name pattern]. If the screen stays dark, try
+    a separate USB-C charger. If dark or absent, tap Next step.
   predict: >-
-    The Recon is off. Your handheld has no cable and its search screen is on. What powers the
-    handheld?
+    You charged the handheld, unplugged it and carried it to a field with no outlet. Its search
+    screen is on. How long can it keep searching?
   observe: >-
     With no cable attached, a lit search screen shows its own power. A dark screen is different
     from a search screen with no alert. A baseline is the starting reading. Worked rack row:
     [Flock count 2] → [same row count 3]. That change belongs to the rack's radio. If the handheld
     is absent, tap Next step.
   explain: >-
-    The handheld runs from its own battery. A separate USB-C charger charges it. The side light
-    shows power, not a match. Hold the left button to turn the handheld off. The bottom button
-    restarts it. The firmware decides what the touch zones, speaker and motor do. A readable note
-    is a record you can open later. Copy the reason while it is visible. Worked note:
-    [time: morning | handheld reason: Wi-Fi name pattern]. Takeaway: keep a reading with its source
-    and reason.
+    Until its charge runs out: the handheld runs from its own battery, whether or not the Recon is
+    on. A separate USB-C charger charges it. The side light shows power, not a match. Hold the left
+    button to turn the handheld off. The bottom button restarts it. The firmware decides what the
+    touch zones, speaker and motor do. A readable note is a record you can open later. Copy the
+    reason while it is visible. Worked note: [time: morning | handheld reason: Wi-Fi name pattern].
+    Takeaway: keep a reading with its source and reason.
 
 choices:
-  - {key: "wall-charger", label: "Wall charger"}
-  - {key: "built-in-battery", label: "Internal pack"}
-  - {key: "power-bank", label: "Power bank"}
+  - {key: "recon-on", label: "As long as the Recon stays on"}
+  - {key: "built-in-battery", label: "Until its charge runs out"}
+  - {key: "cable", label: "Only while a cable is attached"}
 
 predict_kind: knowledge
 answer: ["built-in-battery"]
 verdict: >-
-  With no cable attached, the handheld runs on its own battery, even after the Recon is off.
+  Until its charge runs out: with no cable attached, the handheld runs on its own battery, even
+  after the Recon is off.
 
 sources:
   - title: "M5Stack Core2 hardware reference (touch zones, USB-C, battery, speaker, vibration, power light and separate power/reset controls)"
