@@ -1893,12 +1893,13 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     def complete(lesson_id: int):
         """Mark a lesson finished, recording whether a fresh prediction was made."""
         _require_lesson(lesson_id)
-        has_fresh = app.state.progress.get_prediction(lesson_id) is not None
+        lesson = app.state.lessons[lesson_id]
+        has_fresh = app.state.progress.get_prediction(lesson_id, lesson=lesson) is not None
         app.state.progress.mark_completed(lesson_id)
         # Enrol in pre-lesson recall only once the lesson's own check has been answered, so recall
         # never reveals the check's answer before the learner's first fresh check.
-        if (app.state.lessons[lesson_id].check
-                and app.state.progress.get_check(lesson_id) is not None):
+        if (lesson.check
+                and app.state.progress.get_check(lesson_id, lesson=lesson) is not None):
             app.state.progress.enroll_recall([lesson_id], now=clock())
         try:
             log_event(
