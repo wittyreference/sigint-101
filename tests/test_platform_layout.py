@@ -1068,7 +1068,7 @@ def test_qa10a_lesson_10_decode_list_pages_with_keys_and_no_native_scrollbar(cou
     """)
     assert audited["count"] == 1, "the rendered FSK list must actually overflow"
     _report_errors(audited["failures"])
-    assert {"GET /api/replay/ism", "POST /api/tuning", "GET /api/decode"} <= {
+    assert {"GET /api/replay/recordings", "POST /api/tuning", "GET /api/decode"} <= {
         f"{method} {path}" for method, path in audited["requests"]
     }
 
