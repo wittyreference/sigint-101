@@ -26,13 +26,16 @@ TEACHING = {
     ),
     (15, "frame"): (
         "POCSAG has no encryption: the words are withheld by this console, which drops them at "
-        "parse time, by design. Length counts the characters a page carried; a tone-only page "
-        "shows 0."
+        "parse time, by design. A text row shows its character count, as in “text withheld · 8 "
+        "chars”. A tone-only row says “(tone only)”."
     ),
-    (15, "try"): "Read a row — cap code, kind, length, speed; a tone-only page shows 0.",
+    (15, "try"): (
+        "Read cap code, kind and speed. Look for “text withheld · 8 chars” or “(tone only)”."
+    ),
     (26, "frame"): (
-        "Every message opens with its sender's MMSI, a nine-digit ID, and the console files each "
-        "message under it."
+        "The position and name reports this console decodes carry their sender's MMSI, a "
+        "nine-digit ID. The console files them by that ID, joining both sentences of a name report "
+        "first."
     ),
     (26, "demo"): "Position and name arrive separately but share a row, filed by MMSI.",
     (73, "demo"): (
@@ -47,29 +50,28 @@ TEACHING = {
 
 PREDICTIONS = {
     3: (
-        "Two receivers paint the same plain noise floor on an empty FM stretch. On the left one, "
-        "your known station still reads at its baseline. On the right one it has sunk into the "
-        "noise. Which receiver is deaf?",
+        "Both setups paint the same plain FM noise floor. Your known station is unchanged. "
+        "On the left it still reads at baseline. On the right it sank into the noise. "
+        "Which setup stopped hearing it?",
         [("left", "The left one"), ("right", "The right one"), ("unknown", "Can't tell")],
         "right",
     ),
     8: (
         "A different airband transmitter's AM line is lit for five rows, dark for two, then lit "
-        "for four more. What did the speaker do? Lock it in.",
+        "for four. Reception stays steady whenever it sends. What did the speaker do? Lock it in.",
         [("ptt", "Stopped sending, then resumed"), ("words", "Paused between words"),
          ("faded", "The signal faded and returned")],
         "ptt",
     ),
     15: (
-        "Two pages reach the console: one shows length 0, the other length 24. Which one had words "
-        "for the console to drop? Lock it in.",
+        "Two pages reach the console. One shows “(tone only)”, the other “text withheld · 24 "
+        "chars”. Which one had words for the console to drop? Lock it in.",
         [("shorter", "The shorter one"), ("longer", "The longer one"), ("both", "Both of them")],
         "longer",
     ),
     26: (
-        "The tug reported its position a second ago; the ferry reported ten seconds ago. A name "
-        "sentence now arrives carrying the ferry's MMSI. Which vessel does the console name? "
-        "Lock it in.",
+        "The tug reported its position a second ago, the ferry ten seconds ago. A complete name "
+        "report arrives with the ferry's MMSI. Which vessel does the console name? Lock it in.",
         [("tug", "The tug"), ("mmsi", "The ferry"), ("neither", "Neither one")],
         "mmsi",
     ),
@@ -85,25 +87,25 @@ PREDICTIONS = {
 
 REVEALS = {
     3: (
-        "The right one: the waterfalls match, but its known station sank into the noise.",
-        "The right one: the waterfalls match, but its known station sank below its baseline. REF "
-        "against base is the evidence.",
+        "The right one stopped hearing the known station, which sank into the noise.",
+        "The right one stopped hearing the known station. REF sank into the noise on that setup, "
+        "even though the waterfalls match.",
     ),
     8: (
-        "Stopped sending, then resumed: the speaker released push-to-talk, then keyed up again.",
-        "Stopped sending, then resumed: an AM carrier holds through pauses between words, so, in "
-        "this example, dark rows mean a release.",
+        "Stopped sending, then resumed: in this example, the speaker released push-to-talk, then "
+        "keyed up again.",
+        "Stopped sending, then resumed: in this example, reception stayed steady, so the dark "
+        "rows mark a release, not a fade or a pause.",
     ),
     15: (
-        "The longer one: length 0 is a tone-only page, which rings the pager and carries no text, "
-        "so nothing was dropped.",
-        "The longer one: length 0 is a tone-only page with no text; the 24-character page's words "
-        "were dropped, so rows show framing only.",
+        "The longer one: “text withheld · 24 chars” counts the characters the console drops.",
+        "The longer one: “text withheld · 24 chars” counts the characters the console drops. "
+        "“(tone only)” marks a page with no text.",
     ),
     26: (
-        "The ferry. Every AIS message opens with the sender's MMSI, so the console files the name "
-        "under the ferry's row, not the newest.",
-        "The ferry: the name sentence carries the ferry's MMSI, so the console files it under "
+        "The ferry. The console uses the complete name report's MMSI to update the ferry's row, "
+        "even though the tug checked in more recently.",
+        "The ferry: the complete name report carries the ferry's MMSI, so the console updates "
         "that row, whatever arrived last.",
     ),
     73: (

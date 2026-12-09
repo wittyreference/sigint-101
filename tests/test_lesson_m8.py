@@ -118,8 +118,18 @@ def test_m8_scopes_airband_cues(field, claim, restatement, rewording):
     if field == "predict":
         assert text == (
             "A different airband transmitter's AM line is lit for five rows, dark for two, then "
-            "lit for four more. What did the speaker do? Lock it in."
+            "lit for four. Reception stays steady whenever it sends. What did the speaker do? "
+            "Lock it in."
         )
+
+
+def test_m8_predict_rules_out_fading_before_scoring_a_release():
+    lesson = load_lesson_file(PACK)
+    predict = lesson.stages["predict"]
+    assert re.search(r"\breception\b[^.]*\bsteady\b", predict, re.I)
+    assert "lit for five rows, dark for two, then lit for four" in predict
+    assert lesson.answer == ("ptt",)
+    assert "steady reception rules out a fade" in lesson.stages["explain"]
 
 
 def test_m8_declares_a_worked_picture_without_changing_the_prediction_keys():

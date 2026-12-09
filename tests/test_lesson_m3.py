@@ -8,7 +8,7 @@ from sigint101.lessons import load_lesson_file
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "03-baseline.yaml"
 EXPLAIN_OPENING = (
-    "The right one: the waterfalls match, but its known station sank into the noise."
+    "The right one stopped hearing the known station, which sank into the noise."
 )
 
 # The explain said "Your reference settles it" and then, if the known station holds its baseline
@@ -226,11 +226,11 @@ def test_m3_explain_never_calls_a_dropped_reference_a_deaf_radio():
     assert _sentences(explain)[0] == EXPLAIN_OPENING
     about_a_drop = _about_a_drop(explain)
     assert about_a_drop, "the explain must still speak of a reference that has dropped"
-    # An unchanged station sinking into the noise is deafness to that station, not just a drop,
-    # and the contrast sentence explains why both waterfalls match. Exempt only those two.
+    # The opener reports what the setup stopped hearing, and the contrast explains why both
+    # waterfalls match. Exempt only those two.
     contrast = (
         "This screen rescales its colours to whatever noise reaches it, so an empty sky and a "
-        "deaf receiver both paint a plain noise floor; only REF against base tells them apart."
+        "deaf receiver both paint a plain noise floor."
     )
     assert about_a_drop[:2] == [EXPLAIN_OPENING, contrast]
     claims = [clause for sentence in about_a_drop[2:] for clause in _clauses(sentence)
@@ -324,8 +324,8 @@ def test_m3_explain_opening_paints_a_plain_noise_floor():
 def test_m3_verdict_paints_the_same_noise_floor():
     verdict = _collapse(load_lesson_file(PACK).verdict)
     assert verdict == (
-        "The right one: the waterfalls match, but its known station sank below its baseline. "
-        "REF against base is the evidence."
+        "The right one stopped hearing the known station. REF sank into the noise on that setup, "
+        "even though the waterfalls match."
     )
 
 
@@ -336,14 +336,15 @@ def test_m3_uses_ant500_not_corroded_cable_and_shows_ref_vs_base():
         "and gain. No reference reading? Use the worked panel in Frame."
     )
     assert _collapse(lesson.stages["predict"]) == (
-        "Two receivers paint the same plain noise floor on an empty FM stretch. On the left one, "
-        "your known station still reads at its baseline. On the right one it has sunk into the "
-        "noise. Which receiver is deaf?"
+        "Both setups paint the same plain FM noise floor. Your known station is unchanged. "
+        "On the left it still reads at baseline. On the right it sank into the noise. "
+        "Which setup stopped hearing it?"
     )
     assert _collapse(lesson.stages["explain"]) == (
         f"{EXPLAIN_OPENING} "
         "This screen rescales its colours to whatever noise reaches it, so an empty sky and a "
-        "deaf receiver both paint a plain noise floor; only REF against base tells them apart. "
+        "deaf receiver both paint a plain noise floor. REF against base tells you whether the "
+        "setup still hears your known station. "
         "Collapsing the ANT500 may lower REF. "
         "If your known station holds its baseline, the radio hears strong signals "
         "at that frequency, so a quiet band is likelier real. If REF drops, the receiver read "
@@ -356,6 +357,18 @@ def test_m3_uses_ant500_not_corroded_cable_and_shows_ref_vs_base():
         assert re.search(r"collaps", lesson.stages[stage], re.I)
     for field, value in vars(lesson).items():
         assert "corrod" not in str(value).casefold(), f"M3 still mentions corrosion in {field}"
+
+
+def test_m3_predict_scores_the_setup_that_lost_the_unchanged_station():
+    lesson = load_lesson_file(PACK)
+    assert not any("which receiver is deaf" in stage.casefold()
+                   for stage in lesson.stages.values())
+    predict = lesson.stages["predict"]
+    assert "known station is unchanged" in predict
+    assert "On the left it still reads at baseline" in predict
+    assert "On the right it sank into the noise" in predict
+    assert "Which setup stopped hearing it?" in predict
+    assert lesson.answer == ("right",)
 
     check = lesson.check
     assert check is not None
