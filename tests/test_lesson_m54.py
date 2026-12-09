@@ -159,11 +159,11 @@ def test_m54_reads_installed_version_without_live_release_lookup(tmp_path):
     check_pack(
         PACK, lesson, identity=(54, "portapack-host-and-updates", "A computer or the kit", "intro"),
         hardware=[], panels=[],
-        choices=[("unchanged", "Exactly as it was"), ("updated", "A newer release"),
-                 ("blank", "A blank start screen")],
+        choices=[("unchanged", "The same one"), ("updated", "A newer one"),
+                 ("blank", "None shown")],
         answer="unchanged",
-        verdict=("Exactly as it was: host mode lets a computer use the receiver and leaves the "
-                 "installed software alone."),
+        verdict=("The same firmware version. Host mode lets a computer use the receiver without "
+                 "rewriting the installed software."),
     )
     assert lesson.tune is None
     assert "find Receive and HackRF" in lesson.stages["demo"]
@@ -210,3 +210,29 @@ def test_m54_names_backup_and_matching_app_resources_before_write():
     assert any(url.hostname == "github.com"
                and url.path.lower().startswith("/portapack-mayhem/mayhem-firmware")
                for url in sources), "cite the Mayhem project for the host and update instructions"
+
+
+def test_m54_predict_and_reveal_pin_the_firmware_version_after_power_cycle():
+    lesson = _load_pack()
+    assert lesson.stages["predict"] == (
+        "On Monday a laptop tunes the kit in host mode over USB. On Tuesday you power the "
+        "kit off and on. Which firmware version appears at startup?"
+    )
+    assert lesson.verdict == (
+        "The same firmware version. Host mode lets a computer use the receiver without "
+        "rewriting the installed software."
+    )
+    assert lesson.stages["explain"].startswith("The same firmware version appears at startup.")
+
+
+def test_m54_loaded_stages_do_not_promise_the_whole_startup_screen():
+    lesson = _load_pack()
+    whole_screen = re.compile(
+        r"\bexactly as it was\b|\b(?:whole|entire|full|same) startup screen\b"
+        r"|\bwhat does (?:its|the) startup screen show\b"
+        r"|(?:^|[.!?,]\s+)(?:its|the) startup screen "
+        r"(?:stays|remains|is|will look) (?:the same|unchanged)\b",
+        re.I,
+    )
+    for stage, copy in lesson.stages.items():
+        assert not whole_screen.search(copy), f"{stage}: {copy}"

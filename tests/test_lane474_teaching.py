@@ -71,16 +71,16 @@ ITEMS = {
         ),
         stem=(
             "On Monday a laptop tunes the kit in host mode over USB. On Tuesday you power the "
-            "kit off and on. What does its startup screen show?"
+            "kit off and on. Which firmware version appears at startup?"
         ),
-        choices=(("unchanged", "Exactly as it was"), ("updated", "A newer release"),
-                 ("blank", "A blank start screen")),
+        choices=(("unchanged", "The same one"), ("updated", "A newer one"),
+                 ("blank", "None shown")),
         answer=("unchanged",),
         verdict=(
-            "Exactly as it was: host mode lets a computer use the receiver and leaves the "
-            "installed software alone."
+            "The same firmware version. Host mode lets a computer use the receiver without "
+            "rewriting the installed software."
         ),
-        opener="Exactly as it was.",
+        opener="The same firmware version appears at startup.",
     ),
     "L58": Item(
         pack=58,
