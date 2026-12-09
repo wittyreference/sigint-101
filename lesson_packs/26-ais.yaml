@@ -9,8 +9,9 @@ concept: >-
   In "The Sky Talks" the sky talked; here the sea does. Big ships broadcast who they are, where they sit
   and which way they are steaming — in the clear, on marine VHF around 162 MHz, to anyone with a
   receiver. AIS rides two channels at once, 161.975 and 162.025 MHz, as 9600-bps GMSK bursts. rtl_ais
-  demodulates them into AIVDM sentences; the console sorts the sentences into a roster, one row per
-  vessel, keyed by the ship's MMSI — the sea's twin of the ADS-B radar, keyed by the aircraft address.
+  demodulates them into AIVDM sentences. The console files the reports it decodes in a roster, one
+  row per vessel, keyed by the ship's MMSI — the sea's twin of the ADS-B radar, keyed by the aircraft
+  address.
 requires_tx: false
 hardware: [rtl-sdr]
 panels: [ais]
@@ -25,8 +26,9 @@ stages:
     names into the sky; down here every big ship does the same across the harbour. AIS — the sea's own
     collision-avoidance chatter — rides marine VHF around 162 megahertz: a vessel announces who it is,
     where it sits, which way it is steaming, several times a minute, in the clear, to anyone listening.
-    No key, no secret. Every message opens with its sender's MMSI, a nine-digit ID, and the console
-    files each message under it. Tonight you build the radar again, this time for the sea.
+    No key, no secret. The position and name reports this console decodes carry their sender's MMSI,
+    a nine-digit ID. The console files them by that ID, joining both sentences of a name report first.
+    Tonight you build the radar again, this time for the sea.
   demo: >-
     Watch — hands off. A decoder program called rtl_ais hears both AIS channels.
     Bursts become AIVDM sentences. Position and name arrive separately but share a row, filed by MMSI.
@@ -34,14 +36,14 @@ stages:
     Read a row: the nine-digit MMSI, position, course; the name fills in with the slower
     static message. Empty? Inland, an empty roster is the honest answer.
   predict: >-
-    The tug reported its position a second ago; the ferry reported ten seconds ago. A name sentence
-    now arrives carrying the ferry's MMSI. Which vessel does the console name? Lock it in.
+    The tug reported its position a second ago, the ferry ten seconds ago. A complete name report
+    arrives with the ferry's MMSI. Which vessel does the console name? Lock it in.
   observe: >-
     Position arrived in one burst, name in another, yet both land on one row. What did the console
     match to link them — and did the sky's radar do anything different?
   explain: >-
-    The ferry. Every AIS message opens with the sender's MMSI, so the console files the name under
-    the ferry's row, not the newest. AIS — the Automatic Identification System, ITU recommendation
+    The ferry. The console uses the complete name report's MMSI to update the ferry's row, even
+    though the tug checked in more recently. AIS — the Automatic Identification System, ITU recommendation
     M.1371 — splits a ship's story across message types. A position report (types 1, 2 and 3)
     carries the MMSI, position, course and speed; a static-and-voyage report (type 5) carries the
     same MMSI plus name, call sign, dimensions and destination, long enough to arrive as two AIVDM
@@ -61,5 +63,5 @@ predict_kind: knowledge
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: ["mmsi"]
 verdict: >-
-  The ferry: the name sentence carries the ferry's MMSI, so the console files it under that row,
+  The ferry: the complete name report carries the ferry's MMSI, so the console updates that row,
   whatever arrived last.

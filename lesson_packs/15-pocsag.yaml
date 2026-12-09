@@ -24,26 +24,26 @@ stages:
     tripped. Each page carries a cap code — the address of one particular pager — then a short line
     of text or digits. On the waterfall it is a half-second buzz. Tonight you read its envelope, and
     learn what keeps the letter inside out of your hands. POCSAG has no encryption: the words are
-    withheld by this console, which drops them at parse time, by design. Length counts the
-    characters a page carried; a tone-only page shows 0.
+    withheld by this console, which drops them at parse time, by design. A text row shows its
+    character count, as in “text withheld · 8 chars”. A tone-only row says “(tone only)”.
   demo: >-
     Watch — hands off. These 929 MHz pages are POCSAG. A decoder program called multimon-ng
     reads each one: cap code, kind, length, speed — words withheld.
   try: >-
-    Pages come in bursts. Read a row — cap code, kind, length, speed; a tone-only page shows 0.
-    Empty? Quiet channel, or a US carrier on FLEX (not decoded here).
+    Pages come in bursts. Read cap code, kind and speed. Look for “text withheld · 8 chars” or
+    “(tone only)”. Empty? Quiet channel, or a US carrier on FLEX (not decoded here).
   predict: >-
-    Two pages reach the console: one shows length 0, the other length 24. Which one had words for
-    the console to drop? Lock it in.
+    Two pages reach the console. One shows “(tone only)”, the other “text withheld · 24 chars”.
+    Which one had words for the console to drop? Lock it in.
   observe: >-
     The waterfall showed a burst near 929.6; the decoder names the cap code and twenty characters.
     Was anything cryptographic in the way? If not, what is?
   explain: >-
-    The longer one: length 0 is a tone-only page, which rings the pager and carries no text, so
-    nothing was dropped. The 24-character page carried real characters that this console's parser
-    drops at parse time, before anything is stored, logged or shown. POCSAG, from the 1980s, has no
-    encryption: multimon-ng recovers the cap code, function code, bit rate and every payload
-    character, so what stands between you and the words is this console, not a cipher. Every row
+    The longer one: “text withheld · 24 chars” counts the characters the console drops. The row
+    marked “(tone only)” carried no text. The console drops text at parse time, before anything is
+    stored, logged or shown. POCSAG, from the 1980s, has no encryption: multimon-ng recovers the
+    cap code, function code, bit rate and every payload character, so what stands between you and
+    the words is this console, not a cipher. Every row
     stays framing-only by design. Takeaway: a protocol's framing tells you who was paged, when and
     how much was sent without showing the text. Next, back to the sky: ACARS, aircraft that send
     words.
@@ -62,5 +62,5 @@ predict_kind: knowledge
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: [longer]
 verdict: >-
-  The longer one: length 0 is a tone-only page with no text; the 24-character page's words were
-  dropped, so rows show framing only.
+  The longer one: “text withheld · 24 chars” counts the characters the console drops.
+  “(tone only)” marks a page with no text.

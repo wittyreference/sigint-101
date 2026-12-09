@@ -30,19 +30,19 @@ stages:
     With REF reading, tap Capture baseline. Watch REF sit beside base. Keep the same span and
     gain. No reference reading? Use the worked panel in Frame.
   predict: >-
-    Two receivers paint the same plain noise floor on an empty FM stretch. On the left one, your
-    known station still reads at its baseline. On the right one it has sunk into the noise. Which
-    receiver is deaf?
+    Both setups paint the same plain FM noise floor. Your known station is unchanged. On the left
+    it still reads at baseline. On the right it sank into the noise. Which setup stopped hearing it?
   observe: >-
     Watch an empty FM stretch. Collapse the ANT500. Compare REF with base as fresh rows arrive,
     then extend it again. No REF? Use the worked panel.
   explain: >-
-    The right one: the waterfalls match, but its known station sank into the noise. This screen
+    The right one stopped hearing the known station, which sank into the noise. This screen
     rescales its colours to whatever noise reaches it, so an empty sky and a deaf receiver both
-    paint a plain noise floor; only REF against base tells them apart. Collapsing the ANT500 may
-    lower REF. If your known station holds its baseline, the radio hears strong signals at that
-    frequency, so a quiet band is likelier real. If REF drops, the receiver read less power there;
-    the change could be in the antenna, the receiver or the signal. Gain, temperature and power
+    paint a plain noise floor. REF against base tells you whether the setup still hears your
+    known station. Collapsing the ANT500 may lower REF. If your known station holds its baseline,
+    the radio hears strong signals at that frequency, so a quiet band is likelier real.
+    If REF drops, the receiver read less power there; the change could be in the antenna, the
+    receiver or the signal. Gain, temperature and power
     help explain a change. Takeaway: compare REF with a known-good baseline before trusting an
     empty waterfall.
 
@@ -58,8 +58,8 @@ choices:
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: [right]
 verdict: >-
-  The right one: the waterfalls match, but its known station sank below its baseline. REF against
-  base is the evidence.
+  The right one stopped hearing the known station. REF sank into the noise on that setup, even
+  though the waterfalls match.
 
 # The post-lesson check: one new situation on this lesson's idea (only the reference against your
 # baseline tells a deaf radio from a quiet band), scored after the explain. Each chip's `why` is the
