@@ -206,10 +206,20 @@
   });
 
   // One owner per lesson .stage-panel for its ▲/▼ page keys across every overflowing region.
-  document.querySelectorAll(".stage-panel").forEach(function (panel) {
+  var wiredPanels = typeof WeakSet !== "undefined" ? new WeakSet() : null;
+  var wiredPanelList = wiredPanels ? null : [];
+
+  function wirePanel(panel) {
     if (!panel || typeof panel.querySelector !== "function" ||
         typeof panel.querySelectorAll !== "function") return;
     if (panel.matches && !panel.matches(".stage-panel")) return;
+    if (wiredPanels) {
+      if (wiredPanels.has(panel)) return;
+      wiredPanels.add(panel);
+    } else {
+      if (wiredPanelList.indexOf(panel) >= 0) return;
+      wiredPanelList.push(panel);
+    }
     var upKey = panel.querySelector('[data-page-key="up"]');
     var downKey = panel.querySelector('[data-page-key="down"]');
     if (!upKey && !downKey) return;
@@ -291,7 +301,22 @@
     }
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(refreshKeys);
     refreshKeys();
-  });
+  }
+
+  document.querySelectorAll(".stage-panel").forEach(wirePanel);
+
+  var stageHost = document.querySelector && document.querySelector(".stage");
+  if (stageHost && typeof MutationObserver !== "undefined") {
+    var stageObserver = new MutationObserver(function (records) {
+      for (var i = 0; i < records.length; i++) {
+        var added = records[i].addedNodes || [];
+        for (var j = 0; j < added.length; j++) {
+          wirePanel(added[j]);
+        }
+      }
+    });
+    stageObserver.observe(stageHost, { childList: true });
+  }
 
   function keyDirection(key, shiftKey) {
     if (key === "ArrowUp" || key === "PageUp" || key === "Home") return "up";

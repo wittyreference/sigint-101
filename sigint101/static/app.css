@@ -1183,6 +1183,7 @@ body {
   gap: 4px;
 }
 .stage-panel[data-stage="check"] .predict-chips {
+  flex: none;
   gap: 6px;
 }
 .stage-panel[data-stage="check"] .predict-chip {
@@ -1212,6 +1213,11 @@ body {
   gap: 1px;
 }
 .stage-panel[data-stage="check"] .check__result {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  line-height: 1.15;
   margin-bottom: 24px;
 }
 .check__result .verdict__why {
@@ -2399,6 +2405,22 @@ body {
   text-align: center;
   white-space: nowrap;
 }
+/* Static frequency dials inside instrument panels carry no touch buttons, so lay them out as one
+   compact readout bar and give the remaining height to narration. */
+.stage-panel--instrument .tune--fixed:not(:has(button)) > .tune__dial:not(.tune__dial--lora-settings) {
+  min-height: 0;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 12px;
+  padding: 2px 10px;
+}
+.stage-panel--instrument .tune--fixed:not(:has(button)) > .tune__dial:not(.tune__dial--lora-settings) .tune__freq {
+  font-size: 20px;
+  line-height: 1.15;
+}
+.stage-panel--instrument .tune--fixed:not(:has(button)) > .tune__dial:not(.tune__dial--lora-settings) .tune__caption {
+  margin-top: 0;
+}
 .tune__dial--lora-settings > .tune__caption {
   font-size: 18px;
   line-height: 1.2;
@@ -3363,15 +3385,23 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
 /* Put the receiver and radio report above Try's instructions and Send controls. */
 .instrument--lora-send {
   display: grid;
-  grid-template-columns: 180px 76px 120px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) 68px 76px;
-  gap: 6px;
+  grid-template-columns: 180px 76px 160px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 86px 76px;
+  gap: 4px 6px;
   overflow: hidden;
 }
 .instrument--lora-send > .decoder {
   grid-area: 1 / 1 / 2 / 4;
   height: auto;
   min-height: 0;
+}
+.instrument--lora-send > .decoder > .decoder__head {
+  padding: 3px 8px;
+}
+.instrument--lora-send > .decoder > .decoder__empty {
+  padding: 3px 8px;
+  font-size: 14px;
+  line-height: 1.2;
 }
 .instrument--lora-send .decoder__title {
   flex: 1 1 auto;
@@ -4999,8 +5029,8 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
 .instrument--mesh-demo {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr);
-  grid-template-rows: 136px auto minmax(0, 1fr);
-  gap: 6px 10px;
+  grid-template-rows: 120px auto minmax(0, 1fr);
+  gap: 4px 10px;
 }
 .instrument--mesh-demo > [data-lora-panel] {
   grid-row: 1;
