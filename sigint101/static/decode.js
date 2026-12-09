@@ -114,6 +114,8 @@
   var busy = false;
   var recording = null;
   var ownedRunId = null;
+  var ownedEntryToken = null;
+  var strandedRun = null;
   var catalogueState = requiredStem ? "loading" : "ready";
   var catalogueRetryTimer = null;
   var startRefusal = "";
@@ -236,10 +238,19 @@
     });
   }
 
+  function scopedStopPayload(runId, entryToken) {
+    var payload = { run_id: runId };
+    if (entryToken) payload.entry_token = entryToken;
+    return payload;
+  }
+
   function switchMode(next, refusal = "") {
     mode = next;
     startRefusal = refusal;
-    if (next === "live") ownedRunId = null;
+    if (next === "live") {
+      ownedRunId = null;
+      ownedEntryToken = null;
+    }
     var gen = ++generation;
     updateKeys();
     paint(next === "replay" ? {} : { state: "starting" }, true);
@@ -273,7 +284,26 @@
         return;
       }
       var ok = result.ok && result.body.available !== false;
-      if (!replaying && ok) startRefusal = "";
+      if (!replaying && isLesson && strandedRun && !ok && result.body
+          && result.body.cause === "replaying") {
+        var stuck = strandedRun;
+        try {
+          var stopRes = await read(gen, "/api/replay/ism/stop",
+            scopedStopPayload(stuck.runId, stuck.entryToken));
+          if (!stopRes) return;
+          if (stopRes.ok) {
+            strandedRun = null;
+            poll(gen);
+            return;
+          }
+        } catch (_) {
+          if (gen !== generation) return;
+        }
+      }
+      if (!replaying && ok) {
+        startRefusal = "";
+        strandedRun = null;
+      }
       paint(result.body, ok);
       if (replaying) later(gen, 500);
       else later(gen, ok ? 1500 : 5000);
@@ -290,6 +320,7 @@
     var myToggle = ++toggleSeq;
     var back = mode === "replay";
     var stopRunId = back ? ownedRunId : null;
+    var stopEntryToken = back ? ownedEntryToken : null;
     var clickStamp = !back && lessonId !== null && root.ActionClock && root.ActionClock.stamp
       ? root.ActionClock.stamp() : null;
     var gen = switchMode("replay");
@@ -300,6 +331,14 @@
       }
       if (!back) {
         ownedRunId = null;
+        ownedEntryToken = null;
+        if (isLesson && strandedRun) {
+          var recover = strandedRun;
+          var recoverResult = await read(gen, "/api/replay/ism/stop",
+            scopedStopPayload(recover.runId, recover.entryToken));
+          if (!recoverResult) return;
+          if (recoverResult.ok) strandedRun = null;
+        }
         await listRecordings();
       }
       if (gen !== generation) return;
@@ -315,11 +354,12 @@
           startPayload.at = clickStamp.at;
         }
       }
-      var stopPayload = isLesson ? { run_id: stopRunId } : {};
+      var stopPayload = isLesson ? scopedStopPayload(stopRunId, stopEntryToken) : {};
       var result = await read(gen, "/api/replay/ism/" + (back ? "stop" : "start"),
         back ? stopPayload : startPayload);
       if (!result) return;
       if (back && result.ok) {
+        strandedRun = null;
         poll(switchMode("live"));
         return;
       }
@@ -332,6 +372,9 @@
       if (!back && result.ok) {
         ownedRunId = result.body && typeof result.body.run_id === "string" && result.body.run_id
           ? result.body.run_id : null;
+        ownedEntryToken = result.body && typeof result.body.entry_token === "string"
+          && result.body.entry_token ? result.body.entry_token : null;
+        strandedRun = null;
       }
       paint(result.body, result.ok);
       later(gen, 500);
@@ -354,11 +397,32 @@
   }
 
   function resetToLive(readyPromise) {
+    var priorRunId = ownedRunId || (strandedRun ? strandedRun.runId : null);
+    var priorToken = ownedRunId ? ownedEntryToken : (strandedRun ? strandedRun.entryToken : null);
     ++toggleSeq;
     busy = false;
     ownedRunId = null;
+    ownedEntryToken = null;
+    strandedRun = priorRunId ? { runId: priorRunId, entryToken: priorToken } : null;
     var gen = switchMode("live");
-    (readyPromise || Promise.resolve()).then(function () {
+    (readyPromise || Promise.resolve({ ok: true })).then(async function (status) {
+      if (generation !== gen) return;
+      if (status && status.ok) {
+        strandedRun = null;
+        poll(gen);
+        return;
+      }
+      if (strandedRun) {
+        var target = strandedRun;
+        try {
+          var stopResult = await read(gen, "/api/replay/ism/stop",
+            scopedStopPayload(target.runId, target.entryToken));
+          if (!stopResult) return;
+          if (stopResult.ok) strandedRun = null;
+        } catch (_) {
+          if (generation !== gen) return;
+        }
+      }
       if (generation === gen) poll(gen);
     });
   }

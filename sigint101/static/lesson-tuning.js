@@ -174,19 +174,25 @@
 
     var timer = setTimeout(function () {
       if (!answered && current()) sayWaiting(function () { return !answered && current(); });
-      open();
+      open({ ok: false, timedOut: true });
     }, TIMEOUT_MS);
 
     fetch(url, { method: "POST", cache: "no-store" })
-      .then(outcome, function () { return ["Not retuned", "no console"]; })
-      .then(function (problem) {
+      .then(function (res) {
+        return outcome(res).then(function (problem) {
+          return { ok: Boolean(res && res.ok), problem: problem };
+        });
+      }, function () {
+        return { ok: false, problem: ["Not retuned", "no console"] };
+      })
+      .then(function (result) {
         answered = true;
         clearTimeout(timer);
         if (current()) {
-          if (problem) say(problem[0], problem[1]);
+          if (result.problem) say(result.problem[0], result.problem[1]);
           else clear();
         }
-        open();
+        open({ ok: result.ok });
       });
   }
 
