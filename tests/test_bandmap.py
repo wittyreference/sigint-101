@@ -94,10 +94,16 @@ def test_real_packs_partition_cleanly_into_the_four_classes():
     off_dial_ids = {row.lesson_id for row in band_map.off_dial}
     no_radio_ids = set(band_map.no_radio)
 
-    assert tuned_ids == {8, 9, 10, 12, 13, 14, 15, 16, 24, 25, 26, 27, 58, 61}
-    assert default_ids == {1, 2, 3, 4, 6, 7, 57}
+    assert tuned_ids == {8, 9, 10, 12, 13, 14, 15, 16, 24, 25, 26, 27, 52, 58, 61}, (
+        "tuned partition must include M52 and keep its existing lessons"
+    )
+    assert default_ids == {1, 2, 3, 4, 6, 7, 50, 51, 57}
     assert off_dial_ids == {11, 18, 19, 28, 29, 39, 44, 65, 66, 68, 75}
-    assert no_radio_ids == {17, 20, 21, 22, 23, 40, 41, 43, 59, 60, 62, 67, 69, 73, 74, 76}
+    assert no_radio_ids == {
+        17, 20, 21, 22, 23, 40, 41, 43, 49, 53, 54, 59, 60, 62, 67, 69, 73, 74, 76,
+    }
+    assert all("rtl-sdr" in lesson.hardware
+               for lesson in lessons.values() if "portapack" in lesson.hardware)
 
     # Pairwise disjoint and covering every loaded lesson id.
     all_sets = [tuned_ids, default_ids, off_dial_ids, no_radio_ids]
@@ -124,7 +130,8 @@ def test_real_packs_frequencies_separate_rows_sorting_and_tools():
 
     # Shared frequencies stay separate rows (never merged).
     assert [r.lesson_id for r in band_map.dial_rows if r.center_hz == 433_920_000] == [9, 10]
-    assert [r.lesson_id for r in band_map.dial_rows if r.center_hz == 1_090_000_000] == [13]
+    adsb_ids = [r.lesson_id for r in band_map.dial_rows if r.center_hz == 1_090_000_000]
+    assert adsb_ids == [13, 52], "M52 must have its own 1090 MHz row"
 
     # Sorted by (low_hz, lesson_id).
     keys = [(row.low_hz, row.lesson_id) for row in band_map.dial_rows]
@@ -188,9 +195,9 @@ def test_synthetic_packs_classification_and_unknown_hardware_refusal(tmp_path):
 
     # RADIO_NOTE and KNOWN_HARDWARE stay aligned so load-time validation covers every off-dial kit;
     # baofeng sits beside rtl-sdr as a handheld badge, never an off-dial kit with its own note.
-    assert set(RADIO_NOTE) | {"rtl-sdr", "baofeng"} == set(
+    assert set(RADIO_NOTE) | {"rtl-sdr", "baofeng", "portapack"} == set(
         getattr(lessons_mod, "KNOWN_HARDWARE", ())
-    )
+    ), "portapack must be known without a RADIO_NOTE entry"
 
     # F7: unknown kit names fail at load_lessons, never only later at /bands.
     bad_dir = tmp_path / "bad"

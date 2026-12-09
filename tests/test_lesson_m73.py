@@ -14,6 +14,7 @@ from sigint101.app import create_app
 from sigint101.events import read_events
 from sigint101.hardware import RadioProbe
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
+from tests.test_lesson_m41 import _assert_ordered, _assert_worked_stage, _check_teaching_order
 from tests.test_templates import _console, _section
 
 PACK_DIR = Path(__file__).resolve().parent.parent / "lesson_packs"
@@ -276,6 +277,7 @@ def drive_lesson_through_routes(
 # --- semantic validators (paired fair rewordings vs false claims) -----------------------------
 
 _UNTETHERED_RE = re.compile(r"\bno\s+cable\b|\bwithout\s+a\s+cable\b|\bunplugged\b", re.I)
+_RECON_OFF_RE = re.compile(r"\bthe Recon (?:is off|is powered down|has shut down)\b", re.I)
 _LIT_SEARCH_RE = re.compile(
     r"\b(?:lit|on)\b[^.?!]*\bsearch\s+screen\b|\bsearch\s+screen\b[^.?!]*\b(?:is\s+on|lit)\b",
     re.I,
@@ -299,6 +301,8 @@ def _check_m73_power_observation(
     issues = []
     if not _UNTETHERED_RE.search(predict) or not _LIT_SEARCH_RE.search(predict):
         issues.append("predict must pose an untethered handheld with its search screen on")
+    if not _RECON_OFF_RE.search(predict):
+        issues.append("predict must have the reference Recon switched off")
     if not _UNTETHERED_RE.search(observe) or not _LIT_SEARCH_RE.search(observe):
         issues.append("observe must link a lit search screen with no cable to own power")
     if not _DARK_VS_QUIET_RE.search(observe):
@@ -378,13 +382,17 @@ def _check_m73_controls_and_anatomy(demo: str, try_text: str, explain: str) -> l
 def test_untethered_power_key_matches_observation():
     # Prove semantic validator both directions before loading the pack.
     fair_args = (
-        "With no cable attached, the search screen is on. What powers it?",
+        "The Recon is powered down. With no cable attached, the search screen is on. "
+        "What powers it?",
         "With no cable connected, a lit search screen shows own power. "
         "A dark screen is different from a search screen with no alert.",
         "The handheld runs from its own battery.",
         "Without a cable, it runs on its own battery.",
     )
     assert _check_m73_power_observation(*fair_args) == []
+    assert "predict must have the reference Recon switched off" in _check_m73_power_observation(
+        fair_args[0].replace("powered down", "on"), *fair_args[1:],
+    )
     assert _check_m73_power_observation(
         fair_args[0],
         fair_args[1],
@@ -393,9 +401,13 @@ def test_untethered_power_key_matches_observation():
     )
 
     lesson = read_pack()
+    assert lesson.type == "intro" and lesson.stage_order == REQUIRED_STAGES["intro"]
+    _check_teaching_order(73, 74, 75, 76)
+    _assert_ordered("L73 Predict", lesson.stages["predict"], "The Recon is off", "no cable",
+                    "search screen is on", "What powers")
     assert [(c["key"], c["label"]) for c in lesson.choices] == [
         ("wall-charger", "Wall charger"),
-        ("built-in-battery", "Built-in battery"),
+        ("built-in-battery", "Internal pack"),
         ("power-bank", "Power bank"),
     ]
     assert lesson.answer == ("built-in-battery",)
@@ -408,6 +420,28 @@ def test_untethered_power_key_matches_observation():
         lesson.verdict,
     )
     assert issues == [], f"L73 power/observation issues: {issues}"
+
+
+def test_unit16_preludes_are_visible_before_their_items(tmp_path):
+    lesson = read_pack()
+    assert lesson.type == "intro" and lesson.stage_order == REQUIRED_STAGES["intro"]
+    check_common_pack_contracts(lesson, read_raw(), allow_comrade_in_frame=True)
+    _check_teaching_order(73, 74, 75, 76)
+    stage_evidence = {
+        "frame": ("A match is a clue it flags", "[one match] → [screen + sound + buzz]"),
+        "try": ("match reason, the clue that triggered it", "[Match reason | Wi-Fi name pattern]"),
+        "observe": ("baseline is the starting reading", "[Flock count 2] → [same row count 3]",
+                    "rack's radio"),
+        "explain": ("A readable note is a record you can open later",
+                    "[time: morning | handheld reason: Wi-Fi name pattern]"),
+    }
+    with TestClient(make_test_app(tmp_path)) as client:
+        for stage, anchors in stage_evidence.items():
+            text = lesson.stages[stage]
+            _assert_ordered(f"L73 {stage}", text, *anchors)
+            _assert_worked_stage(client, 73, stage, *(a for a in anchors if a.startswith("[")))
+    assert not re.search(r"\bhandheld\b[^.?!]*\b(?:optional|if you have one|if you own one)\b",
+                         " ".join(lesson.stages["frame"].split()), re.I)
 
 
 def test_power_and_reset_controls_have_distinct_roles():

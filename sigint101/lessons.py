@@ -95,16 +95,17 @@ BAND_MAP_NOTE_MAX_CHARS = 44
 
 # What a lesson tile says the learner must bring, keyed by the pack's `hardware:` names. The
 # RTL-SDR and host Wi-Fi radio are built into the Recon, so they earn no badge. LoRa's radio is
-# built in too, but its lessons need a second node to talk to, so that is the badge.
+# built in too, but its lessons need the Cardputer with its LoRa cap, so that is the badge.
 BUILT_IN_HARDWARE = ("rtl-sdr", "wifi")
 HARDWARE_BADGES = {
     # The site's Flock source is wlan1's USB adapter or the Flipper's Wi-Fi devboard: both are a
     # Wi-Fi radio in monitor mode, and the tile reads the same for either.
     "wifi-monitor": "Wi-Fi monitor",
     "orbic-rayhunter": "Orbic",
-    "lora": "2nd node",
+    "lora": "Cardputer",
     "flipper": "Flipper",
     "baofeng": "Baofeng",
+    "portapack": "PortaPack",
 }
 KNOWN_HARDWARE = (*BUILT_IN_HARDWARE, *HARDWARE_BADGES)
 

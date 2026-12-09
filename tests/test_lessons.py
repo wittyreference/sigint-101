@@ -625,9 +625,11 @@ def test_the_answer_rides_the_reveal_with_predicted_flag():
     ([], []),                                       # a no-RF lesson needs nothing
     (["wifi-monitor"], ["Wi-Fi monitor"]),          # wlan1's adapter or Marauder's devboard
     (["orbic-rayhunter"], ["Orbic"]),
-    (["lora"], ["2nd node"]),                       # the LoRa radio is built in; the peer is not
+    (["lora"], ["Cardputer"]),  # the LoRa radio is built in; add the Cardputer
     (["flipper"], ["Flipper"]),
     (["rtl-sdr", "flipper"], ["Flipper"]),
+    pytest.param(["rtl-sdr", "portapack"], ["PortaPack"], id="rtl-sdr-portapack"),
+    pytest.param(["portapack"], ["PortaPack"], id="portapack"),
 ])
 def test_a_lesson_badges_the_hardware_it_needs_beyond_the_built_in_radio(hardware, badges):
     assert parse_lesson(_consolidation(hardware=hardware)).hardware_badges == badges
