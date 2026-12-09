@@ -172,6 +172,14 @@ def test_m13_uses_a_static_plotted_scope_instead_of_a_receiver(kiosk, name):
     assert panel.one(cls="decoder__title").words() == "dump1090 · worked example"
     assert stage.one(cls="tune__caption").words() == "Mode S · worked example"
     assert {"A", "B", "C"} <= set(panel.words().split())
+    altitude_label = "B 12,345 ft"
+    assert altitude_label in panel.words(), (
+        "worked ADS-B scope must show a fictional altitude beside a plane's letter"
+    )
+    assert all(
+        altitude_label in _worked(_stage(page, other), "adsb").words()
+        for other in ("demo", "try", "observe")
+    )
     legend = panel.one(attr="data-adsb-legend").words()
     assert legend == "KEY: unlocks scrambled data QUERY: asks a target to reply"
     plot = panel.one(tag="svg")
@@ -192,6 +200,7 @@ def test_m13_uses_a_static_plotted_scope_instead_of_a_receiver(kiosk, name):
         assert not list(stage.nodes(attr=attr))
     assert _polls(client, page, "adsb") == []
     assert not any("/api/adsb" in script.words() for script in page.nodes(tag="script"))
+    assert not client.app.state.adsb.running
     _onward(stage)
     page.one(cls="btn-back")
 
@@ -199,6 +208,7 @@ def test_m13_uses_a_static_plotted_scope_instead_of_a_receiver(kiosk, name):
     assert "SKY HIDDEN" in sealed.words()
     assert sealed.one(cls="decoder__axis").words() == "dump1090 · ADS-B on 1090 MHz"
     assert not list(sealed.nodes(attr="data-adsb-worked-example"))
+    assert altitude_label not in sealed.words()
     assert list(sealed.nodes(attr="value", value="nothing"))
     assert all(phrase in _stage(page, "try").words()
                for phrase in ("a key unlocks scrambled data", "a query asks a target to reply"))
@@ -206,6 +216,7 @@ def test_m13_uses_a_static_plotted_scope_instead_of_a_receiver(kiosk, name):
     rack = _read_only_look(client, "/operate/adsb", events)
     assert list(rack.nodes(attr="data-adsb-panel"))
     assert not list(rack.nodes(attr="data-adsb-worked-example"))
+    assert altitude_label not in rack.words()
     assert _polls(client, rack, "adsb") == ["/api/adsb"]
     bands = _read_only_look(client, "/bands", events)
     row = bands.one(tag="a", attr="data-lesson-id", value="13")
