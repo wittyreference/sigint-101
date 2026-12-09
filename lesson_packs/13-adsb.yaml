@@ -6,11 +6,13 @@ slug: adsb
 title: "The Sky Talks"
 type: intro
 concept: >-
-  Every airliner overhead broadcasts who it is, how high it flies and exactly where it sits — in the
-  clear, on 1090 MHz, to anyone with a receiver. This opens the decode unit: you stop naming a
-  signal's shape and start turning it into meaning. dump1090 reads the Mode S transmissions and hands
-  you callsign, altitude and position; the console places each aircraft on a radar scope by its range
-  and bearing. Nothing is cracked — it is an open published standard you simply decode.
+  Every airliner overhead sends short Mode S radio reports on 1090 MHz, and a report can carry who
+  it is, how high it flies and where it sits, in an open published standard. This opens the decode
+  unit: you stop naming a signal's shape and start turning it into meaning. dump1090 reads those
+  reports and hands you callsign, altitude and position, and the console places each aircraft on a
+  radar scope by its range and bearing. 1090 MHz is above the ANT500's rated 75 MHz to 1 GHz, so
+  this lesson draws a labelled worked example of the scope, not a live one. Nothing is cracked: the
+  standard is simply decoded.
 requires_tx: false
 hardware: [rtl-sdr]
 panels: [adsb]
@@ -22,34 +24,32 @@ tune:
 stages:
   frame: >-
     A new unit, comrade, and a new kind of listening. All of Unit 4 you spent naming shapes — on,
-    off, a pitch, a chirp, a phase. Tonight you stop naming and start reading. Above you, right now,
-    airliners are shouting their names into the sky: an open broadcast on 1090 MHz, several times a
-    second, carrying a plane's identity, its altitude, its exact position over the ground. Tonight
-    you build a radar.
+    off, a pitch, a chirp, a phase. Tonight you stop naming and start reading. Above you, airliners
+    send short Mode S radio reports on 1090 MHz, several times a second, and a report can carry a
+    plane's identity, its height and its position. 1090 MHz is above the ANT500's rated range of
+    75 MHz to 1 GHz, so tonight's scope is a labelled worked example with made-up planes, drawn the
+    way a real one draws. Tonight you build a radar.
   demo: >-
-    Watch — hands off. A decoder program called dump1090 feeds this radar: you at centre,
-    rings for distance, angle for bearing. Each plane's messages join into one track.
-    Empty? Quiet sky — it never invents a plane.
+    Watch — hands off. The decoder program dump1090 draws a scope like this: you at centre, rings
+    for distance, angle for bearing. Plane A was read as it arrived.
   try: >-
-    Give it a minute: planes appear only when they broadcast. Read a contact — callsign,
-    ring for distance, angle for bearing. Empty? Quiet sky or an antenna weak at 1090 MHz, shown
-    plainly.
+    Read plane A: its ring is distance, its angle is bearing. Legend: a key unlocks scrambled data;
+    a query asks a target to reply.
   predict: >-
-    An airliner overhead is transmitting on 1090 MHz. To put it on your scope — callsign, altitude,
-    position — what must you have? Lock it in.
+    The worked scope also holds a complete position report from a second plane, B. What extra step
+    does the decoder need before it can read that report? Lock it in.
   observe: >-
-    The scope gives a name, height and place, not just energy at 1090. How much did you unlock,
-    and how much arrived once decoded? Empty scope: failing decoder, or an honest quiet sky?
+    The worked scope gives a label, a height and a place, not just energy at 1090 MHz. What turned
+    plane B's report into range and bearing?
   explain: >-
-    Nothing was broken into. ADS-B, Automatic Dependent Surveillance–Broadcast, has every equipped
-    aircraft announce its identity and position in the clear on 1090 MHz, because air traffic is
-    built on everyone hearing everyone. Decoding just demodulates pulses into bits and reads the
-    fields a published international standard defines: a 24-bit aircraft address, callsign,
-    barometric altitude, latitude and longitude. The decoder unpacks the bits; the console turns each
-    position into range and bearing from you, placing it on its ring. Listening is passive, as
-    ordinary as a phone flight tracker.
-    Takeaway: in Unit 4 a signal's value was its shape; from here it is its content,
-    read by a decoder, not a waterfall.
+    Nothing extra. ADS-B, Automatic Dependent Surveillance–Broadcast, has every equipped aircraft
+    announce its identity and position unscrambled on 1090 MHz, because air traffic is built on
+    everyone hearing everyone. Decoding demodulates pulses into bits and reads the fields a
+    published international standard defines: a 24-bit aircraft address, callsign, barometric
+    altitude, latitude and longitude; the console turns each position into range and bearing. This
+    scope is a labelled worked example with made-up planes, not a reception: 1090 MHz is above the
+    ANT500's rated 75 MHz to 1 GHz. Takeaway: in Unit 4 a signal's value was its shape; from here
+    it is its content, read by a decoder.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
 # (yes/no/on/off/true/false), so they load as plain strings without needing quotes.

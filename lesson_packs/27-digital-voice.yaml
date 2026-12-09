@@ -29,38 +29,40 @@ stages:
     in the modulation lessons an FM voice was easy — demodulate, and you simply hear it. Tonight the
     voice is harder, because the radios that carry it went digital. DMR runs business and amateur radio.
     P25 runs public safety. Both turn speech into a bitstream before it ever leaves the antenna. You
-    cannot just listen to it. You have to decode it.
+    cannot just listen to it. You have to decode it. A talkgroup ID names a conversation. A source
+    ID names the radio that sent it. An encryption key unlocks scrambled voice.
   demo: >-
-    Watch — hands off. A decoder program called DSD-FME splits each call in two: clear IDs
-    (talkgroup and source), and voice packed by a vocoder.
+    Watch — hands off. The decoder program DSD-FME reads IDs; a vocoder, or speech codec, packs
+    speech. In the worked log both headers are readable, one voice is encrypted.
   try: >-
-    Give it time: calls arrive as radios key up. Watch the IDs — which talkgroup, which
-    radio. With no speaker yet, the voice half is this lesson's question.
+    Look for talkgroup and source IDs in the live log. A quiet channel is normal; the demo's worked
+    log showed both fields.
   predict: >-
-    You decode a busy DMR channel; talkgroup IDs keep scrolling past. How many of those calls will
-    also give you clear speech? Lock it in.
+    Two P25 rows show the same talkgroup ID and different source IDs. Both voices are encrypted.
+    What do the readable IDs tell you?
   observe: >-
-    IDs arrive in the clear to route each call; voice is separate. What stands between bits and
-    speech? A vocoder to rebuild it, and sometimes a lock you don't hold.
+    One group, two radios: both IDs stayed readable while the voice did not. What does a readable
+    header leave unsaid?
   explain: >-
-    Every call gave up its IDs, which the network reads to connect it; only some, speech. Voice
-    is compressed by a proprietary vocoder (a speech codec); rebuilding speech from its data
-    takes more than plain demodulation. Many systems
-    encrypt it too (DMR privacy modes, P25 DES or AES), header still clear: IDs scroll on, the
-    vocoder gives silence or garble, and a busy channel tells you nothing. Takeaway: digital voice
-    adds stages: demodulate, frame, de-interleave, vocoder.
+    One group, two radios. Every call sends its talkgroup and source IDs where the network can read
+    them, to connect the call. Voice is compressed by a vocoder (a speech codec); on an encrypted
+    DMR or P25 talkgroup (DMR privacy modes, P25 DES or AES) a key locks only that voice, so IDs
+    keep scrolling while the vocoder gives silence or garble. A readable header alone does not tell
+    you what was said, and the live call log shows only the fields the decoder reports. Takeaway:
+    digital voice adds stages: demodulate, frame, de-interleave, vocoder.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text; none of
 # these are booleans, but the quotes keep the whole set consistent and safe to extend.
 choices:
-  - {key: "always-voice", label: "All of them"}
-  - {key: "ids-voice-sometimes", label: "Some of them"}
-  - {key: "nothing", label: "None of them"}
+  - {key: "one-group-two-radios", label: "Same group, two senders"}
+  - {key: "two-groups-one-radio", label: "Two groups, one sender"}
+  - {key: "one-group-one-radio", label: "Same group, one sender"}
 
 # The predict asks what is true, not what the radio will show, so the reveal reads "In fact".
 predict_kind: knowledge
 
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
-answer: ["ids-voice-sometimes"]
+answer: ["one-group-two-radios"]
 verdict: >-
-  Some of them: the IDs ride in the clear on every call, but voice is vocoded and often encrypted.
+  One group, two radios: IDs stay readable on every call, so a shared group with different sources
+  is two radios in one conversation.

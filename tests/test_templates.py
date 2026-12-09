@@ -981,10 +981,10 @@ def test_an_rds_lessons_predict_frame_seals_the_station():
     assert "waterfall-wrap--frozen" not in html
 
 
-def _adsb_intro_lesson():
+def _adsb_intro_lesson(lesson_id=13):
     """An intro lesson whose instrument is the ADS-B radar (M13's), on 1090 MHz."""
     return parse_lesson({
-        "id": 13, "slug": "adsb", "title": "The Sky Talks", "type": "intro",
+        "id": lesson_id, "slug": "adsb", "title": "The Sky Talks", "type": "intro",
         "concept": "aircraft broadcast their identity and position in the clear on 1090 MHz",
         "panels": ["adsb"], "hardware": ["rtl-sdr"],
         "tune": {"center_hz": 1_090_000_000, "span_hz": 2_000_000},
@@ -994,7 +994,7 @@ def _adsb_intro_lesson():
 
 
 def test_an_adsb_lesson_shows_the_radar_scope_not_a_waterfall():
-    html = _console(lesson=_adsb_intro_lesson(), current_stage="demo", tuned_hz=1_090_000_000)
+    html = _console(lesson=_adsb_intro_lesson(40), current_stage="demo", tuned_hz=1_090_000_000)
     assert "data-adsb-panel" in html
     assert "data-adsb-dots" in html
     assert "dump1090" in html
@@ -1071,10 +1071,10 @@ def test_a_pocsag_lessons_predict_frame_seals_the_log():
     assert "waterfall-wrap--frozen" not in html
 
 
-def _sstv_intro_lesson():
+def _sstv_intro_lesson(lesson_id=25):
     """An intro lesson whose instrument is the SSTV decoder (M25's), on the ISS downlink."""
     return parse_lesson({
-        "id": 25, "slug": "sstv", "title": "A Picture in the Air", "type": "intro",
+        "id": lesson_id, "slug": "sstv", "title": "A Picture in the Air", "type": "intro",
         "concept": "SSTV paints a picture in pitch",
         "panels": ["sstv"], "hardware": ["rtl-sdr"],
         "tune": {"center_hz": 437_550_000, "span_hz": 200_000},
@@ -1086,11 +1086,11 @@ def _sstv_intro_lesson():
 def test_an_sstv_lesson_names_the_frequency_its_pack_tunes():
     # The ISS SSTV downlink moved to 437.550 MHz in 2026; the dial and the waiting note read the
     # pack's band rather than a frequency baked into the template.
-    demo = _console(lesson=_sstv_intro_lesson(), current_stage="demo", tuned_hz=437_550_000)
+    demo = _console(lesson=_sstv_intro_lesson(40), current_stage="demo", tuned_hz=437_550_000)
     assert "data-sstv-panel" in demo
     assert "437.550" in demo
     assert "145.8" not in demo
-    sealed = _console(lesson=_sstv_intro_lesson(), current_stage="predict",
+    sealed = _console(lesson=_sstv_intro_lesson(40), current_stage="predict",
                       prediction_committed=False, tuned_hz=437_550_000)
     assert "SSTV on 437.550 MHz" in sealed
 
