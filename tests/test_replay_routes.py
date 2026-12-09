@@ -236,8 +236,78 @@ def test_empty_kit_shows_a_disabled_replay_key_on_both_pages(tmp_path):
     with TestClient(console.create_app(data_dir=tmp_path, probe=_absent,
                                        recordings_dir=tmp_path / "absent")) as client:
         assert client.get(INDEX).json() == {"recordings": [], "refused": []}
-        for url in ("/lesson/10", "/operate/ism"):
+        expected = {
+            "/lesson/10": "Checking for replay\u2026",
+            "/operate/ism": "No recording on this kit yet",
+        }
+        for url, label in expected.items():
             html = client.get(url).text
             keys = re.findall(r"<button\b[^>]*\bdata-replay-toggle disabled[^>]*>([^<]*)</button>",
                               html)
-            assert keys and all(text.strip() == "No recording on this kit yet" for text in keys)
+            assert keys and all(text.strip() == label for text in keys)
+
+
+def test_scoped_replay_stop_only_stops_matching_run_id(tmp_path):
+    with _client(tmp_path) as (client, _, played):
+        started = _answer(client.post(START, json={"recording": "capture", "lesson_id": 10}), 200)
+        lesson_run_id = started.get("run_id")
+        assert isinstance(lesson_run_id, str) and lesson_run_id
+        assert _answer(client.post(STOP, json={"run_id": lesson_run_id}), 200)["state"] == "stopped"
+        assert played[0].poll() is not None
+
+        rack = _answer(client.post(START, json={"recording": "capture"}), 200)
+        rack_run_id = rack.get("run_id")
+        assert isinstance(rack_run_id, str) and rack_run_id != lesson_run_id
+        rack_child = played[1]
+
+        # A stale scoped stop from the lesson's old run_id must not stop the rack replay.
+        after_stale = _answer(client.post(STOP, json={"run_id": lesson_run_id}), 200)
+        assert after_stale["state"] == "replaying"
+        assert after_stale.get("run_id") == rack_run_id
+        assert not rack_child.sent and rack_child.poll() is None
+
+        # An unscoped rack stop still stops the rack replay.
+        assert _answer(client.post(STOP), 200)["state"] == "stopped"
+        assert rack_child.poll() is not None
+
+
+def test_lesson_ssr_checks_for_replay_while_rack_keeps_empty_fallback_and_catalogue_reports_refused(
+    tmp_path,
+):
+    absent_dir = tmp_path / "absent"
+    with TestClient(console.create_app(data_dir=tmp_path / "data-absent", probe=_absent,
+                                       recordings_dir=absent_dir)) as client:
+        assert client.get(INDEX).json() == {"recordings": [], "refused": []}
+        lesson_html = client.get("/lesson/10").text
+        lesson_keys = re.findall(
+            r'<button\b[^>]*\bdata-replay-toggle disabled\b[^>]*\bdata-replay-stem="u4-ism-bench"'
+            r"[^>]*>([^<]*)</button>",
+            lesson_html,
+        )
+        assert lesson_keys and all(
+            text.strip() == "Checking for replay\u2026" for text in lesson_keys
+        ), lesson_keys
+        rack_html = client.get("/operate/ism").text
+        rack_keys = re.findall(
+            r"<button\b[^>]*\bdata-replay-toggle disabled[^>]*>([^<]*)</button>", rack_html,
+        )
+        assert rack_keys == ["No recording on this kit yet"]
+        assert "data-replay-stem" not in rack_html
+
+    refused_dir = tmp_path / "refused"
+    _pair(refused_dir, "u4-ism-bench")
+    (refused_dir / "u4-ism-bench.sigmf-data").unlink()
+    with TestClient(console.create_app(data_dir=tmp_path / "data-refused", probe=_absent,
+                                       recordings_dir=refused_dir)) as client:
+        body = client.get(INDEX).json()
+        assert body["recordings"] == []
+        assert [item["stem"] for item in body["refused"]] == ["u4-ism-bench"]
+
+    present_dir = tmp_path / "present"
+    _pair(present_dir, "u4-ism-bench")
+    with TestClient(console.create_app(data_dir=tmp_path / "data-present", probe=_absent,
+                                       recordings_dir=present_dir)) as client:
+        body = client.get(INDEX).json()
+        assert [item["stem"] for item in body["recordings"]] == ["u4-ism-bench"]
+        assert body["refused"] == []
+

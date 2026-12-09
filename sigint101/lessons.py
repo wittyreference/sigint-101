@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 
 import yaml
 
 from .fieldcard import COMMAND_SOURCES
+from .operate import tunable
 from .spectrum import (
     MAX_SPAN_HZ,
     MIN_SPAN_HZ,
@@ -114,6 +117,20 @@ class LessonError(ValueError):
     """Raised when a lesson pack is missing required fields or is malformed."""
 
 
+CARRY_SWEEP_SETTINGS = frozenset({
+    "sweep_gain", "sweep_center_hz", "sweep_span_hz", "sweep_bin_hz",
+})
+_RECORDING_STEM_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+@dataclass(frozen=True)
+class CarriesRadioState:
+    """Explicit radio-state carry-over from the immediately preceding lesson."""
+
+    from_lesson: int
+    settings: tuple[str, ...]
+
+
 @dataclass(frozen=True)
 class Lesson:
     """One lesson, loaded from a YAML pack.
@@ -143,6 +160,8 @@ class Lesson:
     sort: list | None = None
     band_map: dict | None = None
     field_instrument: str | None = None
+    carries_radio_state: CarriesRadioState | None = None
+    recordings: dict[str, str] = dataclass_field(default_factory=dict)
 
     @property
     def reveal_label(self) -> str:
@@ -454,6 +473,100 @@ def _parse_tune(data: dict, ctx: str) -> dict | None:
             "low_hz": low, "high_hz": high}
 
 
+def _parse_carries_radio_state(data: dict, ctx: str) -> CarriesRadioState | None:
+    """Validate optional `carries_radio_state: {from_lesson, settings}` pack metadata."""
+    raw = data.get("carries_radio_state")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not raw:
+        raise LessonError(
+            f"{ctx}: 'carries_radio_state' must be a mapping of from_lesson and settings"
+        )
+    extra = set(raw) - {"from_lesson", "settings"}
+    if extra:
+        raise LessonError(
+            f"{ctx}: unknown carries_radio_state field(s): {', '.join(sorted(extra))}"
+        )
+    from_lesson = raw.get("from_lesson")
+    if type(from_lesson) is not int or from_lesson <= 0:
+        raise LessonError(
+            f"{ctx}: 'carries_radio_state.from_lesson' must be a positive integer"
+        )
+    raw_settings = raw.get("settings")
+    if not isinstance(raw_settings, list) or not raw_settings:
+        raise LessonError(
+            f"{ctx}: 'carries_radio_state.settings' must be a non-empty list of setting names"
+        )
+    parsed: list[str] = []
+    seen: set[str] = set()
+    for item in raw_settings:
+        if not isinstance(item, str) or not item:
+            raise LessonError(
+                f"{ctx}: each carries_radio_state setting must be a non-empty string"
+            )
+        if item in seen:
+            raise LessonError(
+                f"{ctx}: duplicate carries_radio_state setting '{item}'"
+            )
+        if item in CARRY_SWEEP_SETTINGS:
+            pass
+        elif item.startswith("decoder:"):
+            api = item.split(":", 1)[1]
+            if not api or tunable(api) is None:
+                raise LessonError(
+                    f"{ctx}: carries_radio_state setting '{item}' is not a tunable decoder"
+                )
+        else:
+            raise LessonError(
+                f"{ctx}: unsupported carries_radio_state setting '{item}'"
+            )
+        seen.add(item)
+        parsed.append(item)
+    return CarriesRadioState(from_lesson=from_lesson, settings=tuple(parsed))
+
+
+def _parse_recordings(data: dict, stage_names: tuple[str, ...], ctx: str) -> dict[str, str]:
+    """Validate optional `recordings: {<stage>: 'sigmf:<stem>' | 'static:<path>'}` metadata."""
+    raw = data.get("recordings")
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise LessonError(f"{ctx}: 'recordings' must be a mapping of stage names to assets")
+    out: dict[str, str] = {}
+    for stage, ref in raw.items():
+        if not isinstance(stage, str) or stage not in stage_names:
+            raise LessonError(
+                f"{ctx}: recordings stage {stage!r} is not a stage of this lesson"
+            )
+        if not isinstance(ref, str) or not ref:
+            raise LessonError(
+                f"{ctx}: recordings[{stage!r}] must be a tagged asset reference string"
+            )
+        kind, sep, target = ref.partition(":")
+        if not sep or not target:
+            raise LessonError(
+                f"{ctx}: recordings[{stage!r}] {ref!r} must be 'sigmf:<stem>' or 'static:<path>'"
+            )
+        if kind == "sigmf":
+            if not _RECORDING_STEM_RE.fullmatch(target):
+                raise LessonError(
+                    f"{ctx}: recordings[{stage!r}] has invalid sigmf stem {target!r}"
+                )
+        elif kind == "static":
+            parts = target.split("/")
+            if ("\\" in target or target.startswith("/")
+                    or not all(part and part not in (".", "..") for part in parts)):
+                raise LessonError(
+                    f"{ctx}: recordings[{stage!r}] has invalid static path {target!r}"
+                )
+        else:
+            raise LessonError(
+                f"{ctx}: recordings[{stage!r}] has unsupported tag {kind!r}"
+            )
+        out[stage] = ref
+    return out
+
+
 def _parse_band_map(data: dict, ctx: str) -> dict | None:
     """Validate optional `band_map: {status, note}` metadata for the /bands view.
 
@@ -738,6 +851,9 @@ def parse_lesson(data: dict) -> Lesson:
         known = ", ".join(sorted(REVEAL_LABELS))
         raise LessonError(f"{ctx}: unknown predict_kind '{predict_kind}' (known: {known})")
 
+    check = _parse_check(data, ctx)
+    stage_names = required + ((CHECK_STAGE,) if check else ())
+
     # Optional fields default to empty rather than None so the templates can iterate them
     # without guarding every one, and a pack can omit what it does not use. Only the stages
     # this type requires are carried onto the Lesson; any extra keys in the pack are dropped.
@@ -758,11 +874,13 @@ def parse_lesson(data: dict) -> Lesson:
         tune=_parse_tune(data, ctx),
         answer=answer,
         verdict=verdict,
-        check=_parse_check(data, ctx),
+        check=check,
         predict_kind=predict_kind,
         sort=_parse_sort(data, ctx),
         band_map=_parse_band_map(data, ctx),
         field_instrument=_parse_field_instrument(data, ctx),
+        carries_radio_state=_parse_carries_radio_state(data, ctx),
+        recordings=_parse_recordings(data, stage_names, ctx),
     )
 
 
