@@ -4788,3 +4788,163 @@ button.tune__dial:active {
   font-size: 20px;
   text-decoration: none;
 }
+
+/* ===== Worked example decode panels (M13, M25, M27, M28) ================= */
+.instrument--decode:has(> .worked-adsb) {
+  grid-template-columns: 356px minmax(0, 1fr);
+}
+.worked-adsb .decoder__head {
+  gap: 4px;
+  padding: 4px 6px;
+}
+.worked-adsb .decoder__title {
+  font-size: 13px;
+  letter-spacing: 0;
+}
+.worked-adsb .decoder__status {
+  font-size: 13px;
+  letter-spacing: 0;
+  padding: 1px 4px;
+}
+.worked-adsb__legend {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.2;
+  color: var(--fg-dim);
+}
+.worked-dmr__item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  line-height: 1.25;
+}
+.worked-dmr__sep {
+  color: var(--fg-mute);
+}
+.worked-dmr__clear {
+  color: var(--ok);
+  font-weight: 600;
+}
+.worked-dmr__enc {
+  color: var(--warn);
+  font-weight: 600;
+}
+.worked-sstv__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.2;
+}
+.worked-sstv__vis {
+  color: var(--accent);
+  font-weight: 600;
+}
+.worked-sstv__line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.worked-sstv__sync {
+  flex: none;
+  color: var(--fg-dim);
+}
+.worked-sstv__pixels {
+  flex: 1 1 auto;
+  display: flex;
+  gap: 3px;
+  height: 16px;
+}
+.worked-sstv__pixel {
+  flex: 1 1 0;
+  border: 1px solid var(--border);
+}
+.worked-sstv__pixel--dark {
+  background: var(--surface-3);
+}
+.worked-sstv__pixel--light {
+  background: var(--fg);
+}
+.instrument--mesh-demo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr);
+  grid-template-rows: 136px auto minmax(0, 1fr);
+  gap: 6px 10px;
+}
+.instrument--mesh-demo > [data-lora-panel] {
+  grid-row: 1;
+  grid-column: 1;
+  height: auto;
+  min-height: 0;
+}
+.instrument--mesh-demo > [data-lora-panel] > .decoder__head {
+  padding: 4px 8px;
+}
+.instrument--mesh-demo > [data-lora-panel] > .decoder__empty {
+  padding: 4px 8px;
+  font-size: 14px;
+  line-height: 1.2;
+}
+.instrument--mesh-demo > .worked-mesh {
+  grid-row: 1;
+  grid-column: 2;
+  height: auto;
+  min-height: 0;
+}
+.instrument--mesh-demo > .tune {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.instrument--mesh-demo > .scroll-frame {
+  grid-row: 3;
+  grid-column: 1 / -1;
+}
+.worked-mesh .decoder__head {
+  padding: 4px 8px;
+}
+.worked-mesh__row {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.worked-mesh__node {
+  padding: 2px 6px;
+  border: 2px solid var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.worked-mesh__hop {
+  color: var(--fg);
+  font-size: 13px;
+}
+.worked-mesh__cap {
+  flex: none;
+  padding: 4px 8px;
+  border-top: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.2;
+  color: var(--fg-dim);
+}

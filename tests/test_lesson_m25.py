@@ -5,6 +5,7 @@ from pathlib import Path
 
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
 from sigint101.sstv import DEFAULT_SSTV_HZ
+from tests.test_lesson_m13 import assert_pack_remainder, assert_stage_copy
 from tests.test_lessons_unit4 import _has, _mentions
 
 PACK = (Path(__file__).resolve().parent.parent / "lesson_packs" / "25-sstv.yaml")
@@ -42,8 +43,9 @@ def test_m25_offers_the_real_photo_answer_as_a_predict_choice():
     for choice in lesson.choices:
         assert isinstance(choice.get("key"), str) and choice["key"]
         assert isinstance(choice.get("label"), str) and choice["label"]
-    # SSTV is a picture written in sound, in the clear — a real photo appears.
-    assert any(c["key"] == "photo" for c in lesson.choices)
+    # Mid-pass line sync cannot recover the format announced at the start.
+    assert any(c["key"] == "vis-format" for c in lesson.choices)
+    assert all(c["key"] != "photo" for c in lesson.choices)
 
 
 def test_m25_explains_the_vis_header_and_tone_sweep_in_the_reveal():
@@ -122,4 +124,60 @@ def test_m25_doppler_explains_received_frequency_shift_at_first_use():
                                                ((away, fall), (approach, rise)))), (
         f"Lesson 25 {where} must explain that Doppler raises the received frequency on approach "
         f"and lowers it moving away: {sentence!r}"
+    )
+
+
+M25_CHOICES = (
+    ("vis-format", "The opening code"),
+    ("more-sync", "The next line's sync tone"),
+    ("more-brightness", "A brighter pixel"),
+)
+M25_DOPPLER = (
+    "ARISS has sent ISS images on 437.550 MHz FM in Robot36 since 2026, with Doppler shift "
+    "(about ±10 kHz): the received frequency is higher on approach, lower moving away; "
+    "through 2025, 145.800 FM, often PD120."
+)
+M25_ANSWER = "The header that names the format"
+
+
+def test_m25_loaded_copy_distinguishes_the_vis_header_from_line_sync():
+    lesson = load_lesson_file(PACK)
+    assert lesson.id == 25 and lesson.hardware == ["rtl-sdr"]
+    assert_stage_copy(lesson, {
+        "demo": (
+            "Watch — hands off. The worked strip marks the VIS header, which names the picture "
+            "format. A sync tone starts each line. Pitch sets each pixel's brightness."
+        ),
+        "try": (
+            "Give it a minute or two and watch the gallery build. ARISS events have used 437.550 "
+            "since 2026 (ariss.org lists each event's frequency and mode)."
+        ),
+        "predict": (
+            "You join halfway through a pass. The line sync is clear, but the decoder has not "
+            "seen the VIS header. What cue is it still missing? Lock it in."
+        ),
+        "observe": (
+            "Clear sync lines up each row, but the format came from the header. What did the "
+            "missing header leave the decoder unable to name?"
+        ),
+        "explain": (
+            f"{M25_ANSWER}. SSTV hides nothing: no encryption, no key, just a format sender and "
+            "receiver agree on. Each line is a sweep of tones, frequency as brightness, opened "
+            "by a 1200-hertz sync tone; the VIS header names the mode once, at the start. Join "
+            "late and the decoder may wait for a fresh start; the gallery reports the mode it "
+            f"detected and has no selector. {M25_DOPPLER} Takeaway: a receiver hears only energy; "
+            "a decoder that knows the format turns it into meaning."
+        ),
+    })
+    assert lesson.predict_kind == "knowledge"
+    assert tuple((chip["key"], chip["label"]) for chip in lesson.choices) == M25_CHOICES
+    assert lesson.answer == ("vis-format",)
+    assert lesson.verdict == (
+        f"{M25_ANSWER}: sync starts each line, but only the VIS header says which format the "
+        "picture is in."
+    )
+    assert_pack_remainder(
+        PACK, "4fe8afd35ab184de9d79e8dde8cd296c191da4f5f27da48eb90a3c63a2afefde",
+        stages={"demo", "try", "predict", "observe", "explain"},
+        fields={"choices", "answer", "verdict", "predict_kind"},
     )

@@ -35,8 +35,8 @@ stages:
     eight hundred kilometres over your head, falling around the Earth pole to pole, and for about a
     quarter of an hour it climbs your horizon, crosses your sky, and sets again: one pass. The
     whole time it is painting: a photograph of the clouds below it, sent down line by line as a
-    plain tone on 137 megahertz, a signal called APT (Automatic Picture Transmission). A wire
-    antenna and your dongle could catch it until 2025, and when the lines stacked up you held a
+    plain tone on 137 megahertz, a signal called APT (Automatic Picture Transmission). The ANT500
+    on the SDR could catch it until 2025, and when the lines stacked up you held a
     picture of your own sky, taken from space. That is the prize.
   demo: >-
     Watch — hands off. APT on 137 megahertz is a 2400-hertz tone on an FM carrier: loudness is

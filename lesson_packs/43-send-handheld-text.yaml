@@ -6,49 +6,56 @@ slug: send-handheld-text
 title: "Send a Handheld Text"
 type: intro
 concept: >-
-  The other handheld can show that a text arrived. A node entry alone cannot.
+  Send from the Cardputer with its LoRa cap. The LoRa panel on the Recon can show receipt. A reply
+  can arrive back at the Cardputer.
 requires_tx: false
 hardware: []
 panels: []
 
 stages:
   frame: >-
-    Exchange a short text with another handheld. Fit an antenna on each radio before power.
-    A matched load is for bench checks. Open Meshtastic from the launcher. This setup starts with
-    transmit off, and the course never turns it on. Use the overlap of the US 902–928 MHz LoRa band
-    and the add-on's 868–923 MHz rating. The add-on is rated up to +22 dBm, a measure of radio power.
-    A separate USB Meshtastic client can make the same changes in its LoRa settings. See LEGAL-NOTICE.md.
+    This bench setup starts with transmit off. Transmit off means the Cardputer sends nothing over
+    LoRa. Worked setting: [TX off → no outbound packet]. The course never keys the radio or changes
+    radio settings. Fit the 915 MHz whip on the Cardputer's LoRa cap before power or USB. Keep the
+    other radio's antenna fitted. Use the shared bench slot in the 902–923 MHz overlap. The US band
+    is 902–928 MHz and the cap is rated for 868–923 MHz. Open Meshtastic from the launcher if
+    shown. See LEGAL-NOTICE.md.
   demo: >-
-    A node is a radio on the mesh. Find the other handheld in the node list. Old entries can stay.
-    In the separate Meshtastic app on a paired Android phone, set bench power to 8 dBm or less.
-    Turn on Settings > LoRa > Transmit Enabled, then save. No app? Follow the text.
+    Optional, if you have a computer: a USB client is a separate program for settings over a data
+    cable. PORT is the Cardputer serial port. At the bench run
+    meshtastic --port PORT --set lora.tx_power 8 first, then
+    meshtastic --port PORT --set lora.tx_enabled true (each command saves). Read back with
+    meshtastic --port PORT --get lora.tx_enabled (no computer? Use Explain).
   try: >-
-    A chat channel is a shared group for texts. Set the Recon down and step away with your
-    Cardputer. With both handhelds ready and transmit on, type a fresh phrase. Press Tab and use
-    the G0 button to choose the shared chat channel. Press Enter to confirm, then Enter to send.
-    No pair or transmit off? Trace these steps.
+    Tap G0 from Cardputer Home for the received-text view shown in Meet the Cardputer. Open
+    Operator mode > LoRa on the Recon before sending. Set the Recon down and step away. With
+    transmit on, type a fresh phrase. Tab, G0 for the shared chat channel, Enter to confirm, Enter
+    to send. No Cardputer? Trace the steps.
   predict: >-
-    You type a short test phrase on your Cardputer and press send. It shows your sent text and an
-    entry for the other handheld in its node list. Where would you look for proof the other handheld
-    got that phrase?
+    A fresh reply comes back from the Recon instead of another sent line. Where on the Cardputer
+    can you check the reply?
   observe: >-
-    Look for the fresh phrase in Recent Messages on the other handheld. If that handheld sends a
-    reply, find it in Recent Messages on your Cardputer. With either radio absent or transmit still
-    off, read through the same exchange here.
+    On the Cardputer, tap G0 to LoRa Info. Region selects a band. Read the region there. On the
+    Recon, check the fresh phrase in the LoRa list. Back returns to Home. If a reply arrives, find
+    it in Recent Messages on the Cardputer. A device absent or transmit off? Use Explain.
   explain: >-
-    The fresh text on the other handheld is evidence that it arrived. A draft or sent line only
-    tells you about your Cardputer. An old node entry is not a receipt. If the text is absent,
-    check the shared chat channel, both batteries and the distance between the radios.
-    Takeaway: check the radio you sent the text to.
+    A fresh reply appears in Recent Messages. A draft or sent line only tells you about your
+    Cardputer. An old node entry is not a receipt. Worked exchange: [Cardputer sends Check] →
+    [LoRa on the Recon: Check] → [Cardputer Recent Messages: Reply]. The cap's +22 dBm rating is
+    separate from the bench setting. At the bench use positive power of 8 dBm or less. Worked
+    settings: [bench power 8 dBm] → [transmit enabled]. The bench already sets the band and slot.
+    A preset bundles range and speed settings. LoRa Info shows the preset in use. No receipt? Check
+    both batteries, the shared chat channel and distance. Takeaway: check for the fresh phrase on
+    the radio that receives it.
 
 choices:
   - {key: "draft", label: "Draft screen"}
   - {key: "sender", label: "Sent screen"}
-  - {key: "receiver", label: "Receiving screen"}
+  - {key: "receiver", label: "Recent Messages"}
 predict_kind: knowledge
 answer: ["receiver"]
 verdict: >-
-  Look for the fresh text on the other handheld. A sent line on your Cardputer is not evidence it arrived.
+  Recent Messages can show the fresh reply on the Cardputer. A sent line only records what you sent.
 
 sources:
   - {url: "https://docs.m5stack.com/en/cap/Cap_LoRa-1262", read: "2026-12-08"}
@@ -66,3 +73,4 @@ sources:
   - {url: "https://raw.githubusercontent.com/meshtastic/firmware/develop/src/mesh/Channels.cpp", read: "2026-12-08"}
   - {url: "https://meshtastic.org/docs/overview/mesh-algo/#regular-broadcast-intervals", read: "2026-12-08"}
   - {url: "https://www.sdrutah.org/info/techinfo.html", read: "2026-12-08"}
+  - {title: "Meshtastic Python CLI guide (port selection and settings read/write)", url: "https://meshtastic.org/docs/software/python/cli/", read: "2026-12-08"}

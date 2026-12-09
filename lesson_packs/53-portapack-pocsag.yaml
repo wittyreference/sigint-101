@@ -1,0 +1,51 @@
+# ABOUTME: Lesson pack M53 "Two views of a page" — Unit 13 POCSAG consolidation comparing
+# ABOUTME: the PortaPack's pager receiver with the Recon's framing-only Operator mode rack.
+
+id: 53
+slug: portapack-pocsag
+title: "Two views of a page"
+type: consolidation
+concept: >-
+  POCSAG is a pager format. The kit can show the words. The Recon shows framing, such as page type
+  and length.
+requires_tx: false
+hardware: []
+panels: []
+predict_kind: knowledge
+
+stages:
+  predict: >-
+    Both radios decode the same POCSAG page, a message sent to a pager. You want a row that lists
+    the page type and length but leaves out the words. Which view gives you that row?
+  operate: >-
+    No kit? Tap Next step or read the rack. Tap Unit 13, Home, Operator mode, then POCSAG. Read its
+    dial. With kit off, fit a 700–2700 MHz antenna or the telescopic for lower UHF. Switch on. Open
+    Receive, then POCSAG. Match the dial and compare activity. Return via Home, PortaPack, then Two
+    views of a page.
+  observe: >-
+    Think back to the rack and the kit. Which showed a row without message words? If either stayed
+    blank, recall what its screen said. This step shows only the lesson text.
+  explain: >-
+    The Recon shows framing, such as page type, speed (bit rate) and length. The kit can also
+    display the message. Compare decoder activity and the kind of evidence, not the words. A blank
+    log can mean no page arrived, a receiver missed it, or the format differed. Takeaway: a row of
+    framing describes a page without showing the message.
+
+choices:
+  - {key: "sweep", label: "The Recon's waterfall"}
+  - {key: "kit", label: "Kit message view"}
+  - {key: "framing", label: "The Recon's page log"}
+
+answer: ["framing"]
+verdict: "The page log on the Recon shows framing without message words."
+
+sources:
+  - title: "PortaPack POCSAG Receiver (dial, activity and message display)"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/wiki/POCSAG-Receiver"
+    read: "2026-12-08"
+  - title: "PortaPack v2.4.0 menu layout (POCSAG under Receive)"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/blob/v2.4.0/firmware/application/ui_navigation.cpp"
+    read: "2026-12-08"
+  - title: "PortaPack Antennas guidance"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/wiki/Antennas"
+    read: "2026-12-08"

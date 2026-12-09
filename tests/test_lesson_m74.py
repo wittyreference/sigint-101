@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from sigint101.lessons import REQUIRED_STAGES
+from tests.test_lesson_m41 import _assert_ordered, _check_teaching_order
 from tests.test_lesson_m73 import (
     PACK_DIR,
     check_common_pack_contracts,
@@ -45,12 +46,12 @@ __all__ = ["PACK_DIR", "PACK", "read_pack", "read_raw", "learner_texts"]
 # --- semantic validators (paired fair rewordings vs false claims) -----------------------------
 
 _SINGLE_MATCH_THREE_OUT_RE = re.compile(
-    r"\b(?:one|same)\s+(?:wi-?fi\s+)?(?:message|match|alert|reading)\b",
+    r"\b(?:one|same)\s+(?:wi-?fi\s+)?(?:match|alert)\b",
     re.I,
 )
-_FALSE_THREE_READINGS_RE = re.compile(
-    r"\bthree\s+(?:separate|distinct)\s+(?:readings|matches|detections|cameras)\b"
-    r"|\bscreen,\s*(?:chirp|sound)\s+and\s+buzz\s+(?:are|report)\s+three\b",
+_FALSE_CUE_COUNT_RE = re.compile(
+    r"\b(?:two|three)\s+(?:separate|distinct)\s+(?:readings|matches|detections|cameras)\b"
+    r"|\bscreen(?:,\s*(?:chirp|sound))?\s+and\s+buzz\s+(?:are|report|count as)\s+(?:two|three)\b",
     re.I,
 )
 
@@ -60,8 +61,8 @@ def _check_m74_single_match_outputs(predict: str, explain: str, verdict: str) ->
     for label, pattern in (
         ("screen", r"\bscreen\b"),
         ("match reason", r"\bmatch\s+reason\b"),
-        ("chirp/sound", r"\b(?:chirp|sound)\b"),
-        ("buzz", r"\bbuzz\b"),
+        ("sound off", r"\b(?:sound|audio)\s+(?:is\s+)?(?:off|muted|disabled)\b"),
+        ("buzz", r"\bbuzz(?:es|ing)?\b"),
     ):
         if not re.search(pattern, predict, re.I):
             issues.append(f"predict missing output cue: {label}")
@@ -72,13 +73,14 @@ def _check_m74_single_match_outputs(predict: str, explain: str, verdict: str) ->
             issues.append(f"explain missing alert output: {output}")
     if not re.search(r"\b(?:same\s+match|one\s+(?:radio\s+)?match|one\s+reading)\b", explain, re.I):
         issues.append("explain must tie outputs to the same match")
-    if not (
-        re.search(r"\bone\s+(?:radio\s+)?match\b", verdict, re.I)
-        and re.search(r"\bone\s+reading\b", verdict, re.I)
-    ):
-        issues.append("verdict must tie the outputs to one reading from one match")
-    if _FALSE_THREE_READINGS_RE.search(" ".join((predict, explain, verdict))):
-        issues.append("falsely counts screen, sound and buzz as separate readings")
+    if not re.search(r"\bone\s+(?:radio\s+)?match\b[^.?!]*\bscreen\s+and\s+buzz\b"
+                     r"|\bscreen\s+and\s+buzz\b[^.?!]*\bone\s+(?:radio\s+)?match\b", verdict, re.I):
+        issues.append("verdict must tie screen and buzz to one match")
+    if not re.search(r"\b(?:sound off|muting (?:sound|audio))\b[^.?!]*\b(?:only|just)\b"
+                     r"[^.?!]*\b(?:removes?|drops?)\b[^.?!]*\bcue\b", verdict, re.I):
+        issues.append("verdict must explain that sound off only removes a cue")
+    if _FALSE_CUE_COUNT_RE.search(" ".join((predict, explain, verdict))):
+        issues.append("falsely counts output cues as separate matches")
     return issues
 
 
@@ -188,16 +190,23 @@ def _check_m74_conditional_scope(operate: str, observe: str, explain: str) -> li
 def test_one_match_can_drive_three_alert_outputs():
     # Prove semantic validator both directions before loading the pack.
     fair = (
-        "One Wi-Fi message triggers a screen match reason, a chirp and a buzz from the same alert.",
+        "The screen shows a match reason and the handheld buzzes for the same alert. Sound is off.",
         "Depending on firmware, sound and buzz can accompany the same match shown on screen.",
-        "One radio match drove the screen alert, chirp and buzz. They report one reading.",
+        "One match drove the screen and buzz. Turning sound off only removes a cue.",
+    )
+    reworded = (
+        "Audio is muted. One alert shows its match reason on screen and makes the unit buzz.",
+        fair[1],
+        "The screen and buzz came from one radio match. Muting sound just drops the audible cue.",
     )
     assert _check_m74_single_match_outputs(*fair) == []
-    assert _check_m74_single_match_outputs(
-        fair[0],
-        "The screen, chirp and buzz are three separate readings.",
-        "They report three separate readings.",
-    )
+    assert _check_m74_single_match_outputs(*reworded) == []
+    assert "falsely counts output cues as separate matches" in _check_m74_single_match_outputs(
+        fair[0], fair[1], fair[2] + " The screen and buzz count as two separate matches.")
+    assert "predict missing output cue: sound off" in _check_m74_single_match_outputs(
+        fair[0].replace("Sound is off", "It chirps"), *fair[1:])
+    assert "predict missing output cue: match reason" in _check_m74_single_match_outputs(
+        fair[0].replace("a match reason", "a warning"), *fair[1:])
 
     lesson = read_pack()
     raw = read_raw()
@@ -207,6 +216,7 @@ def test_one_match_can_drive_three_alert_outputs():
     assert lesson.title == "Read the alert"
     assert lesson.type == "consolidation"
     assert lesson.stage_order == REQUIRED_STAGES["consolidation"]
+    _check_teaching_order(73, 74)
     assert lesson.hardware == []
     assert lesson.panels == []
     assert lesson.needs_hardware is False
@@ -214,13 +224,17 @@ def test_one_match_can_drive_three_alert_outputs():
 
     check_common_pack_contracts(lesson, raw, allow_comrade_in_frame=False)
 
+    _assert_ordered("L74 Predict", lesson.stages["predict"], "match reason", "buzzes", "same alert",
+                    "Sound is off", "How many matches")
     assert [(c["key"], c["label"]) for c in lesson.choices] == [
-        ("one-reading", "One reading"),
-        ("two-readings", "Two readings"),
-        ("three-readings", "Three readings"),
+        ("one-reading", "One match"),
+        ("two-readings", "Two matches"),
+        ("three-readings", "Three matches"),
     ]
     assert lesson.answer == ("one-reading",)
     assert [c["key"] for c in lesson.choices].index(lesson.answer[0]) == 0
+    _assert_ordered("L74 verdict", lesson.verdict, "One match", "screen and buzz",
+                    "sound off only removes a cue")
 
     issues = _check_m74_single_match_outputs(
         lesson.stages["predict"],
