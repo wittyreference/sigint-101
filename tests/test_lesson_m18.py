@@ -133,7 +133,7 @@ def test_no_line_of_m18_says_the_detector_hears_more_than_probe_requests():
               "IE fingerprint: the order of information elements in a probe.",
               "See a prefix-only flag beside a full match.")),
     ("try", ("Compare the flags in the recording.", "both clues belong to the same device")),
-    ("predict", ("Two probes from different devices each match one clue.",
+    ("predict", ("Two rows from different devices each match one clue.",
                  "The first matches the MAC prefix.", "The second matches the IE fingerprint.",
                  "Which earns a full match?")),
     ("observe", ("Look back at the recorded strong hit.", "A clue from another device")),

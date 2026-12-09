@@ -32,8 +32,9 @@ def test_l40_external_holder_predict_and_operate_text(part):
     assert operate.index("Ctrl-C") < operate.index(RESTART_CMD)
     if part == "predict":
         prompt = lesson.stages["predict"]
-        assert "A decoder in Terminal still holds the SDR dongle." in prompt
-        assert "return to the console and open the rack's ISM panel" in prompt
+        assert ('A decoder from "The Carrier That Shifts" still holds the SDR dongle in Terminal.'
+                in prompt)
+        assert "You return and open the rack's ISM panel." in prompt
         assert "What will the ISM panel show?" in prompt
     elif part == "answer":
         assert lesson.answer == ("receiver-stopped",)

@@ -57,7 +57,6 @@ def test_m29_tile_reads_l30_and_badges_the_flipper_before_the_lesson_starts(tmp_
     assert 'href="/lesson/29"' in unit
     tile = unit.split('href="/lesson/29"', 1)[1].split("</a>", 1)[0]
     assert "Meet the Flipper" in tile
-    assert "Marauder" in tile
 
 
 def test_m29_carries_the_field_tool_plus_bench_thesis_in_the_reveal():

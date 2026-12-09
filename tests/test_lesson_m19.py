@@ -307,7 +307,7 @@ def test_l26_orbic_terms_and_reconnect_predict(part):
         assert lesson.stages["try"] == "Read the status line. " + ORBIC_STATUS_LINE_TRY
     elif part == "report-tags":
         assert "A heuristic is a rule of thumb." in lesson.stages["demo"]
-        assert "status line and the low, medium and high tags" in lesson.stages["demo"]
+        assert "Rayhunter's report tags them low, medium or high." in lesson.stages["demo"]
         assert "severity of a finding" in lesson.stages["observe"]
     elif part == "address":
         addressed = [field for field, text in _learner_fields(lesson) if ADDRESS.search(text)]
@@ -316,7 +316,7 @@ def test_l26_orbic_terms_and_reconnect_predict(part):
                     if re.search(r"\busb\b|\bplug\w*\s+(?:it\s+)?into\b", text, re.I)]
     else:
         assert lesson.stages["predict"] == (
-            "At two stops, Rayhunter's status line turns solid red just after the Orbic "
+            "In two recordings, Rayhunter's status line turns solid red just after the Orbic "
             "reconnects. "
             "Do the two alerts prove a cell-site simulator was nearby?")
         assert [(c["key"], c["label"]) for c in lesson.choices] == [
