@@ -101,13 +101,7 @@ LEARNER_DEVICE_NAME_DIGESTS = frozenset({
 })
 
 # Shrinking ledger. These lines record the base census, not line numbers a later edit must keep.
-KNOWN_LEARNER_NAME_HITS = frozenset({
-    ("pack", "lesson_packs/11-lora.yaml", "concept"),  # 13
-    ("pack", "lesson_packs/11-lora.yaml", "frame"),  # 23
-    ("pack", "lesson_packs/11-lora.yaml", "demo"),  # 26
-    ("pack", "lesson_packs/11-lora.yaml", "try"),  # 29
-    ("template", "sigint101/templates/_panels.html", "lora panel aria-label"),  # 160
-})
+KNOWN_LEARNER_NAME_HITS = frozenset()
 
 # What the name guard cannot see, so a person still has to look:
 #   - a name written another way: split by a space, a dot or a slash, misspelt, or with letters

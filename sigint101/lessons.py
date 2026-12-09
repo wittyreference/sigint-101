@@ -115,8 +115,22 @@ HARDWARE_BADGES = {
 KNOWN_HARDWARE = (*BUILT_IN_HARDWARE, *HARDWARE_BADGES)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+# Worked diagrams a pack may attach to a text stage (`frame`, `demo` on no-hardware/no-panel
+# lessons, or `explain`), plus stage figures (worked pictures and recorded screenshots) that may
+# also attach to `try` and `observe`.
+VISUAL_STAGES = ("frame", "demo", "explain")
 STAGE_FIGURE_STAGES = frozenset({"frame", "demo", "explain", "try", "observe"})
 KNOWN_VISUALS = (
+    "am-fm-rows",
+    "ook-burst-gap",
+    "ook-pulse-time",
+    "fsk-bin-width",
+    "lora-dechirp",
+    "phase-clock-hand",
+    "mixer-difference",
+    "iq-clock-window",
+    "nyquist-foldback",
     "flock-detections-recording",
     "orbic-rayhunter-recording",
     "flipper-marauder-recording",
@@ -664,42 +678,6 @@ def _parse_recordings(data: dict, stage_names: tuple[str, ...], ctx: str) -> dic
     return out
 
 
-def _parse_visuals(
-    data: dict,
-    stage_names: tuple[str, ...],
-    recordings: dict[str, str],
-    ctx: str,
-) -> dict[str, str]:
-    """Validate optional `visuals: {<stage>: <known-visual-id>}` pack metadata."""
-    raw = data.get("visuals")
-    if raw is None:
-        return {}
-    if not isinstance(raw, dict):
-        raise LessonError(f"{ctx}: 'visuals' must be a mapping of stage names to visual ids")
-    out: dict[str, str] = {}
-    for stage, visual_id in raw.items():
-        if (not isinstance(stage, str) or stage not in STAGE_FIGURE_STAGES
-                or stage not in stage_names):
-            raise LessonError(
-                f"{ctx}: visuals stage {stage!r} is not an allowed stage of this lesson"
-            )
-        if not isinstance(visual_id, str) or visual_id not in KNOWN_VISUALS:
-            raise LessonError(f"{ctx}: unknown visual id {visual_id!r}")
-        figure = STAGE_FIGURES.get(visual_id)
-        if figure and figure["kind"] == "recording":
-            ref = recordings.get(stage, "")
-            prefix = "static:lesson-recordings/"
-            basename = ref.removeprefix(prefix) if ref.startswith(prefix) else ""
-            if (not basename or "/" in basename or "\\" in basename
-                    or basename in (".", "..")):
-                raise LessonError(
-                    f"{ctx}: recording visual {visual_id!r} on stage {stage!r} requires a "
-                    f"matching 'static:lesson-recordings/<file>' row in recordings"
-                )
-        out[stage] = visual_id
-    return out
-
-
 def _parse_band_map(data: dict, ctx: str) -> dict | None:
     """Validate optional `band_map: {status, note}` metadata for the /bands view.
 
@@ -901,6 +879,60 @@ def _parse_field_instrument(data: dict, ctx: str) -> str | None:
     return raw.strip()
 
 
+def _parse_visuals(
+    data: dict,
+    required_stages: tuple[str, ...],
+    hardware: list,
+    panels: list,
+    recordings: dict[str, str],
+    ctx: str,
+) -> dict[str, str]:
+    """Validate an optional `visuals:` mapping of stage name -> known visual id."""
+    if "visuals" not in data or data["visuals"] is None:
+        return {}
+    raw = data["visuals"]
+    if not isinstance(raw, dict):
+        raise LessonError(f"{ctx}: 'visuals' must be a mapping of stage to visual id")
+    visuals: dict[str, str] = {}
+    for stage, visual_id in raw.items():
+        if not isinstance(stage, str) or stage not in required_stages:
+            raise LessonError(f"{ctx}: visual stage {stage!r} is not a stage of this lesson")
+        if not isinstance(visual_id, str) or visual_id not in KNOWN_VISUALS:
+            known = ", ".join(KNOWN_VISUALS)
+            raise LessonError(
+                f"{ctx}: unknown visual {visual_id!r} for stage '{stage}' (known: {known})"
+            )
+        figure = STAGE_FIGURES.get(visual_id)
+        if figure is not None:
+            if stage not in STAGE_FIGURE_STAGES:
+                allowed = ", ".join(sorted(STAGE_FIGURE_STAGES))
+                raise LessonError(
+                    f"{ctx}: visual stage {stage!r} is not allowed (allowed: {allowed})"
+                )
+            if figure["kind"] == "recording":
+                ref = recordings.get(stage, "")
+                prefix = "static:lesson-recordings/"
+                basename = ref.removeprefix(prefix) if ref.startswith(prefix) else ""
+                if (not basename or "/" in basename or "\\" in basename
+                        or basename in (".", "..")):
+                    raise LessonError(
+                        f"{ctx}: recording visual {visual_id!r} on stage {stage!r} requires a "
+                        f"matching 'static:lesson-recordings/<file>' row in recordings"
+                    )
+        else:
+            if stage not in VISUAL_STAGES:
+                allowed = ", ".join(VISUAL_STAGES)
+                raise LessonError(
+                    f"{ctx}: visual stage {stage!r} is not allowed (allowed: {allowed})"
+                )
+            if stage == "demo" and (hardware or panels):
+                raise LessonError(
+                    f"{ctx}: 'demo' visual is only allowed on lessons without hardware or panels"
+                )
+        visuals[stage] = visual_id
+    return visuals
+
+
 def parse_lesson(data: dict) -> Lesson:
     """Turn parsed YAML into a Lesson, refusing anything half-defined.
 
@@ -987,7 +1019,7 @@ def parse_lesson(data: dict) -> Lesson:
     check = _parse_check(data, ctx)
     stage_names = required + ((CHECK_STAGE,) if check else ())
     recordings = _parse_recordings(data, stage_names, ctx)
-    visuals = _parse_visuals(data, stage_names, recordings, ctx)
+    visuals = _parse_visuals(data, required, hardware, panels, recordings, ctx)
 
     # Optional fields default to empty rather than None so the templates can iterate them
     # without guarding every one, and a pack can omit what it does not use. Only the stages

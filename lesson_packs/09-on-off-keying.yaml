@@ -13,6 +13,9 @@ concept: >-
 requires_tx: false
 hardware: [rtl-sdr]
 panels: []
+visuals:
+  frame: ook-burst-gap
+  explain: ook-pulse-time
 tune:
   center_hz: 433920000
   span_hz: 2000000
@@ -26,29 +29,26 @@ stages:
     Tonight, you meet on-off keying, or OOK, the simplest code on the air. Last lesson both
     carriers stayed lit through the quiet; this one does the opposite — it blinks all the way out
     and back, a flashlight signalling in the dark. Doorbells, cheap sensors, some remotes: much of
-    433 MHz speaks it. Optional, if you have the Flipper Zero, a pocket radio tool: its Sub-GHz →
-    Frequency Analyzer finds a remote's frequency.
+    433 MHz speaks it. Above is a pulse/time view, a worked example: two messages at the same spot
+    on the dial, differing only in burst and gap lengths.
   demo: >-
     Watch — hands off. Keyed on 433.92, a bright column stabs out of the noise, drops clean to the
     floor, then returns — not dimming like AM, switching off like Morse.
   try: >-
-    Key your 433 MHz remote 1 m off or wait for a neighbour's sensor. Does it hit the floor?
-    Optional if you have the Flipper Zero: match blinks in Sub-GHz → Read RAW.
+    Watch the OOK column blink. No burst on the dial? Use the worked timing example in Frame.
   predict: >-
-    The call is about the quiet between presses. When nothing is keyed at 433.92, what sits where the
-    column was — a carrier still lit like AM's, the signal dropped to the noise floor, or a dim
-    half-carrier? Lock it in.
+    An OOK sensor uses the 915 MHz band. After one burst ends and before the next, what sits where
+    its column was? Lock it in.
   observe: >-
-    Go back to 433.92 and watch one press and release. In the gap, is anything holding that spot,
-    or bare noise floor? If the carrier comes and goes, what carries the message?
+    Go back to 433.92. Between OOK bursts, what's left at the column's frequency? No burst? Check
+    the worked timing example in Frame.
   explain: >-
-    All the way down, as the last lesson promised. With no carrier half the time, the message
+    All the way down, as the last lesson promised. With the carrier off in each gap, the message
     can't ride height or pitch: it is the pattern of burst and gap lengths, Morse with a
     flashlight. So the cheapest hardware uses it: a remote just flicks a transmitter on and off, no
-    fine modulation needed. The waterfall drew the blink in frequency, Read RAW as a pulse train in
-    time: one event, two windows. Seeing blinks isn't reading them: turning a pattern into "unlock"
-    or "ring the bell" is decoding, the next climb. Takeaway: a column blinking clean off is OOK,
-    anywhere on the dial.
+    fine modulation needed. Above, the pulse/time view draws burst and gap lengths against time.
+    Seeing blinks isn't reading them: turning a pattern into "unlock" or "ring the bell" is
+    decoding, the next climb. Takeaway: a column blinking clean off is OOK, anywhere on the dial.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
 # (yes/no/on/off/true/false), so they load as plain strings without needing quotes.
@@ -65,7 +65,8 @@ verdict: >-
 # Check what carries the message when the carrier blinks all the way off.
 check:
   prompt: >-
-    Two doorbell messages blink at the same spot on the dial. Where would a difference in the messages show?
+    In the pulse/time view, two doorbell messages blink at the same spot on the dial. Where does a
+    difference in the messages show?
   choices:
     - key: brightness
       label: Peak brightness

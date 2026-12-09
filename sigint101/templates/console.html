@@ -4,6 +4,7 @@
 {# The instrument panels themselves live in _panels.html, one macro each, so the rack draws the
    same panel a lesson does. #}
 {% import "_panels.html" as panels %}
+{% import "_visuals.html" as visuals %}
 
 {# Headings per stage, by lesson type: hardware lessons put the learner in front of a live
    instrument, while no-hardware lessons (17, 20-23, 40) walk through ideas and scenarios in text. #}
@@ -35,9 +36,10 @@
    predict actions or footer), so stepping back costs no screen height. #}
 {% macro prev_step(is_first) %}{% if not is_first %}<button class="btn btn--prev" type="button" data-nav="prev" aria-label="Previous step">&lsaquo; Prev</button>{% endif %}{% endmacro %}
 
-{% macro scroll_text(text) %}
+{% macro scroll_text(text, visual_id=none, pulse_view=none) %}
   <div class="scroll-frame">
     <div class="stage-panel__body">
+      {% if visual_id %}{{ visuals.render(visual_id, pulse_view) }}{% endif %}
       <p class="scroll-copy"><span class="exposure-notice" role="status" data-exposure-notice{% if not progress_notice %} hidden{% endif %}>{{ progress_notice or '' }}</span>{{ text }}</p>
     </div>
   </div>
@@ -466,14 +468,30 @@
               {{ scroll_text(lesson.stages[stage]) }}
             </div>
             {% elif lesson.uses_rds %}
-            {# RDS instrument (M12): the redsea station card (panels.rds) over a fixed dial. #}
+            {# RDS instrument (M12): paired FM waterfall beside the redsea station card, sharing one SDR by turn-taking. #}
             <div class="instrument instrument--decode">
-              {{ panels.rds() }}
+              <div class="instrument__row instrument__row--rds">
+                <div class="waterfall-wrap" data-rds-waterfall>
+                  <canvas class="waterfall" width="760" height="200"
+                          aria-label="FM station spectrogram waterfall"></canvas>
+                  <span class="badge badge--sample" data-rds-wf-badge>FM SWEEP</span>
+                  <div class="waterfall__reason" data-wf-reason hidden><span></span></div>
+                  <div class="waterfall__axis" aria-hidden="true">
+                    {% if tune_band %}
+                    <span>{{ "%.1f"|format(tune_band.low_hz / 1000000) }} MHz</span>
+                    <span>{{ "%.1f"|format(mhz) }} MHz</span>
+                    <span>{{ "%.1f"|format(tune_band.high_hz / 1000000) }} MHz</span>
+                    {% endif %}
+                  </div>
+                </div>
+                {{ panels.rds() }}
+              </div>
               <div class="tune tune--fixed">
                 <div class="tune__dial">
                   <div class="tune__freq" data-rds-freq>{{ "%.1f"|format(mhz) }}<span>MHz</span></div>
                   <div class="tune__caption">FM station &middot; redsea</div>
                 </div>
+                <button type="button" class="btn" data-rds-mode-toggle data-mode="rds" aria-pressed="false">Sweep FM</button>
                 {{ prev_step(loop.first) }}
                 <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
               </div>
@@ -731,6 +749,9 @@
             {% set scored = lesson.score(committed_choice) if prediction_committed else none %}
             <div class="scroll-frame">
               <div class="stage-panel__body">
+                {% if lesson.visuals.get(stage) %}
+                {{ visuals.render(lesson.visuals[stage], pulse_view) }}
+                {% endif %}
                 <div class="scroll-copy">
                   {% if scored %}
                   <div class="verdict">
@@ -790,7 +811,7 @@
               </div>
             </div>
             {% else %}
-            {{ scroll_text(lesson.stages[stage]) }}
+            {{ scroll_text(lesson.stages[stage], lesson.visuals.get(stage), pulse_view) }}
             {% endif %}
           {% endif %}
 

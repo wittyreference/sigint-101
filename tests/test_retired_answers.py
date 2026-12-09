@@ -22,11 +22,18 @@ from sigint101.exam import POOL_PATH, ExamStore
 from sigint101.hardware import RadioProbe
 from sigint101.lessons import load_lessons
 from sigint101.migrations import migrate_store_copy, reviewed_signatures
-from sigint101.progress import PREDICTION, PREDICTION_AFTER_REVEAL, Progress
+from sigint101.progress import (
+    PREDICTION,
+    PREDICTION_AFTER_REVEAL,
+    RETIRED_ANSWER_KEYS,
+    Progress,
+    is_retired_answer,
+)
 from sigint101.snapshot import GENERATION_MARKER_FILENAME
 from sigint101.storage import schema_signature
 from sigint101.trial import TRIAL_READY_PATH, create_trial_app
 from sigint101.validation import SHIPPED_REQUIRED_LESSONS
+from tests.test_lesson_m9 import _lesson_page, _unit46_client, _view
 from tests.test_lesson_m25 import M25_CHOICES
 from tests.test_lesson_m27 import M27_CHOICES
 from tests.test_lesson_m28 import M28_CHOICES
@@ -139,6 +146,52 @@ def _public_app(pack_dir, generation):
     return create_app(
         pack_dir=pack_dir, data_dir=generation, probe=_absent, list_devices=lambda: [], managed=True
     )
+
+
+@pytest.mark.parametrize(("lesson_id", "old_keys", "choices", "complete"), [
+    (12, ("shows", "hidden", "faint"), ("widens", "same", "brightens"), True),
+    (22, ("half", "full", "double"), ("half-2m", "full-2m", "double-2m"), False),
+], ids=["rds", "iq"])
+@pytest.mark.parametrize("slot", [0, 1, 2])
+def test_unit46_old_predictions_are_archived_without_regrading(
+    tmp_path, monkeypatch, generation, lesson_id, old_keys, choices, complete, slot,
+):
+    saved_at = time.time()
+    saved = [
+        {"lesson_id": lesson_id, "kind": kind, "body": old_keys[slot],
+         "updated": saved_at + index, "correct": int(index == 1)}
+        for index, kind in enumerate((PREDICTION, PREDICTION_AFTER_REVEAL))
+    ]
+    db = generation / "progress.db"
+    with closing(sqlite3.connect(db)) as conn:
+        with conn:
+            conn.executemany(
+                "INSERT INTO responses(lesson_id,kind,body,updated,correct) "
+                "VALUES(:lesson_id,:kind,:body,:updated,:correct)", saved)
+            conn.execute("INSERT INTO progress(lesson_id,opened,completed) VALUES(?,1,?)",
+                         (lesson_id, int(complete)))
+    with _unit46_client(tmp_path, monkeypatch, data_dir=generation, managed=True) as client:
+        progress = client.app.state.progress
+        lesson = client.app.state.lessons[lesson_id]
+        assert bool(progress.get(lesson_id)["completed"]) == complete
+        for row in saved:
+            assert (lesson_id, row["kind"], row["body"]) in RETIRED_ANSWER_KEYS
+            assert is_retired_answer(lesson, row["kind"], row["body"])
+        archived = sorted(progress.retired_answers(), key=_answer_id)
+        assert [{k: row[k] for k in saved[0]} for row in archived] == saved
+        assert progress.get_latest_prediction(lesson_id, lesson=lesson) is None
+        html = _lesson_page(client, lesson_id, "predict")
+        rendered = _view(html, "predict")
+        values = [el.attrs.get("value") for el in rendered.descendants()
+                  if el.tag == "input" and el.attrs.get("name") == "prediction"]
+        assert values == list(choices)
+        assert not set(values) & set(old_keys)
+        chosen = choices[slot]
+        response = client.post(f"/api/predict?lesson_id={lesson_id}", json={"prediction": chosen},
+                               follow_redirects=False)
+        assert response.status_code in (200, 303)
+        assert progress.get_latest_prediction(lesson_id, lesson=lesson)["choice"] == chosen
+        assert bool(progress.get(lesson_id)["completed"]) == complete
 
 
 @pytest.mark.parametrize("answers", [C2_ANSWERS, C3_ANSWERS], ids=["c2-lesson-1", "c3-lesson-4"])
