@@ -6,8 +6,8 @@ Pre-rendered 800x480 artwork and Plymouth `script` theme for the SpecFive Nomad 
 
 | File | Size | SHA-256 |
 | --- | --- | --- |
-| `deploy/desktop/plymouth/sigint/splash.png` | 800x480 | `dbc4dff1fb57983276d9660106644b088dec919bbb46c5a8dd3ad188513136a8` |
-| `deploy/desktop/boot-theme-wallpaper.png` | 800x480 | `2971ddcc9a37a867f315ad02c4d3066965fcd54b7cfcc66e78b1fdcbd38c7c60` |
+| `deploy/desktop/plymouth/sigint/splash.png` | 800x480 | `8ec0e491e57c76425978857836b351b5b787aa58f33b90dbfd7013c1e1e215b1` |
+| `deploy/desktop/boot-theme-wallpaper.png` | 800x480 | `8ec0e491e57c76425978857836b351b5b787aa58f33b90dbfd7013c1e1e215b1` |
 | `deploy/desktop/plymouth/sigint/sigint.plymouth` | descriptor | `Name=SIGINT`, `ModuleName=script` |
 | `deploy/desktop/plymouth/sigint/sigint.script` | script | centres `splash.png` with no scaling and no status text callback |
 
@@ -15,14 +15,10 @@ Pre-rendered 800x480 artwork and Plymouth `script` theme for the SpecFive Nomad 
 
 ## Pixel provenance
 
-- **Boot splash (`sigint/splash.png`, 800x480):**
-  - Emblem cropped from `deploy/desktop/sigint101-wallpaper.png` at box `(372, 60, 636, 326)`.
-  - Rendered deterministically with seed 1917 on a 1280x768 (5:3) canvas and Lanczos-downscaled to 800x480 without distortion (emblem y 30, title y 572, log y 648), using Pillow 13.0.0 and ParaType PT Mono (`PTM55F.ttf` / `PTM75F.ttf`, Debian 12 `fonts-paratype`).
-  - First log row (47 characters):
-    `СИСТЕМА SIGINT // ЗАГРУЗКА ............. [ OK ]`
-  - No host name, user name, or dynamic Plymouth status text is rendered (`sigint.script` registers no status or message callback and leaves shutdown behaviour unchanged).
-- **Desktop wallpaper (`deploy/desktop/boot-theme-wallpaper.png`, 800x480):**
-  - Derived from the 1280x720 source wallpaper scaled to 853x480 and centre-cropped 26 px each side to 800x480 with no distortion.
+- **Boot splash (`deploy/desktop/plymouth/sigint/splash.png`, 800x480) and desktop wallpaper (`deploy/desktop/boot-theme-wallpaper.png`, 800x480):**
+  - Both pictures share one source and carry identical bytes (`8ec0e491e57c76425978857836b351b5b787aa58f33b90dbfd7013c1e1e215b1`, 800x480 RGB PNG with `IHDR`, `IDAT`, and `IEND` chunks only).
+  - Made from the 1280x720 source art (SHA-256 `c5ae52d62c0ac19d0d9b608434dd307a7fdac9e240493d299a43f68b1e7b7641`) by centre-cropping with box `(40, 0, 1240, 720)` to 1200x720, then resizing with Lanczos to 800x480 using Pillow 11.1.0.
+  - The picture reads `SIGINT`. No host name, user name, or dynamic Plymouth status text is rendered (`sigint.script` registers no status or message callback and leaves shutdown behaviour unchanged).
 
 ## Opt-in deployment and routine provisioning
 
