@@ -174,11 +174,11 @@ def test_unit46_old_predictions_are_archived_without_regrading(
         html = _lesson_page(client, lesson_id, "predict")
         rendered = _view(html, "predict")
         values = [el.attrs.get("value") for el in rendered.descendants()
-                  if el.tag == "input" and el.attrs.get("name") == "choice"]
+                  if el.tag == "input" and el.attrs.get("name") == "prediction"]
         assert values == list(choices)
         assert not set(values) & set(old_keys)
         chosen = choices[slot]
-        response = client.post(f"/api/predict?lesson_id={lesson_id}", json={"choice": chosen},
+        response = client.post(f"/api/predict?lesson_id={lesson_id}", json={"prediction": chosen},
                                follow_redirects=False)
         assert response.status_code in (200, 303)
         assert progress.get_latest_prediction(lesson_id, lesson=lesson)["choice"] == chosen
