@@ -179,6 +179,7 @@
         reason: wrap.querySelector("[data-wf-reason]"),
         floorDbm: null,
         ceilDbm: null,
+        rows: [],
         sized: false,
       };
     }).filter(Boolean);
@@ -253,6 +254,7 @@
     if (!wf.sized || wf.canvas.width !== bins) {
       wf.canvas.width = bins;
       wf.sized = true;
+      wf.rows.length = 0;
       wf.ctx.fillStyle = empty;
       wf.ctx.fillRect(0, 0, wf.canvas.width, wf.canvas.height);
     }
@@ -260,13 +262,36 @@
     if (!bounds) return;
     wf.floorDbm = wf.floorDbm === null ? bounds.lo : wf.floorDbm * 0.8 + bounds.lo * 0.2;
     wf.ceilDbm = wf.ceilDbm === null ? bounds.hi : wf.ceilDbm * 0.8 + bounds.hi * 0.2;
-    var range = Math.max(wf.ceilDbm - wf.floorDbm, 1);
-    var ramp = themeRamp(wf);
+    // Retain only the visible bins and the scale each row was painted with.
+    var band = { dbm: row.dbm, floor: wf.floorDbm, range: Math.max(wf.ceilDbm - wf.floorDbm, 1) };
+    wf.rows.unshift(band);
+    if (wf.rows.length > Math.ceil(wf.canvas.height / ROW_H)) wf.rows.pop();
     wf.ctx.drawImage(wf.canvas, 0, ROW_H);
-    for (var i = 0; i < bins; i++) {
-      wf.ctx.fillStyle = helpers.binColour(row.dbm[i], wf.floorDbm, range, ramp, empty);
-      wf.ctx.fillRect(i, 0, 1, ROW_H);
+    paintRow(wf, band, 0, themeRamp(wf), empty);
+  }
+
+  function paintRow(wf, band, y, ramp, empty) {
+    var helpers = window.WaterfallHelpers;
+    for (var i = 0; i < band.dbm.length; i++) {
+      wf.ctx.fillStyle = helpers.binColour(band.dbm[i], band.floor, band.range, ramp, empty);
+      wf.ctx.fillRect(i, y, 1, ROW_H);
     }
+  }
+
+  // The held sweep cannot wait for a poll to change palette. Repaint its measured rows in place.
+  function repaintForTheme() {
+    waterfalls.forEach(function (wf) {
+      var empty = emptyColour(wf);
+      var ramp = themeRamp(wf);
+      wf.ctx.fillStyle = empty;
+      wf.ctx.fillRect(0, 0, wf.canvas.width, wf.canvas.height);
+      wf.rows.forEach(function (band, i) { paintRow(wf, band, i * ROW_H, ramp, empty); });
+    });
+  }
+  var appRoot = waterfalls.length && document.querySelector(".app");
+  if (appRoot && window.MutationObserver) {
+    new MutationObserver(repaintForTheme).observe(appRoot,
+      { attributes: true, attributeFilter: ["data-theme"] });
   }
 
   function showWfReason(wf, down) {
@@ -293,6 +318,7 @@
     waterfalls.forEach(function (wf) {
       wf.floorDbm = null;
       wf.ceilDbm = null;
+      wf.rows.length = 0;
       wf.sized = false;
       wf.ctx.fillStyle = emptyColour(wf);
       wf.ctx.fillRect(0, 0, wf.canvas.width, wf.canvas.height);

@@ -280,3 +280,81 @@ def test_paired_rds_view_fits_at_kiosk_size(station_browser, tmp_path, monkeypat
         }})()""")
         assert geometry and all(geometry.values()), geometry
         _assert_actions(browser, scope, stage)
+
+
+def test_held_fm_sweep_repaints_on_the_red_night_theme_key_at_kiosk_size(
+    station_browser, tmp_path, monkeypatch,
+):
+    monkeypatch.setenv("SIGINT101_RDS_HZ", str(NONDEFAULT_FM_HZ))
+    with _unit46_client(tmp_path, monkeypatch) as client:
+        html = _lesson_page(client, 12, "try")
+    with _render_case(station_browser, html, "try", "sunlight", "held-theme") as (browser, scope):
+        _wait_for_render(browser, f"""(() => {{
+          {scope} return panel.querySelector('[data-rds-rt]')?.textContent;
+        }})()""", lambda value: value == RADIOTEXT, "the initial station did not load")
+        _browser_value(browser, f"""(() => {{
+          {scope}
+          const fetchReply = window.fetch;
+          const requests = window.unit46.requests = {{}};
+          window.fetch = (input, init) => {{
+            const path = new URL(input.url || input, location.href).pathname;
+            const key = (init?.method || input.method || 'GET') + ' ' + path;
+            requests[key] = (requests[key] || 0) + 1;
+            // Keep the next RDS reply pending so its normal poll cannot race the theme check.
+            if (path === '/api/rds' && window.unit46.holdRds) return new Promise(() => {{}});
+            return fetchReply(input, init);
+          }};
+          panel.querySelector('[data-rds-mode-toggle]').click();
+        }})()""")
+        _wait_for_render(browser, "window.unit46.draws", lambda value: value > 0,
+                         "the FM sweep row did not paint")
+        result = _browser_value(browser, f"""(async () => {{
+          {scope} {GEOMETRY}
+          const toggle = panel.querySelector('[data-rds-mode-toggle]');
+          const wf = panel.querySelector('[data-rds-waterfall]');
+          const canvas = wf.querySelector('canvas');
+          const ctx = canvas.getContext('2d');
+          const themeKey = document.querySelector('[data-theme-toggle]');
+          const snapshot = () => {{
+            const {{data}} = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            let blue = 0;
+            for (let i = 0; i < data.length; i += 4) {{
+              if (data[i + 2] > data[i]) blue++;
+            }}
+            const pixel = (x, y) => {{
+              const i = 4 * (y * canvas.width + x);
+              return Array.from(data.slice(i, i + 3));
+            }};
+            return {{blue, floor: pixel(0, 0), peak: pixel(5, 0),
+              empty: pixel(0, canvas.height - 1), size: [canvas.width, canvas.height],
+              badge: wf.querySelector('[data-rds-wf-badge]').textContent.trim(),
+              toggle: [toggle.dataset.mode, toggle.getAttribute('aria-pressed'),
+                toggle.textContent.trim()],
+              dial: panel.querySelector('[data-rds-freq]').textContent.trim(),
+              text: panel.querySelector('[data-rds-rt]').textContent,
+              requests: {{...window.unit46.requests}}}};
+          }};
+          window.unit46.holdRds = true;
+          toggle.click();
+          const sunlight = snapshot();
+          const themeKeyFits = tappable(themeKey);
+          themeKey.click();
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          return {{sunlight, night: snapshot(), themeKeyFits, viewport: [innerWidth, innerHeight],
+            theme: document.querySelector('.app').dataset.theme}};
+        }})()""")
+        assert result["viewport"] == [800, 480] and result["themeKeyFits"]
+        assert result["theme"] == "red-night"
+        sunlight, night = result["sunlight"], result["night"]
+        assert sunlight["floor"] == [0, 0, 60] and sunlight["blue"] > 0
+        assert sunlight["badge"] == "HELD"
+        assert sunlight["toggle"] == ["rds", "false", "Sweep FM"]
+        assert sunlight["text"] == RADIOTEXT
+        assert sunlight["requests"]["GET /api/spectrum"] >= 1
+        assert sunlight["requests"]["GET /api/rds"] >= 1
+        for key in ("size", "badge", "toggle", "dial", "text", "requests"):
+            assert night[key] == sunlight[key], key
+        assert night["blue"] == 0, "sunlight pixels remain in the held sweep after red-night"
+        assert (night["floor"], night["peak"], night["empty"]) == (
+            [26, 0, 0], [255, 80, 80], [5, 0, 0],
+        )
