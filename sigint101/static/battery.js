@@ -39,6 +39,7 @@
   var hasKnown = /^\d+%$/.test(initialText);
   var lastTitle = gauge.getAttribute("title") || "Battery";
   var stale = false;
+  var consecutiveFailures = 0;
   var timer = null;
   var requestSeq = 0;
 
@@ -75,6 +76,8 @@
 
   function handleFailure(seq) {
     if (seq !== requestSeq) return;
+    var firstFailure = consecutiveFailures === 0;
+    consecutiveFailures += 1;
     if (hasKnown && !stale) {
       markStale();
       schedule(RETRY_FIRST_MS);
@@ -84,7 +87,7 @@
     lastTitle = "Battery";
     clearStale();
     draw(batteryView(null));
-    schedule(RETRY_ABSENT_MS);
+    schedule(firstFailure ? RETRY_FIRST_MS : RETRY_ABSENT_MS);
   }
 
   function handleReply(seq, data) {
@@ -92,6 +95,7 @@
     if (data && typeof data === "object" && data.present === true &&
         typeof data.percent === "number" && isFinite(data.percent)) {
       var view = batteryView(data);
+      consecutiveFailures = 0;
       hasKnown = true;
       lastTitle = view.title;
       clearStale();
@@ -100,6 +104,7 @@
       return;
     }
     if (data && typeof data === "object" && data.present === false) {
+      consecutiveFailures = 0;
       hasKnown = false;
       lastTitle = "Battery";
       clearStale();
