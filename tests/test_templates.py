@@ -14,7 +14,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sigint101 import exam
 from sigint101.lessons import load_lessons, parse_lesson
 from sigint101.operate import INSTRUMENTS, instrument
-from sigint101.safety import notice_for
+from sigint101.safety import ANTENNA_NOTICE
 from sigint101.units import UNITS as CURRICULUM_UNITS
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "sigint101" / "templates"
@@ -965,13 +965,15 @@ def _rds_intro_lesson():
     })
 
 
-def test_an_rds_lesson_shows_the_station_card_not_a_waterfall():
+def test_an_rds_lesson_shows_the_waterfall_beside_the_station_card():
     html = _console(lesson=_rds_intro_lesson(), current_stage="demo", tuned_hz=96_000_000)
     assert "data-rds-panel" in html
     assert "data-rds-ps" in html
     assert "redsea" in html
     assert "96.0" in html                    # the FM station it decodes
-    assert "canvas class=\"waterfall\"" not in html
+    assert "data-rds-waterfall" in html
+    assert "data-rds-mode-toggle" in html
+    assert "canvas class=\"waterfall\"" in html
 
 
 def test_an_rds_lessons_predict_frame_seals_the_station():
@@ -981,10 +983,10 @@ def test_an_rds_lessons_predict_frame_seals_the_station():
     assert "waterfall-wrap--frozen" not in html
 
 
-def _adsb_intro_lesson():
+def _adsb_intro_lesson(lesson_id=13):
     """An intro lesson whose instrument is the ADS-B radar (M13's), on 1090 MHz."""
     return parse_lesson({
-        "id": 13, "slug": "adsb", "title": "The Sky Talks", "type": "intro",
+        "id": lesson_id, "slug": "adsb", "title": "The Sky Talks", "type": "intro",
         "concept": "aircraft broadcast their identity and position in the clear on 1090 MHz",
         "panels": ["adsb"], "hardware": ["rtl-sdr"],
         "tune": {"center_hz": 1_090_000_000, "span_hz": 2_000_000},
@@ -994,7 +996,7 @@ def _adsb_intro_lesson():
 
 
 def test_an_adsb_lesson_shows_the_radar_scope_not_a_waterfall():
-    html = _console(lesson=_adsb_intro_lesson(), current_stage="demo", tuned_hz=1_090_000_000)
+    html = _console(lesson=_adsb_intro_lesson(40), current_stage="demo", tuned_hz=1_090_000_000)
     assert "data-adsb-panel" in html
     assert "data-adsb-dots" in html
     assert "dump1090" in html
@@ -1071,10 +1073,10 @@ def test_a_pocsag_lessons_predict_frame_seals_the_log():
     assert "waterfall-wrap--frozen" not in html
 
 
-def _sstv_intro_lesson():
+def _sstv_intro_lesson(lesson_id=25):
     """An intro lesson whose instrument is the SSTV decoder (M25's), on the ISS downlink."""
     return parse_lesson({
-        "id": 25, "slug": "sstv", "title": "A Picture in the Air", "type": "intro",
+        "id": lesson_id, "slug": "sstv", "title": "A Picture in the Air", "type": "intro",
         "concept": "SSTV paints a picture in pitch",
         "panels": ["sstv"], "hardware": ["rtl-sdr"],
         "tune": {"center_hz": 437_550_000, "span_hz": 200_000},
@@ -1086,11 +1088,11 @@ def _sstv_intro_lesson():
 def test_an_sstv_lesson_names_the_frequency_its_pack_tunes():
     # The ISS SSTV downlink moved to 437.550 MHz in 2026; the dial and the waiting note read the
     # pack's band rather than a frequency baked into the template.
-    demo = _console(lesson=_sstv_intro_lesson(), current_stage="demo", tuned_hz=437_550_000)
+    demo = _console(lesson=_sstv_intro_lesson(40), current_stage="demo", tuned_hz=437_550_000)
     assert "data-sstv-panel" in demo
     assert "437.550" in demo
     assert "145.8" not in demo
-    sealed = _console(lesson=_sstv_intro_lesson(), current_stage="predict",
+    sealed = _console(lesson=_sstv_intro_lesson(40), current_stage="predict",
                       prediction_committed=False, tuned_hz=437_550_000)
     assert "SSTV on 437.550 MHz" in sealed
 
@@ -1945,7 +1947,7 @@ def test_every_live_waterfall_carries_one_hidden_restart_sweep_key():
     lessons = load_lessons(REAL_PACKS)
     waterfall_lessons = [lid for lid, lesson in lessons.items() if lesson.needs_hardware
                          and not any(getattr(lesson, flag) for flag in _OTHER_INSTRUMENTS)]
-    assert sorted(waterfall_lessons, key=int) == [1, 2, 3, 4, 6, 7, 8, 9, 57, 58, 61]
+    assert sorted(waterfall_lessons, key=int) == [1, 2, 3, 4, 6, 7, 8, 9, 50, 51, 57, 58, 61]
     for lid, lesson in lessons.items():
         committed = _console(lesson=lesson, prediction_committed=True, current_stage="explain")
         gate = _console(lesson=lesson, current_stage="predict")
@@ -2186,19 +2188,22 @@ def test_predict_and_check_hide_the_step_eyebrow_in_css():
 
 
 def test_page_keys_fit_between_stage_actions_and_stay_out_of_occupied_footers():
+    """QA10a: page keys coexist with the antenna notice in an occupied footer."""
     lessons = load_lessons(REAL_PACKS)
 
-    def footer(lesson_id, stage):
+    def footer(lesson_id, stage, safety_notice=None):
         lesson = lessons[lesson_id]
-        html = _console(lesson=lesson, current_stage=stage, safety_notice=notice_for(lesson=lesson))
+        html = _console(lesson=lesson, current_stage=stage, safety_notice=safety_notice)
         panel = _section(html, stage)
         match = re.search(r'<footer class="stage-foot\b[^>]*>.*?</footer>', panel, re.S)
         assert match, (lesson_id, stage)
         return match[0]
 
-    antenna = footer(6, "frame")
-    assert "data-safety-notice" in antenna
-    assert "data-page-key" not in antenna
+    for stage in ("frame", "explain"):
+        antenna = footer(6, stage, safety_notice=ANTENNA_NOTICE)
+        assert "data-safety-notice" in antenna
+        assert 'data-page-key="up"' in antenna, stage
+        assert 'data-page-key="down"' in antenna, stage
 
     rules = _lesson_css_decls()
     for lesson_id, stage in ((1, "explain"), (17, "demo")):
@@ -2273,13 +2278,31 @@ def test_refusals_centre_the_message_and_keep_a_command_whole():
 def test_lesson_instrument_captions_leave_activity_to_the_status_badge():
     caption_pattern = re.compile(r'<(div|span) class="tune__caption"[^>]*>(.*?)</\1>', re.S)
     activity = re.compile(r"\b(?:decoding|listening|sweeping)\b", re.I)
+    instrument_stages = ("demo", "try", "operate", "observe")
     claims = []
     for lid, lesson in load_lessons(REAL_PACKS).items():
         if not lesson.needs_hardware:
             continue
         html = _console(lesson=lesson, prediction_committed=True, current_stage="explain")
-        captions = [caption for _, caption in caption_pattern.findall(html)]
-        assert captions, f"lesson {lid} has an instrument but no dial caption"
+        captions = []
+        has_live_stage = False
+        for stage in lesson.stage_order:
+            if stage not in instrument_stages:
+                continue
+            section = _section(html, stage)
+            stage_captions = [caption for _, caption in caption_pattern.findall(section)]
+            figure = lesson.stage_figure(stage)
+            if lesson.uses_stage_recording and figure and figure.get("kind") == "recording":
+                assert not stage_captions, (
+                    f"lesson {lid} {stage} shows a recording and must not carry a dial caption"
+                )
+                continue
+            has_live_stage = True
+            if "tune__dial" in section:
+                assert stage_captions, f"lesson {lid} {stage} has a dial but no dial caption"
+            captions.extend(stage_captions)
+        if has_live_stage:
+            assert captions, f"lesson {lid} has an instrument but no dial caption"
         for caption in sorted(set(captions)):
             if activity.search(re.sub(r"<[^>]*>", "", caption)):
                 claims.append(f"lesson {lid}: {caption}")

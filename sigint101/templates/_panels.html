@@ -129,12 +129,12 @@
    two tones do not resolve on a 125 kHz-bin waterfall, so the honest instrument here is the
    decoder, not the eye. decode.js polls /api/decode and fills the list; no radio / no rtl_433 shows
    an honest empty state, never a fabricated read. Opts into .decoder--fits-refusal in a lesson. ---- #}
-{% macro replay_controls() %}
+{% macro replay_controls(stem=none) %}
   <div class="tune__dial tune__dial--replay" data-replay-dial>
     <div class="tune__freq" data-replay-freq>— MHz</div>
     <div class="tune__caption" data-replay-caption>REPLAY</div>
   </div>
-  <button class="tune-btn tune-btn--replay" type="button" data-replay-toggle disabled>No recording on this kit yet</button>
+  <button class="tune-btn tune-btn--replay" type="button" data-replay-toggle disabled{% if stem %} data-replay-stem="{{ stem }}"{% endif %}>{{ "Checking for replay…" if stem else "No recording on this kit yet" }}</button>
 {% endmacro %}
 
 {% macro decode(mhz, head_command=true) %}
@@ -151,13 +151,13 @@
               </div>
 {% endmacro %}
 
-{# ---- LoRa instrument (M11): the Nomad's meshtastic radio decodes packets the SDR could not,
+{# ---- LoRa instrument (M11): the Recon's meshtastic radio decodes packets the SDR could not,
    because LoRa's chirp spreads the signal below the noise floor. lora.js polls /api/lora and lists
    each reception with the SNR it decoded at (negative = below the floor); no meshtasticd shows an
    honest empty state, never a fabricated packet. ---- #}
 {% macro lora(notice=none) %}
               <div class="decoder" data-lora-panel
-                   aria-label="Live LoRa packets the Nomad received">
+                   aria-label="Live LoRa packets the Recon received">
                 <div class="decoder__head">
                   <span class="decoder__title">meshtastic &middot; LoRa</span>
                   <span class="decoder__status" data-lora-badge>CHECKING</span>
@@ -168,11 +168,29 @@
               </div>
 {% endmacro %}
 
-{% macro lora_send(permit, notice, lesson_prev=none) %}
+{# ---- Static worked mesh strip (M28 demo): shows hop limit counting down from one repeat left to
+   zero repeats left with no live hook and no API poll. ---- #}
+{% macro mesh_worked_example() %}
+              <div class="decoder worked-mesh" data-mesh-worked-example aria-label="Worked example mesh hop strip">
+                <div class="decoder__head">
+                  <span class="decoder__title">mesh &middot; worked example</span>
+                  <span class="decoder__status">WORKED EXAMPLE</span>
+                </div>
+                <div class="worked-mesh__row">
+                  <span class="worked-mesh__node">You</span>
+                  <span class="worked-mesh__hop">one repeat left &rarr;</span>
+                  <span class="worked-mesh__node">B</span>
+                  <span class="worked-mesh__hop">zero repeats left &rarr;</span>
+                  <span class="worked-mesh__node">C</span>
+                </div>
+                <div class="worked-mesh__cap">Second node: the Cardputer with its LoRa cap</div>
+              </div>
+{% endmacro %}
+
+{% macro lora_send(permit, notice) %}
     <div class="lora-send" data-lora-send-permit="{{ permit }}">
       {{ safety_notice(notice) }}
       <div class="lora-send__action">
-        {% if lesson_prev is not none %}{{ lesson_prev }}{% endif %}
         <label class="lora-send__destination">
           <span>To</span>
           <input type="text" list="lora-nodes" placeholder="Broadcast" autocomplete="off"
@@ -187,9 +205,6 @@
           <div data-lora-no-repeat hidden>A non-forwarding node looks the same.</div>
           <div data-lora-repeat hidden>A neighbour may repeat on the public channel.</div>
         </div>
-        {% if lesson_prev is not none %}
-        <button class="btn btn--secondary tune__next" type="button" data-nav="next" aria-label="Next step">Next</button>
-        {% endif %}
       </div>
     </div>
 {% endmacro %}
@@ -253,6 +268,49 @@
                 </div>
                 <div class="radar__count" hidden><b data-adsb-count>0</b> contacts</div>
                 <div class="decoder__empty" data-adsb-empty>Checking receiver…</div>
+              </div>
+{% endmacro %}
+
+{# ---- Static worked ADS-B radar scope (M13): three made-up planes on the standard scope grid with
+   a key/query legend; no data-adsb-* poll hooks so adsb.js stays idle and never starts dump1090. ---- #}
+{% macro adsb_worked_example() %}
+              <div class="decoder radar worked-adsb" data-adsb-worked-example aria-label="Worked example ADS-B radar scope">
+                <div class="decoder__head">
+                  <span class="decoder__title">dump1090 &middot; worked example</span>
+                  <span class="decoder__status">WORKED EXAMPLE</span>
+                </div>
+                <div class="radar__scope">
+                  <div class="radar__plot">
+                    <svg class="radar__svg" viewBox="0 0 200 200" aria-hidden="true">
+                      <g class="radar__grid">
+                        <circle cx="100" cy="100" r="90"/>
+                        <circle cx="100" cy="100" r="60"/>
+                        <circle cx="100" cy="100" r="30"/>
+                        <line x1="100" y1="10" x2="100" y2="190"/>
+                        <line x1="10" y1="100" x2="190" y2="100"/>
+                      </g>
+                      <circle class="radar__me" cx="100" cy="100" r="2.5"/>
+                      <g class="radar__dots">
+                        <circle class="radar__plane" cx="130" cy="70" r="3.2"/>
+                        <circle class="radar__plane" cx="52" cy="140" r="3.2"/>
+                        <circle class="radar__plane" cx="46" cy="46" r="3.2"/>
+                      </g>
+                    </svg>
+                    <span class="radar__compass radar__compass--n">N</span>
+                    <span class="radar__compass radar__compass--e">E</span>
+                    <span class="radar__compass radar__compass--s">S</span>
+                    <span class="radar__compass radar__compass--w">W</span>
+                    <div class="radar__labels">
+                      <span class="radar__plane-label radar__plane-label--left" style="left:65%;top:35%">A</span>
+                      <span class="radar__plane-label" style="left:26%;top:70%">B 12,345 ft</span>
+                      <span class="radar__plane-label" style="left:23%;top:23%">C</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="worked-adsb__legend" data-adsb-legend>
+                  <span>KEY: unlocks scrambled data</span>
+                  <span>QUERY: asks a target to reply</span>
+                </div>
               </div>
 {% endmacro %}
 
@@ -334,6 +392,29 @@
                 </div>
                 <ul class="decoder__list" data-dmr-list></ul>
                 <div class="decoder__empty" data-dmr-empty>Checking receiver…</div>
+              </div>
+{% endmacro %}
+
+{# ---- Static worked DMR/P25 call log (M27 demo): two illustrative rows showing readable group and
+   radio IDs for both clear and encrypted voice, with no live hook and no API poll. ---- #}
+{% macro dmr_worked_example() %}
+              <div class="decoder worked-dmr" data-dmr-worked-example aria-label="Worked example DMR and P25 call log">
+                <div class="decoder__head">
+                  <span class="decoder__title">dsd-fme &middot; worked example</span>
+                  <span class="decoder__status">WORKED EXAMPLE</span>
+                </div>
+                <ul class="decoder__list">
+                  <li class="decoder__item worked-dmr__item">
+                    <span class="decoder__model">DMR &middot; slot 1 &middot; Group A &middot; Radio 1</span>
+                    <span class="worked-dmr__sep" aria-hidden="true">&middot;</span>
+                    <span class="decoder__mod worked-dmr__clear">CLEAR VOICE</span>
+                  </li>
+                  <li class="decoder__item worked-dmr__item">
+                    <span class="decoder__model">P25 &middot; Group B &middot; Radio 2</span>
+                    <span class="worked-dmr__sep" aria-hidden="true">&middot;</span>
+                    <span class="decoder__mod worked-dmr__enc">ENCRYPTED VOICE</span>
+                  </li>
+                </ul>
               </div>
 {% endmacro %}
 
@@ -437,6 +518,42 @@
               </div>
 {% endmacro %}
 
+{# ---- Static worked SSTV strip (M25 demo): VIS header followed by two pixel lines each opened by a
+   sync marker; no live hook and no received image. ---- #}
+{% macro sstv_worked_example() %}
+              <div class="decoder worked-sstv" data-sstv-worked-example aria-label="Worked example SSTV picture strip">
+                <div class="decoder__head">
+                  <span class="decoder__title">sstv &middot; worked example</span>
+                  <span class="decoder__status">WORKED EXAMPLE</span>
+                </div>
+                <div class="worked-sstv__body">
+                  <div class="worked-sstv__vis">VIS header: picture format</div>
+                  <div class="worked-sstv__line">
+                    <span class="worked-sstv__sync">sync: line start</span>
+                    <span class="worked-sstv__pixels" aria-hidden="true">
+                      <span class="worked-sstv__pixel worked-sstv__pixel--dark"></span>
+                      <span class="worked-sstv__pixel worked-sstv__pixel--light"></span>
+                      <span class="worked-sstv__pixel worked-sstv__pixel--light"></span>
+                      <span class="worked-sstv__pixel worked-sstv__pixel--dark"></span>
+                      <span class="worked-sstv__pixel worked-sstv__pixel--light"></span>
+                      <span class="worked-sstv__pixel worked-sstv__pixel--dark"></span>
+                    </span>
+                  </div>
+                  <div class="worked-sstv__line">
+                    <span class="worked-sstv__sync">sync: line start</span>
+                    <span class="worked-sstv__pixels" aria-hidden="true">
+                      <span class="worked-sstv__pixel worked-sstv__pixel--light"></span>
+                      <span class="worked-sstv__pixel worked-sstv__pixel--dark"></span>
+                      <span class="worked-sstv__pixel worked-sstv__pixel--dark"></span>
+                      <span class="worked-sstv__pixel worked-sstv__pixel--light"></span>
+                      <span class="worked-sstv__pixel worked-sstv__pixel--dark"></span>
+                      <span class="worked-sstv__pixel worked-sstv__pixel--light"></span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+{% endmacro %}
+
 {# Red-night re-inks a decoded picture: its luminance (Rec. 709 weights) goes to red, and green and
    blue get nothing, so the picture keeps its shading in one hue. Same technique as the exam
    figures' ink filters; applied by app.css only in red-night. A page that shows an APT or SSTV
@@ -524,5 +641,33 @@
                 </div>
                 <ul class="decoder__list decoder__list--census" data-survey-list></ul>
                 <div class="decoder__empty" data-survey-empty>Checking receiver…</div>
+              </div>
+{% endmacro %}
+
+{# ---- Recorded lesson figure or worked panel picture (L14/L18/L19/L29): renders either a static
+   lesson recording (or its honest absent state with readable labels) or the static APRS worked
+   picture. Carries no live panel attribute and starts no poll. ---- #}
+{% macro stage_figure(figure) %}
+              <div class="decoder gallery gallery--recording" data-stage-visual="{{ figure.kind }}" aria-label="{{ figure.alt }}">
+                <div class="decoder__head">
+                  {% if figure.kind == 'worked-picture' %}
+                  <span class="decoder__title">multimon-ng &middot; APRS</span>
+                  <span class="decoder__status decoder__status--stopped">STOPPED</span>
+                  {% else %}
+                  <span class="decoder__title">{{ figure.caption.split(' · ', 1)[-1] }}</span>
+                  <span class="decoder__status">RECORDING</span>
+                  {% endif %}
+                </div>
+                <figure class="gallery__frame{% if figure.kind == 'worked-picture' %} decoder__empty{% endif %}">
+                  {% if figure.kind == 'recording' %}
+                    {% if figure.src %}
+                  <img class="gallery__img" src="{{ figure.src }}" alt="{{ figure.alt }}">
+                    {% else %}
+                  <div class="decoder__empty">No recording on this kit yet</div>
+                    {% endif %}
+                  {% endif %}
+                  <figcaption class="gallery__cap">{{ figure.caption }}</figcaption>
+                  <div class="gallery__cap">{{ figure.labels | join(' · ') }}</div>
+                </figure>
               </div>
 {% endmacro %}

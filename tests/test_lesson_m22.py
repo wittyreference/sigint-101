@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
+from tests.test_lesson_m9 import _lesson_page, _picture, _unit46_client
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "22-iq-sampling.yaml"
 
@@ -107,3 +108,28 @@ def test_m22_says_the_quarter_cycle_lies_between_two_references():
     sentences = [s for _, text in _learner_text(load_lesson_file(PACK)) for s in _sentences(text)]
     assert any(_puts_a_quarter_cycle_between_references(s) for s in sentences), (
         "M22 must say each sample is measured against two references a quarter-cycle apart")
+
+
+def test_m22_shows_the_window_rule_before_asking_a_different_rate():
+    lesson = load_lesson_file(PACK)
+    demo = lesson.stages["demo"]
+    assert demo.startswith("The sampler reads")
+    assert ("The rate sets the window: 2.4 MSPS (million samples per second) "
+            "gives a 2.4 MHz slice.") in demo
+    assert getattr(lesson, "visuals", {}) == {"demo": "iq-clock-window"}
+    assert lesson.stages["predict"] == (
+        "Your dongle samples at 2.0 MSPS of I/Q. Tuned to 100 MHz, how wide a slice can you watch "
+        "at once? Lock it in.")
+    assert [(c["key"], c["label"]) for c in lesson.choices] == [
+        ("half-2m", "1.0 MHz"), ("full-2m", "2.0 MHz"), ("double-2m", "4.0 MHz")]
+    assert list(lesson.answer) == ["full-2m"]
+    assert lesson.stages["explain"].startswith("2.0 MHz")
+    assert lesson.verdict == (
+        "2.0 MHz: complex I/Q keeps both halves, 1.0 MHz above your tuning and 1.0 below.")
+
+
+def test_m22_renders_i_and_q_shadows_and_both_window_halves(tmp_path, monkeypatch):
+    with _unit46_client(tmp_path, monkeypatch) as client:
+        html = _lesson_page(client, 22, "demo")
+    _picture(html, "demo", "iq-clock-window", "floor", "wall", " I ", " Q ",
+             "2.4 MHz", "1.2 MHz", "above", "below")

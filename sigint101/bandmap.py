@@ -24,9 +24,9 @@ RADIO_NOTE: dict[str, str] = {
     "lora": "Its node picks the channel; the course tunes nothing here.",
     "wifi": "A Wi-Fi radio, not this one.",
     "wifi-monitor": "A Wi-Fi radio, not this one.",
+    "marauder-wifi": "The Marauder board's own Wi-Fi radio.",
     "orbic-rayhunter": "The Orbic's own phone radio.",
     "flipper": "The Flipper's own radios.",
-    "dipole": "The kit's dipole, on this radio.",
 }
 
 

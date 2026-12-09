@@ -14,9 +14,8 @@ panels: []
 
 stages:
   predict: >-
-    Imagine the handheld flags one Wi-Fi message. The screen gives a match reason, or why it
-    flagged the message. A chirp and a buzz come from the same alert. How many radio readings does
-    it report?
+    The screen shows a match reason and the handheld buzzes for the same alert. Sound is off. How
+    many matches do these cues report?
   operate: >-
     If the handheld is on, read its search screen. Look for a count label. If an alert appears,
     check the screen for a match reason. Notice any sound or buzz. If there is no alert, or the
@@ -35,14 +34,14 @@ stages:
     the presence of a camera unknown. Takeaway: read the match reason when it is shown.
 
 choices:
-  - {key: "one-reading", label: "One reading"}
-  - {key: "two-readings", label: "Two readings"}
-  - {key: "three-readings", label: "Three readings"}
+  - {key: "one-reading", label: "One match"}
+  - {key: "two-readings", label: "Two matches"}
+  - {key: "three-readings", label: "Three matches"}
 
 predict_kind: knowledge
 answer: ["one-reading"]
 verdict: >-
-  One radio match drove the screen alert, chirp and buzz. They report one reading.
+  One match drove the screen and buzz. Turning sound off only removes a cue.
 
 sources:
   - title: "M5Stack Core2 hardware reference (touch zones, USB-C, battery, speaker, vibration, power light and separate power/reset controls)"

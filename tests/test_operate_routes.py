@@ -2,22 +2,25 @@
 # ABOUTME: tune, the decoder frequency overrides with their band limits, and the reception log.
 
 import json
+import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from html import unescape
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from sigint101 import childproc, radio_control
+from sigint101 import childproc, radio_control, replay
 from sigint101.acars import AcarsDecoder
 from sigint101.app import create_app
 from sigint101.aprs import AprsDecoder
+from sigint101.challenges import BENCH_KIND
 from sigint101.decode import Decoder
 from sigint101.dmr import DmrDecoder
 from sigint101.events import log_event, read_events
@@ -29,6 +32,7 @@ from sigint101.rayhunter import ANALYSIS_REPORT_PATH, MANIFEST_PATH, RayhunterMo
 from sigint101.rds import RDSDecoder
 from sigint101.solos import SOLOS, qualifies_leg
 from sigint101.spectrum import (
+    DEFAULT_BIN,
     DEFAULT_HIGH,
     DEFAULT_LOW,
     TUNER_MAX_HZ,
@@ -39,9 +43,12 @@ from sigint101.spectrum import (
     validate_target_span,
 )
 from sigint101.sstv import DEFAULT_SSTV_HZ, SstvDecoder
-from sigint101.units import unit_for_lesson
+from sigint101.units import teaching_order, unit_for_lesson
 from tests.child_fakes import Child, LateProc
 from tests.test_rayhunter import CLEAN_ROW, _report
+from tests.test_recording_asset import LANE464_RECORDINGS, _labelled_figure
+from tests.test_replay import DIGEST, _until
+from tests.test_templates import _section
 
 FIXTURE_PACKS = Path(__file__).resolve().parent / "fixtures" / "lesson_packs"
 
@@ -384,15 +391,14 @@ def test_home_has_the_operator_mode_bar(tmp_path):
 
 LESSON_PACKS = Path(__file__).resolve().parent.parent / "lesson_packs"
 
-# The caption under a fixed dial. The rack's dial and the lesson's carry the same line.
+# The caption under a fixed dial on the live rack.
 CAPTION = re.compile(r'<div class="tune__caption"[^>]*>([^<]*)</div>')
 
 # The Flipper's caption names the link and nothing more: "Flipper Zero · serial". Main's "serial,
 # receive-only" called the cable receive-only, yet the console types CLI commands down it
-# (sigint101/flipper.py), and lesson 29's observe says the cable carries the command line both
-# ways. "Serial, radios receive-only" then claimed a state the console does not set: the Flipper's
-# Bluetooth advertises whenever its own setting is on (firmware 1.4.3, bt.c), and the console
-# sends the Flipper nothing but device_info. So the caption names the serial link and carries no
+# (sigint101/flipper.py). "Serial, radios receive-only" then claimed a state the console does not
+# set. The Flipper's Bluetooth advertises whenever its own setting is on (firmware 1.4.3, bt.c),
+# and the console sends nothing but device_info. So the caption names the serial link and carries no
 # posture word: no receive-only label in the words a trim reaches for (lesson 19's set), no
 # "read-only" (the console writes CLI commands over that same cable), no "sends nothing", and no
 # radio or radio state named at all.
@@ -434,8 +440,9 @@ def _flipper_postures(caption):
 
 def test_the_flipper_caption_names_the_serial_link_and_no_posture(tmp_path):
     with _client(tmp_path, pack_dir=LESSON_PACKS) as client:
-        pages = {"lesson 29": client.get("/lesson/29").text,
-                 "the rack": client.get("/operate/flipper").text}
+        lesson = client.get("/lesson/29")
+        assert lesson.status_code == 200
+        pages = {"the rack": client.get("/operate/flipper").text}
     captions = _captions(pages)
     assert all(captions.values()), f"each page must carry the Flipper dial's caption: {captions}"
     found = [(where, c) for where, cs in captions.items() for c in cs]
@@ -443,6 +450,8 @@ def test_the_flipper_caption_names_the_serial_link_and_no_posture(tmp_path):
     assert not unnamed, f"a Flipper caption does not name the serial link: {unnamed}"
     claims = [f"{where}: {c} {_flipper_postures(c)}" for where, c in found if _flipper_postures(c)]
     assert not claims, f"a Flipper caption carries a posture word, not only the link: {claims}"
+    _labelled_figure(_section(lesson.text, "demo"), LANE464_RECORDINGS[29][2]["caption"])
+    assert not _captions({"lesson 29": lesson.text})["lesson 29"]
 
 
 @pytest.mark.parametrize("source, other_source", [
@@ -458,20 +467,21 @@ def test_the_flock_caption_names_no_radio_but_the_one_the_site_picked(tmp_path, 
     with _client(tmp_path, pack_dir=LESSON_PACKS) as client:
         # Drawing a page never starts the detector, so neither source touches a radio here.
         on_marauder = isinstance(client.app.state.flock, MarauderFlockDetector)
-        pages = {"lesson 18": client.get("/lesson/18").text,
-                 "the rack": client.get("/operate/flock").text}
+        lesson = client.get("/lesson/18")
+        assert lesson.status_code == 200
+        pages = {"the rack": client.get("/operate/flock").text}
     assert on_marauder == (source == FLOCK_SOURCE_MARAUDER)
     captions = _captions(pages)
     assert all(captions.values()), f"each page must carry the Flock dial's caption: {captions}"
     wrong = [f"{where}: {c}" for where, found in captions.items() for c in found
              if other_source.search(c)]
     assert not wrong, f"a Flock caption names a radio the site did not pick: {wrong}"
+    _labelled_figure(_section(lesson.text, "demo"), LANE464_RECORDINGS[18][2]["caption"])
+    assert not _captions({"lesson 18": lesson.text})["lesson 18"]
 
 
-# The Flock labels that name the capture itself: the panel's title (lesson 18 and the rack), lesson
-# 18's sealed predict frame, and the picker's tool under "Flock" on every rack page. Under the
-# Marauder source they said "wlan1" and "tcpdump" while the console typed sniffprobe into Marauder.
-# Each names the source the site picked, and never the other one.
+# The live panel title and picker name the source the site picked. The lesson's recording and
+# sealed Predict are independent of that choice.
 FLOCK_TITLE = re.compile(r'data-flock-panel[^>]*>\s*<div class="decoder__head">\s*'
                          r'<span class="decoder__title">([^<]*)</span>')
 FLOCK_AXIS = re.compile(r'<div class="decoder__axis"[^>]*>([^<]*)</div>')
@@ -499,9 +509,7 @@ def test_the_flock_labels_name_the_source_the_site_picked(tmp_path, monkeypatch,
         lesson = client.get("/lesson/18").text
         rack = client.get("/operate/flock").text
         elsewhere = client.get("/operate/waterfall").text
-    labels = {"lesson 18 panel": FLOCK_TITLE.findall(lesson),
-              "lesson 18 predict frame": FLOCK_AXIS.findall(lesson),
-              "the rack's panel": FLOCK_TITLE.findall(rack),
+    labels = {"the rack's panel": FLOCK_TITLE.findall(rack),
               "the rack's picker": FLOCK_PICK.findall(rack),
               "the picker on another view": FLOCK_PICK.findall(elsewhere)}
     assert all(labels.values()), f"each page must carry its Flock labels: {labels}"
@@ -510,29 +518,28 @@ def test_the_flock_labels_name_the_source_the_site_picked(tmp_path, monkeypatch,
     assert not wrong, f"a Flock label names a radio or tool the site did not pick: {wrong}"
     unnamed = [f"{where}: {label}" for where, label in found if not picked.search(label)]
     assert not unnamed, f"a Flock label does not name the source the site runs: {unnamed}"
+    _labelled_figure(_section(lesson, "demo"), LANE464_RECORDINGS[18][2]["caption"])
+    assert not FLOCK_TITLE.findall(lesson)
+    predict = _section(lesson, "predict")
+    assert "Recording shown earlier" in predict
+    assert not any(picked.search(axis) or other_source.search(axis)
+                   for axis in FLOCK_AXIS.findall(predict))
 
 
-# Lesson 18's tile says what to bring before the lesson opens. "Wi-Fi adapter" named the wlan1
-# path's USB adapter, not the Flipper's Wi-Fi devboard that the Marauder source listens with. The
-# badge reads the same whichever source the site set, so it names neither source's kit.
+# Lesson 18's tile names the shipped kit, irrespective of the rack's live source.
 LESSON_18_TILE = re.compile(r'href="/lesson/18">(.*?)</a>', re.S)
 TILE_NEED = re.compile(r'tile__need">\s*([^<]*?)\s*<')
 
 
-@pytest.mark.parametrize("source, other_source", [
-    (None, MARAUDER_SOURCE),
-    (FLOCK_SOURCE_MARAUDER, WLAN1_SOURCE),
-], ids=["wlan1", "marauder"])
-def test_the_flock_lessons_tile_names_no_kit_the_site_did_not_pick(tmp_path, monkeypatch, source,
-                                                                   other_source):
+@pytest.mark.parametrize("source", [None, FLOCK_SOURCE_MARAUDER], ids=["wlan1", "marauder"])
+def test_the_flock_lessons_tile_names_no_kit_the_site_did_not_pick(tmp_path, monkeypatch, source):
     _use_flock_source(monkeypatch, source)
     with _client(tmp_path, pack_dir=LESSON_PACKS) as client:
         page = client.get(f"/unit/{unit_for_lesson(18).id}").text
     [tile] = LESSON_18_TILE.findall(page)
     needs = [unescape(need) for need in TILE_NEED.findall(tile)]
     assert needs, "lesson 18's tile must say it needs a radio of its own"
-    wrong = [need for need in needs if other_source.search(need)]
-    assert not wrong, f"lesson 18's tile names kit the site did not pick: {wrong}"
+    assert needs == ["Marauder Wi-Fi board"]
 
 
 # --- the sweep: tuned to a target, and its refusals logged once per streak --------------------
@@ -1229,6 +1236,1403 @@ def _epoch(client):
 def _stamped(client, at):
     """A learner action's stamp as the page sends it: the clock epoch and the action's time."""
     return f"&epoch={_epoch(client)}&at={at}"
+
+
+def _entry(client, lesson_id, at):
+    assert client.get(f"/lesson/{lesson_id}").status_code == 200
+    answer = client.post(f"/api/tuning?lesson_id={lesson_id}" + _stamped(client, at))
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def _complete(client, lesson_id, at):
+    return client.post(f"/api/complete?lesson_id={lesson_id}" + _stamped(client, at))
+
+
+def _settled(client):
+    deadline = time.monotonic() + 3
+    while True:
+        answer = client.get("/api/tuning")
+        assert answer.status_code == 200, answer.text
+        if answer.json()["restoring"] is False:
+            return
+        assert time.monotonic() < deadline, "the lesson boundary did not settle"
+        time.sleep(0.01)
+
+
+def _saved_completion(data_dir, lesson_id):
+    with closing(sqlite3.connect(data_dir / "progress.db")) as db:
+        return db.execute(
+            "SELECT completed FROM progress WHERE lesson_id=?", (lesson_id,),
+        ).fetchone() == (1,)
+
+
+def _sweep_plan(sweeper):
+    return sweeper.low, sweeper.high, sweeper.bin_size, sweeper.target
+
+
+def _decoder_homes(state):
+    receivers = [getattr(state, inst.receiver) for inst in INSTRUMENTS if inst.band]
+    assert all(r.freq_hz == r.home_hz for r in receivers)
+
+
+def test_completion_restores_before_or_independently_of_next_entry(tmp_path):
+    packs = _two_lesson_packs(tmp_path / "packs")
+    sweeps, decodes = [], []
+    release = threading.Event()
+
+    class SlowChild(Child):
+        def terminate(self):
+            # Do not let the receiver's shutdown finish until after the learner's save.
+            assert release.wait(JOIN_S), "the decoder stop was never released"
+            super().terminate()
+
+    def sweep_child(argv):
+        child = Child(argv)
+        sweeps.append(child)
+        return child
+
+    def decoder_child(argv):
+        child = SlowChild(argv)
+        decodes.append(child)
+        return child
+
+    with _client(tmp_path, probe=_present, pack_dir=packs, list_devices=lambda: (),
+                 sweeper_factory=lambda: Sweeper(spawn=sweep_child, radio_present=lambda: True),
+                 decoder_factory=lambda: Decoder(spawn=decoder_child, **_tools())) as client:
+        state = client.app.state
+        _entry(client, 2, 1000)
+        assert client.post("/api/predict?lesson_id=2", data={"prediction": "a"}).is_success
+        assert client.post("/api/stage?lesson_id=2", data={"stage": "operate"}).is_success
+        saved = state.progress.get_prediction(2), state.progress.get_stage(2)
+        assert saved[0] is not None and saved[1]["stage"] == "operate"
+        assert client.post("/api/tune", json={
+            "center": 101_500_000, "span": 4_000_000, "bin_size": 31_250,
+            "epoch": _epoch(client), "at": 1100,
+        }).is_success
+        assert client.post("/api/decode/tune", json={
+            "freq_hz": 434_000_000, "epoch": _epoch(client), "at": 1200,
+        }).is_success
+        assert client.post("/api/gain", json={
+            "gain": 29.7, "epoch": _epoch(client), "at": 1300,
+        }).json() == {"set": True, "gain": 29.7}
+        assert state.sweeper.target == 101_500_000 and state.decoder.freq_hz == 434_000_000
+        assert client.get("/api/decode").is_success
+        [running] = decodes
+        lora = state.lora.send_state()
+
+        completing = _Request(lambda: _complete(client, 2, 1400))
+        completing.start()
+        try:
+            completing.join(3)
+            assert not completing.is_alive(), "completion waited on the receiver stop"
+            answer = completing.response
+            assert answer.status_code == 200 and answer.json() == {"completed": True, "lesson": 2}
+            assert _saved_completion(tmp_path, 2)
+            assert _events(tmp_path, "completed")[-1]["payload"] == {"lesson": 2, "predicted": True}
+            restoring = client.get("/api/tuning").json()["restoring"]
+        finally:
+            release.set()
+            completing.join(JOIN_S)
+        _settled(client)
+        assert (state.progress.get_prediction(2), state.progress.get_stage(2)) == saved
+        assert not sweeps and decodes == [running]
+        assert state.lora.send_state() == lora
+        assert (_sweep_plan(state.sweeper), state.sweeper.gain, state.decoder.freq_hz) == (
+            (DEFAULT_LOW, DEFAULT_HIGH, DEFAULT_BIN, None), None, state.decoder.home_hz,
+        )
+        _decoder_homes(state)
+        assert restoring and running.poll() is not None
+        assert _saved_completion(tmp_path, 2)
+
+
+def _lesson_sweep_plan(lesson):
+    if lesson.tune is None:
+        return DEFAULT_LOW, DEFAULT_HIGH, DEFAULT_BIN, None
+    tune = lesson.tune
+    return (*validate_target_span(tune["center_hz"], tune["high_hz"] - tune["low_hz"],
+                                  tune["bin_hz"]), tune["center_hz"])
+
+
+def test_entry_resets_gain_for_every_loaded_pack(tmp_path):
+    with _client(tmp_path, probe=_present, pack_dir=LESSON_PACKS,
+                 sweeper_factory=_sweeper) as client:
+        state = client.app.state
+        seeded = client.post("/api/stage?lesson_id=1", data={"stage": "frame"})
+        assert seeded.is_success
+        saved = state.progress.get_stage(1)
+        leaked = {}
+        lesson_ids = [lid for lid in teaching_order() if lid in state.lessons]
+        assert set(lesson_ids) == set(state.lessons)
+        for i, lid in enumerate(lesson_ids):
+            at = 1000 + i * 100
+            plan = _lesson_sweep_plan(state.lessons[lid])
+            source = 8 if plan != _lesson_sweep_plan(state.lessons[8]) else 1
+            _entry(client, source, at)
+            assert _sweep_plan(state.sweeper) != plan
+            assert client.post("/api/decode/tune", json={
+                "freq_hz": 434_000_000, "epoch": _epoch(client), "at": at + 10,
+            }).is_success
+            assert client.post("/api/gain", json={
+                "gain": 29.7, "epoch": _epoch(client), "at": at + 20,
+            }).json() == {"set": True, "gain": 29.7}
+            before = _sweep_plan(state.sweeper)
+            assert client.get(f"/lesson/{lid}").status_code == 200
+            assert (_sweep_plan(state.sweeper), state.sweeper.gain, state.decoder.freq_hz) == (
+                before, 29.7, 434_000_000,
+            )
+            _entry(client, lid, at + 30)
+            assert _sweep_plan(state.sweeper) == plan, f"M{lid} inherited the old sweep plan"
+            _decoder_homes(state)
+            if state.sweeper.gain is not None:
+                leaked[lid] = state.sweeper.gain
+        assert state.progress.get_stage(1) == saved
+        assert not state.sstv.running and not _events(tmp_path, "sstv_start")
+        assert leaked == {}, "entered lessons inherited a previous gain"
+
+
+def _carry_packs(folder, setting):
+    packs = _two_lesson_packs(folder)
+    (packs / "03-carry.yaml").write_text(
+        "id: 3\nslug: carry\ntitle: Carry\nconcept: c\ntype: consolidation\n"
+        "hardware: [rtl-sdr]\n"
+        "tune: {center_hz: 101500000, span_hz: 1000000, bin_hz: 12500}\n"
+        f"carries_radio_state: {{from_lesson: 2, settings: [{setting}]}}\n"
+        "stages: {predict: p, operate: o, observe: s, explain: e}\n"
+        "choices: [{key: a, label: A}, {key: b, label: B}]\n", encoding="utf-8",
+    )
+    return packs
+
+
+@pytest.mark.parametrize("setting", ["sweep_center_hz", "sweep_gain"])
+def test_declared_carry_one_setting_only(tmp_path, setting):
+    packs = _carry_packs(tmp_path / "packs", setting)
+    data = tmp_path / "data"
+    with _client(data, probe=_present, pack_dir=packs, sweeper_factory=_sweeper) as client:
+        state = client.app.state
+        _entry(client, 2, 1000)
+        assert client.post("/api/predict?lesson_id=2", data={"prediction": "a"}).is_success
+        assert client.post("/api/tune", json={
+            "center": 102_700_000, "span": 4_000_000, "bin_size": 31_250,
+            "epoch": _epoch(client), "at": 1100,
+        }).is_success
+        assert client.post("/api/gain", json={
+            "gain": 29.7, "epoch": _epoch(client), "at": 1200,
+        }).is_success
+        assert client.post("/api/decode/tune", json={
+            "freq_hz": 434_000_000, "epoch": _epoch(client), "at": 1300,
+        }).is_success
+        prediction = state.progress.get_prediction(2)
+        assert state.progress.record_replay_seen("ism", recording="u4-ism-bench",
+                                                 digest=DIGEST, ts=0)
+        replays = state.progress.replays_seen()
+        assert _complete(client, 2, 1400).is_success
+        assert state.progress.get(2)["completed"]
+        _settled(client)
+        # A rack gain edit after completion must not replace the saved outgoing gain.
+        if setting == "sweep_gain":
+            assert client.post("/api/gain", json={
+                "gain": 14.4, "epoch": _epoch(client), "at": 1500,
+            }).json() == {"set": True, "gain": 14.4}
+        _entry(client, 3, 2000)
+        center = 102_700_000 if setting == "sweep_center_hz" else 101_500_000
+        gain = 29.7 if setting == "sweep_gain" else None
+        assert (_sweep_plan(state.sweeper), state.sweeper.gain) == (
+            (*validate_target_span(center, 1_000_000, 12_500), center), gain,
+        )
+        _decoder_homes(state)
+        assert not state.replay.running
+
+        # A stage change keeps the entry state. A reload or Back is a fresh boundary.
+        prior = _sweep_plan(state.sweeper), state.sweeper.gain
+        assert client.post("/api/stage?lesson_id=3", data={"stage": "operate"}).is_success
+        assert (_sweep_plan(state.sweeper), state.sweeper.gain) == prior
+        default = _lesson_sweep_plan(state.lessons[3]), None
+        _entry(client, 3, 2100)  # reload after consuming the source snapshot
+        assert (_sweep_plan(state.sweeper), state.sweeper.gain) == default
+        _entry(client, 1, 2200)  # wrong source, even after revisiting a prior lesson
+        assert client.post("/api/gain", json={"gain": 7.7,
+                                               "epoch": _epoch(client), "at": 2300}).is_success
+        _entry(client, 3, 2400)  # Back after the intervening lesson
+        assert (_sweep_plan(state.sweeper), state.sweeper.gain) == default
+        assert state.progress.get_prediction(2) == prediction
+        assert state.progress.replays_seen() == replays
+
+        _entry(client, 2, 2500)
+        assert client.post("/api/gain", json={"gain": 29.7,
+                                               "epoch": _epoch(client), "at": 2600}).is_success
+        assert _complete(client, 2, 2700).is_success
+        _settled(client)
+    with _client(data, probe=_present, pack_dir=packs, sweeper_factory=_sweeper) as client:
+        state = client.app.state
+        _entry(client, 3, 3000)
+        assert (_sweep_plan(state.sweeper), state.sweeper.gain) == default
+        assert state.progress.get_prediction(2) == prediction
+        assert state.progress.get(2)["completed"]
+        assert state.progress.replays_seen() == replays
+
+
+def test_an_older_gain_cannot_overtake_entry(tmp_path, monkeypatch):
+    reached, release = threading.Event(), threading.Event()
+    hold = False
+    captures = []
+
+    def probe():
+        nonlocal hold
+        if hold:
+            hold = False
+            reached.set()
+            assert release.wait(JOIN_S), "the gain probe was not released"
+        return _present()
+
+    def sstv_child(freq, device, _output):
+        child = Child(["rtl_fm", "-f", str(freq), "-d", str(device)])
+        captures.append(child)
+        return child
+
+    def sstv_factory():
+        return SstvDecoder(spawn=sstv_child, output_dir=tmp_path / "sstv",
+                           data_dir=tmp_path, **_tools())
+
+    packs = _two_lesson_packs(tmp_path / "packs")
+    with _client(tmp_path, probe=probe, pack_dir=packs, sweeper_factory=_sweeper,
+                 sstv_factory=sstv_factory) as client:
+        state = client.app.state
+        monkeypatch.setattr(state.tuning_gate, "now_ms", lambda: 10_000.0)
+        epoch = _epoch(client)
+        _entry(client, 1, 1000)
+        assert client.post("/api/sstv/tune", json={"freq_hz": 145_800_000}).is_success
+        assert client.get("/api/sstv").is_success
+        [capture] = captures
+        assert state.sstv.running
+
+        hold = True
+        old = _Request(lambda: client.post("/api/gain", json={
+            "gain": 29.7, "epoch": epoch, "at": 1100,
+        }))
+        old.start()
+        try:
+            assert reached.wait(JOIN_S), "the older gain never reached its probe"
+            _entry(client, 2, 2000)
+        finally:
+            release.set()
+        late = old.finish()
+        stale_result = late.status_code, late.json()["set"], state.sweeper.gain
+        assert _on_the_band(state.sweeper)
+
+        assert client.post("/api/gain", json={
+            "gain": 14.4, "epoch": epoch, "at": 2400,
+        }).json() == {"set": True, "gain": 14.4}
+        _entry(client, 2, 2200)  # an earlier restore that arrives after the learner's gain tap
+        assert state.sweeper.gain == 14.4
+        assert _complete(client, 2, 2500).is_success
+        _settled(client)
+        assert state.sstv.running and state.sstv.freq_hz == 145_800_000
+        assert captures == [capture] and not capture.sent
+
+    with _client(tmp_path / "no-radio", pack_dir=packs) as client:
+        assert _complete(client, 2, 1000).json() == {"completed": True, "lesson": 2}
+        assert client.app.state.progress.get(2)["completed"]
+    assert stale_result == (409, False, None)
+
+
+@pytest.mark.parametrize("boundary", ["complete", "entry"])
+def test_lesson_boundary_leaves_replay_mode_without_touching_other_owners(
+        tmp_path, monkeypatch, boundary):
+    stem = "u4-ism-bench"
+    # The real route validates the metadata and identities; the replay child never gets IQ.
+    empty_stdin = tmp_path / "process-input"
+    empty_stdin.touch()
+    monkeypatch.setattr(replay, "digest_of", lambda _recording: DIGEST)
+    monkeypatch.setattr(replay, "open_data", lambda _recording: os.open(empty_stdin, os.O_RDONLY))
+    children = []
+
+    def spawn(argv, **_kwargs):
+        child = Child(argv, said=RTL433_ASK)
+        children.append(child)
+        return child
+
+    path = "/api/replay/ism"
+    with _client(tmp_path, pack_dir=LESSON_PACKS, sweeper_factory=_sweeper,
+                 replay_factory=lambda **deps: replay.ReplayDecoder(
+                     spawn=spawn, which=lambda name: name, **deps)) as client:
+        state = client.app.state
+        progress = state.progress
+
+        def snapshot():
+            return state.replay.snapshot(consume_error=False, include_run_id=True)
+
+        def still_running(run, child):
+            current = snapshot()
+            assert current["run_id"] == run["run_id"] and current["state"] == "replaying"
+            assert not child.sent
+
+        _entry(client, 10, 1000)
+        assert client.post(path + "/start", json={"recording": stem}).is_success
+        rack = snapshot()
+        assert rack["run_id"]
+        assert _complete(client, 10, 1050).is_success
+        _settled(client)
+        _entry(client, 1, 1100)
+        still_running(rack, children[-1])
+        assert client.post(path + "/stop").is_success
+
+        _entry(client, 10, 1200)
+        bench = client.post("/api/challenges/4/bench/start")
+        assert bench.status_code == 200, bench.text
+        owned_by_bench = snapshot()
+        assert owned_by_bench["run_id"] != rack["run_id"]
+        attempt = progress.attempt(BENCH_KIND, 4)
+        assert attempt["attempt"]["replay_run_id"] == owned_by_bench["run_id"]
+        assert _complete(client, 10, 1300).is_success
+        _settled(client)
+        _entry(client, 1, 1400)
+        still_running(owned_by_bench, children[-1])
+        assert progress.attempt(BENCH_KIND, 4) == attempt
+        assert client.post(path + "/stop").is_success
+
+        _entry(client, 10, 1500)
+        started = client.post(path + "/start", json={"recording": stem, "lesson_id": 10})
+        assert started.status_code == 200 and started.json()["state"] == "replaying"
+        lesson_run = snapshot()
+        assert lesson_run["run_id"] not in (None, rack["run_id"], owned_by_bench["run_id"])
+        lesson_child = children[-1]
+        _until(lambda: client.get(path).json()["decodes"])
+        saved = progress.replays_seen()
+        assert saved
+        if boundary == "complete":
+            assert _complete(client, 10, 1600).is_success
+        else:
+            _entry(client, 1, 1600)
+        _settled(client)
+        assert progress.replays_seen() == saved and progress.attempt(BENCH_KIND, 4) == attempt
+        assert client.get("/api/receptions").json()["receptions"] == []
+        assert client.get(path).json()["state"] != "replaying", (
+            f"outgoing lesson left run {lesson_run['run_id']} replaying"
+        )
+        assert lesson_child.sent and lesson_child.poll() is not None
+        _entry(client, 10, 1700)
+        assert client.get(path).json()["state"] != "replaying"
+        assert len(children) == 3
+
+
+@pytest.mark.parametrize("next_lesson", [10, 1], ids=["same-lesson-reload", "other-lesson-entry"])
+def test_held_replay_start_loses_to_newer_lesson_boundary(tmp_path, monkeypatch, next_lesson):
+    stem = "u4-ism-bench"
+    empty_stdin = tmp_path / "process-input"
+    empty_stdin.touch()
+    monkeypatch.setattr(replay, "digest_of", lambda _recording: DIGEST)
+    monkeypatch.setattr(replay, "open_data", lambda _recording: os.open(empty_stdin, os.O_RDONLY))
+    live_children, replay_children = [], []
+    entered, unblock = threading.Event(), threading.Event()
+    hold_next_release = False
+
+    def live_spawn(argv):
+        child = Child(argv, said=RTL433_ASK)
+        live_children.append(child)
+        return child
+
+    def replay_spawn(argv, **_kwargs):
+        child = Child(argv, said=RTL433_ASK)
+        replay_children.append(child)
+        return child
+
+    path = "/api/replay/ism"
+    with _client(
+        tmp_path,
+        probe=_present,
+        pack_dir=LESSON_PACKS,
+        sweeper_factory=_sweeper,
+        decoder_factory=lambda: Decoder(spawn=live_spawn, **_tools()),
+        replay_factory=lambda **deps: replay.ReplayDecoder(
+            spawn=replay_spawn, which=lambda name: name, **deps,
+        ),
+    ) as client:
+        state = client.app.state
+        real_release = state.decoder.release
+
+        def held_release():
+            nonlocal hold_next_release
+            if hold_next_release:
+                hold_next_release = False
+                entered.set()
+                assert unblock.wait(JOIN_S), "held decoder release was never unblocked"
+            return real_release()
+
+        monkeypatch.setattr(state.decoder, "release", held_release)
+        epoch = _epoch(client)
+        _entry(client, 10, 1000)
+        assert client.get("/api/decode").status_code == 200
+
+        hold_next_release = True
+        held_start = _Request(lambda: client.post(
+            path + "/start",
+            json={"recording": stem, "lesson_id": 10, "epoch": epoch, "at": 1100},
+        ))
+        held_start.start()
+        try:
+            assert entered.wait(JOIN_S), "replay start never reached decoder release"
+            _entry(client, next_lesson, 1200)
+        finally:
+            unblock.set()
+        stale_reply = held_start.finish()
+        assert stale_reply.status_code == 409, stale_reply.text
+        assert not state.replay.running
+
+        live = client.get("/api/decode")
+        assert live.status_code == 200, live.text
+        assert live.json().get("cause") != "replaying"
+
+        fresh = client.post(
+            path + "/start",
+            json={"recording": stem, "lesson_id": 10, "epoch": epoch, "at": 1300},
+        )
+        assert fresh.status_code == 200 and fresh.json()["state"] == "replaying", fresh.text
+        _entry(client, 10, 1400)
+        assert not state.replay.running
+
+        # Existing rack and bench identity checks stay intact across lesson boundaries.
+        assert client.post(path + "/start", json={"recording": stem}).is_success
+        rack_run = state.replay.snapshot(consume_error=False, include_run_id=True)["run_id"]
+        _entry(client, 10, 1500)
+        assert state.replay.snapshot(consume_error=False, include_run_id=True)["run_id"] == rack_run
+        assert client.post(path + "/stop").is_success
+
+        bench = client.post("/api/challenges/4/bench/start")
+        assert bench.status_code == 200, bench.text
+        bench_run = state.replay.snapshot(consume_error=False, include_run_id=True)["run_id"]
+        _entry(client, 10, 1600)
+        assert (
+            state.replay.snapshot(consume_error=False, include_run_id=True)["run_id"] == bench_run
+        )
+        assert client.post(path + "/stop").is_success
+
+
+def test_late_stamped_replay_start_after_same_lesson_reload_is_refused(tmp_path, monkeypatch):
+    stem = "u4-ism-bench"
+    empty_stdin = tmp_path / "process-input"
+    empty_stdin.touch()
+    monkeypatch.setattr(replay, "digest_of", lambda _recording: DIGEST)
+    monkeypatch.setattr(replay, "open_data", lambda _recording: os.open(empty_stdin, os.O_RDONLY))
+    replay_children = []
+
+    def replay_spawn(argv, **_kwargs):
+        child = Child(argv, said=RTL433_ASK)
+        replay_children.append(child)
+        return child
+
+    with _client(
+        tmp_path,
+        probe=_present,
+        pack_dir=LESSON_PACKS,
+        sweeper_factory=_sweeper,
+        decoder_factory=lambda: Decoder(
+            spawn=lambda argv: Child(argv, said=RTL433_ASK), **_tools(),
+        ),
+        replay_factory=lambda **deps: replay.ReplayDecoder(
+            spawn=replay_spawn, which=lambda name: name, **deps,
+        ),
+    ) as client:
+        epoch = _epoch(client)
+        _entry(client, 10, 1000)
+        _entry(client, 10, 1200)
+        late = client.post(
+            "/api/replay/ism/start",
+            json={"recording": stem, "lesson_id": 10, "epoch": epoch, "at": 1100},
+        )
+        assert late.status_code == 409, late.text
+        assert not replay_children
+        assert client.get("/api/decode").status_code == 200
+
+
+def test_held_spawn_replay_after_same_lesson_reload_hides_poll_owner_and_seen_mark(
+    tmp_path, monkeypatch,
+):
+    stem = "u4-ism-bench"
+    empty_stdin = tmp_path / "process-input"
+    empty_stdin.touch()
+    monkeypatch.setattr(replay, "digest_of", lambda _recording: DIGEST)
+    monkeypatch.setattr(replay, "open_data", lambda _recording: os.open(empty_stdin, os.O_RDONLY))
+    replay_children = []
+    spawn_entered, unblock_spawn = threading.Event(), threading.Event()
+    hold_next_spawn = False
+
+    def replay_spawn(argv, **_kwargs):
+        nonlocal hold_next_spawn
+        if hold_next_spawn:
+            hold_next_spawn = False
+            spawn_entered.set()
+            assert unblock_spawn.wait(JOIN_S), "held replay spawn was never unblocked"
+        child = Child(argv, said=RTL433_ASK)
+        replay_children.append(child)
+        return child
+
+    with _client(
+        tmp_path,
+        probe=_present,
+        pack_dir=LESSON_PACKS,
+        sweeper_factory=_sweeper,
+        decoder_factory=lambda: Decoder(
+            spawn=lambda argv: Child(argv, said=RTL433_ASK), **_tools(),
+        ),
+        replay_factory=lambda **deps: replay.ReplayDecoder(
+            spawn=replay_spawn, which=lambda name: name, **deps,
+        ),
+    ) as client:
+        state = client.app.state
+        epoch = _epoch(client)
+        _entry(client, 10, 1000)
+        assert client.get("/api/decode").status_code == 200
+
+        window_live_polls = []
+        window_owners = []
+        real_stop_run_id = state.replay.stop_run_id
+
+        def observe_before_stop(expected_run_id, *args, **kwargs):
+            if state.replay.running:
+                _until(lambda: bool(state.progress.replays_seen()) or not state.replay.running)
+                window_live_polls.append(client.get("/api/decode"))
+                window_owners.append(state.lesson_replay_owner)
+            return real_stop_run_id(expected_run_id, *args, **kwargs)
+
+        monkeypatch.setattr(state.replay, "stop_run_id", observe_before_stop)
+
+        hold_next_spawn = True
+        held_start = _Request(lambda: client.post(
+            "/api/replay/ism/start",
+            json={"recording": stem, "lesson_id": 10, "epoch": epoch, "at": 1100},
+        ))
+        held_start.start()
+        reload_req = None
+        try:
+            assert spawn_entered.wait(JOIN_S), "replay start never reached spawn"
+            reload_req = _Request(lambda: _entry(client, 10, 1200))
+            reload_req.start()
+            _until(lambda: state.lesson_boundary_at >= 1200.0)
+            # While spawn is still held after the newer boundary registered, live decode must not
+            # see replay mode.
+            window_live_polls.append(client.get("/api/decode"))
+            window_owners.append(state.lesson_replay_owner)
+        finally:
+            unblock_spawn.set()
+
+        stale_reply = held_start.finish()
+        assert reload_req is not None
+        reload_req.finish()
+
+        assert stale_reply.status_code == 409, stale_reply.text
+        assert not state.replay.running
+        assert state.lesson_replay_owner is None
+        assert all(owner is None for owner in window_owners), window_owners
+        for poll in window_live_polls:
+            body = poll.json()
+            assert not (poll.status_code == 503 and body.get("cause") == "replaying"), body
+        assert state.progress.replays_seen() == {}, state.progress.replays_seen()
+
+        live = client.get("/api/decode")
+        assert live.status_code == 200, live.text
+
+        # An older click arriving after the same-ID reload is also refused with no side effects.
+        older = client.post(
+            "/api/replay/ism/start",
+            json={"recording": stem, "lesson_id": 10, "epoch": epoch, "at": 1150},
+        )
+        assert older.status_code == 409, older.text
+        assert state.progress.replays_seen() == {}
+
+
+@pytest.mark.parametrize("hold_at", ["stand-down", "launch"])
+def test_newer_replay_tap_survives_delayed_older_lesson_entry(tmp_path, monkeypatch, hold_at):
+    stem = "u4-ism-bench"
+    empty_stdin = tmp_path / "process-input"
+    empty_stdin.touch()
+    monkeypatch.setattr(replay, "digest_of", lambda _recording: DIGEST)
+    monkeypatch.setattr(replay, "open_data", lambda _recording: os.open(empty_stdin, os.O_RDONLY))
+    entered, unblock = threading.Event(), threading.Event()
+    hold_next = False
+
+    def replay_spawn(argv, **_kwargs):
+        nonlocal hold_next
+        if hold_at == "launch" and hold_next:
+            hold_next = False
+            entered.set()
+            assert unblock.wait(JOIN_S), "held launch was never unblocked"
+        return Child(argv, said=RTL433_ASK)
+
+    with _client(
+        tmp_path,
+        probe=_present,
+        pack_dir=LESSON_PACKS,
+        sweeper_factory=_sweeper,
+        decoder_factory=lambda: Decoder(
+            spawn=lambda argv: Child(argv, said=RTL433_ASK), **_tools(),
+        ),
+        replay_factory=lambda **deps: replay.ReplayDecoder(
+            spawn=replay_spawn, which=lambda name: name, **deps,
+        ),
+    ) as client:
+        state = client.app.state
+        real_release = state.decoder.release
+
+        def held_release():
+            nonlocal hold_next
+            if hold_at == "stand-down" and hold_next:
+                hold_next = False
+                entered.set()
+                assert unblock.wait(JOIN_S), "held decoder release was never unblocked"
+            return real_release()
+
+        monkeypatch.setattr(state.decoder, "release", held_release)
+        epoch = _epoch(client)
+        _entry(client, 10, 1000)
+        assert client.get("/api/decode").status_code == 200
+
+        hold_next = True
+        newer_tap = _Request(lambda: client.post(
+            "/api/replay/ism/start",
+            json={"recording": stem, "lesson_id": 10, "epoch": epoch, "at": 1300},
+        ))
+        newer_tap.start()
+        delayed_entry = None
+        try:
+            assert entered.wait(JOIN_S), f"replay start never reached {hold_at}"
+            delayed_entry = _Request(lambda: _entry(client, 10, 1200))
+            delayed_entry.start()
+            _until(lambda: state.lesson_boundary_at >= 1200.0)
+        finally:
+            unblock.set()
+
+        tap_reply = newer_tap.finish()
+        assert delayed_entry is not None
+        delayed_entry.finish()
+
+        assert tap_reply.status_code == 200, tap_reply.text
+        assert tap_reply.json()["state"] == "replaying"
+        assert state.replay.running
+
+        # A newer boundary stops that replay, and an older click (1100 < 1200/1400) is refused.
+        _entry(client, 10, 1400)
+        assert not state.replay.running
+        older_tap = client.post(
+            "/api/replay/ism/start",
+            json={"recording": stem, "lesson_id": 10, "epoch": epoch, "at": 1100},
+        )
+        assert older_tap.status_code == 409, older_tap.text
+        assert not state.replay.running
+
+
+def test_stale_token_refuses_replay_admission_start(tmp_path, monkeypatch):
+    stem = "u4-ism-bench"
+    empty_stdin = tmp_path / "process-input"
+    empty_stdin.touch()
+    preflight_entered, unblock_preflight = threading.Event(), threading.Event()
+    hold_preflight = False
+
+    def held_digest(_recording):
+        nonlocal hold_preflight
+        if hold_preflight:
+            hold_preflight = False
+            preflight_entered.set()
+            assert unblock_preflight.wait(JOIN_S), "held preflight was never unblocked"
+        return DIGEST
+
+    monkeypatch.setattr(replay, "digest_of", held_digest)
+    monkeypatch.setattr(replay, "open_data", lambda _recording: os.open(empty_stdin, os.O_RDONLY))
+    replay_children = []
+
+    def replay_spawn(argv, **_kwargs):
+        child = Child(argv, said=RTL433_ASK)
+        replay_children.append(child)
+        return child
+
+    with _client(
+        tmp_path,
+        probe=_present,
+        pack_dir=LESSON_PACKS,
+        sweeper_factory=_sweeper,
+        decoder_factory=lambda: Decoder(
+            spawn=lambda argv: Child(argv, said=RTL433_ASK), **_tools(),
+        ),
+        replay_factory=lambda **deps: replay.ReplayDecoder(
+            spawn=replay_spawn, which=lambda name: name, **deps,
+        ),
+    ) as client:
+        state = client.app.state
+        epoch = _epoch(client)
+        _entry(client, 10, 1000)
+
+        hold_preflight = True
+        held_start = _Request(lambda: client.post(
+            "/api/replay/ism/start",
+            json={"recording": stem, "lesson_id": 10, "epoch": epoch, "at": 1100},
+        ))
+        held_start.start()
+        reload_req = None
+        try:
+            assert preflight_entered.wait(JOIN_S), "replay start never reached preflight"
+            reload_req = _Request(lambda: _entry(client, 10, 1200))
+            reload_req.start()
+            _until(lambda: state.lesson_boundary_at >= 1200.0)
+        finally:
+            unblock_preflight.set()
+
+        reply = held_start.finish()
+        assert reload_req is not None
+        reload_req.finish()
+        assert reply.status_code == 409, reply.text
+        assert replay_children == [], "stale admission/start must not spawn a replay child"
+        assert not state.replay.running
+        assert state.progress.replays_seen() == {}
+
+
+def test_stale_token_refuses_replay_owner_registration(tmp_path, monkeypatch):
+    from sigint101.receiver_lifecycle import owned_run_scope
+
+    stem = "u4-ism-bench"
+    empty_stdin = tmp_path / "process-input"
+    empty_stdin.touch()
+    monkeypatch.setattr(replay, "digest_of", lambda _recording: DIGEST)
+    monkeypatch.setattr(replay, "open_data", lambda _recording: os.open(empty_stdin, os.O_RDONLY))
+    spawn_entered, unblock_spawn = threading.Event(), threading.Event()
+    hold_next_spawn = False
+
+    def replay_spawn(argv, **_kwargs):
+        nonlocal hold_next_spawn
+        if hold_next_spawn:
+            hold_next_spawn = False
+            spawn_entered.set()
+            assert unblock_spawn.wait(JOIN_S), "held spawn was never unblocked"
+        return Child(argv, said=RTL433_ASK)
+
+    with _client(
+        tmp_path,
+        probe=_present,
+        pack_dir=LESSON_PACKS,
+        sweeper_factory=_sweeper,
+        decoder_factory=lambda: Decoder(
+            spawn=lambda argv: Child(argv, said=RTL433_ASK), **_tools(),
+        ),
+        replay_factory=lambda **deps: replay.ReplayDecoder(
+            spawn=replay_spawn, which=lambda name: name, **deps,
+        ),
+    ) as client:
+        state = client.app.state
+        epoch = _epoch(client)
+        _entry(client, 10, 1000)
+
+        registered_handles = []
+        observed_snapshots = []
+        real_launch = state.replay.launch_start
+
+        def wrapped_launch(*args, **kwargs):
+            with owned_run_scope(registered_handles.append):
+                try:
+                    return real_launch(*args, **kwargs)
+                finally:
+                    observed_snapshots.append(
+                        state.replay.snapshot(consume_error=False, include_run_id=True)
+                    )
+
+        monkeypatch.setattr(state.replay, "launch_start", wrapped_launch)
+
+        hold_next_spawn = True
+        held_start = _Request(lambda: client.post(
+            "/api/replay/ism/start",
+            json={"recording": stem, "lesson_id": 10, "epoch": epoch, "at": 1100},
+        ))
+        held_start.start()
+        reload_req = None
+        try:
+            assert spawn_entered.wait(JOIN_S), "replay start never reached spawn"
+            reload_req = _Request(lambda: _entry(client, 10, 1200))
+            reload_req.start()
+            _until(lambda: state.lesson_boundary_at >= 1200.0)
+        finally:
+            unblock_spawn.set()
+
+        reply = held_start.finish()
+        assert reload_req is not None
+        reload_req.finish()
+
+        assert reply.status_code == 409, reply.text
+        assert state.lesson_replay_owner is None
+        assert registered_handles == [], (
+            f"stale token published OwnedRun handles: {registered_handles}"
+        )
+        assert observed_snapshots and all(
+            snap["run_id"] is None and snap["state"] != "replaying"
+            for snap in observed_snapshots
+        ), observed_snapshots
+
+
+def test_stale_token_refuses_replay_seen_mark(tmp_path, monkeypatch):
+    stem = "u4-ism-bench"
+    empty_stdin = tmp_path / "process-input"
+    empty_stdin.touch()
+    monkeypatch.setattr(replay, "digest_of", lambda _recording: DIGEST)
+    monkeypatch.setattr(replay, "open_data", lambda _recording: os.open(empty_stdin, os.O_RDONLY))
+    procs = []
+
+    def replay_spawn(argv, **_kwargs):
+        proc = LateProc(argv)
+        procs.append(proc)
+        return proc
+
+    with _client(
+        tmp_path,
+        probe=_present,
+        pack_dir=LESSON_PACKS,
+        sweeper_factory=_sweeper,
+        decoder_factory=lambda: Decoder(
+            spawn=lambda argv: Child(argv, said=RTL433_ASK), **_tools(),
+        ),
+        replay_factory=lambda **deps: replay.ReplayDecoder(
+            spawn=replay_spawn, which=lambda name: name, **deps,
+        ),
+    ) as client:
+        state = client.app.state
+        epoch = _epoch(client)
+        _entry(client, 10, 1000)
+
+        started = client.post(
+            "/api/replay/ism/start",
+            json={"recording": stem, "lesson_id": 10, "epoch": epoch, "at": 1100},
+        )
+        assert started.status_code == 200, started.text
+        child = procs[-1]
+        _until(lambda: child.reader is not None)
+        assert state.progress.replays_seen() == {}
+
+        stop_reached, unblock_stop = threading.Event(), threading.Event()
+        real_stop_run_id = state.replay.stop_run_id
+
+        def held_stop(expected_run_id, *args, **kwargs):
+            stop_reached.set()
+            assert unblock_stop.wait(JOIN_S), "held boundary stop was never unblocked"
+            return real_stop_run_id(expected_run_id, *args, **kwargs)
+
+        monkeypatch.setattr(state.replay, "stop_run_id", held_stop)
+
+        reload_req = _Request(lambda: _entry(client, 10, 1200))
+        reload_req.start()
+        try:
+            assert stop_reached.wait(JOIN_S), "boundary never reached stop_run_id"
+            assert state.lesson_boundary_at >= 1200.0
+            child.feed(RTL433_ASK)
+            child.close_pipe()
+            child.reader.join(JOIN_S)
+            assert not child.reader.is_alive(), "replay reader did not finish"
+        finally:
+            unblock_stop.set()
+        reload_req.finish()
+
+        assert state.progress.replays_seen() == {}, (
+            f"stale replay reader incremented replays_seen: {state.progress.replays_seen()}"
+        )
+        replay_events = [
+            ev for ev in read_events(state.events_path) if ev.get("kind") == "replay"
+        ]
+        assert replay_events == [], f"stale replay reader emitted replay events: {replay_events}"
+
+
+def test_stale_token_refuses_replay_stop(tmp_path, monkeypatch):
+    stem = "u4-ism-bench"
+    empty_stdin = tmp_path / "process-input"
+    empty_stdin.touch()
+    monkeypatch.setattr(replay, "digest_of", lambda _recording: DIGEST)
+    monkeypatch.setattr(replay, "open_data", lambda _recording: os.open(empty_stdin, os.O_RDONLY))
+    replay_children = []
+
+    def replay_spawn(argv, **_kwargs):
+        child = Child(argv, said=RTL433_ASK)
+        replay_children.append(child)
+        return child
+
+    with _client(
+        tmp_path,
+        probe=_present,
+        pack_dir=LESSON_PACKS,
+        sweeper_factory=_sweeper,
+        decoder_factory=lambda: Decoder(
+            spawn=lambda argv: Child(argv, said=RTL433_ASK), **_tools(),
+        ),
+        replay_factory=lambda **deps: replay.ReplayDecoder(
+            spawn=replay_spawn, which=lambda name: name, **deps,
+        ),
+    ) as client:
+        state = client.app.state
+        epoch = _epoch(client)
+        _entry(client, 10, 1000)
+
+        first = client.post(
+            "/api/replay/ism/start",
+            json={"recording": stem, "lesson_id": 10, "epoch": epoch, "at": 1100},
+        )
+        assert first.status_code == 200, first.text
+        first_token = first.json().get("entry_token")
+
+        _entry(client, 10, 1200)
+        assert not state.replay.running
+
+        second = client.post(
+            "/api/replay/ism/start",
+            json={"recording": stem, "lesson_id": 10, "epoch": epoch, "at": 1300},
+        )
+        assert second.status_code == 200, second.text
+        second_body = second.json()
+        second_run_id = second_body["run_id"]
+        second_token = second_body.get("entry_token")
+        second_child = replay_children[-1]
+
+        stale_payload = {"run_id": second_run_id, "epoch": epoch, "at": 1100}
+        if first_token is not None:
+            stale_payload["entry_token"] = first_token
+        stale_stop = client.post("/api/replay/ism/stop", json=stale_payload)
+        assert stale_stop.status_code == 409, stale_stop.text
+        assert state.replay.running
+        assert (
+            state.replay.snapshot(consume_error=False, include_run_id=True)["run_id"]
+            == second_run_id
+        )
+        assert not second_child.sent and second_child.poll() is None
+
+        current_payload = {"run_id": second_run_id, "epoch": epoch, "at": 1350}
+        if second_token is not None:
+            current_payload["entry_token"] = second_token
+        stopped = client.post("/api/replay/ism/stop", json=current_payload)
+        assert stopped.status_code == 200 and stopped.json()["state"] == "stopped", stopped.text
+        assert second_child.poll() is not None
+
+
+def test_stale_token_refuses_replay_restore(tmp_path, monkeypatch):
+    stem = "u4-ism-bench"
+    empty_stdin = tmp_path / "process-input"
+    empty_stdin.touch()
+    monkeypatch.setattr(replay, "digest_of", lambda _recording: DIGEST)
+    monkeypatch.setattr(replay, "open_data", lambda _recording: os.open(empty_stdin, os.O_RDONLY))
+    replay_children = []
+
+    def replay_spawn(argv, **_kwargs):
+        child = Child(argv, said=RTL433_ASK)
+        replay_children.append(child)
+        return child
+
+    with _client(
+        tmp_path,
+        probe=_present,
+        pack_dir=LESSON_PACKS,
+        sweeper_factory=_sweeper,
+        decoder_factory=lambda: Decoder(
+            spawn=lambda argv: Child(argv, said=RTL433_ASK), **_tools(),
+        ),
+        replay_factory=lambda **deps: replay.ReplayDecoder(
+            spawn=replay_spawn, which=lambda name: name, **deps,
+        ),
+    ) as client:
+        state = client.app.state
+        epoch = _epoch(client)
+        _entry(client, 10, 1000)
+
+        fresh = client.post(
+            "/api/replay/ism/start",
+            json={"recording": stem, "lesson_id": 10, "epoch": epoch, "at": 1300},
+        )
+        assert fresh.status_code == 200, fresh.text
+        fresh_run_id = fresh.json()["run_id"]
+        fresh_child = replay_children[-1]
+
+        # A delayed older restore (1200 < 1300) must not stop the newer replay run.
+        older_restore = client.post(f"/api/tuning?lesson_id=10&epoch={epoch}&at=1200")
+        assert older_restore.status_code == 200, older_restore.text
+        assert state.replay.running
+        assert (
+            state.replay.snapshot(consume_error=False, include_run_id=True)["run_id"]
+            == fresh_run_id
+        )
+        assert not fresh_child.sent and fresh_child.poll() is None
+
+        # A restore stamped before the newest registered boundary (1100 < 1200) is refused 409.
+        stale_restore = client.post(f"/api/tuning?lesson_id=10&epoch={epoch}&at=1100")
+        assert stale_restore.status_code == 409 and stale_restore.json().get("stale") is True
+        assert state.replay.running
+        assert not fresh_child.sent and fresh_child.poll() is None
+
+        # A newer restore (1400 > 1300) still stops the lesson-owned replay cleanly.
+        _entry(client, 10, 1400)
+        assert not state.replay.running
+        assert fresh_child.poll() is not None
+
+
+
+@pytest.fixture
+def boundary_replay(tmp_path, monkeypatch):
+    """Use real routes and lifecycle with a controllable file decoder and live receiver."""
+    stdin = tmp_path / "process-input"
+    stdin.touch()
+    monkeypatch.setattr(replay, "digest_of", lambda _recording: DIGEST)
+    monkeypatch.setattr(replay, "open_data", lambda _recording: os.open(stdin, os.O_RDONLY))
+    children, live_children = [], []
+
+    def spawn(argv, **_kwargs):
+        child = LateProc(argv)
+        children.append(child)
+        return child
+
+    def live_spawn(argv):
+        child = Child(argv, said=RTL433_ASK)
+        live_children.append(child)
+        return child
+
+    with _client(
+        tmp_path,
+        probe=_present,
+        pack_dir=LESSON_PACKS,
+        sweeper_factory=_sweeper,
+        decoder_factory=lambda: Decoder(spawn=live_spawn, **_tools()),
+        replay_factory=lambda **deps: replay.ReplayDecoder(
+            spawn=spawn, which=lambda name: name, **deps,
+        ),
+    ) as client:
+        _entry(client, 10, 1000)
+        try:
+            yield client, children, live_children
+        finally:
+            for child in children:
+                child.close_pipe()
+
+
+def _lesson_replay(client, at):
+    return client.post("/api/replay/ism/start", json={
+        "recording": "u4-ism-bench", "lesson_id": 10, "epoch": _epoch(client), "at": at,
+    })
+
+
+def _lesson_stop(client, started, **extra):
+    body = started.json()
+    return client.post("/api/replay/ism/stop", json={
+        "run_id": body["run_id"], "entry_token": body["entry_token"], **extra,
+    })
+
+
+def test_reload_between_owner_check_and_run_publication_keeps_live_poll_clear(
+    boundary_replay, monkeypatch,
+):
+    client, children, _ = boundary_replay
+    state = client.app.state
+    checked, publish, resume_restore = (threading.Event() for _ in range(3))
+    real_commit = state.replay_guard.commit_publish
+    before_entry = []
+
+    def hold_after_owner_check(*args, **kwargs):
+        real_commit(*args, **kwargs)
+        before_entry.append((state.lesson_replay_owner is not None, state.replay.running))
+        checked.set()
+        assert publish.wait(JOIN_S)
+
+    real_step = state.tuning_gate.restore_step
+
+    def hold_restore_step(receiver, *args):
+        assert resume_restore.wait(JOIN_S)
+        return real_step(receiver, *args)
+
+    monkeypatch.setattr(state.replay_guard, "commit_publish", hold_after_owner_check)
+    monkeypatch.setattr(state.tuning_gate, "restore_step", hold_restore_step)
+    start = _Request(lambda: _lesson_replay(client, 1100))
+    reload = _Request(lambda: _entry(client, 10, 1200))
+    start.start()
+    try:
+        assert checked.wait(JOIN_S)
+        reload.start()
+        _until(lambda: state.lesson_boundary_at == 1200)
+        publish.set()
+        reply = start.finish()
+        if reply.status_code == 200:
+            children[0].feed(RTL433_ASK)
+        poll = client.get("/api/decode")
+    finally:
+        publish.set()
+        resume_restore.set()
+    reload.finish()
+    assert not (poll.status_code == 503 and poll.json().get("cause") == "replaying"), (
+        f"outgoing start answered {reply.status_code}, incoming poll saw {poll.json()}"
+    )
+    assert before_entry in ([(False, False)], [(True, True)]), before_entry
+    assert state.progress.replays_seen() == {}
+    assert state.lesson_replay_owner is None
+    assert client.get("/api/decode").status_code == 200
+
+
+def test_reload_between_owner_drop_and_cancel_does_not_advertise_old_replay(
+    boundary_replay, monkeypatch,
+):
+    client, _, _ = boundary_replay
+    state = client.app.state
+    started = _lesson_replay(client, 1100)
+    assert started.status_code == 200, started.text
+    checked, cancel = threading.Event(), threading.Event()
+    real_commit = state.replay_guard.commit_stop
+
+    def hold_after_owner_drop(*args, **kwargs):
+        real_commit(*args, **kwargs)
+        checked.set()
+        assert cancel.wait(JOIN_S)
+
+    monkeypatch.setattr(state.replay_guard, "commit_stop", hold_after_owner_drop)
+    back = _Request(lambda: _lesson_stop(client, started))
+    back.start()
+    try:
+        assert checked.wait(JOIN_S)
+        _entry(client, 10, 1200)
+        poll = client.get("/api/decode")
+        advertised = state.replay.running
+    finally:
+        cancel.set()
+    assert back.finish().status_code == 200
+    assert (poll.status_code, advertised) == (200, False), poll.json()
+
+
+def test_fresh_replay_tap_waits_for_superseded_start_without_overlapping_claims(
+    boundary_replay, monkeypatch,
+):
+    client, _, live_children = boundary_replay
+    state = client.app.state
+    real_spawn = state.replay._spawn
+    real_reserve = state.radio_arbiter.reserve
+    spawn_entered, unblock, fresh_token = (threading.Event() for _ in range(3))
+    reserve_owners, overlaps = [], []
+    first = True
+
+    def held_spawn(argv, **kwargs):
+        nonlocal first
+        if first:
+            first = False
+            spawn_entered.set()
+            assert unblock.wait(JOIN_S)
+        else:
+            overlaps.append(sum(child.poll() is None for child in live_children))
+        return real_spawn(argv, **kwargs)
+
+    @contextmanager
+    def observed_reserve(owner, *args):
+        with real_reserve(owner, *args):
+            overlaps.append(len(reserve_owners))
+            reserve_owners.append(owner)
+            try:
+                yield
+            finally:
+                assert reserve_owners.pop() == owner
+
+    real_issue = state.replay_guard.issue_start_token
+
+    def observe_issue(**kwargs):
+        token = real_issue(**kwargs)
+        if kwargs["at"] == 1300:
+            fresh_token.set()
+        return token
+
+    monkeypatch.setattr(state.replay, "_spawn", held_spawn)
+    monkeypatch.setattr(state.radio_arbiter, "reserve", observed_reserve)
+    monkeypatch.setattr(state.replay_guard, "issue_start_token", observe_issue)
+    assert client.get("/api/decode").status_code == 200
+    old = _Request(lambda: _lesson_replay(client, 1100))
+    reload = _Request(lambda: _entry(client, 10, 1200))
+    fresh = _Request(lambda: _lesson_replay(client, 1300))
+    old.start()
+    try:
+        assert spawn_entered.wait(JOIN_S)
+        reload.start()
+        _until(lambda: state.lesson_boundary_at == 1200)
+        fresh.start()
+        assert fresh_token.wait(JOIN_S)
+        early = _Request(lambda: client.get("/api/decode"))
+        early.start()
+        early.join(0.75)
+        live_while_held = early.response
+        refused_while_held = fresh.response
+    finally:
+        unblock.set()
+    reload.finish()
+    early.finish()
+    old_reply = old.finish()
+    fresh_reply = fresh.finish()
+    assert old_reply.status_code == 409, old_reply.text
+    assert fresh_reply.status_code == 200, (
+        refused_while_held.text if refused_while_held is not None else fresh_reply.text
+    )
+    assert live_while_held is not None and live_while_held.status_code == 200
+    assert overlaps == [0] * len(overlaps), overlaps
+
+
+def test_registered_restore_timeout_recovers_exact_run_before_restore_replay_step(
+    boundary_replay, monkeypatch,
+):
+    client, children, _ = boundary_replay
+    state = client.app.state
+    started = _lesson_replay(client, 1100)
+    assert started.status_code == 200, started.text
+    held, resume = threading.Event(), threading.Event()
+    real_step = state.tuning_gate.restore_step
+
+    def hold_before_replay(receiver, *args):
+        if receiver != "replay" and not held.is_set():
+            held.set()
+            assert resume.wait(JOIN_S)
+        return real_step(receiver, *args)
+
+    monkeypatch.setattr(state.tuning_gate, "restore_step", hold_before_replay)
+    restore = _Request(lambda: _entry(client, 10, 1200))
+    restore.start()
+    try:
+        assert held.wait(JOIN_S)
+        assert state.lesson_boundary_at == 1200 and restore.is_alive()
+        recovered = _lesson_stop(client, started, recover=True)
+        still_running = state.replay.running
+        terminated = children[-1].terminated
+    finally:
+        resume.set()
+    restore.finish()
+    assert recovered.status_code == 200, recovered.text
+    assert not still_running and terminated
+    assert client.get("/api/decode").status_code == 200
+
+    rack = client.post("/api/replay/ism/start", json={"recording": "u4-ism-bench"})
+    assert rack.status_code == 200, rack.text
+    _lesson_stop(client, started, recover=True)
+    assert state.replay.running and not children[-1].terminated
+
+
+def test_delayed_same_run_stop_fences_before_newer_entry_can_miss_owner(
+    boundary_replay, monkeypatch,
+):
+    client, _, _ = boundary_replay
+    state = client.app.state
+    started = _lesson_replay(client, 1100)
+    assert started.status_code == 200, started.text
+    run = state.replay._run
+    committed, resume = threading.Event(), threading.Event()
+    real_commit = state.replay_guard.commit_stop
+
+    def pause_after_commit(*args, **kwargs):
+        real_commit(*args, **kwargs)
+        committed.set()
+        assert resume.wait(JOIN_S)
+
+    monkeypatch.setattr(state.replay_guard, "commit_stop", pause_after_commit)
+    stop = _Request(lambda: _lesson_stop(client, started))
+    stop.start()
+    try:
+        assert committed.wait(JOIN_S)
+        _entry(client, 10, 1200)
+        fenced_before_entry_returned = run.cancel.is_set()
+    finally:
+        resume.set()
+    stopped = stop.finish()
+    assert stopped.status_code == 200, stopped.text
+    assert fenced_before_entry_returned, "the same-run stop dropped ownership but fenced too late"
+
+
+def test_restore_overtaken_after_check_cannot_leave_an_unowned_uncancelled_run(
+    boundary_replay, monkeypatch,
+):
+    client, _, _ = boundary_replay
+    state = client.app.state
+    started = _lesson_replay(client, 1100)
+    assert started.status_code == 200, started.text
+    run = state.replay._run
+    committed, resume = threading.Event(), threading.Event()
+    real_commit = state.replay_guard.commit_stop
+
+    def pause_after_restore_check(*args, **kwargs):
+        real_commit(*args, **kwargs)
+        committed.set()
+        assert resume.wait(JOIN_S)
+
+    monkeypatch.setattr(state.replay_guard, "commit_stop", pause_after_restore_check)
+    older = _Request(lambda: _entry(client, 10, 1200))
+    newer = _Request(lambda: _entry(client, 10, 1300))
+    older.start()
+    try:
+        assert committed.wait(JOIN_S)
+        newer.start()
+        _until(lambda: state.lesson_boundary_at == 1300)
+        orphaned = state.lesson_replay_owner is None and not run.cancel.is_set()
+    finally:
+        resume.set()
+    older.finish()
+    newer.finish()
+    assert not orphaned, "the overtaken restore cleared ownership before cancelling the run"
+    assert client.get("/api/decode").status_code == 200
+
+
+def test_complete_answers_with_progress_saved_while_replay_journal_is_held(
+    boundary_replay, monkeypatch,
+):
+    client, children, _ = boundary_replay
+    state = client.app.state
+    writing, resume = threading.Event(), threading.Event()
+    real_append = state.replay._append_event
+
+    def held_append(kind, payload):
+        if kind == "replay":
+            writing.set()
+            assert resume.wait(JOIN_S)
+        return real_append(kind, payload)
+
+    monkeypatch.setattr(state.replay, "_append_event", held_append)
+    assert _lesson_replay(client, 1100).status_code == 200
+    children[0].feed(RTL433_ASK)
+    complete = _Request(lambda: _complete(client, 10, 1200))
+    try:
+        assert writing.wait(JOIN_S)
+        complete.start()
+        _until(lambda: any(event["payload"].get("lesson") == 10
+                           for event in read_events(state.events_path)
+                           if event["kind"] == "completed"))
+        complete.join(0.75)
+        reply_while_writing = complete.response
+        saved = state.progress.get(10)["completed"]
+    finally:
+        resume.set()
+    assert complete.finish().status_code == 200
+    assert saved and reply_while_writing is not None, "saved completion waited for replay I/O"
+    assert reply_while_writing.status_code == 200
+
+
+@pytest.mark.parametrize("edge", ["row-before-journal", "journal-before-ledger"])
+def test_completion_fences_replay_at_each_evidence_edge(boundary_replay, monkeypatch, edge):
+    client, children, _ = boundary_replay
+    state = client.app.state
+    reached, resume = threading.Event(), threading.Event()
+    real_journal = state.replay._journal
+
+    def held_journal(playback, kind, payload):
+        if kind == "replay" and edge == "row-before-journal":
+            reached.set()
+            assert resume.wait(JOIN_S)
+        result = real_journal(playback, kind, payload)
+        if kind == "replay" and edge == "journal-before-ledger":
+            reached.set()
+            assert resume.wait(JOIN_S)
+        return result
+
+    monkeypatch.setattr(state.replay, "_journal", held_journal)
+    assert _lesson_replay(client, 1100).status_code == 200
+    children[0].feed(RTL433_ASK)
+    complete = _Request(lambda: _complete(client, 10, 1200))
+    try:
+        assert reached.wait(JOIN_S)
+        complete.start()
+        complete.join(0.75)
+        registered = state.lesson_boundary_at == 1200
+    finally:
+        resume.set()
+        children[0].close_pipe()
+    assert complete.finish().status_code == 200
+    children[0].reader.join(JOIN_S)
+    assert not children[0].reader.is_alive()
+    assert registered, f"the boundary could not register at {edge}"
+    assert len(_events(state.events_path.parent, "replay")) == (edge == "journal-before-ledger")
+    assert state.progress.replays_seen() == {}, "a journalled row alone does not grant seen credit"
 
 
 class _PausedRegistration:

@@ -27,6 +27,7 @@ from sigint101.progress import Progress  # noqa: E402
 from sigint101.stamps import mint  # noqa: E402
 
 STEM = "fixture"
+LESSON_STEM = "u4-ism-bench"
 DIGEST = "a" * 64
 START_REFUSAL = "the recording changed since it was listed"
 FIXTURE = REPO / "tests" / "fixtures" / "rtl_433" / "acurite-tower-repeats.txt"
@@ -34,24 +35,29 @@ FIXTURE = REPO / "tests" / "fixtures" / "rtl_433" / "acurite-tower-repeats.txt"
 STUB = r"""
 ((rows, refusal) => {
   const original = window.fetch;
-  let started = false, polls = 0;
+  let started = false, polls = 0, activeStem = 'fixture';
   const replay = () => ({mode: 'replay', replay: true, state: started ? 'replaying' : 'idle',
-    recording: 'fixture', frequency_hz: 433920000, sample_rate: 250000,
+    recording: activeStem, frequency_hz: 433920000, sample_rate: 250000,
     decodes: started ? rows : [],
     command: 'rtl_433 -F json -M level -s 250000 -f 433920000 -r cu8:-',
-    input: 'recordings/fixture.sigmf-data'});
+    input: 'recordings/' + activeStem + '.sigmf-data'});
   const reply = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), {
     status, headers: {'content-type': 'application/json'}
   }));
   window.fetch = (address, options) => {
     const path = new URL(address, location.href).pathname;
     if (path === '/api/replay/recordings') return reply({recordings:
-      sessionStorage.getItem('replay-fixture-empty') ? [] : [{instrument: 'ism', stem: 'fixture'}],
+      sessionStorage.getItem('replay-fixture-empty')
+        ? []
+        : [{instrument: 'ism', stem: 'fixture'}, {instrument: 'ism', stem: 'u4-ism-bench'}],
       refused: []});
     if (path === '/api/replay/ism/start') {
+      let requested = 'fixture';
+      try { requested = JSON.parse(options?.body || '{}').recording || 'fixture'; } catch (_) {}
       if (sessionStorage.getItem('replay-fixture-refused')) {
-        return reply({...replay(), reason: refusal}, 409);
+        return reply({...replay(), recording: requested, reason: refusal}, 409);
       }
+      activeStem = requested;
       started = true;
       return reply(replay());
     }
@@ -236,6 +242,7 @@ def panel_measure(browser, theme, badge, lesson):
 
 
 def _panel_fits(no_radio, replayed, live, refused, recovered, theme, lesson):
+    expected_stem = LESSON_STEM if lesson else STEM
     return (
         all(m.get("theme") == theme and m.get("doc") == [800, 480] and m.get("controls")
             and m.get("captionFits")
@@ -245,7 +252,7 @@ def _panel_fits(no_radio, replayed, live, refused, recovered, theme, lesson):
         and replayed["border"] == "double" and replayed["contrast"] >= 4.5
         and len({m["pill"] for m in (no_radio, replayed, live)}) == 3
         and replayed["rows"] == 2 and replayed["marked"] and replayed["rowsFit"]
-        and replayed["caption"] == f"REPLAY · {STEM}" and (lesson or replayed["hidden"])
+        and replayed["caption"] == f"REPLAY · {expected_stem}" and (lesson or replayed["hidden"])
         and START_REFUSAL in refused["note"] and refused["noteFits"]
         and recovered["rows"] == 2 and not recovered["note"]
     )

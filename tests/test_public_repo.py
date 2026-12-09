@@ -1,15 +1,23 @@
 # ABOUTME: Guards the public repo: no git-tracked file may hold a tailnet address, a home path, a
 # ABOUTME: real device's address, or the owner's host or plan names. A finding says where, not what.
 
+import ast
 import hashlib
 import os
 import re
 import shutil
 import struct
 import subprocess
+from html import unescape
+from html.parser import HTMLParser
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+
+from sigint101.lessons import load_lesson_file
+from sigint101.solos import SOLOS
+from sigint101.units import teaching_position
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -87,6 +95,13 @@ PRIVATE_NAME_DIGESTS = frozenset({
 # name that wraps a host name in other words is still found.
 PRIVATE_NAME_MAX_WORDS = 3
 WORD_RUN = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*")
+
+LEARNER_DEVICE_NAME_DIGESTS = frozenset({
+    "b684e5a7d5767cce17964ffa279952b91971d22dcafa7a9c17097d77a4135544",
+})
+
+# Shrinking ledger. These lines record the base census, not line numbers a later edit must keep.
+KNOWN_LEARNER_NAME_HITS = frozenset()
 
 # What the name guard cannot see, so a person still has to look:
 #   - a name written another way: split by a space, a dot or a slash, misspelt, or with letters
@@ -513,6 +528,281 @@ def digests_of(*names) -> frozenset:
 # Made-up names in the shapes the real ones have: a hyphenated host, the same as one word, a short
 # host, and a plan's three-word file name.
 MADE_UP_NAMES = digests_of("lab-box", "labbox", "kit5", "quiet-amber-otter")
+
+
+def learner_pack_fields(lesson):
+    yield "title", lesson.title
+    yield "concept", lesson.concept
+    yield from lesson.stages.items()
+    yield "verdict", lesson.verdict
+    for i, chip in enumerate(lesson.choices, 1):
+        yield f"choice {i} label", chip["label"]
+    if lesson.check:
+        yield "check prompt", lesson.check["prompt"]
+        for i, chip in enumerate(lesson.check["choices"], 1):
+            for field in ("label", "why"):
+                yield f"check choice {i} {field}", chip[field]
+    for i, card in enumerate(lesson.sort or (), 1):
+        for field in ("text", "why", "cite"):
+            yield f"sort card {i} {field}", card[field]
+    if lesson.band_map:
+        yield "band_map note", lesson.band_map["note"]
+
+
+def _pack_name_hits(path, lesson, digests, *, position=None):
+    return [
+        ("pack", path, field, f"L{position} (pack {lesson.id}) {field}")
+        for field, prose in learner_pack_fields(lesson)
+        if names_a_private_machine_or_plan(prose, digests=digests)
+    ]
+
+
+_TEMPLATE_SYNTAX = re.compile(r"{#.*?#}|{%.*?%}|{{.*?}}", re.S)
+_HTML_ATTR = re.compile(r"""([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?""")
+
+
+class _LearnerHTML(HTMLParser):
+    def __init__(self, source, digests):
+        super().__init__()
+        self.source = source
+        self.digests = digests
+        self.hits = []
+        self.raw_body = None
+
+    def _read(self, field, prose, start):
+        for line in private_name_lines(prose, digests=self.digests):
+            where = f"{self.source}:{start + line - 1} ({field})"
+            self.hits.append(("template", self.source, field, where))
+
+    def _attributes(self, attrs):
+        raw = self.get_starttag_text()
+        line, _ = self.getpos()
+        # HTMLParser provides decoded values but not their lines. Keep the source offsets so
+        # an attribute on a continuation line points to itself, not to the opening bracket.
+        first_space = re.search(r"\s", raw)
+        if not first_space:
+            return
+        for match in _HTML_ATTR.finditer(raw, first_space.start()):
+            attr = match[1].lower()
+            value_group = next((i for i in (2, 3, 4) if match[i] is not None), None)
+            if value_group is None:
+                continue
+            field = attr
+            if attr == "aria-label" and "data-lora-panel" in dict(attrs):
+                field = "lora panel aria-label"
+            self._read(field, unescape(match[value_group]),
+                       line + raw.count("\n", 0, match.start(value_group)))
+
+    def handle_starttag(self, tag, attrs):
+        self._attributes(attrs)
+        if tag in ("script", "style"):
+            self.raw_body = tag
+
+    def handle_startendtag(self, tag, attrs):
+        self._attributes(attrs)
+
+    def handle_endtag(self, tag):
+        if tag == self.raw_body:
+            self.raw_body = None
+
+    def handle_data(self, data):
+        if self.raw_body is None:
+            self._read("text", data, self.getpos()[0])
+
+
+def _template_name_hits(path, source, digests):
+    reader = _LearnerHTML(path, digests)
+    # Preserve offsets as well as newlines. Templating delimiters may contain quotes or angle
+    # brackets that are not part of the surrounding HTML syntax.
+    reader.feed(_TEMPLATE_SYNTAX.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), source))
+    reader.close()
+    return reader.hits
+
+
+_JS_SKIP = re.compile(r"\s+|//[^\n]*|/\*.*?\*/", re.S)
+_JS_QUOTED = re.compile(r"""'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)["]""", re.S)
+_JS_REGEX = re.compile(r"/(?:\\.|\[(?:\\.|[^\\\]\n])*\]|[^/\\\[\n])+/[a-z]*")
+_JS_WORD = re.compile(r"[$\w]+")
+_JS_ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))")
+
+
+def _js_literals(source):
+    """Yield (offset, literal chunk) for strings, including within template substitutions."""
+    pos = 0
+
+    def template():
+        nonlocal pos
+        start = pos = pos + 1
+        while pos < len(source):
+            if source[pos] == "\\":
+                pos += 2
+            elif source[pos] == "\x60":
+                yield start, source[start:pos]
+                pos += 1
+                return
+            elif source.startswith("$" "{", pos):
+                yield start, source[start:pos]
+                pos += 2
+                yield from code(substitution=True)
+                start = pos
+            else:
+                pos += 1
+
+    def code(*, substitution=False):
+        nonlocal pos
+        braces = 0
+        expression = True
+        while pos < len(source):
+            if skip := _JS_SKIP.match(source, pos):
+                pos = skip.end()
+                continue
+            char = source[pos]
+            if quoted := _JS_QUOTED.match(source, pos):
+                group = 1 if quoted[1] is not None else 2
+                yield quoted.start(group), quoted[group]
+                pos = quoted.end()
+                expression = False
+                continue
+            if char == "\x60":
+                yield from template()
+                expression = False
+                continue
+            if expression and char == "/" and (regex := _JS_REGEX.match(source, pos)):
+                pos = regex.end()
+                expression = False
+                continue
+            if word := _JS_WORD.match(source, pos):
+                pos = word.end()
+                expression = word[0] in {"return", "throw", "case", "yield", "typeof", "void"}
+                continue
+            pos += 1
+            if char == "{":
+                braces += 1
+            elif char == "}":
+                if substitution and braces == 0:
+                    return
+                braces -= 1
+            expression = char not in ")]}"
+
+    yield from code()
+
+
+def _unescape_js_char(match):
+    point = int(next(part for part in match.groups() if part), 16)
+    return chr(point) if point <= 0x10FFFF else match[0]
+
+
+def _script_name_hits(path, source, digests):
+    hits = []
+    for start, literal in _js_literals(source):
+        first_line = source.count("\n", 0, start) + 1
+        for offset, raw in enumerate(literal.splitlines()):
+            prose = _JS_ESCAPE.sub(_unescape_js_char, raw)
+            if names_a_private_machine_or_plan(prose, digests=digests):
+                hits.append(("script", path, "literal", f"{path}:{first_line + offset}"))
+    return hits
+
+
+def _doc_name_hits(path, prose, digests):
+    return [("doc", path, "text", f"{path}:{line}")
+            for line in private_name_lines(prose, digests=digests)]
+
+
+def _solo_name_hits(solos, digests, source):
+    path = "sigint101/solos.py"
+    fields_read = {"title", "band_label", "clue", "hardware_note"}
+    lines = {
+        (node.arg, node.value.value): node.value.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.keyword) and node.arg in fields_read
+        and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+    }
+    hits = []
+    for solo in solos:
+        fields = [("title", solo.title)]
+        fields += [(f"leg {leg.slot} {field}", getattr(leg, field))
+                   for leg in solo.legs for field in ("band_label", "clue", "hardware_note")]
+        for field, prose in fields:
+            if names_a_private_machine_or_plan(prose, digests=digests):
+                line = lines.get((field.split()[-1], prose))
+                location = f"{path}:{line}" if line else path
+                hits.append(("solo", path, field, f"{location} ({solo.id} {field})"))
+    return hits
+
+
+def test_no_learner_text_carries_the_listed_device_name():
+    word = "lab-box"  # Fabricated name; the real scan uses only the EM-supplied digest.
+    lesson = SimpleNamespace(
+        id=13, title=word, concept=word, stages={"frame": word}, verdict=word,
+        choices=[{"label": word}],
+        check={"prompt": word, "choices": [{"label": word, "why": word}]},
+        sort=[{"text": word, "why": word, "cite": word}], band_map={"note": word},
+    )
+    pack_hits = _pack_name_hits("packs/example.yaml", lesson, MADE_UP_NAMES, position=13)
+    assert [where for *_, where in pack_hits] == [
+        f"L13 (pack 13) {field}" for field in (
+            "title", "concept", "frame", "verdict", "choice 1 label", "check prompt",
+            "check choice 1 label", "check choice 1 why", "sort card 1 text", "sort card 1 why",
+            "sort card 1 cite", "band_map note",
+        )
+    ]
+    markup = (
+        f'<!-- {word} -->\n{{# {word} #}}\n<div\n data-note="{word}">\n'
+        f'<span>{word}</span><script>{word}</script><style>{word}</style>\n'
+        'the Recon / the console</div>'
+    )
+    assert [where for *_, where in _template_name_hits("x.html", markup, MADE_UP_NAMES)] == [
+        "x.html:4 (data-note)", "x.html:5 (text)",
+    ]
+    tick = chr(96)
+    script = (
+        f'// "{word}"\n/* "{word}" */\nconst a = "// {word}";\n'
+        f'const b = {tick}/* {word} */{tick};\n'
+        f'const c = {tick}the console: $\u007b"{word}"\u007d{tick};\nconst d = "the Recon";'
+    )
+    assert [where for *_, where in _script_name_hits("x.js", script, MADE_UP_NAMES)] == [
+        "x.js:3", "x.js:4", "x.js:5",
+    ]
+    assert _doc_name_hits("x.md", f"the Recon\n{word}\nthe console", MADE_UP_NAMES) == [
+        ("doc", "x.md", "text", "x.md:2"),
+    ]
+    probe_solo = SimpleNamespace(id="example", title="the Recon", legs=[
+        SimpleNamespace(slot=0, band_label="band", clue="the console", hardware_note=word),
+    ])
+    assert _solo_name_hits([probe_solo], MADE_UP_NAMES, f"\nkit(hardware_note={word!r})") == [
+        ("solo", "sigint101/solos.py", "leg 0 hardware_note",
+         "sigint101/solos.py:2 (example leg 0 hardware_note)"),
+    ]
+    assert not names_a_private_machine_or_plan("the Recon and the console", digests=MADE_UP_NAMES)
+
+    digests = LEARNER_DEVICE_NAME_DIGESTS
+    solo_source = (REPO / "sigint101" / "solos.py").read_text(encoding="utf-8")
+    hits = _solo_name_hits(SOLOS, digests, solo_source)
+    for path in sorted((REPO / "lesson_packs").glob("*.yaml")):
+        loaded = load_lesson_file(path)
+        hits += _pack_name_hits(path.relative_to(REPO).as_posix(), loaded, digests,
+                                position=teaching_position(loaded.id))
+    for pattern, scanner in (
+        ("sigint101/templates/*.html", _template_name_hits),
+        ("sigint101/static/*.js", _script_name_hits),
+        ("docs/quickstart.md", _doc_name_hits),
+        ("LEGAL-NOTICE.md", _doc_name_hits),
+    ):
+        for path in sorted(REPO.glob(pattern)):
+            hits += scanner(path.relative_to(REPO).as_posix(),
+                            path.read_text(encoding="utf-8"), digests)
+
+    ledger = set(KNOWN_LEARNER_NAME_HITS)
+    unexpected = []
+    for kind, path, field, where in hits:
+        key = kind, path, field
+        if key in ledger:
+            ledger.remove(key)
+        else:
+            unexpected.append(where)
+    assert not unexpected and not ledger, (
+        f"outside the ledger: {sorted(unexpected)}; stale ledger entries: {sorted(ledger)}"
+    )
 
 
 @pytest.mark.parametrize("line", [

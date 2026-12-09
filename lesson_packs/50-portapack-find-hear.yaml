@@ -1,0 +1,71 @@
+# ABOUTME: Lesson pack M50 "Find it, then hear it" — Unit 13 FM band comparison using
+# ABOUTME: Looking Glass and WFM audio on the PortaPack alongside the Recon's FM sweep.
+
+id: 50
+slug: portapack-find-hear
+title: "Find it, then hear it"
+type: intro
+concept: >-
+  A waterfall shows power by frequency over time. A broadcast receiver can turn one signal into
+  sound.
+requires_tx: false
+hardware: [rtl-sdr, portapack]
+panels: []
+predict_kind: knowledge
+
+stages:
+  frame: >-
+    Sweep the public FM band from 88 to 108 MHz. A spectrum shows signal strength by frequency. A
+    waterfall adds a row for each sweep. Extend the kit's telescopic whip fully. A short whip can
+    still pick up a strong station. No kit today? Watch the Recon or tap Next step.
+  demo: >-
+    On the kit's main menu, open Looking Glass. Set MIN to 88 MHz and MAX to 108 MHz. Pick SPECTR,
+    the scrolling waterfall. Compare the two sweeps.
+  try: >-
+    Tap the Recon's dial for stations. Read a listed frequency, then tap Cancel. Find that frequency
+    on the kit's waterfall.
+  predict: >-
+    Suppose a station makes a stripe at the same frequency on both waterfalls. You switch the kit
+    to its FM listening app and tune to that station. What can the listening app give you that the
+    stripes cannot?
+  observe: >-
+    On the kit, go back to the main menu. Open Receive, then Audio or Radio. Pick WFM (wide FM).
+    Tune to that frequency. Listen. Look for the stripe.
+  explain: >-
+    Audio plays the broadcast. The waterfall shows its frequency and time on air. No sound and no
+    stripe are different observations. Match frequency, not color or brightness. AMP boosts the
+    signal at the input. LNA and VGA set gain later in the receiver. Start with AMP off, LNA 16,
+    VGA 16. The passive whip uses no antenna-port power. Strong FM needs no extra amplifier. A
+    strong signal can swamp the receiver. The HackRF input limit is −5 dBm. Takeaway: find it by
+    frequency, then listen.
+
+choices:
+  - {key: "place", label: "Station frequency"}
+  - {key: "strength", label: "Signal strength"}
+  - {key: "sound", label: "Program sound"}
+
+answer: ["sound"]
+verdict: "The kit plays the program sound. The waterfall shows signal energy."
+
+sources:
+  - title: "PortaPack Looking Glass (MIN, MAX, SPECTR waterfall)"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/wiki/Looking-Glass"
+    read: "2026-12-08"
+  - title: "PortaPack Audio Receivers (WFM listening)"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/wiki/Audio-Receivers"
+    read: "2026-12-08"
+  - title: "PortaPack Radio receiver app"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/wiki/Radio"
+    read: "2026-12-08"
+  - title: "PortaPack Main Controls (AMP, LNA and VGA starting gains)"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/wiki/Main-Controls"
+    read: "2026-12-08"
+  - title: "Great Scott Gadgets HackRF One documentation (-5 dBm max input, antenna-port DC)"
+    url: "https://hackrf.readthedocs.io/en/latest/hackrf_one.html"
+    read: "2026-12-08"
+  - title: "NWS FM broadcast band reference (88-108 MHz)"
+    url: "https://www.weather.gov/dsb/nwr"
+    read: "2026-12-08"
+  - title: "PortaPack v2.4.0 menu layout (Looking Glass on main menu, Audio under Receive)"
+    url: "https://github.com/portapack-mayhem/mayhem-firmware/blob/v2.4.0/firmware/application/ui_navigation.cpp"
+    read: "2026-12-08"

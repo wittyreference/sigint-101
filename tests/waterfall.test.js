@@ -792,7 +792,7 @@ function pickerSweep(ts, readings, band = STATION_BAND) {
            peak_hz: row.freq_low + row.dbm.indexOf(peak) * row.freq_step };
 }
 
-async function pickerPage(t, stageName = "try") {
+async function pickerPage(t, stageName = "try", { paired = false, withGain = false } = {}) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const document = new PageElement("document");
   document.createElement = (tag) => new PageElement(tag);
@@ -802,7 +802,8 @@ async function pickerPage(t, stageName = "try") {
                                  "data-prediction-committed": stageName === "observe" ? "1" : "0" });
   const stage = add(lesson, "section", { class: "stage-panel", "data-stage": stageName });
   const instrument = add(stage, "div", { class: "instrument" });
-  const wrap = add(instrument, "div", { class: "waterfall-wrap" });
+  const wrap = add(instrument, "div", { class: "waterfall-wrap",
+                                        ...(paired ? { "data-rds-waterfall": "" } : {}) });
   const canvas = add(wrap, "canvas", { class: "waterfall", "data-tune": "" });
   const paint = [];
   let width = 300;
@@ -825,6 +826,7 @@ async function pickerPage(t, stageName = "try") {
   const frequency = add(dial, "span", { "data-freq": "" });
   add(dial, "span", { "data-tune-caption": "" }).textContent = "Tap: stations";
   const next = add(strip, "button", { class: "tune__next", "data-nav": "next" });
+  const gainPlus = withGain && add(strip, "button", { "data-gain-step": "1" });
   const sheet = add(instrument, "div", { "data-stations-sheet": "" });
   sheet.hidden = true;
   const list = add(sheet, "div", { "data-stations-list": "" });
@@ -834,6 +836,7 @@ async function pickerPage(t, stageName = "try") {
   const cancel = add(sheet, "button", { "data-stations-cancel": "" });
 
   const requests = [];
+  let now = 0;
   const context = vm.createContext({
     document, setTimeout, clearTimeout,
     MutationObserver: class {
@@ -850,6 +853,12 @@ async function pickerPage(t, stageName = "try") {
     },
   });
   context.window = context;
+  if (withGain) {
+    add(document, "meta", { name: "sigint101-clock", content: "abc12345 1000" });
+    context.performance = { timeOrigin: 0, now: () => now };
+    vm.runInContext(readFileSync(require.resolve("../sigint101/static/action-clock.js"), "utf8"),
+                    context);
+  }
   vm.runInContext(waterfallSource, context, { filename: "waterfall.js" });
   await afterPromises();
 
@@ -872,9 +881,9 @@ async function pickerPage(t, stageName = "try") {
   };
   return {
     paint, sheet, dial, empty, plus, cancel, frequency, requests, rows, labels, click, posts,
-    list, minus, next,
+    list, minus, next, gainPlus,
     visible, selectable, pendingPoll,
-    advance: (ms) => t.mock.timers.tick(ms),
+    advance: (ms) => { now += ms; t.mock.timers.tick(ms); },
     async reply(stale, rows, band = STATION_BAND) {
       pendingPoll().answer({ ...band, available: true, gain: null, command: "rtl_power",
                              stale, rows });
@@ -898,12 +907,44 @@ async function pickerPage(t, stageName = "try") {
   };
 }
 
+test("the last coalesced gain tap stamps the POST at tap time", async (t) => {
+  const page = await pickerPage(t, "try", { withGain: true });
+  await page.reply(false, []);
+  page.advance(20);
+  page.click(page.gainPlus);
+  page.advance(30);
+  page.click(page.gainPlus);
+  assert.deepStrictEqual(page.posts(), [], "quick taps stay coalesced");
+  page.advance(450);
+  await afterPromises();
+  assert.deepStrictEqual(page.posts(), [
+    ["/api/gain", { gain: 7.7, epoch: "abc12345", at: 1050 }],
+  ]);
+});
+
 function assertEmptyPicker(page) {
   assert.deepStrictEqual(page.open(), [], "reopening must not offer an invalid peak");
   assert.equal(page.rows().filter(page.visible).length, 0);
   assert.ok(page.visible(page.empty));
   assert.equal(page.empty.textContent, "No strong station in view");
 }
+
+test("drawRows does not paint a recent sweep row again", () => {
+  assert.equal(typeof panel.drawRows, "function", "export the sweep row identity filter");
+  const first = pickerSweep(1, { 12: -30 });
+  const second = pickerSweep(2, { 12: -30 });
+  const seen = new Set();
+  assert.deepEqual(panel.drawRows([first], seen), [first]);
+  seen.add(first.ts);
+  assert.deepEqual(panel.drawRows([first, second], seen), [second]);
+  seen.add(second.ts);
+  assert.deepEqual(panel.drawRows([first, second], seen), []);
+});
+
+test("the ordinary waterfall poll leaves the RDS waterfall to its paired display", async (t) => {
+  const page = await pickerPage(t, "try", { paired: true });
+  assert.deepEqual(page.requests, [], "the ordinary poll requested the paired display's SDR");
+});
 
 test("a stalled 200 invalidates an open picker without clearing or repainting history", async (t) => {
   const page = await pickerPage(t);

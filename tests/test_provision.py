@@ -2227,6 +2227,12 @@ THEME_FILES = ("sigint.plymouth", "sigint.script", "splash.png")
 SYSTEM_THEME = "usr/local/share/sigint101/theme"
 WALLPAPER_ASSET = REPO / "deploy/desktop/boot-theme-wallpaper.png"
 KERNEL_RELEASE = "6.12.119+rpt-rpi-v8"
+BOOT_MEMBERS = (EDID_MEMBER, f"{THEME_DIR}/sigint.script", f"{THEME_DIR}/splash.png")
+EARLY_VC4_MARKER = "conf/conf.d/sigint101-early-vc4"
+EARLY_VC4_MARKER_BYTES = b"# SIGINT 101 staged early vc4\n"
+LOAD_LIST_MEMBER = "conf/modules"
+VC4_MEMBER = f"usr/lib/modules/{KERNEL_RELEASE}/kernel/drivers/gpu/drm/vc4/vc4.ko"
+PANEL_HOOK = "hooks/nomad-panel-edid"
 STOCK_CMDLINE = (
     f"console=tty1 root=PARTUUID=0000ffff-02  rootfstype=ext4 {PANEL_VIDEO} {PANEL_EDID} rootwait"
 )
@@ -2346,6 +2352,7 @@ def list_members(phase, members):
     long = spec["long_listing"] == phase
     if durability or spec["long_listing"]:
         record("archive-list", phase, "long" if long else "short")
+    record("archive-members", phase, members)
     print(*members, sep="\n")
     if long:
         # Keep the EDID first and force the real printf to write well past pipe capacity.
@@ -2353,6 +2360,34 @@ def list_members(phase, members):
             print(f"usr/lib/modules/kernel/drivers/fixture/member-{i:06d}.ko")
         sys.stdout.flush()
         record("archive-list-complete", phase)
+
+
+def observe_config(conf):
+    inputs = {}
+    for name in (*spec["initramfs_files"], spec["marker"].removeprefix("conf/")):
+        path = confined(str(conf / name))
+        if not path.is_relative_to(conf):
+            reject("alternate config input must be inside the copy: " + name)
+        if path.is_file():
+            inputs[name] = {"bytes": path.read_bytes().hex(),
+                            "executable": bool(path.stat().st_mode & 0o111)}
+    record("alternate-config", str(conf), inputs)
+    return inputs
+
+
+def candidate_members(phase):
+    built = json.loads(confined(spec["built_members"]).read_text())
+    members = built["members"]
+    defect = spec["early_defect"]
+    if defect and defect["phase"] == phase:
+        # The legacy build has no alternate inputs. Only the targeted fault fixture
+        # supplies early members for that readback, independently of what it built.
+        if not built["alternate"]:
+            members.extend(defect["legacy_members"])
+        members = [m for m in members if m != defect["member"]]
+        if defect["decoy"]:
+            members.append(defect["decoy"])
+    return members
 
 
 def save_recovery_sync(path, filesystem=False, data_only=False):
@@ -2488,11 +2523,32 @@ elif command == "plymouth-set-default-theme":
                 record("backup-before-selection", str(path), backup)
     selection.write_text("[Daemon]\nTheme=sigint\n")
 elif command == "mkinitramfs":
-    if len(args) != 3 or args[0] != "-o" or args[2] != spec["release"] or not root_call:
-        reject("expected privileged mkinitramfs -o STAGE followed by uname -r")
+    alternate = len(args) == 5 and args[2] == "-d"
+    if (not (len(args) == 3 or alternate) or args[0] != "-o"
+            or args[-1] != spec["release"] or not root_call):
+        reject("expected privileged mkinitramfs -o STAGE [-d CONF] followed by uname -r")
     stage = confined(args[1])
     if stage in (live, live.with_name("initramfs_2712")) or stage.name.startswith("initrd.img-"):
         reject("rebuild output must not be an active boot image")
+    members = spec["members"].copy()
+    if alternate:
+        scratch = Path(spec["scratch"])
+        conf = confined(args[3])
+        if (not stage.parent.is_relative_to(scratch) or stage.parent == scratch
+                or not conf.is_relative_to(stage.parent) or conf == stage.parent
+                or not conf.is_dir()):
+            reject("alternate config must be a directory under the scratch stage")
+        inputs = observe_config(conf)
+        hook = inputs.get(spec["panel_hook"])
+        if hook != {"bytes": spec["initramfs_files"][spec["panel_hook"]], "executable": True}:
+            members.remove(spec["edid"])
+        if "modules" in inputs:
+            members.append("conf/modules")
+            modules = bytes.fromhex(inputs["modules"]["bytes"])
+            if any(line.split()[:1] == [b"vc4"] for line in modules.splitlines()):
+                members.append(spec["vc4_member"])
+        if spec["marker"].removeprefix("conf/") in inputs:
+            members.append(spec["marker"])
     for name in spec["theme_files"]:
         installed = Path(spec["theme_dir"]) / name
         source = box / "home/sigint-101/deploy/desktop/plymouth/sigint" / name
@@ -2505,6 +2561,9 @@ elif command == "mkinitramfs":
         stage.write_text("partial staged archive\n")
         fail(fault)
     stage.write_text(spec["staged"])
+    confined(spec["built_members"]).write_text(json.dumps({
+        "members": members, "alternate": alternate,
+    }))
 elif command == "lsinitramfs":
     if len(args) != 1:
         reject("expected one archive pathname")
@@ -2516,11 +2575,11 @@ elif command == "lsinitramfs":
             if fault == "live-unreadable":
                 fail(fault)
             if fault != "live-edid-missing":
-                list_members("current", [spec["edid"]])
+                list_members("current", spec["current_members"])
         elif archive.read_text() == spec["staged"]:
             if fault in ("swapped-unreadable", "rollback-incomplete"):
                 fail("swapped-unreadable")
-            list_members("published", spec["members"])
+            list_members("published", candidate_members("published"))
         else:
             reject("live listing did not read the old or the staged bytes")
     else:
@@ -2532,10 +2591,11 @@ elif command == "lsinitramfs":
             reject("live boot files changed before staged verification")
         missing = ("staged-edid-missing", "staged-script-missing", "staged-splash-missing")
         members = dict(zip(missing, spec["members"]))
-        if fault == "staged-edid-decoy":
-            print("usr/share/doc/" + Path(spec["edid"]).name)
         omit = spec["edid"] if fault == "staged-edid-decoy" else members.get(fault)
-        list_members("staged", [member for member in spec["members"] if member != omit])
+        listing = [member for member in candidate_members("staged") if member != omit]
+        if fault == "staged-edid-decoy":
+            listing.insert(0, "usr/share/doc/" + Path(spec["edid"]).name)
+        list_members("staged", listing)
 elif command == "sync":
     if any(a.startswith("-") and a not in ("--", "-d", "--data", "-f", "--file-system")
            for a in args):
@@ -2640,6 +2700,13 @@ class BootThemeBox:
         self.cmdline = self.live.with_name("cmdline.txt")
         self.selection = self.root / "etc/plymouth/plymouthd.conf"
         self.wallpaper = self.root / SYSTEM_THEME / "wallpaper.png"
+        self.initramfs_conf = self.root / "etc/initramfs-tools"
+        initramfs_files = {
+            "modules": b"# Local module requests\nfixture_other\n",
+            "initramfs.conf": b"MODULES=dep\n",
+            "conf.d/local-panel": b"# Local panel configuration\n",
+            PANEL_HOOK: b"#!/bin/sh\n# Panel EDID hook stand-in\nexit 0\n",
+        }
         self.cmdline_before = (cmdline + "\n").encode()
         self.selection_before = PREVIOUS_SELECTION.encode() if selection else None
         self.unrelated = {
@@ -2648,10 +2715,11 @@ class BootThemeBox:
             self.root / "boot" / f"initrd.img-{KERNEL_RELEASE}": b"unused root archive\n",
             self.root / "boot/initrd.img-other": b"other unused root archive\n",
             self.root / "boot/firmware/kernel8.img": b"firmware loads this kernel\n",
-            self.root / "etc/initramfs-tools/hooks/nomad-panel-edid": b"panel EDID hook\n",
+            self.initramfs_conf / PANEL_HOOK: initramfs_files[PANEL_HOOK],
         }
         init_files = {
             **self.unrelated,
+            **{self.initramfs_conf / name: data for name, data in initramfs_files.items()},
             self.live: CURRENT_ARCHIVE.encode(),
             self.cmdline: self.cmdline_before,
             self.selection: self.selection_before,
@@ -2680,6 +2748,7 @@ class BootThemeBox:
             path.parent.mkdir(parents=True, exist_ok=True)
             if data is not None:
                 path.write_bytes(data)
+        (self.initramfs_conf / PANEL_HOOK).chmod(0o755)
         (box.home / ".cache/sigint101").chmod(0o700)
         _install_tree(box)
         box.set_node("v22.0.0")
@@ -2730,13 +2799,21 @@ class BootThemeBox:
             "box": str(tmp_path),
             "root": str(self.root),
             "trace": str(self.trace),
+            "scratch": str(self.scratch),
+            "built_members": str(tmp_path / "boot-built-members.json"),
             "current": CURRENT_ARCHIVE,
             "staged": STAGED_ARCHIVE,
             "cmdline": self.cmdline_before.hex(),
             "edid": EDID_MEMBER,
+            "current_members": [EDID_MEMBER],
+            "initramfs_files": {name: body.hex() for name, body in initramfs_files.items()},
+            "panel_hook": PANEL_HOOK,
+            "marker": EARLY_VC4_MARKER,
+            "vc4_member": VC4_MEMBER,
+            "early_defect": None,
             "theme_dir": str(self.root / THEME_DIR),
             "theme_files": THEME_FILES,
-            "members": [EDID_MEMBER, f"{THEME_DIR}/sigint.script", f"{THEME_DIR}/splash.png"],
+            "members": BOOT_MEMBERS,
             "release": KERNEL_RELEASE,
             "fault": fault,
             "long_listing": long_listing,
@@ -2926,6 +3003,20 @@ def _assert_root_owned_asset(path, source, events):
     assert ("root-owned", str(path)) in events, f"{path.name} was not installed as root"
 
 
+def _assert_alternate_build(boot, events, build, observation):
+    _, conf, _ = observation
+    assert build == ("mkinitramfs", "-o", build[2], "-d", conf, KERNEL_RELEASE)
+    assert events.index(("uname", "-r")) < events.index(build) < events.index(observation)
+    stage = Path(build[2]).parent
+    assert stage.is_relative_to(boot.scratch) and stage != boot.scratch
+    assert Path(conf).is_relative_to(stage) and Path(conf) != stage
+
+
+def _archive_members(events, phase):
+    [members] = [e[2] for e in events if e[:2] == ("archive-members", phase)]
+    return set(members)
+
+
 def _assert_boot_apply(boot, result, expected_cmdline):
     assert result.returncode == 0, f"authorized boot theme apply should succeed: {result.stderr}"
     boot.assert_safe_calls()
@@ -2933,7 +3024,10 @@ def _assert_boot_apply(boot, result, expected_cmdline):
     select = ("plymouth-set-default-theme", "sigint")
     assert [e for e in events if e[0] == select[0]] == [select]
     [build] = [e for e in events if e[0] == "mkinitramfs"]
-    assert build[:2] == ("mkinitramfs", "-o") and build[3:] == (KERNEL_RELEASE,)
+    assert build[:2] == ("mkinitramfs", "-o") and (
+        build[3:] == (KERNEL_RELEASE,)
+        or (len(build) == 6 and build[3] == "-d" and build[4] and build[5] == KERNEL_RELEASE)
+    )
     assert events.index(("uname", "-r")) < events.index(build)
     staged = Path(build[2])
     assert staged != boot.live
@@ -2978,6 +3072,56 @@ def test_boot_theme_apply_stages_then_publishes_only_the_verified_image(
     original = STOCK_CMDLINE + existing
     boot = BootThemeBox(box, tmp_path, cmdline=original)
     _assert_boot_apply(boot, boot.run(BOOT_FLAG), (original + append + "\n").encode())
+
+
+@pytest.mark.parametrize("modules,append,module_member", [
+    (b"# vc4 is optional\nfixture_other", b"\nvc4\n", VC4_MEMBER),
+    (b"# Local module requests\nfixture_other\nvc4 fixture_option=keep\n", b"",
+     VC4_MEMBER.removeprefix("usr/") + ".xz"),
+], ids=["missing-entry", "existing-entry"])
+def test_boot_theme_stages_early_display_configuration(
+    box, tmp_path, modules, append, module_member,
+):
+    boot = BootThemeBox(box, tmp_path, cmdline=STOCK_CMDLINE + " quiet")
+    boot.set_boundary(vc4_member=module_member)
+    (boot.initramfs_conf / "modules").write_bytes(modules)
+
+    def original_config():
+        return {
+            str(path.relative_to(boot.initramfs_conf)): (
+                path.read_bytes() if path.is_file() else None, stat.S_IMODE(path.stat().st_mode),
+            )
+            for path in boot.initramfs_conf.rglob("*")
+        }
+
+    before = original_config()
+    result = boot.run(BOOT_FLAG)
+    assert result.returncode == 0, f"boot-theme apply should succeed: {result.stderr}"
+    boot.assert_safe_calls()
+    events = boot.events()
+    [build] = [e for e in events if e[0] == "mkinitramfs"]
+    observations = [e for e in events if e[0] == "alternate-config"]
+    assert len(observations) == 1, (
+        f"expected one mkinitramfs -d observation, got {len(observations)}"
+    )
+    _assert_alternate_build(boot, events, build, observations[0])
+
+    inputs = observations[0][2]
+    staged_modules = bytes.fromhex(inputs["modules"]["bytes"])
+    assert staged_modules == modules + append
+    assert sum(line.split()[:1] == [b"vc4"] for line in staged_modules.splitlines()) == 1
+    marker = EARLY_VC4_MARKER.removeprefix("conf/")
+    assert bytes.fromhex(inputs[marker]["bytes"]) == EARLY_VC4_MARKER_BYTES
+    for name in ("initramfs.conf", "conf.d/local-panel", PANEL_HOOK):
+        assert bytes.fromhex(inputs[name]["bytes"]) == before[name][0]
+    assert inputs[PANEL_HOOK]["executable"]
+    assert original_config() == before
+
+    required = {*BOOT_MEMBERS, EARLY_VC4_MARKER, LOAD_LIST_MEMBER, module_member}
+    for phase in ("staged", "published"):
+        assert required <= _archive_members(events, phase)
+    _assert_boot_apply(boot, result, (STOCK_CMDLINE + " quiet splash\n").encode())
+    assert not list(boot.scratch.iterdir()), "staging left files in scratch"
 
 
 @pytest.mark.parametrize("fault,refusal", [
@@ -3070,6 +3214,64 @@ def test_boot_theme_refuses_without_leaving_unverified_boot_state(box, tmp_path,
         assert boot.live.read_bytes() == CURRENT_ARCHIVE.encode()
 
 
+@pytest.mark.parametrize("phase,member,decoy", [
+    ("staged", EARLY_VC4_MARKER, ""),
+    ("staged", LOAD_LIST_MEMBER, ""),
+    ("staged", VC4_MEMBER, VC4_MEMBER.replace("/vc4.ko", "/not-vc4.ko")),
+    ("published", EARLY_VC4_MARKER, ""),
+    # This release matches a regex built from KERNEL_RELEASE without escaping its . and +.
+    ("published", VC4_MEMBER, VC4_MEMBER.replace(KERNEL_RELEASE, "6x12y1199rpt-rpi-v8")),
+], ids=[
+    "stage-missing-marker", "stage-missing-load-list", "stage-lookalike-vc4",
+    "post-missing-marker", "post-wrong-release-vc4",
+])
+def test_boot_theme_refuses_unverified_early_display_image(
+    box, tmp_path, phase, member, decoy,
+):
+    boot = BootThemeBox(box, tmp_path)
+    early_members = (LOAD_LIST_MEMBER, EARLY_VC4_MARKER, VC4_MEMBER)
+    boot.set_boundary(early_defect={
+        "phase": phase, "member": member, "decoy": decoy, "legacy_members": early_members,
+    })
+    originals = {path: path.read_bytes() for path in (boot.live, boot.cmdline, boot.selection)}
+    boot.wallpaper.parent.mkdir(parents=True)
+    wallpaper_before = b"previous system wallpaper\n"
+    boot.wallpaper.write_bytes(wallpaper_before)
+
+    result = boot.run(BOOT_FLAG)
+    boot.assert_safe_calls()
+    events = boot.events()
+    [build] = [e for e in events if e[0] == "mkinitramfs"]
+    [listing] = [e for e in events if e[:2] == ("archive-members", phase)]
+    expected = {*BOOT_MEMBERS, *early_members} - {member}
+    if decoy:
+        expected.add(decoy)
+    assert set(listing[2]) == expected, f"the {phase} listing must have only the intended defect"
+    moves = _boot_moves(events, boot.live)
+    assert events.index(build) < events.index(listing)
+    if phase == "published":
+        assert moves and events.index(moves[0]) < events.index(listing)
+    assert result.returncode != 0, (
+        f"{phase} archive defect in {member} must refuse boot-theme apply"
+    )
+
+    assert any("early vc4" in line for line in (result.stdout + result.stderr).splitlines())
+    assert not any(line.startswith(("  did    ", "  ok     "))
+                   for line in _boot_theme_output(result))
+    if phase == "staged":
+        assert not moves and not _boot_moves(events, boot.cmdline)
+    else:
+        assert len(moves) == 2 and events.index(listing) < events.index(moves[-1])
+    assert boot.wallpaper.read_bytes() == wallpaper_before
+    assert not (box.home / ".config/pcmanfm/LXDE-pi").exists()
+    backup_root = boot.root / "var/backups/sigint101-boot-theme"
+    [backup] = [path for path in backup_root.iterdir() if path.is_dir()]
+    for path, body in originals.items():
+        assert path.read_bytes() == body, f"{path.name} was not restored"
+        assert (backup / path.name).read_bytes() == body
+    assert not (backup_root / "pending-transaction").exists()
+
+
 def test_boot_theme_end_to_end_preview_apply_clean_preview_and_retry(box, tmp_path):
     boot = BootThemeBox(box, tmp_path)
     baseline = boot.run("--check")
@@ -3121,6 +3323,61 @@ def test_boot_theme_end_to_end_preview_apply_clean_preview_and_retry(box, tmp_pa
 
 
 THEMED_CMDLINE = (STOCK_CMDLINE + " splash quiet\n").encode()
+
+
+def test_boot_theme_rechecks_legacy_image_with_only_vc4_payload(box, tmp_path):
+    boot = BootThemeBox(box, tmp_path, cmdline=THEMED_CMDLINE.decode().removesuffix("\n"))
+    legacy_members = (*BOOT_MEMBERS, LOAD_LIST_MEMBER, VC4_MEMBER)
+    boot.set_boundary(current_members=legacy_members)
+    boot.selection.write_text("[Daemon]\nTheme=sigint\n")
+    theme = boot.root / THEME_DIR
+    theme.mkdir(parents=True)
+    for name in THEME_FILES:
+        shutil.copyfile(boot.script.parent / "desktop/plymouth/sigint" / name, theme / name)
+
+    before = boot.snapshot()
+    initial_cmdline = boot.cmdline.stat()
+    preview = boot.run("--check", BOOT_FLAG)
+    assert preview.returncode == 0, preview.stderr
+    assert boot.snapshot() == before, "flagged preview changed the legacy boot set"
+    boot.assert_safe_calls()
+    assert _archive_members(boot.events(), "current") == set(legacy_members)
+    assert not [e for e in boot.events() if e[0] in {
+        "sudo", "mkinitramfs", "plymouth-set-default-theme", "sync",
+    }]
+
+    boot.clear_calls()
+    applied = boot.run(BOOT_FLAG)
+    assert applied.returncode == 0, applied.stderr
+    boot.assert_safe_calls()
+    events = boot.events()
+    builds = [e for e in events if e[0] == "mkinitramfs"]
+    assert len(builds) == 1, f"expected one staged rebuild for the legacy image, got {len(builds)}"
+    [observation] = [e for e in events if e[0] == "alternate-config"]
+    _assert_alternate_build(boot, events, builds[0], observation)
+    assert BOOT_WOULD[2] in _boot_would_lines(preview)
+    required = {*legacy_members, EARLY_VC4_MARKER}
+    assert required <= _archive_members(events, "published")
+    assert boot.cmdline.read_bytes() == THEMED_CMDLINE
+    assert not _boot_moves(events, boot.cmdline)
+    assert boot.cmdline.stat().st_ino == initial_cmdline.st_ino
+    assert boot.cmdline.stat().st_mtime_ns == initial_cmdline.st_mtime_ns
+
+    stable = boot.snapshot()
+    for args in (("--check", BOOT_FLAG), (BOOT_FLAG,)):
+        boot.clear_calls()
+        result = boot.run(*args)
+        assert result.returncode == 0, result.stderr
+        assert any(line.startswith("  ok     ") for line in _boot_theme_output(result))
+        assert not _boot_would_lines(result)
+        assert boot.snapshot() == stable, f"{args} changed an already applied installation"
+        boot.assert_safe_calls()
+        events = boot.events()
+        assert required <= _archive_members(events, "published")
+        assert not [e for e in events if e[0] in {"mkinitramfs", "plymouth-set-default-theme"}]
+        assert not _boot_moves(events, boot.live) and not _boot_moves(events, boot.cmdline)
+        if "--check" in args:
+            assert not [e for e in events if e[0] == "sudo"]
 
 
 @pytest.mark.parametrize("phase", ["current", "staged", "published"])

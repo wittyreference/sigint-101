@@ -469,7 +469,7 @@ class SupervisedReceiver:
             if not self.running:
                 raise self._unavailable("receiver is finishing its previous run")
 
-    def launch_start(self, intent, *, claimed=False):
+    def launch_start(self, intent, *, claimed=False, before_spawn=None, commit_publish=None):
         if intent is None:
             self.validate_start(intent)
             return
@@ -477,6 +477,8 @@ class SupervisedReceiver:
             with self._life:
                 if self._closing or self._intent is not intent or (self._released and not claimed):
                     raise self._unavailable("receiver start was cancelled")
+                if before_spawn is not None:
+                    before_spawn()
                 if claimed:
                     self._released = False
                 control = self._control
@@ -489,42 +491,65 @@ class SupervisedReceiver:
                 launch_failure = exc
                 proc = exc.proc
             thread_failure = None
+            refused_exc = None
+            run = Run(
+                proc,
+                intent.number,
+                self.watch,
+                intent.args,
+                order=intent.order,
+                token=intent.token,
+            )
             with self._life:
-                self._run = run = intent.run = Run(
-                    proc,
-                    intent.number,
-                    self.watch,
-                    intent.args,
-                    order=intent.order,
-                    token=intent.token,
-                )
-                self.watch.spawned(proc)
-                with self._reports_lock:
-                    self._reports.add(run)
-                self.error = None
                 cancelled = control != self._control or launch_failure is not None
-                if cancelled:
-                    run.cancel.set()
-                    self._fence(run)
-                register_owned_run(
-                    OwnedRun(
-                        name=self.watch.tool,
-                        run_id=run,
-                        stop=lambda r=run: self.stop_owned_run(r),
-                        order=run.order,
-                        token=run.token,
+
+                def publish():
+                    self._run = intent.run = run
+                    self.watch.spawned(proc)
+                    with self._reports_lock:
+                        self._reports.add(run)
+                    self.error = None
+                    if cancelled:
+                        run.cancel.set()
+                        self._fence(run)
+                    register_owned_run(
+                        OwnedRun(
+                            name=self.watch.tool,
+                            run_id=run,
+                            stop=lambda r=run: self.stop_owned_run(r),
+                            order=run.order,
+                            token=run.token,
+                        )
                     )
-                )
-                try:
-                    if self._read is not None and launch_failure is None:
-                        run.reader = daemon(self._read_run, run,
-                                            name=f"sigint101-{self.watch.tool}-reader")
-                    daemon(self._supervise, run, name=f"sigint101-{self.watch.tool}-supervisor")
-                except BaseException as exc:
-                    thread_failure = exc
+
+                if not cancelled and commit_publish is not None:
+                    try:
+                        commit_publish(run, publish)
+                    except BaseException as exc:
+                        refused_exc = exc
+                else:
+                    publish()
+                if refused_exc is not None:
                     run.unsupervised = True
                     run.cancel.set()
-                    self._fence(run)
+                else:
+                    try:
+                        if self._read is not None and launch_failure is None:
+                            run.reader = daemon(self._read_run, run,
+                                                name=f"sigint101-{self.watch.tool}-reader")
+                        daemon(self._supervise, run, name=f"sigint101-{self.watch.tool}-supervisor")
+                    except BaseException as exc:
+                        thread_failure = exc
+                        run.unsupervised = True
+                        run.cancel.set()
+                        self._fence(run)
+            if refused_exc is not None:
+                self._close_unstarted_streams(run.proc)
+                self._settle_unsupervised_run(run)
+                if not run.reaped:
+                    with self._life:
+                        self._run = intent.run = run
+                raise refused_exc
             if thread_failure is not None:
                 self._settle_unsupervised_run(run)
                 raise thread_failure
@@ -536,6 +561,15 @@ class SupervisedReceiver:
                 raise self._unavailable("receiver start was cancelled")
         finally:
             self.discard_start(intent)
+
+    def _close_unstarted_streams(self, proc):
+        for stream_name in ("stdout", "stderr"):
+            close = getattr(getattr(proc, stream_name, None), "close", None)
+            if close is not None:
+                try:
+                    close()
+                except (OSError, ValueError):
+                    pass
 
     def _settle_unsupervised_run(self, run):
         """Kill and settle a newly spawned child when its reader or supervisor failed to start.

@@ -31,6 +31,8 @@ _DISALLOWED_BAND_SUBSTRINGS = (
 )
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# Shipped second-node part name allowed only as an exact phrase in Solo hardware notes.
+_HARDWARE_NOTE_ALLOWED_PHRASE = re.compile(r"(?<![\w-])LoRa cap(?![\w-])")
 
 SOLO_KIND = AttemptKind(
     kind="solo",
@@ -129,11 +131,11 @@ SOLOS: tuple[Solo, ...] = (
                 instrument="acars",
                 band_hz=((117_975_000, 137_000_000),),
                 hardware_note=(
-                    "Stock kit and extended whip cover VHF air-band; near a window "
+                    "The ANT500 on the Recon's SDR covers VHF air-band; near a window "
                     "or outdoors helps."
                 ),
-                audit_id="audit-u5-0",
-                item_revision="rev-u5-2",
+                audit_id="audit-u5-1",
+                item_revision="rev-u5-3",
             ),
         ),
     ),
@@ -154,11 +156,11 @@ SOLOS: tuple[Solo, ...] = (
                 instrument="sstv",
                 band_hz=((420_000_000, 450_000_000),),
                 hardware_note=(
-                    "Needs a 70 cm band antenna tuned for 420\u2013450 MHz; clear sky outdoors "
-                    "helps for orbital passes."
+                    "The shipped ANT500 telescopic antenna covers the 70 cm band; clear sky "
+                    "outdoors helps for orbital passes."
                 ),
-                audit_id="audit-u8-0",
-                item_revision="rev-u8-2",
+                audit_id="audit-u8-1",
+                item_revision="rev-u8-3",
             ),
         ),
     ),
@@ -178,10 +180,11 @@ SOLOS: tuple[Solo, ...] = (
                 instrument="lora",
                 band_hz=(),
                 hardware_note=(
-                    "Needs a second mesh node in range on the same preset and default channel."
+                    "Needs a second mesh node in range (the Cardputer with its LoRa cap works) "
+                    "on the same preset and default channel."
                 ),
-                audit_id="audit-u9-0",
-                item_revision="rev-u9-4",
+                audit_id="audit-u9-1",
+                item_revision="rev-u9-5",
             ),
         ),
     ),
@@ -257,6 +260,61 @@ SOLO_AUDITS: dict[str, SoloAuditRecord] = {
         date="2026-11-29",
         item_revision="rev-u9-4",
     ),
+    # EM approval: run38/466/em-audit-approval.md
+    "audit-u5-1": SoloAuditRecord(
+        audit_id="audit-u5-1",
+        solo_id="u5-solo",
+        slot=0,
+        author="agy",
+        evaluator="engineering-manager",
+        verdict="pass",
+        date="2026-12-09",
+        item_revision="rev-u5-3",
+    ),
+    # EM approval: run38/466/em-audit-approval.md
+    "audit-u8-1": SoloAuditRecord(
+        audit_id="audit-u8-1",
+        solo_id="u8-solo",
+        slot=0,
+        author="agy",
+        evaluator="engineering-manager",
+        verdict="pass",
+        date="2026-12-09",
+        item_revision="rev-u8-3",
+    ),
+    # EM approval: run38/466/em-audit-approval.md
+    "audit-u9-1": SoloAuditRecord(
+        audit_id="audit-u9-1",
+        solo_id="u9-solo",
+        slot=0,
+        author="agy",
+        evaluator="engineering-manager",
+        verdict="pass",
+        date="2026-12-09",
+        item_revision="rev-u9-5",
+    ),
+    # EM approval: run38/466/em-audit-approval.md
+    "audit-capstone-4-9-3": SoloAuditRecord(
+        audit_id="audit-capstone-4-9-3",
+        solo_id="capstone-4-9",
+        slot=1,
+        author="agy",
+        evaluator="engineering-manager",
+        verdict="pass",
+        date="2026-12-09",
+        item_revision="rev-u5-3",
+    ),
+    # EM approval: run38/466/em-audit-approval.md
+    "audit-capstone-4-9-4": SoloAuditRecord(
+        audit_id="audit-capstone-4-9-4",
+        solo_id="capstone-4-9",
+        slot=2,
+        author="agy",
+        evaluator="engineering-manager",
+        verdict="pass",
+        date="2026-12-09",
+        item_revision="rev-u9-5",
+    ),
 }
 
 
@@ -270,8 +328,8 @@ def _capstone_from_units(unit_solos: tuple[Solo, ...]) -> Solo:
         window_s=2700,
         legs=(
             replace(by_id["u4-solo"].legs[0], slot=0, audit_id="audit-capstone-4-9-0"),
-            replace(by_id["u5-solo"].legs[0], slot=1, audit_id="audit-capstone-4-9-1"),
-            replace(by_id["u9-solo"].legs[0], slot=2, audit_id="audit-capstone-4-9-2"),
+            replace(by_id["u5-solo"].legs[0], slot=1, audit_id="audit-capstone-4-9-3"),
+            replace(by_id["u9-solo"].legs[0], slot=2, audit_id="audit-capstone-4-9-4"),
         ),
     )
 
@@ -453,7 +511,12 @@ def validate_solo_catalog(
                     not isinstance(value, str) or not value.strip()
                 ):
                     raise ValueError(f"solo {solo.id!r} leg {idx} has a blank {field_name}")
-                if leaks := find_leaked_words(value):
+                leak_text = (
+                    _HARDWARE_NOTE_ALLOWED_PHRASE.sub(" ", value)
+                    if field_name == "hardware_note"
+                    else value
+                )
+                if leaks := find_leaked_words(leak_text):
                     raise ValueError(
                         f"solo {solo.id!r} leg {idx} {field_name} leaks forbidden word(s): {leaks}"
                     )

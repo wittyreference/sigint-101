@@ -51,7 +51,8 @@ Technician question pool and a 35-question practice exam.
 ## Kit pieces some lessons use
 | Piece | Lessons |
 |---|---|
-| Telescopic dipole | M6–M7 antennas. It also helps FM reception for M4 and M12 |
+| ANT500 telescopic antenna (75 MHz–1 GHz, 20–88 cm, SMA male) | Ships on the Recon's SDR jack. M6–M7 antennas, plus FM reception for M1–M4 and M12 |
+| Fitted 915 MHz LoRa whip (about 17 cm) | Stays on the Recon's LoRa jack whenever it is powered. The fixed 915 MHz example in M6; live radio for M11, M28 and M44 |
 | Your own Flipper Zero (not shipped; use a **data** USB cable) | L30 meets it. The shipped Marauder Wi-Fi board fits it |
 | Marauder Wi-Fi board (shipped; it fits your own Flipper Zero) | L25 Flock detector and L75 compare two receivers use it as the Wi-Fi monitor |
 | Orbic hotspot running Rayhunter | L26 and Unit 15's live panels (L65 to L69). Power it from its own battery, or from a charger if you have one. Join the Orbic's Wi-Fi to read its reports. You can finish the lessons without pairing. |

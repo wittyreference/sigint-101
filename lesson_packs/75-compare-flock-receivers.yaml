@@ -6,16 +6,16 @@ slug: compare-flock-receivers
 title: "Compare two receivers"
 type: consolidation
 concept: >-
-  The handheld and the Recon each listen with their own radio. Compare what each reports and what
-  changes.
+  The handheld and the Recon each listen with their own radio. In this kit, the Wi-Fi monitor is
+  the Marauder board for your Flipper Zero.
 requires_tx: false
 hardware: [wifi-monitor]
 panels: [flock]
 
 stages:
   predict: >-
-    The handheld and the Recon sit side by side. Each listens with its own Wi-Fi radio and checks
-    for clues. You watch both as they listen. How might their Wi-Fi matches compare?
+    In one session a Flock row rises from 3 to 5. The handheld stays quiet. What changed on that
+    Flock row?
   operate: >-
     Read the handheld if on. Note a Flock row or the status here. If one receiver is down, read the
     other. If both are down, tap Next step.
@@ -24,22 +24,22 @@ stages:
     If nothing changes, tap Next step.
   explain: >-
     The Flock panel shows matches from the Recon's Wi-Fi radio. Rows can stay from earlier in the
-    session. The panel shows no time stamp. A rising count on the same row shows new matches. After
-    a reconnect, take a fresh baseline. The radios can listen on different channels or at different
-    times and use different rules. The handheld may also hear Bluetooth clues, depending on
-    firmware. The panel reads Wi-Fi only. It can show a weak clue when the handheld gives no alert.
-    See “The Camera's Fingerprint” for its evidence labels. Two quiet receivers leave the presence
-    of a camera unknown. Takeaway: keep each reading with its source.
+    session. The panel shows no time stamp. A rising count on the same row shows new matches. From
+    3 to 5 is two more. After a reconnect, take a fresh baseline. The radios can listen on
+    different channels or at different times and use different rules. The handheld may also hear
+    Bluetooth clues, depending on firmware. The panel reads Wi-Fi only. It can show a weak clue
+    when the handheld gives no alert. See The Camera's Fingerprint for evidence labels. Two quiet
+    receivers leave the presence of a camera unknown. Takeaway: keep each reading with its source.
 
 choices:
-  - {key: "match-only", label: "Always match"}
-  - {key: "may-differ", label: "May differ"}
-  - {key: "differ-only", label: "Always differ"}
+  - {key: "two-new-cameras", label: "Two more cameras"}
+  - {key: "two-new-matches", label: "Two more matches"}
+  - {key: "same-row-intact", label: "No new matches"}
 
 predict_kind: knowledge
-answer: ["may-differ"]
+answer: ["two-new-matches"]
 verdict: >-
-  The matches may differ. Each receiver listens and checks for clues on its own.
+  Two more matches on that Flock row. The handheld's quiet screen does not change the rack's count.
 
 sources:
   - title: "M5Stack Core2 hardware reference (touch zones, USB-C, battery, speaker, vibration, power light and separate power/reset controls)"

@@ -1,83 +1,73 @@
-# ABOUTME: Lesson pack M7 "Build, Aim & Clean Up" — the build/aim intro; length, orientation, and
-# ABOUTME: keeping strong broadcast FM out of the front end help recover a weak signal.
+# ABOUTME: Lesson pack M7 "Length & Aim" — the antenna length and tilt intro on the FM sweep;
+# ABOUTME: matches the ANT500's length and angle to the wave and compares receive gain.
 
 id: 7
 slug: build-and-aim
-title: "Build, Aim & Clean Up"
+title: "Length & Aim"
 type: intro
 concept: >-
-  Matching length and orientation, and keeping strong FM from a nearby tower out of the front end,
-  turns "nothing" into a clean signal — a missing signal is sometimes too much, not too little antenna.
+  Match the ANT500's length to the wavelength and its tilt to the wave. Past the widest
+  signal-to-noise gap, excess gain fixes neither.
 requires_tx: false
-hardware: [rtl-sdr, dipole]
-panels: []
-# The instrument sits on the aircraft band the demo and try stages work on. ADS-B replies are about
-# 2 MHz wide, so 31.25 kHz bins (64 across the span) show that hump at its real width.
-tune:
-  center_hz: 1090000000
-  span_hz: 2000000
-  step_hz: 1000000
-  bin_hz: 31250
+hardware: [rtl-sdr]
+panels: [gain]
 
 stages:
   frame: >-
-    Tonight, you learn three ways to turn a dead-looking band into clean aircraft traffic:
-    the right rod length, the right aim, and keeping strong FM from a nearby tower out of the
-    front end, the radio's first stage, which every signal from the antenna enters. A missing
-    signal sometimes means too much of the wrong thing, not too little antenna.
+    Tonight you compare length and aim on the 88–108 MHz FM sweep. Aim here is the tilt of the
+    ANT500. A wave can be upright, flat or in between. On a clear path, an antenna hears best
+    when its tilt matches the wave. The ANT500's rotating shaft and elbow change the angle
+    without changing its length.
   demo: >-
-    Watch — hands off. At 1090 MHz, rods near 6.9 cm, three things decide what gets in: length,
-    vertical aim (rods upright) and an FM notch filter blocking 88–108 MHz.
+    Watch, hands off. Match: wave | with antenna |, or wave — with antenna —. Upright against
+    flat does not match.
   try: >-
-    One change at a time: set the rods to 6.9 cm, then stand the dipole upright. Say what each
-    changed. A weak 1090 is a real result. Would a notch filter help?
+    On one FM stripe, move the ANT500 between stops, then tilt it at fixed length. Compare both
+    antenna angles. No antenna, stripe or change? Use the Demo picture.
   predict: >-
-    Your 915 MHz gadget reads weak. No FM tower is near, and your dipole rods are still
-    cut for 1090. Would an FM notch filter make 915 stronger? Lock it in.
+    The ANT500 is near a quarter wave at 88 MHz. Now use 108 MHz. Should you shorten it, extend
+    it, or keep that length? Lock it in.
   observe: >-
-    The notch cuts only 88–108 MHz. Is 915 MHz inside that band? When 915 is weak, is the likelier
-    culprit far-off FM, or antenna length and aim?
+    Hold ANT500 length and tilt fixed. Step gain with + and the minus button: AUTO, lowest,
+    higher. Compare the SNR gap. No reading or change? Move on.
   explain: >-
-    No — FM isn't the culprit. The notch is a targeted tool, not a cleanup: it removes the FM broadcast
-    band, 88 to 108 MHz, and nothing else. It helps another band only when strong FM is swamping
-    the front end and blinding the whole radio, as under a tower. With no tower near, there is
-    nothing to take away, and the noise at 915 isn't FM, so it isn't quieter either. Weak 915 wants
-    last lesson's fix: rods grown to about 8.2 cm, turned to match the gadget's antenna, upright or
-    flat. Takeaway: find the cause first. Length and aim are fixed at the antenna, overload from
-    strong FM with a notch, and excess gain fixes neither.
+    Shorten it. At 108 MHz a quarter wave is about 69 cm, compared with 85 cm at 88 MHz. The
+    88 cm limit is an end stop, not exact resonance or a guarantee of a stronger stripe. On a
+    clear path, a flat antenna matches a flat wave. Indoor reflections can change what works
+    best. A blank or steady trace is a real result. As an aside, overload is when strong signals
+    swamp the receiver's front end, where the antenna signal first enters. Takeaway: match length
+    and tilt at the ANT500. Past the widest signal-to-noise gap, excess gain fixes neither.
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}: the key is what the commit records, the label is what the
 # learner reads. They stay neutral on purpose — the correct answer lives in `explain`, sealed
 # behind the predict commit, so showing the choices never spoils the reveal.
 choices:
-  - {key: "yes", label: "Yes, it cleans the radio up"}
-  - {key: "no", label: "No, not the culprit"}
-  - {key: little, label: "A little, less noise overall"}
+  - {key: shorten, label: Shorten it}
+  - {key: extend, label: Extend it}
+  - {key: hold-length, label: Keep it}
 
 # The predict asks what is true, not what the radio will show, so the reveal reads "In fact".
 predict_kind: knowledge
 
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
-# The stem rules out the one case where the notch would help (strong FM nearby), so one chip is
-# right.
-answer: ["no"]
+answer: [shorten]
 verdict: >-
-  No: the notch removes only 88 to 108 MHz. With no strong FM overloading the front end, it does
-  nothing for 915. Lengthen the rods to about 8.2 cm.
+  Shorten it. The higher frequency has a shorter wavelength, so its quarter wave is shorter too.
 
-# Check when an FM notch helps reception outside the FM band.
+# Check which ANT500 angle matches an upright wave on a clear path.
 check:
   prompt: >-
-    Near an FM tower, 1090 goes quiet. The dipole is already cut to length and vertical. What do you try?
+    An FM wave changes from flat to upright on a clear path. At fixed length and gain, which
+    ANT500 angle now matches?
   choices:
-    - key: notch
-      label: Fit the FM notch
-      why: Cut the loud FM before it swamps the radio's front end.
-    - key: legs
-      label: Lengthen the rods
-      why: The rods already match 1090. Changing them leaves the loud FM in the radio.
-    - key: gain
-      label: Turn up the gain
-      why: More gain leaves the loud FM in the radio's front end.
-  answer: notch
+    - key: upright
+      label: Straight upright
+      why: An upright antenna lines up with the upright wave.
+    - key: flat
+      label: Laid flat
+      why: Flat is across the upright wave, not along it.
+    - key: angled
+      label: Tilted halfway
+      why: Halfway is only partly aligned with the upright wave.
+  answer: upright

@@ -3,12 +3,16 @@
 
 from __future__ import annotations
 
+import re
+import stat
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 
 import yaml
 
 from .fieldcard import COMMAND_SOURCES
+from .operate import tunable
 from .spectrum import (
     MAX_SPAN_HZ,
     MIN_SPAN_HZ,
@@ -95,24 +99,118 @@ BAND_MAP_NOTE_MAX_CHARS = 44
 
 # What a lesson tile says the learner must bring, keyed by the pack's `hardware:` names. The
 # RTL-SDR and host Wi-Fi radio are built into the Recon, so they earn no badge. LoRa's radio is
-# built in too, but its lessons need a second node to talk to, so that is the badge.
+# built in too, but its lessons need the Cardputer with its LoRa cap, so that is the badge.
 BUILT_IN_HARDWARE = ("rtl-sdr", "wifi")
 HARDWARE_BADGES = {
     # The site's Flock source is wlan1's USB adapter or the Flipper's Wi-Fi devboard: both are a
     # Wi-Fi radio in monitor mode, and the tile reads the same for either.
     "wifi-monitor": "Wi-Fi monitor",
+    "marauder-wifi": "Marauder Wi-Fi board",
     "orbic-rayhunter": "Orbic",
-    "lora": "2nd node",
+    "lora": "Cardputer",
     "flipper": "Your own Flipper",
-    # The kit's telescopic dipole is used by lessons 6 and 7.
-    "dipole": "Dipole",
     "baofeng": "Baofeng",
+    "portapack": "PortaPack",
 }
 KNOWN_HARDWARE = (*BUILT_IN_HARDWARE, *HARDWARE_BADGES)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+# Worked diagrams a pack may attach to a text stage (`frame`, `demo` on no-hardware/no-panel
+# lessons, or `explain`), plus stage figures (worked pictures and recorded screenshots) that may
+# also attach to `try` and `observe`.
+VISUAL_STAGES = ("frame", "demo", "explain")
+STAGE_FIGURE_STAGES = frozenset({"frame", "demo", "explain", "try", "observe"})
+KNOWN_VISUALS = (
+    "am-fm-rows",
+    "ook-burst-gap",
+    "ook-pulse-time",
+    "fsk-bin-width",
+    "lora-dechirp",
+    "phase-clock-hand",
+    "mixer-difference",
+    "iq-clock-window",
+    "nyquist-foldback",
+    "flock-detections-recording",
+    "orbic-rayhunter-recording",
+    "flipper-marauder-recording",
+    "aprs-rack-stopped",
+)
+STAGE_FIGURES = {
+    "aprs-rack-stopped": {
+        "kind": "worked-picture",
+        "panel": "aprs",
+        "caption": "Worked picture · APRS rack panel",
+        "alt": (
+            "Course server runs the APRS rack panel. STOPPED. The receiver could not be opened "
+            "because another program holds it."
+        ),
+        "labels": [
+            "Course server runs this rack panel",
+            "APRS",
+            "STOPPED",
+            "Receiver could not open",
+            "Another program holds the dongle",
+        ],
+    },
+    "flock-detections-recording": {
+        "kind": "recording",
+        "caption": "Recording · Flock detections",
+        "alt": "A prefix-only flag beside a strong hit with both clues matched.",
+        "labels": ["Prefix only", "Full match", "STRONG HIT"],
+    },
+    "orbic-rayhunter-recording": {
+        "kind": "recording",
+        "caption": "Recording · Rayhunter on the Orbic",
+        "alt": (
+            "Green recording line, yellow dotted warning, orange dashed warning, solid red "
+            "warning, white paused line, and low, medium and high warning tags."
+        ),
+        "labels": [
+            "Green · recording, no warning",
+            "Yellow dots · warning",
+            "Orange dashes · warning",
+            "Solid red · warning",
+            "White · paused",
+            "Low",
+            "Medium",
+            "High",
+        ],
+    },
+    "flipper-marauder-recording": {
+        "kind": "recording",
+        "caption": "Recording · Flipper Zero and Marauder",
+        "alt": (
+            "Flipper Zero alone with a short-range signal and wired contact, and the Marauder "
+            "board monitoring Wi-Fi probes."
+        ),
+        "labels": [
+            "Flipper Zero alone",
+            "Short-range signal",
+            "Wired connection",
+            "Marauder board alone",
+            "Wi-Fi probes",
+        ],
+    },
+}
 
 
 class LessonError(ValueError):
     """Raised when a lesson pack is missing required fields or is malformed."""
+
+
+CARRY_SWEEP_SETTINGS = frozenset({
+    "sweep_gain", "sweep_center_hz", "sweep_span_hz", "sweep_bin_hz",
+})
+_RECORDING_STEM_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+@dataclass(frozen=True)
+class CarriesRadioState:
+    """Explicit radio-state carry-over from the immediately preceding lesson."""
+
+    from_lesson: int
+    settings: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -144,6 +242,37 @@ class Lesson:
     sort: list | None = None
     band_map: dict | None = None
     field_instrument: str | None = None
+    carries_radio_state: CarriesRadioState | None = None
+    recordings: dict[str, str] = dataclass_field(default_factory=dict)
+    visuals: dict[str, str] = dataclass_field(default_factory=dict)
+
+    @property
+    def uses_stage_recording(self) -> bool:
+        """True when any stage declares a recorded stage figure instead of a live panel."""
+        return any(
+            STAGE_FIGURES.get(vid, {}).get("kind") == "recording"
+            for vid in self.visuals.values()
+        )
+
+    def stage_figure(self, stage: str) -> dict | None:
+        """Return figure metadata for `stage`, resolving any recording file at render time."""
+        visual_id = self.visuals.get(stage)
+        if not visual_id or visual_id not in STAGE_FIGURES:
+            return None
+        spec = STAGE_FIGURES[visual_id]
+        if spec["kind"] == "recording":
+            ref = self.recordings.get(stage, "")
+            rel = ref.removeprefix("static:") if ref.startswith("static:") else ""
+            src = None
+            if rel:
+                try:
+                    info = (STATIC_DIR / rel).stat(follow_symlinks=False)
+                    if stat.S_ISREG(info.st_mode) and info.st_size > 0:
+                        src = f"/static/{rel}"
+                except OSError:
+                    src = None
+            return {**spec, "id": visual_id, "src": src}
+        return {**spec, "id": visual_id, "src": None}
 
     @property
     def reveal_label(self) -> str:
@@ -455,6 +584,100 @@ def _parse_tune(data: dict, ctx: str) -> dict | None:
             "low_hz": low, "high_hz": high}
 
 
+def _parse_carries_radio_state(data: dict, ctx: str) -> CarriesRadioState | None:
+    """Validate optional `carries_radio_state: {from_lesson, settings}` pack metadata."""
+    raw = data.get("carries_radio_state")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not raw:
+        raise LessonError(
+            f"{ctx}: 'carries_radio_state' must be a mapping of from_lesson and settings"
+        )
+    extra = set(raw) - {"from_lesson", "settings"}
+    if extra:
+        raise LessonError(
+            f"{ctx}: unknown carries_radio_state field(s): {', '.join(sorted(extra))}"
+        )
+    from_lesson = raw.get("from_lesson")
+    if type(from_lesson) is not int or from_lesson <= 0:
+        raise LessonError(
+            f"{ctx}: 'carries_radio_state.from_lesson' must be a positive integer"
+        )
+    raw_settings = raw.get("settings")
+    if not isinstance(raw_settings, list) or not raw_settings:
+        raise LessonError(
+            f"{ctx}: 'carries_radio_state.settings' must be a non-empty list of setting names"
+        )
+    parsed: list[str] = []
+    seen: set[str] = set()
+    for item in raw_settings:
+        if not isinstance(item, str) or not item:
+            raise LessonError(
+                f"{ctx}: each carries_radio_state setting must be a non-empty string"
+            )
+        if item in seen:
+            raise LessonError(
+                f"{ctx}: duplicate carries_radio_state setting '{item}'"
+            )
+        if item in CARRY_SWEEP_SETTINGS:
+            pass
+        elif item.startswith("decoder:"):
+            api = item.split(":", 1)[1]
+            if not api or tunable(api) is None:
+                raise LessonError(
+                    f"{ctx}: carries_radio_state setting '{item}' is not a tunable decoder"
+                )
+        else:
+            raise LessonError(
+                f"{ctx}: unsupported carries_radio_state setting '{item}'"
+            )
+        seen.add(item)
+        parsed.append(item)
+    return CarriesRadioState(from_lesson=from_lesson, settings=tuple(parsed))
+
+
+def _parse_recordings(data: dict, stage_names: tuple[str, ...], ctx: str) -> dict[str, str]:
+    """Validate optional `recordings: {<stage>: 'sigmf:<stem>' | 'static:<path>'}` metadata."""
+    raw = data.get("recordings")
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise LessonError(f"{ctx}: 'recordings' must be a mapping of stage names to assets")
+    out: dict[str, str] = {}
+    for stage, ref in raw.items():
+        if not isinstance(stage, str) or stage not in stage_names:
+            raise LessonError(
+                f"{ctx}: recordings stage {stage!r} is not a stage of this lesson"
+            )
+        if not isinstance(ref, str) or not ref:
+            raise LessonError(
+                f"{ctx}: recordings[{stage!r}] must be a tagged asset reference string"
+            )
+        kind, sep, target = ref.partition(":")
+        if not sep or not target:
+            raise LessonError(
+                f"{ctx}: recordings[{stage!r}] {ref!r} must be 'sigmf:<stem>' or 'static:<path>'"
+            )
+        if kind == "sigmf":
+            if not _RECORDING_STEM_RE.fullmatch(target):
+                raise LessonError(
+                    f"{ctx}: recordings[{stage!r}] has invalid sigmf stem {target!r}"
+                )
+        elif kind == "static":
+            parts = target.split("/")
+            if ("\\" in target or target.startswith("/")
+                    or not all(part and part not in (".", "..") for part in parts)):
+                raise LessonError(
+                    f"{ctx}: recordings[{stage!r}] has invalid static path {target!r}"
+                )
+        else:
+            raise LessonError(
+                f"{ctx}: recordings[{stage!r}] has unsupported tag {kind!r}"
+            )
+        out[stage] = ref
+    return out
+
+
 def _parse_band_map(data: dict, ctx: str) -> dict | None:
     """Validate optional `band_map: {status, note}` metadata for the /bands view.
 
@@ -656,6 +879,60 @@ def _parse_field_instrument(data: dict, ctx: str) -> str | None:
     return raw.strip()
 
 
+def _parse_visuals(
+    data: dict,
+    required_stages: tuple[str, ...],
+    hardware: list,
+    panels: list,
+    recordings: dict[str, str],
+    ctx: str,
+) -> dict[str, str]:
+    """Validate an optional `visuals:` mapping of stage name -> known visual id."""
+    if "visuals" not in data or data["visuals"] is None:
+        return {}
+    raw = data["visuals"]
+    if not isinstance(raw, dict):
+        raise LessonError(f"{ctx}: 'visuals' must be a mapping of stage to visual id")
+    visuals: dict[str, str] = {}
+    for stage, visual_id in raw.items():
+        if not isinstance(stage, str) or stage not in required_stages:
+            raise LessonError(f"{ctx}: visual stage {stage!r} is not a stage of this lesson")
+        if not isinstance(visual_id, str) or visual_id not in KNOWN_VISUALS:
+            known = ", ".join(KNOWN_VISUALS)
+            raise LessonError(
+                f"{ctx}: unknown visual {visual_id!r} for stage '{stage}' (known: {known})"
+            )
+        figure = STAGE_FIGURES.get(visual_id)
+        if figure is not None:
+            if stage not in STAGE_FIGURE_STAGES:
+                allowed = ", ".join(sorted(STAGE_FIGURE_STAGES))
+                raise LessonError(
+                    f"{ctx}: visual stage {stage!r} is not allowed (allowed: {allowed})"
+                )
+            if figure["kind"] == "recording":
+                ref = recordings.get(stage, "")
+                prefix = "static:lesson-recordings/"
+                basename = ref.removeprefix(prefix) if ref.startswith(prefix) else ""
+                if (not basename or "/" in basename or "\\" in basename
+                        or basename in (".", "..")):
+                    raise LessonError(
+                        f"{ctx}: recording visual {visual_id!r} on stage {stage!r} requires a "
+                        f"matching 'static:lesson-recordings/<file>' row in recordings"
+                    )
+        else:
+            if stage not in VISUAL_STAGES:
+                allowed = ", ".join(VISUAL_STAGES)
+                raise LessonError(
+                    f"{ctx}: visual stage {stage!r} is not allowed (allowed: {allowed})"
+                )
+            if stage == "demo" and (hardware or panels):
+                raise LessonError(
+                    f"{ctx}: 'demo' visual is only allowed on lessons without hardware or panels"
+                )
+        visuals[stage] = visual_id
+    return visuals
+
+
 def parse_lesson(data: dict) -> Lesson:
     """Turn parsed YAML into a Lesson, refusing anything half-defined.
 
@@ -739,6 +1016,11 @@ def parse_lesson(data: dict) -> Lesson:
         known = ", ".join(sorted(REVEAL_LABELS))
         raise LessonError(f"{ctx}: unknown predict_kind '{predict_kind}' (known: {known})")
 
+    check = _parse_check(data, ctx)
+    stage_names = required + ((CHECK_STAGE,) if check else ())
+    recordings = _parse_recordings(data, stage_names, ctx)
+    visuals = _parse_visuals(data, required, hardware, panels, recordings, ctx)
+
     # Optional fields default to empty rather than None so the templates can iterate them
     # without guarding every one, and a pack can omit what it does not use. Only the stages
     # this type requires are carried onto the Lesson; any extra keys in the pack are dropped.
@@ -759,11 +1041,14 @@ def parse_lesson(data: dict) -> Lesson:
         tune=_parse_tune(data, ctx),
         answer=answer,
         verdict=verdict,
-        check=_parse_check(data, ctx),
+        check=check,
         predict_kind=predict_kind,
         sort=_parse_sort(data, ctx),
         band_map=_parse_band_map(data, ctx),
         field_instrument=_parse_field_instrument(data, ctx),
+        carries_radio_state=_parse_carries_radio_state(data, ctx),
+        recordings=recordings,
+        visuals=visuals,
     )
 
 

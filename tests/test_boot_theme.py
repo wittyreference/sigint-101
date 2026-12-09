@@ -11,10 +11,21 @@ from pathlib import Path
 DESKTOP = Path(__file__).resolve().parents[1] / "deploy/desktop"
 PLYMOUTH = DESKTOP / "plymouth"
 THEME = PLYMOUTH / "sigint"
-SPLASH_SHA256 = "dbc4dff1fb57983276d9660106644b088dec919bbb46c5a8dd3ad188513136a8"
-WALLPAPER_SHA256 = "2971ddcc9a37a867f315ad02c4d3066965fcd54b7cfcc66e78b1fdcbd38c7c60"
+SPLASH_SHA256 = "8ec0e491e57c76425978857836b351b5b787aa58f33b90dbfd7013c1e1e215b1"
+WALLPAPER_SHA256 = "8ec0e491e57c76425978857836b351b5b787aa58f33b90dbfd7013c1e1e215b1"
 STOCK_SHA256 = "9d63786958f3808d96434d72315055e0c96ffc36188332f4667f3835c563b23f"
-FIRST_LOG_ROW = "СИСТЕМА SIGINT // ЗАГРУЗКА ............. [ OK ]"
+
+
+def test_boot_theme_ships_early_display_module():
+    provision = (DESKTOP.parent / "provision.sh").read_text(encoding="utf-8")
+    assignments = re.findall(r"^BOOT_EARLY_DISPLAY_MODULE=.*$", provision, re.MULTILINE)
+    assert len(assignments) == 1 and re.fullmatch(
+        r'BOOT_EARLY_DISPLAY_MODULE="vc4"(?:[ \t]+#.*)?[ \t]*', assignments[0],
+    ), 'expected one top-level BOOT_EARLY_DISPLAY_MODULE="vc4" assignment'
+
+    readme = (PLYMOUTH / "README.md").read_text(encoding="utf-8")
+    assert "mkinitramfs -d" in readme
+    assert "conf/conf.d/sigint101-early-vc4" in readme
 
 
 class TestBootTheme(unittest.TestCase):
@@ -81,11 +92,17 @@ class TestBootTheme(unittest.TestCase):
         path = PLYMOUTH / "README.md"
         assert path.is_file(), "missing Plymouth artwork provenance README"
         readme = path.read_text(encoding="utf-8")
-        assert re.search(r"\b372,\s*60,\s*636,\s*326\b", readme)
-        assert re.search(r"\bseed\D{0,12}1917\b", readme, re.IGNORECASE)
-        assert len(FIRST_LOG_ROW) == 47 and FIRST_LOG_ROW in readme
-        assert re.search(r"\b853\s*[x×]\s*480\b", readme)
+        assert re.search(r"\b1280\s*[x×]\s*720\b", readme)
+        assert "c5ae52d62c0ac19d0d9b608434dd307a7fdac9e240493d299a43f68b1e7b7641" in readme
         assert re.search(r"\bcent(?:re|er)[\s-]+crop", readme, re.IGNORECASE)
-        assert re.search(r"\b26\s*(?:px|pixels?)\b[^\n]{0,24}\b(?:each|per) side\b",
-                         readme, re.IGNORECASE)
-        assert SPLASH_SHA256 in readme and WALLPAPER_SHA256 in readme
+        assert re.search(r"\b40,\s*0,\s*1240,\s*720\b", readme)
+        assert re.search(r"\b1200\s*[x×]\s*720\b", readme)
+        assert re.search(r"\blanczos\b[^\n]*\b800\s*[x×]\s*480\b", readme, re.IGNORECASE)
+        assert re.search(r"\bPillow\s+11\.1\.0\b", readme)
+        assert re.search(r"\b(?:picture|art(?:work)?)\b[^\n]*\bSIGINT\b", readme, re.IGNORECASE)
+        assert re.search(r"\bno\s+host\s*name\b", readme, re.IGNORECASE)
+        assert re.search(rf"splash\.png[^\n]*800\s*[x×]\s*480[^\n]*{SPLASH_SHA256}", readme)
+        assert re.search(
+            rf"boot-theme-wallpaper\.png[^\n]*800\s*[x×]\s*480[^\n]*{WALLPAPER_SHA256}",
+            readme,
+        )
