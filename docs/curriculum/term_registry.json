@@ -172,7 +172,6 @@
       "uses": [
         "dmr",
         "talkgroup",
-        "vocoder",
         "encryption"
       ]
     },
@@ -231,6 +230,21 @@
       ]
     },
     "41.predict": {
+      "same_case": {
+        "case": "the LoRa add-on cap gives the Cardputer its radio link for mesh text",
+        "predict": {
+          "anchor": "After refitting the cap with power off, what capability does the board add?",
+          "field": "text",
+          "lesson": 41,
+          "stage": "predict"
+        },
+        "try": {
+          "anchor": "It gives the Cardputer a radio for mesh text",
+          "field": "text",
+          "lesson": 41,
+          "stage": "frame"
+        }
+      },
       "uses": [
         "cardputer-lora-cap"
       ]
@@ -368,8 +382,7 @@
     },
     "62.predict": {
       "uses": [
-        "firmware",
-        "img-backup"
+        "firmware"
       ]
     },
     "65.predict": {
@@ -386,8 +399,6 @@
     },
     "67.predict": {
       "uses": [
-        "heuristic",
-        "false-alarm",
         "orbic-4g-limits"
       ]
     },
@@ -530,17 +541,14 @@
         "stage": "explain"
       },
       "show": {
-        "kind": "panel:adsb",
+        "kind": "worked_picture",
         "locator": {
           "anchor": "Read plane A",
           "field": "text",
           "lesson": 13,
           "stage": "try"
         },
-        "parts": [
-          "recon-sdr",
-          "ant500"
-        ]
+        "parts": []
       }
     },
     "ais": {
@@ -1255,24 +1263,6 @@
       },
       "show": null
     },
-    "false-alarm": {
-      "aliases": [
-        "false alarm"
-      ],
-      "define": {
-        "anchor": "a warning about normal tower activity",
-        "field": "text",
-        "lesson": 67,
-        "stage": "frame"
-      },
-      "introduce": {
-        "anchor": "A false alarm",
-        "field": "text",
-        "lesson": 67,
-        "stage": "frame"
-      },
-      "show": null
-    },
     "fft": {
       "aliases": [
         "FFT"
@@ -1872,7 +1862,21 @@
         "lesson": 28,
         "stage": "frame"
       },
-      "show": null
+      "show": {
+        "kind": "panel:lora",
+        "locator": {
+          "anchor": "In the worked mesh the last hop is spent",
+          "field": "text",
+          "lesson": 28,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-lora",
+          "lora-whip",
+          "cardputer",
+          "cardputer-lora-cap"
+        ]
+      }
     },
     "mixer": {
       "aliases": [
@@ -2347,10 +2351,10 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Watch the AM line while a radio is keyed and after release",
+          "anchor": "Compare a keyed AM line with the worked picture",
           "field": "text",
           "lesson": 8,
-          "stage": "observe"
+          "stage": "try"
         },
         "parts": [
           "recon-sdr",
@@ -2562,7 +2566,18 @@
         "lesson": 66,
         "stage": "frame"
       },
-      "show": null
+      "show": {
+        "kind": "panel:orbic-web",
+        "locator": {
+          "anchor": "Open the web page. Find the analysis log, QMDL, PCAP, ZIP, and finished-row delete",
+          "field": "text",
+          "lesson": 66,
+          "stage": "try"
+        },
+        "parts": [
+          "orbic"
+        ]
+      }
     },
     "rayhunter-wifi-separation": {
       "aliases": [
@@ -3032,24 +3047,6 @@
         ]
       }
     },
-    "vocoder": {
-      "aliases": [
-        "vocoder"
-      ],
-      "define": {
-        "anchor": "or speech codec, packs speech",
-        "field": "text",
-        "lesson": 27,
-        "stage": "demo"
-      },
-      "introduce": {
-        "anchor": "a vocoder",
-        "field": "text",
-        "lesson": 27,
-        "stage": "demo"
-      },
-      "show": null
-    },
     "waterfall": {
       "aliases": [
         "waterfall"
@@ -3096,7 +3093,16 @@
         "lesson": 6,
         "stage": "frame"
       },
-      "show": null
+      "show": {
+        "kind": "worked_picture",
+        "locator": {
+          "anchor": "At 88 MHz one wave is 3.4 m: [====/----/----/----]",
+          "field": "text",
+          "lesson": 6,
+          "stage": "demo"
+        },
+        "parts": []
+      }
     },
     "weather-fm": {
       "aliases": [
