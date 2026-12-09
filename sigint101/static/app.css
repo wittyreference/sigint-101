@@ -4788,3 +4788,96 @@ button.tune__dial:active {
   font-size: 20px;
   text-decoration: none;
 }
+
+/* ===== Worked lesson diagrams and pulse/time view (Units 4 and 6) ===== */
+.lesson-visual {
+  margin: 0 0 12px;
+  padding: 8px;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lesson-visual__badge,
+.pulse-view__badge {
+  align-self: flex-start;
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  background: var(--surface);
+}
+.pulse-view__badge--replay {
+  color: var(--ok);
+}
+.lesson-visual__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+}
+.pulse-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pulse-view__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pulse-view__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pulse-view__unavailable {
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: var(--fg-mute);
+}
+
+/* ===== Paired FM waterfall + RDS station card (Lesson 12) ===== */
+.instrument__row--rds {
+  height: 128px;
+}
+.instrument__row--rds > [data-rds-waterfall] {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+}
+.instrument__row--rds > [data-rds-panel] {
+  flex: 0 0 430px;
+  min-width: 0;
+  height: 100%;
+}
+.instrument__row--rds .rds {
+  padding: 4px 10px;
+  gap: 2px;
+}
+.instrument__row--rds .rds__ps {
+  font-size: 20px;
+  line-height: 1.1;
+}
+.instrument__row--rds .rds__meta {
+  font-size: 13px;
+  gap: 2px 10px;
+}
+.instrument__row--rds .rds__rt {
+  font-size: 13px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+[data-rds-mode-toggle] {
+  flex: none;
+  white-space: nowrap;
+  min-height: var(--touch);
+  padding: 0 14px;
+}

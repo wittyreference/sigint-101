@@ -327,6 +327,37 @@ def list_recordings(recordings_dir) -> tuple[list[Recording], list[tuple[str, st
     return recordings, refused
 
 
+def annotated_window(recording: Recording) -> tuple[int, int]:
+    """Return the first annotation's (sample_start, sample_count) after re-checking identity."""
+    _valid_stem(recording.stem)
+    try:
+        with _directory(recording._root) as directory:
+            info = os.fstat(directory)
+            data_info = _file_info(directory, recording.stem + _DATA)
+            if ((info.st_dev, info.st_ino) != recording._root_id
+                    or _identity(data_info) != recording._data_id):
+                raise RecordingRefused(_CHANGED)
+            meta = _read_meta(directory, recording.stem + _META, recording._meta_id)
+    except RecordingRefused:
+        raise
+    except OSError as exc:
+        raise RecordingRefused(_CHANGED) from exc
+    annotations = meta.get("annotations")
+    if not isinstance(annotations, list) or not annotations or not isinstance(annotations[0], dict):
+        raise RecordingRefused("recording metadata has no usable first annotation.")
+    first = annotations[0]
+    start = first.get("core:sample_start")
+    count = first.get("core:sample_count")
+    if not _integer(start) or not _integer(count):
+        raise RecordingRefused("annotation sample bounds must be integers.")
+    start = int(start)
+    count = int(count)
+    total_pairs = recording._data_id[2] // 2
+    if start < 0 or count < 1 or start + count > total_pairs:
+        raise RecordingRefused("annotation window lies outside the recording data.")
+    return start, count
+
+
 def open_data(recording: Recording) -> int:
     _valid_stem(recording.stem)
     try:

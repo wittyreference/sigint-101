@@ -122,6 +122,7 @@ from .provenance import (
     gather_provenance,
     record_baseline_sample,
 )
+from .pulse_view import load_pulse_view
 from .radio_control import (
     CAPTURING,
     CLAIM_QUEUE_WAIT_S,
@@ -134,7 +135,7 @@ from .radio_control import (
     finish_console,
 )
 from .rayhunter import RayhunterMonitor, RayhunterUnavailable
-from .rds import RDSDecoder, RDSUnavailable
+from .rds import RDSDecoder, RDSUnavailable, configured_rds_hz
 from .receiver_lifecycle import (
     OwnedRun,
     RunRef,
@@ -429,8 +430,9 @@ def _resume_stage(lesson, saved) -> tuple:
 def _planned_sweep_bounds(lesson) -> tuple[int, int, int]:
     """Pure (low_hz, high_hz, bin_size) planned for a lesson's waterfall sweep."""
     if lesson.tune:
+        center = configured_rds_hz() if lesson.uses_rds else lesson.tune["center_hz"]
         return validate_target_span(
-            lesson.tune["center_hz"],
+            center,
             lesson.tune["high_hz"] - lesson.tune["low_hz"],
             lesson.tune["bin_hz"],
         )
@@ -1197,7 +1199,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         def band(sweeper):
             # The span /api/tune builds for the waterfall's band request (centre and width, so
             # the target lands on measured bins), set here in order with the other resets.
-            center = lesson.tune["center_hz"]
+            center = configured_rds_hz() if lesson.uses_rds else lesson.tune["center_hz"]
             low, high, bin_size = _planned_sweep_bounds(lesson)
             if ((sweeper.low, sweeper.high, sweeper.bin_size) != (low, high, bin_size)
                     or getattr(sweeper, "target", None) != center):
@@ -1483,10 +1485,28 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             context["field_lesson_prompt"] = LESSON_PROMPT_LINE
             context["field_error"] = field_error
         if lesson.tune:
-            context["tuned_hz"] = lesson.tune["center_hz"]
-            context["step_hz"] = lesson.tune["step_hz"]
-            context["tune_band"] = lesson.tune
+            if lesson.uses_rds:
+                rds_center = configured_rds_hz()
+                rds_low, rds_high, rds_bin = _planned_sweep_bounds(lesson)
+                context["tuned_hz"] = rds_center
+                context["step_hz"] = lesson.tune["step_hz"]
+                context["tune_band"] = {
+                    **lesson.tune,
+                    "center_hz": rds_center,
+                    "low_hz": rds_low,
+                    "high_hz": rds_high,
+                    "bin_hz": rds_bin,
+                }
+            else:
+                context["tuned_hz"] = lesson.tune["center_hz"]
+                context["step_hz"] = lesson.tune["step_hz"]
+                context["tune_band"] = lesson.tune
         context["planned_sweep"] = _planned_sweep_context(lesson)
+        context["pulse_view"] = (
+            load_pulse_view(recordings_dir)
+            if "ook-pulse-time" in lesson.visuals.values()
+            else None
+        )
         return templates.TemplateResponse(
             request=request, name="console.html", context=context, status_code=status_code
         )

@@ -262,10 +262,22 @@ RETIRED_ANSWER_KEYS: frozenset[tuple[int, str, str]] = frozenset(
         (4, CHECK_RETRY, "dial"),
         (4, CHECK_RETRY, "clock"),
         (4, CHECK_RETRY, "station"),
+        (12, PREDICTION, "shows"),
+        (12, PREDICTION, "hidden"),
+        (12, PREDICTION, "faint"),
+        (12, PREDICTION_AFTER_REVEAL, "shows"),
+        (12, PREDICTION_AFTER_REVEAL, "hidden"),
+        (12, PREDICTION_AFTER_REVEAL, "faint"),
         (13, PREDICTION, "licence"),
         (13, PREDICTION_AFTER_REVEAL, "licence"),
         (15, PREDICTION, "law"),
         (15, PREDICTION_AFTER_REVEAL, "law"),
+        (22, PREDICTION, "half"),
+        (22, PREDICTION, "full"),
+        (22, PREDICTION, "double"),
+        (22, PREDICTION_AFTER_REVEAL, "half"),
+        (22, PREDICTION_AFTER_REVEAL, "full"),
+        (22, PREDICTION_AFTER_REVEAL, "double"),
     }
 )
 
