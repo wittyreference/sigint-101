@@ -2572,8 +2572,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         gate = app.state.tuning_gate
         # The rack reads whichever band is running. Lesson polls (and callers without page
         # context) still wait for a restore before reading, even if there are old rows in hand.
-        rack_poll = request.headers.get("referer", "").partition("?")[0] == str(
-            request.url_for("operate_view", key="waterfall"))
+        rack_poll = request.headers.get("referer", "").partition("?")[0] in {
+            str(request.url_for("operate_view", key=inst.key))
+            for inst in INSTRUMENTS if inst.api == "spectrum"
+        }
         budget = gate.claim_budget()
         just_claimed = False
         while True:
