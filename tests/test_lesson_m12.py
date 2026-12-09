@@ -350,3 +350,142 @@ def test_m12_missing_receiver_surfaces_do_not_block_next_or_completion(
         check = _lesson_page(client, 12, "check")
         _complete_from_page(client, check, "check", 12)
     _only(_view(html, "demo"), "data-rds-mode-toggle")
+
+
+class _RetuningSweeper(_PairedSweeper):
+    """Paired sweeper stand-in that stops and clears old rows on retune, like Sweeper.retune."""
+
+    def retune(self, low, high, bin_size=None, *, target=None):
+        self.stop()
+        super().retune(low, high, bin_size, target=target)
+        self._rows.clear()
+
+
+def test_m12_spectrum_waits_for_pending_lesson_tuning_instead_of_returning_old_band(
+    tmp_path, monkeypatch,
+):
+    import threading
+    import time
+
+    monkeypatch.setenv("SIGINT101_RDS_HZ", str(NONDEFAULT_FM_HZ))
+    assert is_fm_channel(NONDEFAULT_FM_HZ)
+    sweeper = _RetuningSweeper(_rows())
+    entered, release = threading.Event(), threading.Event()
+    real_retune = sweeper.retune
+    hold_next = {"armed": False}
+
+    def slow_retune(*args, **kwargs):
+        if hold_next["armed"]:
+            hold_next["armed"] = False
+            entered.set()
+            assert release.wait(5.0), "held Lesson 12 retune was never released"
+        return real_retune(*args, **kwargs)
+
+    sweeper.retune = slow_retune
+
+    with _unit46_client(tmp_path, monkeypatch, probe=_present,
+                        sweeper_factory=lambda: sweeper) as client:
+        # Leave the sweeper running on a previous lesson's band (Lesson 9 ISM).
+        assert client.post("/api/tuning?lesson_id=9").json()["tuned"]
+        prev = client.get("/api/spectrum?limit=40")
+        assert prev.status_code == 200 and sweeper.running
+        prev_center = prev.json()["center"]
+        assert prev_center != NONDEFAULT_FM_HZ
+
+        # Open Lesson 12 resumed at Try and hold its tuning restore while it is still pending.
+        _lesson_page(client, 12, "try")
+        hold_next["armed"] = True
+        restore_out = {}
+        restore_thread = threading.Thread(
+            target=lambda: restore_out.setdefault("resp", client.post("/api/tuning?lesson_id=12")),
+            daemon=True,
+        )
+        restore_thread.start()
+        assert entered.wait(5.0)
+        try:
+            sweep_out = {}
+            sweep_thread = threading.Thread(
+                target=lambda: sweep_out.setdefault("resp", client.get("/api/spectrum?limit=40")),
+                daemon=True,
+            )
+            sweep_thread.start()
+            time.sleep(0.15)
+            assert sweep_thread.is_alive(), (
+                "GET /api/spectrum returned the previous lesson's band while tuning was pending: "
+                f"{sweep_out.get('resp') and sweep_out['resp'].json()}"
+            )
+            release.set()
+            restore_thread.join(5.0)
+            sweep_thread.join(5.0)
+        finally:
+            release.set()
+            restore_thread.join(5.0)
+
+        assert not restore_thread.is_alive() and not sweep_thread.is_alive()
+        assert restore_out["resp"].status_code == 200 and restore_out["resp"].json()["tuned"]
+        swept = sweep_out["resp"]
+        assert swept.status_code == 200
+        assert swept.json()["center"] == NONDEFAULT_FM_HZ
+        tune = load_lesson_file(PACK).tune
+        low, high, bin_hz = validate_target_span(NONDEFAULT_FM_HZ, tune["span_hz"], tune["bin_hz"])
+        assert (swept.json()["freq_low"], swept.json()["freq_high"], swept.json()["bin_size"]) == (
+            low, high, bin_hz)
+        assert sweeper.running
+
+
+def test_m12_spectrum_refuses_while_lesson_tuning_remains_pending(tmp_path, monkeypatch):
+    import threading
+
+    from sigint101 import radio_control
+
+    monkeypatch.setattr(radio_control, "TUNING_WAIT_S", 0.2)
+    monkeypatch.setenv("SIGINT101_RDS_HZ", str(NONDEFAULT_FM_HZ))
+    assert is_fm_channel(NONDEFAULT_FM_HZ)
+    sweeper = _RetuningSweeper(_rows())
+    entered, release = threading.Event(), threading.Event()
+    real_retune = sweeper.retune
+    hold_next = {"armed": False}
+
+    def slow_retune(*args, **kwargs):
+        if hold_next["armed"]:
+            hold_next["armed"] = False
+            entered.set()
+            assert release.wait(5.0), "held Lesson 12 retune was never released"
+        return real_retune(*args, **kwargs)
+
+    sweeper.retune = slow_retune
+
+    with _unit46_client(tmp_path, monkeypatch, probe=_present,
+                        sweeper_factory=lambda: sweeper) as client:
+        assert client.post("/api/tuning?lesson_id=9").json()["tuned"]
+        prev = client.get("/api/spectrum?limit=40")
+        assert prev.status_code == 200 and sweeper.running
+        assert prev.json()["center"] != NONDEFAULT_FM_HZ
+
+        _lesson_page(client, 12, "try")
+        hold_next["armed"] = True
+        restore_out = {}
+        restore_thread = threading.Thread(
+            target=lambda: restore_out.setdefault("resp", client.post("/api/tuning?lesson_id=12")),
+            daemon=True,
+        )
+        restore_thread.start()
+        assert entered.wait(5.0)
+        try:
+            busy = client.get("/api/spectrum?limit=40")
+            assert busy.status_code == 503, (
+                "GET /api/spectrum returned HTTP 200 with the previous band while tuning was held: "
+                f"{busy.json()}"
+            )
+            assert busy.json()["available"] is False
+            assert busy.json()["reason"] == radio_control.TUNING_REASON
+            assert busy.json()["rows"] == []
+        finally:
+            release.set()
+            restore_thread.join(5.0)
+
+        assert not restore_thread.is_alive()
+        assert restore_out["resp"].status_code == 200 and restore_out["resp"].json()["tuned"]
+        after = client.get("/api/spectrum?limit=40")
+        assert after.status_code == 200
+        assert after.json()["center"] == NONDEFAULT_FM_HZ
