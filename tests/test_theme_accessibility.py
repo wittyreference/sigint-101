@@ -395,9 +395,11 @@ def test_secondary_navigation_has_a_quieter_outline(selector):
 
 
 def test_prev_has_at_least_24_pixels_clearance_from_tune_up():
-    gap = int(_decls_for(".tune")["gap"].removesuffix("px"))
-    extra = _decls_for('.tune-btn[data-tune-step="1"] + .btn--prev').get("margin-left", "0px")
-    assert gap + int(extra.removesuffix("px")) >= 24
+    # QA07: Prev keeps its clearance from the neighbouring key in the fixed footer.
+    footer = _decls_for(".stage-foot")
+    gap = footer.get("column-gap", footer.get("gap", "0px")).split()[-1]
+    pixels = re.fullmatch(r"(\d+(?:\.\d+)?)px", gap)
+    assert pixels and float(pixels[1]) >= 24, gap
 
 
 def test_the_gate_label_is_one_line_of_unboxed_status_text():

@@ -119,7 +119,7 @@ function measureSurvey(expectedTheme) {
   const badge = observe.querySelector('[data-survey-badge]');
   const items = list ? [...list.querySelectorAll('li')] : [];
   const listRect = list ? list.getBoundingClientRect() : null;
-  const buttons = [...observe.querySelectorAll('.tune button')];
+  const buttons = [...observe.querySelectorAll('.stage-foot button:not([data-page-key])')];
   const docW = document.documentElement.scrollWidth;
   const docH = document.documentElement.scrollHeight;
   const listScrolls = !!list && list.scrollHeight > list.clientHeight &&
