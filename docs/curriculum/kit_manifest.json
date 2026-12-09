@@ -37,9 +37,12 @@
       "handheld detector"
     ],
     "h4m-antennas": [
+      "700-2700 MHz antenna",
       "H4M antennas",
       "PortaPack antennas",
-      "kit antennas"
+      "kit antennas",
+      "sliding metal rod",
+      "sliding rod"
     ],
     "lora-whip": [
       "915 MHz LoRa whip",
