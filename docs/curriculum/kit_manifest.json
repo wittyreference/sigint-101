@@ -60,6 +60,14 @@
       "Orbic hotspot",
       "Rayhunter hotspot"
     ],
+    "orbic-sim": [
+      "SIM",
+      "SIM card",
+      "seated SIM",
+      "seated SIM card",
+      "working SIM",
+      "working SIM card"
+    ],
     "portapack-h4m": [
       "H4M",
       "PortaPack",
@@ -119,7 +127,8 @@
       "badge": "Orbic",
       "built_in": false,
       "parts": [
-        "orbic"
+        "orbic",
+        "orbic-sim"
       ]
     },
     "rtl-sdr": {
@@ -159,6 +168,10 @@
     },
     "blog v3": {
       "reason": "external SDR is not shipped in the kit",
+      "scope": "local claim"
+    },
+    "chirp-next and a cable": {
+      "reason": "programming cable is not shipped in the kit",
       "scope": "local claim"
     },
     "cradle": {
@@ -215,6 +228,10 @@
     },
     "powered usb hub": {
       "reason": "not shipped in the kit",
+      "scope": "local claim"
+    },
+    "programming cable": {
+      "reason": "programming cable is not shipped in the kit",
       "scope": "local claim"
     },
     "rod": {
@@ -473,6 +490,26 @@
       "type": "hand-over cellular hotspot",
       "unit": 15
     },
+    "orbic-sim": {
+      "connector": null,
+      "integrated": false,
+      "kit_class": "handover",
+      "length_cm": null,
+      "lessons": [
+        19,
+        65,
+        66,
+        67,
+        68,
+        69
+      ],
+      "nominal_cm": null,
+      "nominal_hz": null,
+      "rated_hz": null,
+      "source": "em-ruling-green-r2 2026-12-08",
+      "type": "hand-over seated SIM card (no paid plan)",
+      "unit": 15
+    },
     "portapack-h4m": {
       "connector": null,
       "integrated": false,
@@ -614,7 +651,8 @@
     "unit:15": {
       "disposition": "part",
       "parts": [
-        "orbic"
+        "orbic",
+        "orbic-sim"
       ],
       "title": "Orbic + Rayhunter"
     },
