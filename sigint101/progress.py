@@ -262,6 +262,20 @@ RETIRED_ANSWER_KEYS: frozenset[tuple[int, str, str]] = frozenset(
         (4, CHECK_RETRY, "dial"),
         (4, CHECK_RETRY, "clock"),
         (4, CHECK_RETRY, "station"),
+        (7, PREDICTION, "yes"),
+        (7, PREDICTION, "no"),
+        (7, PREDICTION, "little"),
+        (7, PREDICTION, "depends"),
+        (7, PREDICTION_AFTER_REVEAL, "yes"),
+        (7, PREDICTION_AFTER_REVEAL, "no"),
+        (7, PREDICTION_AFTER_REVEAL, "little"),
+        (7, PREDICTION_AFTER_REVEAL, "depends"),
+        (7, CHECK, "notch"),
+        (7, CHECK, "legs"),
+        (7, CHECK, "gain"),
+        (7, CHECK_RETRY, "notch"),
+        (7, CHECK_RETRY, "legs"),
+        (7, CHECK_RETRY, "gain"),
         (13, PREDICTION, "licence"),
         (13, PREDICTION_AFTER_REVEAL, "licence"),
         (15, PREDICTION, "law"),
@@ -284,6 +298,24 @@ RETIRED_ANSWER_KEYS: frozenset[tuple[int, str, str]] = frozenset(
         (28, PREDICTION_AFTER_REVEAL, "relayed"),
         (28, PREDICTION_AFTER_REVEAL, "dies"),
         (28, PREDICTION_AFTER_REVEAL, "direct-only"),
+        (44, PREDICTION, "same"),
+        (44, PREDICTION, "differ"),
+        (44, PREDICTION, "close"),
+        (44, PREDICTION_AFTER_REVEAL, "same"),
+        (44, PREDICTION_AFTER_REVEAL, "differ"),
+        (44, PREDICTION_AFTER_REVEAL, "close"),
+        (75, PREDICTION, "match-only"),
+        (75, PREDICTION, "may-differ"),
+        (75, PREDICTION, "differ-only"),
+        (75, PREDICTION_AFTER_REVEAL, "match-only"),
+        (75, PREDICTION_AFTER_REVEAL, "may-differ"),
+        (75, PREDICTION_AFTER_REVEAL, "differ-only"),
+        (76, PREDICTION, "live-count"),
+        (76, PREDICTION, "recon-log"),
+        (76, PREDICTION, "saved-record"),
+        (76, PREDICTION_AFTER_REVEAL, "live-count"),
+        (76, PREDICTION_AFTER_REVEAL, "recon-log"),
+        (76, PREDICTION_AFTER_REVEAL, "saved-record"),
     }
 )
 
@@ -638,6 +670,8 @@ class Progress:
         correct: bool,
         stage: str | None = None,
         stage_position: int | None = None,
+        lesson=None,
+        archive_now: float | None = None,
         clock=None,
     ) -> dict:
         """Store the chip the learner chose on a lesson's check, and whether it was the key.
@@ -665,6 +699,16 @@ class Progress:
             self._require_usable_unlocked()
             self._begin_immediate_clean_unlocked()
             try:
+                if lesson is not None:
+                    archived_at = float(
+                        archive_now if archive_now is not None
+                        else (updated if updated is not None else time.time())
+                    )
+                    self._archive_retired_responses_unlocked(
+                        lesson,
+                        kinds=(CHECK, CHECK_RETRY),
+                        archived_at=archived_at,
+                    )
                 if self._insert_response(lesson_id, CHECK, body, updated, correct):
                     retry = False
                 else:
@@ -684,7 +728,7 @@ class Progress:
                 raise
         return {"retry": retry}
 
-    def get_check(self, lesson_id: int):
+    def get_check(self, lesson_id: int, *, lesson=None):
         """The first check answer as {"choice", "correct"}, or None if unanswered (first-only)."""
         with self._lock:
             row = self._conn.execute(
@@ -692,6 +736,8 @@ class Progress:
                 (lesson_id, CHECK),
             ).fetchone()
         if row is None:
+            return None
+        if lesson is not None and is_retired_answer(lesson, CHECK, row["body"]):
             return None
         return {"choice": row["body"], "correct": bool(row["correct"])}
 
@@ -745,14 +791,18 @@ class Progress:
             for row in rows
         }
 
-    def get_prediction(self, lesson_id: int):
+    def get_prediction(self, lesson_id: int, *, lesson=None):
         """The learner's fresh pre-reveal prediction, or None if none was made (fresh-only)."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT body FROM responses WHERE lesson_id=? AND kind=?",
                 (lesson_id, PREDICTION),
             ).fetchone()
-        return row["body"] if row else None
+        if row is None:
+            return None
+        if lesson is not None and is_retired_answer(lesson, PREDICTION, row["body"]):
+            return None
+        return row["body"]
 
     def get_correct(self, lesson_id: int):
         """Whether the fresh pre-reveal prediction was right: True, False, or None (fresh-only)."""

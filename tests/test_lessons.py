@@ -6,8 +6,10 @@ from pathlib import Path
 import pytest
 import yaml
 
+from sigint101.bandmap import RADIO_NOTE
 from sigint101.lessons import (
     DEFAULT_TYPE,
+    HARDWARE_BADGES,
     KNOWN_HARDWARE,
     REQUIRED_STAGES,
     SORT_WHY_MAX_CHARS,
@@ -623,13 +625,21 @@ def test_the_answer_rides_the_reveal_with_predicted_flag():
     ([], []),                                       # a no-RF lesson needs nothing
     (["wifi-monitor"], ["Wi-Fi monitor"]),          # wlan1's adapter or Marauder's devboard
     (["orbic-rayhunter"], ["Orbic"]),
-    (["lora"], ["2nd node"]),                       # the LoRa radio is built in; the peer is not
+    (["lora"], ["Cardputer"]),  # the LoRa radio is built in; add the Cardputer
     (["flipper"], ["Flipper"]),
     (["rtl-sdr", "flipper"], ["Flipper"]),
-    (["rtl-sdr", "dipole"], ["Dipole"]),            # the kit's telescopic dipole (lessons 6 and 7)
+    pytest.param(["rtl-sdr", "portapack"], ["PortaPack"], id="rtl-sdr-portapack"),
+    pytest.param(["portapack"], ["PortaPack"], id="portapack"),
 ])
 def test_a_lesson_badges_the_hardware_it_needs_beyond_the_built_in_radio(hardware, badges):
     assert parse_lesson(_consolidation(hardware=hardware)).hardware_badges == badges
+
+
+def test_dipole_is_not_a_known_hardware():
+    registered = {name for name, keys in (("HARDWARE_BADGES", HARDWARE_BADGES),
+                                          ("KNOWN_HARDWARE", KNOWN_HARDWARE),
+                                          ("RADIO_NOTE", RADIO_NOTE)) if "dipole" in keys}
+    assert not registered, f"dipole still registered in {sorted(registered)}"
 
 
 def test_hardware_with_no_badge_label_is_named_as_written_never_hidden():

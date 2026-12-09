@@ -5,11 +5,13 @@ import re
 
 import yaml
 from fastapi.testclient import TestClient
+from markupsafe import escape
 
 from sigint101.app import PACK_DIR, create_app
 from sigint101.hardware import RadioProbe
-from sigint101.lessons import parse_lesson
+from sigint101.lessons import HARDWARE_BADGES, load_lessons, parse_lesson
 from sigint101.safety import ANTENNA_NOTICE
+from sigint101.units import teaching_order, unit_for_lesson
 from tests.test_item_lint import lint_pack
 from tests.test_legal_surfaces_retired import _assert_neutral, _strings
 from tests.test_predict_prompt_chips import prompt_option_mismatch
@@ -75,6 +77,32 @@ def _matches(text, **claims):
     normalized = " ".join(text.split())
     for claim, pattern in claims.items():
         assert re.search(pattern, normalized, re.I), f"missing {claim.replace('_', ' ')}"
+
+
+def _assert_ordered(field, text, *anchors):
+    remaining = " ".join(text.split())
+    for anchor in anchors:
+        before, match, remaining = remaining.partition(anchor)
+        assert match, f"{field}: expected {anchor!r} in order, found {before!r}"
+
+
+def _check_teaching_order(*lesson_ids):
+    order = teaching_order()
+    positions = [order.index(lesson_id) for lesson_id in lesson_ids]
+    assert positions == sorted(set(positions)), f"out of teaching order: {lesson_ids}"
+
+
+def _assert_worked_stage(client, lesson_id, stage, *diagrams):
+    if stage != "frame":
+        step = client.post(f"/api/stage?lesson_id={lesson_id}", data={"stage": stage})
+        assert step.status_code == 200 and step.json()["recorded"] is True
+    html = _page(client, f"/lesson/{lesson_id}")
+    section = _section(html, stage)
+    assert section and " hidden" not in section.split(">", 1)[0]
+    assert f'class="btn-back" href="/unit/{unit_for_lesson(lesson_id).id}"' in html
+    for diagram in diagrams:
+        assert str(escape(diagram)) in section, f"L{lesson_id} {stage} did not render {diagram!r}"
+    _enabled_button(section, "data-complete" if stage == "explain" else 'data-nav="next"')
 
 
 def _client(data_dir, **overrides):
@@ -152,6 +180,7 @@ def _walk_intro(client, lesson_id, next_href, prediction):
 def test_parts_and_power_order():
     lesson = _load_pack()
     _check_intro(lesson, 41)
+    _check_teaching_order(41, 43, 44)
     frame, demo, attempt, _, observe, explain = (lesson.stages[stage] for stage in INTRO)
     _matches(frame, card=r"\bmicroSD\b.*\bstorage card\b",
              addon=r"\bLoRa add-on\b[^.]*\b(?:board|module)\b")
@@ -166,10 +195,17 @@ def test_parts_and_power_order():
     prose = _check_prose(_load_raw())
     assert re.search(r"\bComrade\b", frame)
     assert len(re.findall(r"\bComrade\b", prose, re.I)) == 1
+    _matches(demo, bench_only=r"\bmatched load\b[^.]*\babsorbs?\b[^.]*\bbench checks\b")
+    assert not re.search(
+        r"\bantenna or (?:a )?matched load\b|\bmatched load\b[^.]*\bfor on[- ]air\b", prose, re.I
+    ), "a bench load is not an on-air antenna"
 
 
 def test_sources_and_predict():
     raw = _load_raw()
+    lesson = parse_lesson(raw)
+    _check_intro(lesson, 41)
+    _check_teaching_order(41, 43)
     _check_predict(raw, ("addon", "card", "battery"), "addon", DEVICE_SOURCES | {
         "https://docs.m5stack.com/en/core/Cardputer-Adv", "https://birdrf.com/rf-equipment/loads",
     })
@@ -177,6 +213,68 @@ def test_sources_and_predict():
              addon_radio=r"\b(?:module|add-on)\b[^.]*\b(?:adds|supplies)\b[^.]*\bradio\b",
              card_storage=r"\bcard\b[^.]*\b(?:files|storage)\b",
              battery_power=r"\bbattery\b[^.]*\bpower\b")
+    _assert_ordered("L41 Predict", lesson.stages["predict"], "draft", "cap off",
+                    "refitting the cap", "what capability")
+    assert [(c["key"], c["label"]) for c in lesson.choices] == [
+        ("addon", "Over-the-air link"), ("card", "More file space"), ("battery", "Longer run time"),
+    ]
+
+
+def test_cardputer_terms_show_before_the_send_lesson(tmp_path):
+    lesson = _load_pack()
+    _check_intro(lesson, 41)
+    _check_teaching_order(41, 43, 44)
+    _assert_ordered("L41 concept", lesson.concept, "LoRa tiles", "Cardputer badge",
+                    "Cardputer with its LoRa cap")
+    stage_evidence = {
+        "frame": ("An add-on rating is", "Worked rating", "868", "923 MHz"),
+        "demo": ("matched load absorbs radio power for bench checks", "[radio → matched load]"),
+        "try": ("[0 dBm = 1 mW]", "Recent Messages lists received texts",
+                "[Recent Messages | Reply]"),
+        "observe": ("A launcher is an app picker", "[app picker → Meshtastic]"),
+        "explain": ("Band overlap is the part two ranges share", "[US 902–928 MHz]",
+                    "[cap 868–923 MHz]", "[shared 902–923 MHz]"),
+    }
+    with _client(tmp_path) as client:
+        for stage, anchors in stage_evidence.items():
+            text = lesson.stages[stage]
+            _assert_ordered(f"L41 {stage}", text, *anchors)
+            diagrams = re.findall(r"\[[^\[\]]+\]", text)
+            assert diagrams, f"L41 {stage} needs a bracketed worked example"
+            _assert_worked_stage(client, 41, stage, *diagrams)
+
+
+def test_lora_badge_names_the_shipped_device(tmp_path):
+    lessons = load_lessons(PACK_DIR)
+    _check_teaching_order(11, 28, 41, 43, 44)
+    for lesson_id, hardware in ((41, ()), (43, ()), (44, ("lora",))):
+        _check_intro(lessons[lesson_id], lesson_id, hardware)
+    badge_lessons = (11, 28, 44)
+    with _client(tmp_path) as client:
+        tiles = {}
+        legacy_unit_badges = {}
+        for lesson_id in badge_lessons:
+            unit_id = unit_for_lesson(lesson_id).id
+            unit = _page(client, f"/unit/{unit_id}")
+            tile = re.search(rf'<a\b[^>]*href="/lesson/{lesson_id}"[^>]*>.*?</a>', unit, re.S)
+            assert tile, f"missing lesson {lesson_id} tile in unit {unit_id}"
+            tiles[lesson_id] = re.findall(r'<span class="tile__need">([^<]+)</span>', tile[0])
+            legacy_unit_badges[unit_id] = unit.count('<span class="tile__need">2nd node</span>')
+    assert {
+        "LoRa badge": HARDWARE_BADGES["lora"],
+        "loaded lesson badges": {lid: lessons[lid].hardware_badges for lid in badge_lessons},
+        "legacy prose": [(lid, field) for lid in (41, 43, 44)
+                         for field, text in {"concept": lessons[lid].concept,
+                                             **lessons[lid].stages}.items() if "2nd node" in text],
+        "rendered tile badges": tiles,
+        "legacy unit badges": legacy_unit_badges,
+    } == {
+        "LoRa badge": "Cardputer",
+        "loaded lesson badges": dict.fromkeys(badge_lessons, ["Cardputer"]),
+        "legacy prose": [],
+        "rendered tile badges": dict.fromkeys(badge_lessons, ["Cardputer"]),
+        "legacy unit badges": dict.fromkeys(legacy_unit_badges, 0),
+    }
 
 
 def test_text_only_and_missing_cardputer(tmp_path):
