@@ -226,10 +226,14 @@ def test_m3_explain_never_calls_a_dropped_reference_a_deaf_radio():
     assert _sentences(explain)[0] == EXPLAIN_OPENING
     about_a_drop = _about_a_drop(explain)
     assert about_a_drop, "the explain must still speak of a reference that has dropped"
-    # An unchanged station sinking into the noise is deafness to that station, not just a drop.
-    # Exempt only the opening sentence, leaving even the sentence immediately after it checked.
-    assert about_a_drop[0] == EXPLAIN_OPENING
-    claims = [clause for sentence in about_a_drop[1:] for clause in _clauses(sentence)
+    # An unchanged station sinking into the noise is deafness to that station, not just a drop,
+    # and the contrast sentence explains why both waterfalls match. Exempt only those two.
+    contrast = (
+        "This screen rescales its colours to whatever noise reaches it, so an empty sky and a "
+        "deaf receiver both paint a plain noise floor; only REF against base tells them apart."
+    )
+    assert about_a_drop[:2] == [EXPLAIN_OPENING, contrast]
+    claims = [clause for sentence in about_a_drop[2:] for clause in _clauses(sentence)
               if _calls_the_radio_deaf(clause)]
     assert not claims, f"M3's explain calls a dropped reference a deaf radio: {claims}"
 
@@ -337,7 +341,10 @@ def test_m3_uses_ant500_not_corroded_cable_and_shows_ref_vs_base():
         "noise. Which receiver is deaf?"
     )
     assert _collapse(lesson.stages["explain"]) == (
-        f"{EXPLAIN_OPENING} Collapsing the ANT500 may lower REF. "
+        f"{EXPLAIN_OPENING} "
+        "This screen rescales its colours to whatever noise reaches it, so an empty sky and a "
+        "deaf receiver both paint a plain noise floor; only REF against base tells them apart. "
+        "Collapsing the ANT500 may lower REF. "
         "If your known station holds its baseline, the radio hears strong signals "
         "at that frequency, so a quiet band is likelier real. If REF drops, the receiver read "
         "less power there; the change could be in the antenna, the receiver or the signal. "
