@@ -1575,6 +1575,77 @@ def test_lane464_predict_history_survives_pack_update(
         assert completed.status_code == 200 and completed.json()["completed"] is True
 
 
+# Predict choices removed since 4bf6c0fc8aeb1a856d08cba3e075a13f90221328, with their saved grades.
+LANE474_RETIRED = (
+    (49, "console", 0), (49, "hackrf", 1), (49, "nearby", 0),
+    (50, "place", 0), (50, "strength", 0), (50, "sound", 1),
+    (54, "host", 1), (54, "handheld", 0), (54, "update", 0),
+    (59, "blank-sheet", 0), (59, "download-save", 1),
+    (60, "plays-static", 0), (60, "stays-silent", 1), (60, "changes-band", 0),
+    (61, "overload", 1), (61, "clean-line", 0), (61, "no-effect", 0),
+    (65, "needs-plan", 0), (65, "inactive-sim", 1), (65, "phone-call", 0),
+    (67, "nothing-reported", 1), (67, "low-finding", 0), (67, "high-finding", 0),
+)
+
+
+@pytest.mark.parametrize("kind", (PREDICTION, PREDICTION_AFTER_REVEAL),
+                         ids=("fresh-to-history", "after-reveal-to-history"))
+@pytest.mark.parametrize("lesson_id, old_key, stored_correct", LANE474_RETIRED,
+                         ids=[f"m{lid}-{key}" for lid, key, _ in LANE474_RETIRED])
+def test_lane474_managed_upgrade_preserves_retired_predict_history(
+    generation, lesson_id, old_key, stored_correct, kind,
+):
+    lesson = load_lessons(PACK_DIR)[lesson_id]
+    db = generation / "progress.db"
+    at = time.time() - 86400
+    position = lesson.stage_order.index("explain")
+    complete = kind == PREDICTION_AFTER_REVEAL
+    with closing(Progress(db, managed=True)) as progress:
+        progress.mark_opened(lesson_id, clock=lambda: at - 2)
+        progress.record_stage(lesson_id, "explain", position, clock=lambda: at - 1)
+        if complete:
+            progress.mark_completed(lesson_id, clock=lambda: at + 1)
+    old = dict(lesson_id=lesson_id, kind=kind, body=old_key, updated=at, correct=stored_correct)
+    _write(db, "INSERT INTO responses VALUES (?, ?, ?, ?, ?)", *old.values())
+    # Keep an offered base-era key alongside the obsolete row when the v1 slots allow it.
+    if lesson_id != 59 or complete:
+        live_kind = PREDICTION if lesson_id == 59 else kind
+        _write(db, "INSERT INTO responses VALUES (59, ?, 'reset-all', ?, 0)", live_kind, at - 2)
+    before = _rows(db, "responses")
+    kept = [row for row in before if row != old]
+    saved = {table: _rows(db, table) for table in ("progress", "stages")}
+
+    response = _readiness(PACK_DIR, generation)
+    body = response.json()
+    assert response.status_code == 200, body.get("errors", body)
+    assert body["ready"] is True
+    assert body["retired"] == [{"lesson_id": lesson_id, "kind": kind, "key": old_key}]
+    assert _rows(db, "responses") == before
+
+    with TestClient(_public_app(PACK_DIR, generation)) as client:
+        progress = client.app.state.progress
+        assert _rows(db, "responses") == kept
+        archived, = progress.retired_answers()
+        assert {field: archived[field] for field in old} == old
+        assert {table: _rows(db, table) for table in saved} == saved
+
+        page = client.get(f"/lesson/{lesson_id}")
+        assert page.status_code == 200
+        assert 'data-stage="explain" aria-current="step"' in page.text
+        current = lesson.answer[0]
+        posted = client.post(f"/api/predict?lesson_id={lesson_id}",
+                             data={"prediction": current}, follow_redirects=False)
+        assert posted.status_code == 303 and posted.headers["location"] == f"/lesson/{lesson_id}"
+        after = _rows(db, "responses")
+        assert all(row in after for row in kept)
+        practice, = [row for row in after if row not in kept]
+        assert (practice["lesson_id"], practice["kind"], practice["body"], practice["correct"]) == (
+            lesson_id, PREDICTION_AFTER_REVEAL, current, 1,
+        )
+        assert progress.retired_answers() == [archived]
+        assert bool(progress.get(lesson_id)["completed"]) is complete
+
+
 def test_m2_mixed_retired_check_and_valid_retry_complete_enrols_and_serves_recall(
     pack_dir, generation
 ):

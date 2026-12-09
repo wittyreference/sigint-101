@@ -15,38 +15,40 @@ predict_kind: knowledge
 
 stages:
   frame: >-
-    Comrade, meet the kit. The HackRF and PortaPack work together in your hand. The Recon has its
-    own antenna. If the kit is missing or off, read along and tap Next step.
+    Comrade, meet the kit. The HackRF is the kit's radio: it picks up signals. The PortaPack adds a
+    screen and controls, and together they work in your hand. The Recon is a separate unit with its
+    own antenna and its own radio. If the kit is missing or off, read along and tap Next step.
   demo: >-
     Find the port marked ANT. Choose the sliding metal rod. Check its plug for a center pin and
     tighten it by hand. Extend it fully. Seat the microSD card with power off. Switch on. Note the
     startup version, battery and card status. Dark screen? Check the switch or use a separate
     charger with the USB cable that fits.
   try: >-
-    Turn the wheel to move the highlight. Press the center to open Receive, or tap Receive. Use the
-    kit's back arrow to return to the main menu.
+    On the PortaPack's screen, turn the wheel to move the highlight. Press the center to open
+    Receive, or tap Receive. The Recon takes no part: this screen belongs to the kit. Use the kit's
+    back arrow to return to the main menu.
   predict: >-
-    The kit is on and no cable joins it to the Recon. Both have their own antennas. You open
-    Receive on the kit. Which receiver supplies the signal to the kit's screen in this setup?
+    Imagine the Recon is switched off in its bag. The kit's sliding metal rod is out and you open
+    Receive on the kit. Can the kit still pick up a station?
   observe: >-
     Check that each device has its own antenna and that no cable joins them. The kit shows its own
     Receive menu. The Recon shows this lesson.
   explain: >-
-    SMA is a threaded connector. The antenna plug has a center pin. ANT takes that plug. CLKIN and
-    CLKOUT carry timing signals. The kit runs on its own battery. Its card holds saved signals,
-    called captures, and files for apps. The sliding rod is the telescopic whip for FM, and for
-    tire sensors set to 24 cm at 315 MHz or 17 cm at 433.92 MHz. The two longer-lead antennas cover
-    aircraft and the starting pager band. The 40–860 MHz whip is a small UHF antenna whose quarter
-    wave is near 830 MHz. The flat blade suits Bluetooth receive apps. Takeaway: two receivers, two
-    sets of evidence.
+    Yes, it works alone. The HackRF is the radio. SMA is a threaded connector. The antenna plug has
+    a center pin. ANT takes that plug. CLKIN and CLKOUT carry timing signals. The kit runs on its
+    own battery. Its card holds saved signals, called captures, and files for apps. The sliding rod
+    is the telescopic whip for FM, and for tire sensors set to 24 cm at 315 MHz or 17 cm at 433.92
+    MHz. The two longer-lead antennas cover aircraft and the starting pager band. The 40–860 MHz
+    whip is a small UHF antenna whose quarter wave is near 830 MHz. The flat blade suits Bluetooth
+    receive apps. Takeaway: two receivers, two sets of evidence.
 
 choices:
-  - {key: "console", label: "The Recon receiver"}
-  - {key: "hackrf", label: "Its built-in receiver"}
-  - {key: "nearby", label: "A third receiver"}
+  - {key: "needs-recon", label: "No, it needs the Recon"}
+  - {key: "works-alone", label: "Yes, it works alone"}
+  - {key: "cable-only", label: "Only with a cable"}
 
-answer: ["hackrf"]
-verdict: "The HackRF in the kit supplies the signal to the PortaPack."
+answer: ["works-alone"]
+verdict: "Yes, it works alone: the HackRF inside the kit is its own radio and needs no Recon."
 
 sources:
   - title: "Great Scott Gadgets HackRF One documentation"

@@ -171,7 +171,7 @@ def test_m65_states_power_and_ergonomics_without_nannying():
     assert len(re.findall(r"\bcomrade\b", frame, re.I)) == 1
     assert sum(len(re.findall(r"\bcomrade\b", text, re.I)) for text in _prose(lesson)) == 1
     _assert_cues(frame, r"own battery", r"separate USB-C (?:wall )?charger",
-                 r"(?:support|rest|set|put).{0,45}\bRecon\b", r"\bone hand\b")
+                 r"(?:support|rest|set|put).{0,45}\bRecon\b", r"Hold the Orbic hotspot\.")
     legend = [s for s in _sentences(_plain(frame)) if re.search(r"\b(?:green|blue|white|yellow|"
                                                                r"orange|red)\b", s, re.I)]
     assert len(legend) == 1, legend
@@ -206,9 +206,9 @@ def test_m65_describes_display_and_panel_honestly():
 def test_m65_teaches_inactive_sim_honestly():
     assert PACK.is_file(), f"missing pack {PACK.name}"
     lesson = load_lesson_file(PACK)
-    _assert_key(lesson, "inactive-sim", 1)
+    _assert_key(lesson, "p-and-r", 1)
     assert len(lesson.choices) == 3
-    assert lesson.choices[2]["label"] == "Only after a phone call"
+    assert lesson.choices[2]["label"] == "P, Q and R alike"
     _assert_cues(lesson.choices[0]["label"], r"paid|pay|billed|plan|subscription")
     _assert_cues(lesson.stages["predict"], r"\bSIM\b", r"(?:no|without|inactive).{0,25}"
                  r"(?:plan|service)|unpaid")

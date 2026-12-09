@@ -15,12 +15,13 @@ predict_kind: knowledge
 
 stages:
   frame: >-
-    New unit, comrade. Pick up your Baofeng. Fit the antenna to the top socket before power. A
-    colour screen and USB-C identify the later 5RM family. Treat a mono-screen set as a UV-5R.
-    Charge a classic pack in its cradle. For a pack with USB-C, use a separate USB-C charger and
-    leave the Recon's USB port free. VFO/MR switches between typing a frequency and picking a saved
-    channel. A/B picks the top or bottom row. Dual watch (TDR, menu 7 on documented models) checks
-    both rows in turn.
+    New unit, comrade. Pick up your Baofeng. Broadcast FM takes a 200 kHz block of the band. Voice
+    FM, the kind your handheld talks on, is thinner: a small slice of that block. Fit the antenna
+    to the top socket before power. A colour screen and USB-C identify the later 5RM family. Treat
+    a mono-screen set as a UV-5R. Charge a classic pack in its cradle. For a pack with USB-C, use a
+    separate USB-C charger and leave the Recon's USB port free. VFO/MR switches between typing a
+    frequency and picking a saved channel. A/B picks the top or bottom row. Dual watch (TDR, menu 7
+    on documented models) checks both rows in turn.
   demo: >-
     The Recon sweeps 88–108 MHz. Tap CALL on a classic UV-5R or SK1 on a documented 5RM for
     broadcast FM. Squelch (SQL) quiets hiss.

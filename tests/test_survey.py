@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import subprocess
 from contextlib import closing
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -626,8 +627,9 @@ def test_m39_renders_predict_then_survey_panel_without_payload_field(tmp_path):
         assert 'data-stage="explain" hidden' in first
         assert "data-survey-panel" in first
         assert "data-survey-payload" not in first
-        assert "An open network has no password." in first
-        assert "No, metadata only" in first
+        assert ("One network on the list is open, one is locked with a password. "
+                "Which one's traffic does this panel show? Lock it in.") in unescape(first)
+        assert "Neither one" in first
 
         commit = client.post(
             "/api/predict?lesson_id=39",
@@ -643,7 +645,7 @@ def test_m39_renders_predict_then_survey_panel_without_payload_field(tmp_path):
         assert 'src="/static/survey.js"' in open_html
         assert 'class="waterfall"' not in open_html
         assert "data-survey-payload" not in open_html
-        assert "No, metadata only" in open_html
+        assert "Neither one" in open_html
         assert client.app.state.progress.get_correct(39) is True
         census = client.get("/api/survey")
         assert census.status_code == 200
@@ -681,7 +683,7 @@ def test_m39_scores_metadata_only_without_quizzing_the_law():
     assert [c["key"] for c in lesson.choices] == ["everything", "envelope-only", "nothing"]
     assert lesson.answer == ("envelope-only",)
     scored = labels["envelope-only"]
-    assert re.search(r"\bmetadata\b", scored, re.I), scored
+    assert scored == "Neither one"
     assert not _LAWFUL_CLAIM.search(scored), scored
     for key, label in labels.items():
         if key != "envelope-only":
@@ -846,8 +848,8 @@ def _m39_census_copy_issues(stages, verdict):
         if not all(columns) or any(a.end() > b.start() for a, b in zip(columns, columns[1:])):
             issues.append(f"{stage} must follow the row's band/channel, names and counts, "
                           "AP count, strongest signal order")
-    if not re.search(r"\bno\s*[,.:—–-]\s*metadata\s+only\b", verdict, re.I):
-        issues.append("verdict must answer no, metadata only")
+    if not verdict.startswith("Neither one."):
+        issues.append("verdict must open with 'Neither one.'")
     if not re.search(
         rf"\b(?:a|each|one|every)\s+row\s+(?:counts?|tallies?|totals?)\s+"
         rf"(?:the\s+)?{_CENSUS_AP}\s+(?:for|on|per|by)\s+(?:one|a|each|the)\s+{_CENSUS_PAIR}\b",

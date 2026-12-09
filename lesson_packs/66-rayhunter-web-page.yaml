@@ -25,7 +25,7 @@ stages:
     bundles files together. No live connection? Tap Next step.
   demo: >-
     Watch the panel. It checks every few seconds and shows if the Orbic is recording. It cannot
-    start or stop one.
+    start or stop one. It never uses the Recon's SDR.
   try: >-
     Open the web page. Find the analysis log, QMDL, PCAP, ZIP, and finished-row delete. Leave Stop
     and Start for Observe. No Orbic? Tap Next step.
