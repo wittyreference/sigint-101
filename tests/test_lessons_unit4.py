@@ -1,5 +1,5 @@
 # ABOUTME: Tests plain-word modulation terms across Unit 4 and the later lessons that reuse them.
-# ABOUTME: Keeps the decode panel's label recognizable and marks Lesson 9's Flipper steps optional.
+# ABOUTME: Keeps the decode panel's label recognizable and Lesson 9 receive-only.
 
 import re
 from pathlib import Path
@@ -90,18 +90,12 @@ def test_u4_lesson_10_sensors_send_and_nothing_chirps(lessons):
     assert _has("send", attempt), f"Lesson 10 try must say 'send': {attempt!r}"
 
 
-def test_u4_lesson_9_flipper_steps_are_optional(lessons):
-    menus = "Flipper|Sub-GHz|Frequency Analyzer|Read RAW"
-    steps = [(where, sentence) for where, sentence in _mentions(lessons[9], menus)
+def test_u4_lesson_9_frame_and_try_stay_on_the_shipped_kit(lessons):
+    unshipped = (r"Flipper|Sub[-‐‑]GHz|Frequency Analyzer|Read RAW|dipole|FM notch filter"
+                 r"|ruler|antenna rods|second telescopic antenna")
+    steps = [(where, sentence) for where, sentence in _mentions(lessons[9], unshipped)
              if where in ("frame", "try")]
-    assert steps, "Lesson 9 frame or try must keep a sentence naming the Flipper or its menus"
-    required = ("optional", "if you have the Flipper Zero")
-    unmarked = [(where, sentence) for where, sentence in steps
-                if not all(_has(phrase, sentence) for phrase in required)]
-    assert not unmarked, (
-        "Lesson 9 must say 'optional' and 'if you have the Flipper Zero' in each Flipper step: "
-        f"{unmarked!r}"
-    )
+    assert not steps, "Lesson 9 Frame and Try must not call for a missing device or its menus"
 
 
 def test_u4_lesson_10_observe_frames_bin_width_as_an_example(lessons):
@@ -140,30 +134,10 @@ def test_u4_lesson_10_observe_frames_bin_width_as_an_example(lessons):
             )
 
 
-def test_u4_lesson_9_keeps_optional_flipper_steps_and_read_raw_compare(lessons):
-    lesson = lessons[9]
-
-    def optional_flipper(sentence):
-        return (_has(r"optional(?:ly)?", sentence) and _has("Flipper Zero", sentence)
-                and not _has("not optional", sentence))
-
-    menus = r"Flipper|Sub[-‐‑]GHz|Frequency Analyzer|Read RAW"
-    frame = [sentence for where, sentence in _mentions(lesson, menus) if where == "frame"]
-    assert any(optional_flipper(sentence) for sentence in frame), (
-        f"Lesson 9 frame must keep an optional Flipper Zero step: "
-        f"{frame or lesson.stages['frame']!r}"
-    )
-
-    attempt = _sentences(" ".join(lesson.stages["try"].split()))
-    comparison = r"match\w*|compar\w*"
-    assert any(optional_flipper(sentence)
-               and all(_has(cue, sentence) for cue in (
-                   r"Sub[-‐‑]GHz", "Read RAW", comparison, r"blinks?|bursts?|pulses?|waterfall"))
-               and not _has(rf"(?:do not|don['’]t|never|without) (?:{comparison})", sentence)
-               for sentence in attempt), (
-        "Lesson 9 try must optionally have Flipper Zero owners match or compare the "
-        f"signal in Sub-GHz → Read RAW: {attempt!r}"
-    )
+def test_u4_lesson_9_try_offers_a_worked_timing_example(lessons):
+    attempt = lessons[9].stages["try"]
+    assert _has("worked timing example in Frame", attempt)
+    assert not _has(r"Flipper|Sub[-‐‑]GHz|Frequency Analyzer|Read RAW", attempt)
 
 
 def test_u4_lesson_10_try_asks_to_note_the_fsk_tone_gap(lessons):

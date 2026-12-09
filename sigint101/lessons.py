@@ -112,6 +112,21 @@ HARDWARE_BADGES = {
 }
 KNOWN_HARDWARE = (*BUILT_IN_HARDWARE, *HARDWARE_BADGES)
 
+# Worked diagrams a pack may attach to a text stage (`frame`, `demo` on no-hardware/no-panel
+# lessons, or `explain`). Rendered above that stage's prose inside the scrolling frame.
+KNOWN_VISUALS = (
+    "am-fm-rows",
+    "ook-burst-gap",
+    "ook-pulse-time",
+    "fsk-bin-width",
+    "lora-dechirp",
+    "phase-clock-hand",
+    "mixer-difference",
+    "iq-clock-window",
+    "nyquist-foldback",
+)
+VISUAL_STAGES = ("frame", "demo", "explain")
+
 
 class LessonError(ValueError):
     """Raised when a lesson pack is missing required fields or is malformed."""
@@ -160,6 +175,7 @@ class Lesson:
     sort: list | None = None
     band_map: dict | None = None
     field_instrument: str | None = None
+    visuals: dict = dataclass_field(default_factory=dict)
     carries_radio_state: CarriesRadioState | None = None
     recordings: dict[str, str] = dataclass_field(default_factory=dict)
 
@@ -768,6 +784,37 @@ def _parse_field_instrument(data: dict, ctx: str) -> str | None:
     return raw.strip()
 
 
+def _parse_visuals(
+    data: dict, required_stages: tuple[str, ...], hardware: list, panels: list, ctx: str,
+) -> dict[str, str]:
+    """Validate an optional `visuals:` mapping of stage name -> known worked-visual id."""
+    if "visuals" not in data or data["visuals"] is None:
+        return {}
+    raw = data["visuals"]
+    if not isinstance(raw, dict):
+        raise LessonError(f"{ctx}: 'visuals' must be a mapping of stage to visual id")
+    visuals: dict[str, str] = {}
+    for stage, visual_id in raw.items():
+        if not isinstance(stage, str) or stage not in required_stages:
+            raise LessonError(f"{ctx}: visual stage {stage!r} is not a stage of this lesson")
+        if stage not in VISUAL_STAGES:
+            allowed = ", ".join(VISUAL_STAGES)
+            raise LessonError(
+                f"{ctx}: visual stage {stage!r} is not allowed (allowed: {allowed})"
+            )
+        if stage == "demo" and (hardware or panels):
+            raise LessonError(
+                f"{ctx}: 'demo' visual is only allowed on lessons without hardware or panels"
+            )
+        if not isinstance(visual_id, str) or visual_id not in KNOWN_VISUALS:
+            known = ", ".join(KNOWN_VISUALS)
+            raise LessonError(
+                f"{ctx}: unknown visual {visual_id!r} for stage '{stage}' (known: {known})"
+            )
+        visuals[stage] = visual_id
+    return visuals
+
+
 def parse_lesson(data: dict) -> Lesson:
     """Turn parsed YAML into a Lesson, refusing anything half-defined.
 
@@ -879,6 +926,7 @@ def parse_lesson(data: dict) -> Lesson:
         sort=_parse_sort(data, ctx),
         band_map=_parse_band_map(data, ctx),
         field_instrument=_parse_field_instrument(data, ctx),
+        visuals=_parse_visuals(data, required, hardware, panels, ctx),
         carries_radio_state=_parse_carries_radio_state(data, ctx),
         recordings=_parse_recordings(data, stage_names, ctx),
     )

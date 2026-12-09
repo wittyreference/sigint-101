@@ -792,7 +792,7 @@ function pickerSweep(ts, readings, band = STATION_BAND) {
            peak_hz: row.freq_low + row.dbm.indexOf(peak) * row.freq_step };
 }
 
-async function pickerPage(t, stageName = "try", withGain = false) {
+async function pickerPage(t, stageName = "try", { paired = false, withGain = false } = {}) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const document = new PageElement("document");
   document.createElement = (tag) => new PageElement(tag);
@@ -802,7 +802,8 @@ async function pickerPage(t, stageName = "try", withGain = false) {
                                  "data-prediction-committed": stageName === "observe" ? "1" : "0" });
   const stage = add(lesson, "section", { class: "stage-panel", "data-stage": stageName });
   const instrument = add(stage, "div", { class: "instrument" });
-  const wrap = add(instrument, "div", { class: "waterfall-wrap" });
+  const wrap = add(instrument, "div", { class: "waterfall-wrap",
+                                        ...(paired ? { "data-rds-waterfall": "" } : {}) });
   const canvas = add(wrap, "canvas", { class: "waterfall", "data-tune": "" });
   const paint = [];
   let width = 300;
@@ -907,7 +908,7 @@ async function pickerPage(t, stageName = "try", withGain = false) {
 }
 
 test("the last coalesced gain tap stamps the POST at tap time", async (t) => {
-  const page = await pickerPage(t, "try", true);
+  const page = await pickerPage(t, "try", { withGain: true });
   await page.reply(false, []);
   page.advance(20);
   page.click(page.gainPlus);
@@ -927,6 +928,23 @@ function assertEmptyPicker(page) {
   assert.ok(page.visible(page.empty));
   assert.equal(page.empty.textContent, "No strong station in view");
 }
+
+test("drawRows does not paint a recent sweep row again", () => {
+  assert.equal(typeof panel.drawRows, "function", "export the sweep row identity filter");
+  const first = pickerSweep(1, { 12: -30 });
+  const second = pickerSweep(2, { 12: -30 });
+  const seen = new Set();
+  assert.deepEqual(panel.drawRows([first], seen), [first]);
+  seen.add(first.ts);
+  assert.deepEqual(panel.drawRows([first, second], seen), [second]);
+  seen.add(second.ts);
+  assert.deepEqual(panel.drawRows([first, second], seen), []);
+});
+
+test("the ordinary waterfall poll leaves the RDS waterfall to its paired display", async (t) => {
+  const page = await pickerPage(t, "try", { paired: true });
+  assert.deepEqual(page.requests, [], "the ordinary poll requested the paired display's SDR");
+});
 
 test("a stalled 200 invalidates an open picker without clearing or repainting history", async (t) => {
   const page = await pickerPage(t);

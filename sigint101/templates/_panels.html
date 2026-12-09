@@ -151,13 +151,13 @@
               </div>
 {% endmacro %}
 
-{# ---- LoRa instrument (M11): the Nomad's meshtastic radio decodes packets the SDR could not,
+{# ---- LoRa instrument (M11): the Recon's meshtastic radio decodes packets the SDR could not,
    because LoRa's chirp spreads the signal below the noise floor. lora.js polls /api/lora and lists
    each reception with the SNR it decoded at (negative = below the floor); no meshtasticd shows an
    honest empty state, never a fabricated packet. ---- #}
 {% macro lora(notice=none) %}
               <div class="decoder" data-lora-panel
-                   aria-label="Live LoRa packets the Nomad received">
+                   aria-label="Live LoRa packets the Recon received">
                 <div class="decoder__head">
                   <span class="decoder__title">meshtastic &middot; LoRa</span>
                   <span class="decoder__status" data-lora-badge>CHECKING</span>

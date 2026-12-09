@@ -3,7 +3,10 @@
 
 from pathlib import Path
 
+import pytest
+
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
+from tests.test_lesson_m9 import _lesson_page, _picture, _unit46_client
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "10-frequency-shift-keying.yaml"
 
@@ -52,3 +55,32 @@ def test_m10_predict_choices_are_well_formed_string_key_label():
         label = choice.get("label")
         assert isinstance(key, str) and key, f"choice {choice!r} needs a non-empty string key"
         assert isinstance(label, str) and label, f"choice {choice!r} needs a non-empty string label"
+
+
+def test_m10_separates_the_fsk_picture_and_live_decoder_from_ook_replay():
+    lesson = load_lesson_file(PACK)
+    assert lesson.panels == ["decode"]
+    assert lesson.stages["try"] == (
+        "Sensors send every minute or two. Replay plays the shipped OOK clip. "
+        "If live FSK appears, note the gap between its frequencies. "
+        "No row? Use the diagram in Frame.")
+    explain = lesson.stages["explain"]
+    assert "worked diagram above" in explain
+    assert "two close tones share one 125 kHz bin" in explain
+    assert "given an FSK sensor, can report both tones" in explain
+    assert getattr(lesson, "visuals", {}) == {"frame": "fsk-bin-width", "explain": "fsk-bin-width"}
+
+
+@pytest.mark.parametrize("stage", ["frame", "explain"])
+def test_m10_renders_the_fsk_bin_picture_beside_an_honest_ook_inventory(
+    tmp_path, monkeypatch, stage,
+):
+    with _unit46_client(
+        tmp_path, monkeypatch, recordings_dir=PACK.parents[1] / "recordings",
+    ) as client:
+        inventory = client.get("/api/replay/recordings")
+        assert inventory.status_code == 200
+        assert any(row["stem"] == "u4-ism-bench" and row["instrument"] == "ism"
+                   for row in inventory.json()["recordings"])
+        html = _lesson_page(client, 10, stage)
+    _picture(html, stage, "fsk-bin-width", "125 kHz", "38 kHz", "decoder", "illustrative")
