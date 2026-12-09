@@ -2566,10 +2566,14 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         return "starting" if watch.settling() else "running"
 
     @app.get("/api/spectrum")
-    def spectrum(limit: int | None = None):
+    def spectrum(request: Request, limit: int | None = None):
         """Recent real sweeps. No radio is an answer (503 with the reason), never a fake row."""
         sweeper = app.state.sweeper
         gate = app.state.tuning_gate
+        # The rack reads whichever band is running. Lesson polls (and callers without page
+        # context) still wait for a restore before reading, even if there are old rows in hand.
+        rack_poll = request.headers.get("referer", "").partition("?")[0] == str(
+            request.url_for("operate_view", key="waterfall"))
         budget = gate.claim_budget()
         just_claimed = False
         while True:
@@ -2589,20 +2593,19 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                     return _refused("spectrum", exc, {"rows": []})
                 _started("spectrum", {"command": sweeper.live_command(), "command_from": "process"})
                 just_claimed = True
-            # Even when the sweeper is already running on a previous lesson's band, wait out any
-            # pending lesson tuning restore under the claim gate so we never serve the old band.
+            if not rack_poll:
+                try:
+                    gate.wait_idle(until=budget)
+                except TuningBusy as exc:
+                    return _refused("spectrum", SpectrumUnavailable(str(exc)), {"rows": []})
+                if not gate.admit_claim("sweeper"):
+                    if gate.past(budget):
+                        return _refused("spectrum", SpectrumUnavailable(gate.busy_reason()),
+                                        {"rows": []})
+                    just_claimed = False
+                    continue
             try:
-                gate.wait_idle(until=budget)
-            except TuningBusy as exc:
-                return _refused("spectrum", SpectrumUnavailable(str(exc)), {"rows": []})
-            if not gate.admit_claim("sweeper"):
-                if gate.past(budget):
-                    return _refused("spectrum", SpectrumUnavailable(gate.busy_reason()),
-                                    {"rows": []})
-                just_claimed = False
-                continue
-            try:
-                if not sweeper.running and not just_claimed:
+                if not rack_poll and not sweeper.running and not just_claimed:
                     # The restore stopped the sweeper to retune it; loop to claim and start on the
                     # restored band.
                     continue
@@ -2638,7 +2641,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                     "rows": [row.as_dict() for row in sweeper.rows(limit)],
                 }
             finally:
-                gate.end_claim("sweeper")
+                if not rack_poll:
+                    gate.end_claim("sweeper")
 
     @app.post("/api/spectrum/restart")
     def spectrum_restart():
