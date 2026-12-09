@@ -2,11 +2,11 @@
   "kit": [
     {
       "id": "kit.class|lesson:17|stage:demo|phone",
-      "owner": "unowned"
+      "owner": "scanner limitation: the phone belongs to a fictional IMSI-catcher example with no phone step (lesson_packs/17-counter-surveillance-framing.yaml:12,27-29)."
     },
     {
       "id": "kit.class|lesson:17|stage:frame|phone",
-      "owner": "unowned"
+      "owner": "scanner limitation: the phone belongs to a fictional scenario introducing fake towers with no phone step (lesson_packs/17-counter-surveillance-framing.yaml:12,18-21)."
     },
     {
       "id": "kit.class|lesson:41|stage:try|charger",
@@ -18,7 +18,7 @@
     },
     {
       "id": "kit.class|lesson:51|stage:predict|computer",
-      "owner": "unowned"
+      "owner": "scanner limitation: the computer's disk is a wrong Predict distractor while the answer is the PortaPack microSD card, not a learner hardware step (lesson_packs/51-portapack-capture.yaml:42-47)."
     },
     {
       "id": "kit.class|lesson:54|field:title|computer",
@@ -70,11 +70,11 @@
     },
     {
       "id": "kit.class|lesson:65|stage:predict|phone",
-      "owner": "unowned"
+      "owner": "scanner limitation: \"Only after a phone call\" is a wrong Predict distractor, not a phone requirement or learner step (lesson_packs/65-meet-orbic.yaml:46-50)."
     },
     {
       "id": "kit.class|lesson:66|stage:explain|phone",
-      "owner": "unowned"
+      "owner": "scanner limitation: concept names phone or desktop browser alternatives and Explain excludes nearby phone calls from PCAP exports, with no phone step in Explain (lesson_packs/66-rayhunter-web-page.yaml:8-10,18-23,39-44)."
     },
     {
       "id": "kit.class|lesson:66|stage:frame|phone",
@@ -110,7 +110,7 @@
     },
     {
       "id": "kit.class|lesson:73|stage:predict|charger",
-      "owner": "460"
+      "owner": "scanner limitation: \"Wall charger\" is a wrong Predict distractor for an explicitly unplugged handheld whose answer is its internal pack, not a charger step (lesson_packs/73-meet-handheld-detector.yaml:29-31,45-51)."
     },
     {
       "id": "kit.class|lesson:73|stage:try|charger",
@@ -118,7 +118,7 @@
     },
     {
       "id": "kit.class|lesson:76|stage:observe|computer",
-      "owner": "460"
+      "owner": "scanner limitation: the computer on USB is a contrast explaining why saved sessions are not read over USB, while the Observe step uses a written note or taps Next step (lesson_packs/76-keep-handheld-reading.yaml:23-26)."
     },
     {
       "id": "kit.off_list|lesson:57|stage:frame|cradle",
@@ -190,11 +190,11 @@
     },
     {
       "id": "kit.range|lesson:13|stage:explain|ant500",
-      "owner": "466"
+      "owner": "scanner limitation: concept and Explain explicitly state 1090 MHz exceeds the ANT500's 75 MHz-1 GHz rating and use a worked scope rather than live reception (lesson_packs/13-adsb.yaml:9-15,45-51)."
     },
     {
       "id": "kit.range|lesson:13|stage:frame|ant500",
-      "owner": "466"
+      "owner": "scanner limitation: Frame explicitly states 1090 MHz exceeds the ANT500's 75 MHz-1 GHz rating and introduces a worked scope rather than live reception (lesson_packs/13-adsb.yaml:27-31)."
     },
     {
       "id": "kit.range|lesson:49|stage:explain|h4m-antennas",
@@ -202,7 +202,7 @@
     },
     {
       "id": "kit.range|lesson:51|stage:demo|ant500",
-      "owner": "unowned"
+      "owner": "scanner limitation: 500 kHz is the PortaPack Capture sample rate while tuned to an FM station, not an ANT500 tuned RF frequency (lesson_packs/51-portapack-capture.yaml:17-22)."
     },
     {
       "id": "kit.range|lesson:52|field:tune|ant500",
@@ -218,11 +218,11 @@
     },
     {
       "id": "kit.range|lesson:57|stage:observe|ant500",
-      "owner": "unowned"
+      "owner": "scanner limitation: 20 MHz is the Recon's 88-108 MHz FM sweep width in steps, not an ANT500 tuned RF frequency (lesson_packs/57-meet-baofeng.yaml:24-26,32-36)."
     },
     {
       "id": "kit.range|lesson:61|stage:demo|ant500",
-      "owner": "unowned"
+      "owner": "scanner limitation: \"2 m\" names the 146.520 MHz amateur simplex band, not an ANT500 antenna length (lesson_packs/61-baofeng-with-recon.yaml:14-18,29-32)."
     },
     {
       "id": "kit.tile|unit:10|field:title|Flipper",
@@ -352,11 +352,11 @@
     },
     {
       "id": "term.show_kind|lesson:13|stage:predict|adsb",
-      "owner": "466"
+      "owner": "scanner limitation: Try shows plane A on the rendered worked ADS-B scope SVG before Predict, but the worked_picture matcher rejects its aria-hidden SVG (lesson_packs/13-adsb.yaml:35-40)."
     },
     {
       "id": "term.show_kind|lesson:52|stage:predict|adsb",
-      "owner": "unowned"
+      "owner": "scanner limitation: Predict relies on the pack 13 worked ADS-B scope shown earlier, which the worked_picture matcher rejects due to its aria-hidden SVG (lesson_packs/13-adsb.yaml:35-40, lesson_packs/52-portapack-adsb.yaml:20-23)."
     },
     {
       "id": "term.show_kind|lesson:58|stage:check|squelch",
@@ -376,19 +376,19 @@
     },
     {
       "id": "term.show_kind|lesson:66|stage:predict|rayhunter-web-page",
-      "owner": "unowned"
+      "owner": "scanner limitation: Frame gives the browser paths and Try opens Rayhunter's web page on the hand-over Orbic before Predict, but the lock does not recognize panel:orbic-web as a show kind (lesson_packs/66-rayhunter-web-page.yaml:17-23,29-34)."
     },
     {
       "id": "term.show_kind|lesson:6|stage:check|wavelength",
-      "owner": "458"
+      "owner": "scanner limitation: Demo shows the inline quartered-scale wavelength diagram before Check, but the worked_picture matcher requires image or SVG markup (lesson_packs/06-resonance.yaml:16-25,60-63)."
     },
     {
       "id": "term.show_kind|lesson:6|stage:predict|wavelength",
-      "owner": "458"
+      "owner": "scanner limitation: Demo shows the inline quartered-scale wavelength diagram and Try points back to it before Predict, but the worked_picture matcher requires image or SVG markup (lesson_packs/06-resonance.yaml:20-29)."
     },
     {
       "id": "term.show_kind|lesson:7|stage:predict|wavelength",
-      "owner": "458"
+      "owner": "scanner limitation: Predict uses the pack 6 Demo inline quartered-scale wavelength diagram shown earlier, which the worked_picture matcher rejects for lacking image or SVG markup (lesson_packs/06-resonance.yaml:16-25, lesson_packs/07-build-and-aim.yaml:27-29)."
     },
     {
       "id": "term.unresolved_locator|lesson:11|stage:predict|long-turbo",
@@ -444,7 +444,7 @@
     },
     {
       "id": "term.unresolved_locator|lesson:27|stage:predict|encryption",
-      "owner": "466"
+      "owner": "scanner limitation: Demo visibly contrasts clear and encrypted voice in the rendered worked DMR/P25 log before Predict, but the single global show slot stays null for earlier gaps and the matcher does not recognize HTML worked logs (lesson_packs/27-digital-voice.yaml:32-42)."
     },
     {
       "id": "term.unresolved_locator|lesson:29|stage:predict|flipper-bench",
