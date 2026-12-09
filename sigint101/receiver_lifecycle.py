@@ -502,15 +502,8 @@ class SupervisedReceiver:
             )
             with self._life:
                 cancelled = control != self._control or launch_failure is not None
-                if not cancelled and commit_publish is not None:
-                    try:
-                        commit_publish(run)
-                    except BaseException as exc:
-                        refused_exc = exc
-                if refused_exc is not None:
-                    run.unsupervised = True
-                    run.cancel.set()
-                else:
+
+                def publish():
                     self._run = intent.run = run
                     self.watch.spawned(proc)
                     with self._reports_lock:
@@ -528,6 +521,18 @@ class SupervisedReceiver:
                             token=run.token,
                         )
                     )
+
+                if not cancelled and commit_publish is not None:
+                    try:
+                        commit_publish(run, publish)
+                    except BaseException as exc:
+                        refused_exc = exc
+                else:
+                    publish()
+                if refused_exc is not None:
+                    run.unsupervised = True
+                    run.cancel.set()
+                else:
                     try:
                         if self._read is not None and launch_failure is None:
                             run.reader = daemon(self._read_run, run,

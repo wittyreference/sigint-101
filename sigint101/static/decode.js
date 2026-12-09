@@ -244,6 +244,13 @@
     return payload;
   }
 
+  function recoveryStopPayload(target) {
+    var payload = scopedStopPayload(target.runId, target.entryToken);
+    // Restore may have registered before its reply was lost or timed out.
+    if (target.entryToken) payload.recover = true;
+    return payload;
+  }
+
   function switchMode(next, refusal = "") {
     mode = next;
     startRefusal = refusal;
@@ -289,7 +296,7 @@
         var stuck = strandedRun;
         try {
           var stopRes = await read(gen, "/api/replay/ism/stop",
-            scopedStopPayload(stuck.runId, stuck.entryToken));
+            recoveryStopPayload(stuck));
           if (!stopRes) return;
           if (stopRes.ok) {
             strandedRun = null;
@@ -335,7 +342,7 @@
         if (isLesson && strandedRun) {
           var recover = strandedRun;
           var recoverResult = await read(gen, "/api/replay/ism/stop",
-            scopedStopPayload(recover.runId, recover.entryToken));
+            recoveryStopPayload(recover));
           if (!recoverResult) return;
           if (recoverResult.ok) strandedRun = null;
         }
@@ -416,7 +423,7 @@
         var target = strandedRun;
         try {
           var stopResult = await read(gen, "/api/replay/ism/stop",
-            scopedStopPayload(target.runId, target.entryToken));
+            recoveryStopPayload(target));
           if (!stopResult) return;
           if (stopResult.ok) strandedRun = null;
         } catch (_) {
