@@ -22,6 +22,7 @@ from sigint101.flock import (
 from sigint101.lessons import REQUIRED_STAGES
 from tests.test_instrument_fit import BAND_MAX_LINES, BAND_WIDTH, wrapped_lines
 from tests.test_lesson_m18 import MARAUDER_ONLY, WLAN1_ONLY
+from tests.test_lesson_m41 import _assert_ordered, _check_teaching_order
 from tests.test_lesson_m73 import (
     PACK_DIR,
     check_common_pack_contracts,
@@ -188,6 +189,7 @@ _FRESH_BASELINE_RE = re.compile(
 _FALSE_BASELINE_OR_NUM_REF_RE = re.compile(
     r"\bevery\s+row\s+(?:shown\s+)?arrived\s+during\s+this\s+stage\b"
     r"|\bpanel\s+shows?\s+(?:a\s+)?time\s*stamp\b"
+    r"|\b(?:rising count|from 3 to 5)\b[^.?!]*\b(?:shows?|means|is)\s+two\s+(?:more\s+)?cameras\b"
     r"|\b(?:lesson\s+18|L18|M18)\b",
     re.I,
 )
@@ -263,6 +265,7 @@ def test_flock_panel_reads_only_reference_recon_wifi():
     assert lesson.title == "Compare two receivers"
     assert lesson.type == "consolidation"
     assert lesson.stage_order == REQUIRED_STAGES["consolidation"]
+    _check_teaching_order(73, 75)
     assert lesson.hardware == ["wifi-monitor"]
     assert lesson.panels == ["flock"]
     assert lesson.uses_flock is True
@@ -271,8 +274,12 @@ def test_flock_panel_reads_only_reference_recon_wifi():
 
     check_common_pack_contracts(lesson, raw, allow_comrade_in_frame=False)
 
+    shipped_board = "In this kit, the Wi-Fi monitor is the Marauder board for your Flipper Zero."
+    assert shipped_board in " ".join(lesson.concept.split()), "L75 concept omits the shipped board"
     # Learner prose stays true for both configured Flock sources (same rule as M18).
     for field, text in learner_texts(lesson):
+        if field == "concept":
+            text = " ".join(text.split()).replace(shipped_board, "", 1)
         assert not WLAN1_ONLY.search(text), f"L75 {field} names tcpdump/wlan1-only hardware"
         assert not MARAUDER_ONLY.search(text), f"L75 {field} names Marauder-only hardware"
         assert "usb hub" not in text.lower(), f"L75 {field} puts bench hub in learner copy"
@@ -293,16 +300,26 @@ def test_baseline_rows_are_not_observation_window_hits():
         fair_obs,
         "Every row shown arrived during this stage. The panel shows a time stamp. See Lesson 18.",
     )
+    assert _check_m75_baseline_and_changes(
+        fair_obs, fair_exp + " From 3 to 5 means two more cameras.",
+    )
 
     lesson = read_pack()
+    assert lesson.type == "consolidation" and lesson.stage_order == REQUIRED_STAGES["consolidation"]
+    _check_teaching_order(73, 75)
+    _assert_ordered("L75 Predict", lesson.stages["predict"], "In one session",
+                    "Flock row rises from 3 to 5", "handheld stays quiet", "What changed")
     assert [(c["key"], c["label"]) for c in lesson.choices] == [
-        ("match-only", "Always match"),
-        ("may-differ", "May differ"),
-        ("differ-only", "Always differ"),
+        ("two-new-cameras", "Two more cameras"),
+        ("two-new-matches", "Two more matches"),
+        ("same-row-intact", "No new matches"),
     ]
-    assert lesson.answer == ("may-differ",)
+    assert lesson.answer == ("two-new-matches",)
     assert [c["key"] for c in lesson.choices].index(lesson.answer[0]) == 1
-    assert re.search(r"\bmay\s+differ\b", lesson.verdict, re.I)
+    _assert_ordered("L75 Explain", lesson.stages["explain"], "rising count", "new matches",
+                    "From 3 to 5 is two more")
+    _assert_ordered("L75 verdict", lesson.verdict, "Two more matches", "Flock row",
+                    "handheld's quiet screen does not change")
 
     issues = _check_m75_baseline_and_changes(lesson.stages["observe"], lesson.stages["explain"])
     assert issues == [], f"L75 baseline/change issues: {issues}"
@@ -450,7 +467,12 @@ def test_one_or_both_receivers_missing_still_completes(tmp_path):
             spawn=_unexpected_call,
         )
 
-    def _check_refused_on_live(stage, _html, client):
+    offered_keys = []
+
+    def _check_refused_on_live(stage, html, client):
+        if stage == "predict":
+            keys = re.findall(r'name="prediction" value="([^"]+)"', _section(html, stage))
+            offered_keys.append(keys)
         if stage in ("operate", "observe"):
             r = client.get("/api/flock?limit=20")
             assert r.status_code == 503 and r.json()["detections"] == []
@@ -467,17 +489,17 @@ def test_one_or_both_receivers_missing_still_completes(tmp_path):
         r"\bif\s+both\s+are\s+down\b[^.?!]*\bnext\s+step\b", lesson.stages["operate"], re.I
     )
 
-    # Case 2: Only handheld usable (Recon receiver refuses) -> chip A ('match-only').
+    # Case 2: Only handheld usable (Recon receiver refuses) -> chip A.
     drive_lesson_through_routes(
         tmp_path,
         75,
-        choice_key="match-only",
+        choice_key="two-new-cameras",
         case_name="handheld-only-chip-a",
         flock_factory=_refusing_factory,
         on_stage=_check_refused_on_live,
     )
 
-    # Case 3: Only Recon usable with empty live listening -> chip B ('may-differ').
+    # Case 3: Only Recon usable with empty live listening -> chip B.
     empty_live = _LiveFlockDouble(rows=[])
 
     def _check_empty_live(stage, _html, client):
@@ -490,13 +512,13 @@ def test_one_or_both_receivers_missing_still_completes(tmp_path):
     drive_lesson_through_routes(
         tmp_path,
         75,
-        choice_key="may-differ",
+        choice_key="two-new-matches",
         case_name="recon-empty-chip-b",
         flock_factory=lambda: empty_live,
         on_stage=_check_empty_live,
     )
 
-    # Case 4: Unchanged baseline on operate, then rising count on observe -> chip C ('differ-only').
+    # Case 4: Unchanged baseline on operate, then rising count on observe -> chip C.
     rising_live = _LiveFlockDouble(rows=[_address_free_row(count=1)])
 
     def _check_baseline_then_rising(stage, _html, client):
@@ -515,8 +537,13 @@ def test_one_or_both_receivers_missing_still_completes(tmp_path):
     drive_lesson_through_routes(
         tmp_path,
         75,
-        choice_key="differ-only",
+        choice_key="same-row-intact",
         case_name="recon-rising-chip-c",
         flock_factory=lambda: rising_live,
         on_stage=_check_baseline_then_rising,
     )
+    # A stored response alone does not prove that the learner could select this key on screen.
+    assert offered_keys == [
+        ["two-new-cameras", "two-new-matches", "same-row-intact"],
+        ["two-new-cameras", "two-new-matches", "same-row-intact"],
+    ], "L75 fallback must offer the revised Predict controls"

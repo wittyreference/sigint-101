@@ -264,12 +264,51 @@ RETIRED_ANSWER_KEYS: frozenset[tuple[int, str, str]] = frozenset(
         (4, CHECK_RETRY, "dial"),
         (4, CHECK_RETRY, "clock"),
         (4, CHECK_RETRY, "station"),
+        (7, PREDICTION, "yes"),
+        (7, PREDICTION, "no"),
+        (7, PREDICTION, "little"),
+        (7, PREDICTION, "depends"),
+        (7, PREDICTION_AFTER_REVEAL, "yes"),
+        (7, PREDICTION_AFTER_REVEAL, "no"),
+        (7, PREDICTION_AFTER_REVEAL, "little"),
+        (7, PREDICTION_AFTER_REVEAL, "depends"),
+        (7, CHECK, "notch"),
+        (7, CHECK, "legs"),
+        (7, CHECK, "gain"),
+        (7, CHECK_RETRY, "notch"),
+        (7, CHECK_RETRY, "legs"),
+        (7, CHECK_RETRY, "gain"),
         (13, PREDICTION, "licence"),
         (13, PREDICTION_AFTER_REVEAL, "licence"),
         (15, PREDICTION, "law"),
         (15, PREDICTION_AFTER_REVEAL, "law"),
+        (44, PREDICTION, "same"),
+        (44, PREDICTION, "differ"),
+        (44, PREDICTION, "close"),
+        (44, PREDICTION_AFTER_REVEAL, "same"),
+        (44, PREDICTION_AFTER_REVEAL, "differ"),
+        (44, PREDICTION_AFTER_REVEAL, "close"),
+        (75, PREDICTION, "match-only"),
+        (75, PREDICTION, "may-differ"),
+        (75, PREDICTION, "differ-only"),
+        (75, PREDICTION_AFTER_REVEAL, "match-only"),
+        (75, PREDICTION_AFTER_REVEAL, "may-differ"),
+        (75, PREDICTION_AFTER_REVEAL, "differ-only"),
+        (76, PREDICTION, "live-count"),
+        (76, PREDICTION, "recon-log"),
+        (76, PREDICTION, "saved-record"),
+        (76, PREDICTION_AFTER_REVEAL, "live-count"),
+        (76, PREDICTION_AFTER_REVEAL, "recon-log"),
+        (76, PREDICTION_AFTER_REVEAL, "saved-record"),
     }
 )
+
+
+def _offered_check_keys(lesson) -> set[str]:
+    """Keys currently offered by `lesson`'s check stage, or empty when `lesson` has none."""
+    if lesson is None or not lesson.check or "check" not in lesson.stage_order:
+        return set()
+    return {choice["key"] for choice in lesson.check["choices"]}
 
 
 def is_retired_answer(lesson, kind: str, key: str) -> bool:
@@ -279,11 +318,8 @@ def is_retired_answer(lesson, kind: str, key: str) -> bool:
     if kind in (PREDICTION, PREDICTION_AFTER_REVEAL):
         return bool(lesson.choices) and key not in {c["key"] for c in lesson.choices}
     if kind in (CHECK, CHECK_RETRY):
-        return (
-            bool(lesson.check)
-            and "check" in lesson.stage_order
-            and key not in {c["key"] for c in lesson.check["choices"]}
-        )
+        offered = _offered_check_keys(lesson)
+        return bool(offered) and key not in offered
     return False
 
 
@@ -692,20 +728,35 @@ class Progress:
                 raise
         return {"retry": retry}
 
-    def get_check(self, lesson_id: int):
-        """The first check answer as {"choice", "correct"}, or None if unanswered (first-only)."""
+    def get_check(self, lesson_id: int, *, lesson=None):
+        """The first check answer as {"choice", "correct"}, or None if unanswered (first-only).
+
+        When `lesson` is supplied, ignores a retired check key so an unarchived retired answer
+        never counts after a startup archive fault.
+        """
         with self._lock:
+            self._require_usable_unlocked()
             row = self._conn.execute(
                 "SELECT body, correct FROM responses WHERE lesson_id=? AND kind=?",
                 (lesson_id, CHECK),
             ).fetchone()
         if row is None:
             return None
+        if lesson is not None and is_retired_answer(lesson, CHECK, row["body"]):
+            return None
         return {"choice": row["body"], "correct": bool(row["correct"])}
 
-    def get_latest_check(self, lesson_id: int):
-        """Latest check answer for display: `check_retry` if present, otherwise `check`."""
+    def get_latest_check(self, lesson_id: int, *, lesson=None):
+        """Latest check answer: `check_retry` if present, otherwise `check`.
+
+        When `lesson` is supplied, ignores a retired `check` row and requires a `check_retry` row
+        to be currently offered by `lesson`'s check so unarchived retired answers never count after
+        a startup archive fault, while a surviving valid `check_retry` remains visible for display
+        and recall eligibility without promoting it into first-only `get_check()`.
+        """
+        offered = _offered_check_keys(lesson) if lesson is not None else None
         with self._lock:
+            self._require_usable_unlocked()
             rows = {
                 row["kind"]: row
                 for row in self._conn.execute(
@@ -714,39 +765,17 @@ class Progress:
                     (lesson_id, CHECK, CHECK_RETRY),
                 ).fetchall()
             }
-        if CHECK_RETRY in rows:
-            row = rows[CHECK_RETRY]
-            return {"choice": row["body"], "correct": bool(row["correct"]), "retry": True}
-        if CHECK in rows:
-            row = rows[CHECK]
-            return {"choice": row["body"], "correct": bool(row["correct"]), "retry": False}
-        return None
-
-    def has_recall_check(self, lesson) -> bool:
-        """True when `lesson` has a live check answer eligible for recall.
-
-        Recognizes a non-retired first `check` row or an offered `check_retry` row (for example
-        when a retired first answer was archived while a valid retry survived) without promoting
-        a retry into first-only `get_check()`.
-        """
-        if lesson is None or not lesson.check:
-            return False
-        offered = {choice["key"] for choice in lesson.check["choices"]}
-        with self._lock:
-            self._require_usable_unlocked()
-            rows = {
-                row["kind"]: row["body"]
-                for row in self._conn.execute(
-                    "SELECT kind, body FROM responses "
-                    "WHERE lesson_id=? AND kind IN (?, ?)",
-                    (lesson.id, CHECK, CHECK_RETRY),
-                ).fetchall()
-            }
-        first = rows.get(CHECK)
-        if first is not None and not is_retired_answer(lesson, CHECK, first):
-            return True
+        if lesson is not None and not offered:
+            return None
         retry = rows.get(CHECK_RETRY)
-        return retry is not None and retry in offered
+        if retry is not None and (offered is None or retry["body"] in offered):
+            return {"choice": retry["body"], "correct": bool(retry["correct"]), "retry": True}
+        first = rows.get(CHECK)
+        if first is not None and (
+            lesson is None or not is_retired_answer(lesson, CHECK, first["body"])
+        ):
+            return {"choice": first["body"], "correct": bool(first["correct"]), "retry": False}
+        return None
 
     def record_sort_answer(self, lesson_id: int, card_key: str, choice: str, *,
                            correct: bool, clock=None) -> None:
@@ -779,14 +808,18 @@ class Progress:
             for row in rows
         }
 
-    def get_prediction(self, lesson_id: int):
+    def get_prediction(self, lesson_id: int, *, lesson=None):
         """The learner's fresh pre-reveal prediction, or None if none was made (fresh-only)."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT body FROM responses WHERE lesson_id=? AND kind=?",
                 (lesson_id, PREDICTION),
             ).fetchone()
-        return row["body"] if row else None
+        if row is None:
+            return None
+        if lesson is not None and is_retired_answer(lesson, PREDICTION, row["body"]):
+            return None
+        return row["body"]
 
     def get_correct(self, lesson_id: int):
         """Whether the fresh pre-reveal prediction was right: True, False, or None (fresh-only)."""

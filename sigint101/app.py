@@ -907,7 +907,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             sources = [lid for lid, item in state.lessons.items()
                        if item.check
                        and (state.progress.get(lid) or {}).get("completed")
-                       and state.progress.has_recall_check(item)]
+                       and state.progress.get_latest_check(lid, lesson=item) is not None]
             state.progress.enroll_recall(sources, now=clock())
         except (OSError, sqlite3.Error) as exc:
             logging.getLogger(__name__).error("recall enrolment backfill: %s", exc)
@@ -1227,7 +1227,11 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             if not item.check:
                 continue
             row = app.state.progress.get(lid)
-            if row and row["completed"] and app.state.progress.has_recall_check(item):
+            if (
+                row
+                and row["completed"]
+                and app.state.progress.get_latest_check(lid, lesson=item) is not None
+            ):
                 sources.append(lid)
         return sources
 
@@ -1403,7 +1407,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             latest_prediction = app.state.progress.get_latest_prediction(lesson_id, lesson=lesson)
             has_any = app.state.progress.has_any_response(lesson_id)
             if lesson.check:
-                answered_check = app.state.progress.get_latest_check(lesson_id)
+                answered_check = app.state.progress.get_latest_check(lesson_id, lesson=lesson)
             if allow_recall and saved_stage is None and not has_any:
                 # Read-only: completed check lessons enrol on /api/complete, /api/check, or startup.
                 sources = _recall_sources()
@@ -1640,7 +1644,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "recorded": False, "reason": f"'{choice}' is not one of the check's choices"})
         correct = choice == lesson.check["answer"]
         try:
-            has_fresh = app.state.progress.get_prediction(lesson_id) is not None
+            has_fresh = app.state.progress.get_prediction(lesson_id, lesson=lesson) is not None
             outcome = app.state.progress.record_check(
                 lesson_id,
                 choice,
@@ -1665,7 +1669,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             )
         try:
             if ((app.state.progress.get(lesson_id) or {}).get("completed")
-                    and app.state.progress.has_recall_check(lesson)):
+                    and app.state.progress.get_latest_check(lesson_id, lesson=lesson) is not None):
                 app.state.progress.enroll_recall([lesson_id], now=clock())
         except sqlite3.Error as exc:
             logging.getLogger(__name__).warning("recall enrolment after check: %s", exc)
@@ -1708,9 +1712,13 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "recorded": False, "reason": f"recall card must be 1 or 2, got {card}"})
         src_lesson = app.state.lessons.get(source)
         src_progress = app.state.progress.get(source) if src_lesson is not None else None
-        has_src_check = app.state.progress.has_recall_check(src_lesson)
+        src_check = (
+            app.state.progress.get_latest_check(source, lesson=src_lesson)
+            if src_lesson is not None
+            else None
+        )
         if (src_lesson is None or not src_lesson.check or source == lesson_id
-                or not src_progress or not src_progress["completed"] or not has_src_check):
+                or not src_progress or not src_progress["completed"] or src_check is None):
             return JSONResponse(status_code=400, content={
                 "recorded": False, "reason": f"lesson {source} is not a recall source"})
         choice = (await _field(request, "choice")).strip()
@@ -1886,12 +1894,13 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     def complete(lesson_id: int):
         """Mark a lesson finished, recording whether a fresh prediction was made."""
         _require_lesson(lesson_id)
-        has_fresh = app.state.progress.get_prediction(lesson_id) is not None
+        lesson = app.state.lessons[lesson_id]
+        has_fresh = app.state.progress.get_prediction(lesson_id, lesson=lesson) is not None
         app.state.progress.mark_completed(lesson_id)
         # Enrol in pre-lesson recall only once the lesson's own check has been answered, so recall
         # never reveals the check's answer before the learner's first fresh check.
-        lesson = app.state.lessons[lesson_id]
-        if lesson.check and app.state.progress.has_recall_check(lesson):
+        if (lesson.check
+                and app.state.progress.get_latest_check(lesson_id, lesson=lesson) is not None):
             app.state.progress.enroll_recall([lesson_id], now=clock())
         try:
             log_event(

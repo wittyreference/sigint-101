@@ -1,49 +1,42 @@
-# ABOUTME: Lesson pack M6 "Antennas Are Tuning Forks" — the resonance intro; an antenna rings only
-# ABOUTME: near the frequency whose wavelength matches its length, and lambda(m)=300/f(MHz) sets it.
+# ABOUTME: Lesson pack M6 "Antennas Are Tuning Forks" — the resonance intro on the FM sweep;
+# ABOUTME: lambda(m) = 300 / f(MHz) sets a quarter wave on the ANT500, beside the fitted LoRa whip.
 
 id: 6
 slug: resonance
 title: "Antennas Are Tuning Forks"
 type: intro
 concept: >-
-  300 ÷ MHz is the wavelength in metres; a rod is a quarter of it.
+  Wavelength in metres = 300 ÷ MHz. A quarter wave is one fourth of that distance.
 requires_tx: false
-hardware: [rtl-sdr, dipole]
+hardware: [rtl-sdr]
 panels: []
-# The instrument sits on the aircraft band the demo and try stages work on. ADS-B replies are about
-# 2 MHz wide, so 31.25 kHz bins (64 across the span) show that hump at its real width.
-tune:
-  center_hz: 1090000000
-  span_hz: 2000000
-  step_hz: 1000000
-  bin_hz: 31250
 
 stages:
   frame: >-
-    Tonight, comrade, you learn why the right antenna is not the biggest one. An antenna works
-    like a tuning fork: it hears best at one length and worse at other lengths. You use the
-    dipole from the kit: an antenna with two metal rods that slide in and out. You set the rods
-    for 1090 MHz, where aircraft report positions in short bursts.
+    Tonight, comrade, meet wavelength, the distance a radio wave travels in one cycle. The
+    Recon's ANT500 telescopes from 20 to 88 cm and is rated 75 MHz to 1 GHz. Beside it, the
+    fitted 915 MHz LoRa whip is about 17 cm and stays on its jack. It serves one higher band.
+    The Demo picture works even if the sweep is blank.
   demo: >-
-    Watch, hands off. Wavelength in metres = 300 ÷ MHz: 3 m at 100 MHz, 0.28 m at 1090 MHz.
-    Each rod should be a quarter: just under 7 cm.
+    At 88 MHz one wave is 3.4 m: [====/----/----/----]. The filled quarter wave is about 85 cm.
+    Wavelength in metres = 300 ÷ MHz.
   try: >-
-    Fit the dipole to the radio's antenna socket. Pull both rods fully out, then set each to
-    just under 7 cm. Watch 1090 MHz.
+    Follow one strong local FM stripe. Slide the ANT500 between its 20 and 88 cm stops. No stripe
+    or antenna? Use the Demo picture.
   predict: >-
-    Each rod is now just under 7 cm, a quarter wave at 1090 MHz. Now you want 915 MHz, a lower
-    frequency that small wireless gadgets use. Must the rods get LONGER, SHORTER, or stay the
-    SAME? Lock it in.
+    Imagine a quarter-wave setting on the ANT500 for a national weather channel at 162.55 MHz.
+    Now you want a quarter wave at 100 MHz in the FM band. Should the ANT500 be LONGER, SHORTER,
+    or the SAME length? Lock it in.
   observe: >-
-    Before you touch the rods, work it out: 300 ÷ 915 and 300 ÷ 1090. Which wavelength is
-    bigger? Do the rods grow or shrink?
+    Compare the same FM stripe at both ANT500 stops. Brighter, dimmer or unchanged are all
+    readings. No stripe? Compare 300 ÷ 162.55 and 300 ÷ 100.
   explain: >-
-    Longer. A lower frequency has a longer wavelength. 300 ÷ 915 is about 0.33 m, and 300 ÷ 1090
-    is about 0.28 m. So each rod grows from about 6.9 cm to about 8.2 cm. A bigger antenna is not
-    always better. Like a tuning fork, an antenna hears best at one length and worse when it is
-    too long or too short. That is why the long FM antenna hears 1090 MHz poorly. If both
-    settings look flat, no aircraft may be near. Takeaway: wavelength in metres = 300 ÷ MHz, and
-    each rod is a quarter of it.
+    Longer. At 162.55 MHz, wavelength is about 1.85 m and a quarter is about 46 cm. At 100 MHz
+    it is 3 m and a quarter is 75 cm. Both fit the ANT500. Resonance is the strong response near
+    a matching length. The antenna can hear worse off that length. The 88 cm limit is an end
+    stop, not exact resonance or a guarantee of a stronger FM stripe. The fitted 915 MHz LoRa
+    whip stays on its jack as the fixed example for one higher band. Takeaway: a quarter wave
+    grows as frequency drops.
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}: the key is what the commit records, the label is what the
@@ -60,21 +53,22 @@ predict_kind: knowledge
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: [longer]
 verdict: >-
-  Longer: a lower frequency has a longer wavelength, so the quarter-wave rods grow from about 6.9
-  to 8.2 cm.
+  Longer: a lower frequency has a longer wavelength, so a quarter wave grows from about 46 cm
+  to 75 cm.
 
-# Check how dipole rod length follows wavelength when the tuned frequency doubles.
+# Check how quarter-wave length follows wavelength when frequency doubles.
 check:
   prompt: >-
-    Your dipole is cut for one band. You tune to twice that frequency. How long should the rods be?
+    A quarter wave at 100 MHz is 75 cm and fits the ANT500. At 200 MHz, how long is the quarter
+    wave?
   choices:
     - key: double
       label: Twice as long
-      why: A higher frequency has a shorter wavelength, so a higher band needs shorter rods.
+      why: A higher frequency has a shorter wavelength, so a higher band takes a shorter antenna.
     - key: same
       label: Same length
-      why: The old length rings at the old frequency. Match the rods to the new wave.
+      why: The old length matches the old frequency. Match the antenna to the new wave.
     - key: half
       label: Half as long
-      why: Twice the frequency gives half the wavelength. A quarter of that is half the old rod.
+      why: Twice the frequency gives half the wavelength, so a quarter wave is half as long.
   answer: half
