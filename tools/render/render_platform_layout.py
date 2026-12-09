@@ -251,11 +251,25 @@ async function measurePlatformLayout(expectedTheme) {
     const want = stage === 'check'
       ? [24, 21, answered ? 76 : 96]
       : [20, 19, 76];
+    const chipFits = c => {
+      const box = rect(c);
+      const inner = clientBox(c);
+      const label = c.querySelector('.predict-chip__label');
+      const lines = label ? lineRects(win, doc, label) : [];
+      const heightOk = stage === 'check'
+        ? Math.abs(h(box) - want[2]) <= 0.5
+        : h(box) >= want[2] - 0.5;
+      return heightOk &&
+        c.scrollHeight <= c.clientHeight + 1 &&
+        c.scrollWidth <= c.clientWidth + 1 &&
+        lines.length > 0 &&
+        lines.every(line => inside(line, inner));
+    };
     const sizes = parseFloat(cs.fontSize) === want[0] &&
       labels.length === choiceCount &&
       labels.every(l => parseFloat(win.getComputedStyle(l).fontSize) === want[1]) &&
       chips.length === choiceCount &&
-      chips.every(c => parseFloat(win.getComputedStyle(c).minHeight) === want[2]);
+      chips.every(chipFits);
     return {greedy, sizes};
   }
 

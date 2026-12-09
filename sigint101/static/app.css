@@ -1178,15 +1178,29 @@ body {
 .stage-panel[data-stage="check"] .predict {
   gap: 4px;
 }
+.stage-panel[data-stage="check"] .predict-chips {
+  gap: 6px;
+}
 .stage-panel[data-stage="check"] .predict-chip {
+  height: 96px;
   min-height: 96px;
+  gap: 6px;
+  padding: 4px 6px;
 }
 .stage-panel[data-stage="check"] .predict--committed .predict-chip {
+  height: 76px;
   min-height: 76px;
-  padding: 4px 10px;
+  padding: 2px 6px;
+}
+.stage-panel[data-stage="check"] .predict-chip__key {
+  width: 30px;
+  height: 30px;
+  font-size: 18px;
 }
 .stage-panel[data-stage="check"] .predict-chip__label {
   font-size: 21px;
+  line-height: 1.08;
+  letter-spacing: 0;
 }
 .check__result {
   margin-bottom: 0;
