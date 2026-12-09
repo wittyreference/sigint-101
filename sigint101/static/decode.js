@@ -272,6 +272,8 @@
     if (busy || (mode === "live" && !recording)) return;
     busy = true;
     var back = mode === "replay";
+    var clickStamp = !back && lessonId !== null && root.ActionClock && root.ActionClock.stamp
+      ? root.ActionClock.stamp() : null;
     var gen = switchMode("replay");
     try {
       if (!back) await listRecordings();
@@ -281,7 +283,13 @@
         return;
       }
       var startPayload = { recording: recording.stem };
-      if (lessonId !== null) startPayload.lesson_id = lessonId;
+      if (lessonId !== null) {
+        startPayload.lesson_id = lessonId;
+        if (clickStamp) {
+          startPayload.epoch = clickStamp.epoch;
+          startPayload.at = clickStamp.at;
+        }
+      }
       var result = await read(gen, "/api/replay/ism/" + (back ? "stop" : "start"),
         back ? {} : startPayload);
       if (!result) return;
