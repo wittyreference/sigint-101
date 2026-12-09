@@ -254,6 +254,7 @@
   function makeGainStepper(opts) {
     var coalescer = makeCoalescer({
       delayMs: opts.delayMs,
+      stamp: opts.stamp,
       plan: function (steps) {
         var state = opts.confirmed();
         if (!state || !steps) return null;
@@ -863,11 +864,14 @@
     });
   }
 
-  function postGain(gain) {
+  function postGain(gain, stamp) {
+    if (stamp === undefined) stamp = stampNow();
+    var payload = { gain: gain };
+    if (stamp) { payload.epoch = stamp.epoch; payload.at = stamp.at; }
     return fetch("/api/gain", {
       method: "POST", cache: "no-store",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ gain: gain }),
+      body: JSON.stringify(payload),
     }).then(function (res) { return res.json(); })
       .catch(function (err) { return { set: false, reason: "lost contact with the console: " + err.message }; });
   }
@@ -875,6 +879,7 @@
   var gainStepper = makeGainStepper({
     delayMs: TUNE_DELAY_MS,
     confirmed: function () { return liveGain; },
+    stamp: stampNow,
     send: postGain,
     onPending: function (plan) { renderGain(plan, null); },
     onResult: function (res) {

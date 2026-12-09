@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import time
 from collections import Counter, OrderedDict, deque
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -125,6 +125,9 @@ from .provenance import (
 from .radio_control import (
     CAPTURING,
     CLAIM_QUEUE_WAIT_S,
+    LESSON_RADIO_BASELINE,
+    NEWER_LESSON,
+    STALE_REASON,
     TUNED,
     RadioArbiter,
     ReceptionSink,
@@ -140,6 +143,7 @@ from .receiver_lifecycle import (
     RunRef,
     SupervisedReceiver,
     bound_receiver_run,
+    daemon,
     owned_run_scope,
     register_owned_run,
 )
@@ -213,26 +217,242 @@ class _AttemptStartOutcome:
     failure_exc: BaseException | None = None
 
 
-def start_replay(state, recording: Recording) -> OwnedRun:
+@dataclass(frozen=True)
+class _CarrySnapshot:
+    """In-memory snapshot of one lesson's outgoing tuner state for an explicit carry-over."""
+
+    from_lesson: int
+    at: float
+    sweep_center_hz: int
+    sweep_span_hz: int
+    sweep_bin_hz: int
+    sweep_gain: float | None
+    decoder_hz: dict[str, int]
+
+
+@dataclass(frozen=True)
+class LessonEntryToken:
+    """Immutable token tying a replay side effect to the lesson boundary it was issued under."""
+
+    seq: int
+    at: float | None = None
+    lesson_id: int | None = None
+
+    def encode(self, epoch: str) -> str:
+        at_part = "" if self.at is None else repr(float(self.at))
+        lesson_part = "" if self.lesson_id is None else str(self.lesson_id)
+        return f"{epoch}:{self.seq}:{lesson_part}:{at_part}"
+
+    @classmethod
+    def decode(cls, raw: str, expected_epoch: str) -> LessonEntryToken | None:
+        """Parse an encoded token, returning None when it belongs to a different boot epoch."""
+        parts = raw.split(":", 3)
+        if len(parts) != 4:
+            raise ValueError("invalid entry_token")
+        epoch, seq_raw, lesson_raw, at_raw = parts
+        try:
+            seq = int(seq_raw)
+        except ValueError as exc:
+            raise ValueError("invalid entry_token") from exc
+        if seq < 0:
+            raise ValueError("invalid entry_token")
+        lesson_id = None
+        if lesson_raw != "":
+            try:
+                lesson_id = int(lesson_raw)
+            except ValueError as exc:
+                raise ValueError("invalid entry_token") from exc
+        at = None
+        if at_raw != "":
+            try:
+                at = float(at_raw)
+            except ValueError as exc:
+                raise ValueError("invalid entry_token") from exc
+            if not math.isfinite(at):
+                raise ValueError("invalid entry_token")
+        if epoch != expected_epoch:
+            return None
+        return cls(seq=seq, at=at, lesson_id=lesson_id)
+
+
+@dataclass(frozen=True)
+class _LessonReplayOwner:
+    """Active lesson-owned replay run and the entry token it was admitted under."""
+
+    lesson_id: int
+    run_id: str
+    token: LessonEntryToken
+
+
+class _LessonReplayGuard:
+    """Order lesson boundaries and replay effects under boundary_cond.
+
+    Lifecycle changes take _life first. Reader updates and cancellation take _runs
+    only after the boundary, and replay journal I/O runs outside the boundary.
+    """
+
+    def __init__(self, state):
+        self._state = state
+        self._starting: tuple[LessonEntryToken | None] | None = None
+
+    def _is_current_locked(self, token: LessonEntryToken | None) -> bool:
+        if token is None:
+            return True
+        state = self._state
+        if token.seq > state.lesson_boundary_seq:
+            return False
+        if token.at is None:
+            return state.lesson_boundary_seq == token.seq
+        if token.at < state.lesson_boundary_at:
+            return False
+        if token.at == state.lesson_boundary_at and state.lesson_boundary_seq != token.seq:
+            return False
+        return True
+
+    def is_current(self, token: LessonEntryToken | None) -> bool:
+        with self._state.boundary_cond:
+            return self._is_current_locked(token)
+
+    def require_current(self, token: LessonEntryToken | None) -> None:
+        with self._state.boundary_cond:
+            if not self._is_current_locked(token):
+                raise ReplayBusy(STALE_REASON)
+
+    def issue_start_token(
+        self, *, lesson_id: int, at: float | None,
+    ) -> LessonEntryToken:
+        with self._state.boundary_cond:
+            if at is not None and at < self._state.lesson_boundary_at:
+                raise ReplayBusy(STALE_REASON)
+            return LessonEntryToken(
+                seq=self._state.lesson_boundary_seq,
+                at=at,
+                lesson_id=lesson_id,
+            )
+
+    @contextmanager
+    def admit_start(self, token: LessonEntryToken | None):
+        """Let a fresh lesson tap queue behind retirement of a superseded start only."""
+        with self._state.boundary_cond:
+            while True:
+                if not self._is_current_locked(token):
+                    raise ReplayBusy(STALE_REASON)
+                if self._starting is None:
+                    self._starting = (token,)
+                    break
+                if token is None or self._is_current_locked(self._starting[0]):
+                    raise ReplayBusy(REPLAY_RUNNING)
+                self._state.boundary_cond.wait()
+        try:
+            yield
+        finally:
+            with self._state.boundary_cond:
+                self._starting = None
+                self._state.boundary_cond.notify_all()
+
+    def live_refusal(self, *, include_start=False) -> str | None:
+        """A superseded lesson can no longer hold the live panel or its receiver claim."""
+        with self._state.boundary_cond:
+            owner = self._state.lesson_replay_owner_record
+            current = owner is None or self._is_current_locked(owner.token)
+            if current and self._state.replay.running:
+                return REPLAY_RUNNING
+            if (include_start and self._starting is not None
+                    and self._is_current_locked(self._starting[0])):
+                return "a replay is starting"
+        return None
+
+    def commit_publish(self, token: LessonEntryToken | None, run_id: str, publish) -> None:
+        with self._state.boundary_cond:
+            if not self._is_current_locked(token):
+                raise ReplayBusy(STALE_REASON)
+            publish()
+            self._state.lesson_replay_owner = (token.lesson_id, run_id) if token else None
+            self._state.lesson_replay_owner_record = (
+                _LessonReplayOwner(lesson_id=token.lesson_id, run_id=run_id, token=token)
+                if token else None
+            )
+
+    def clear_owner(self, run_id: str) -> None:
+        with self._state.boundary_cond:
+            self._clear_owner_locked(run_id)
+
+    def _clear_owner_locked(self, run_id: str | None) -> None:
+        owner = self._state.lesson_replay_owner_record
+        if owner is not None and owner.run_id == run_id:
+            self._state.lesson_replay_owner = None
+            self._state.lesson_replay_owner_record = None
+
+    def commit_stop(self, token: LessonEntryToken | None, run_id: str | None, cancel,
+                    *, recover=False) -> None:
+        with self._state.boundary_cond:
+            if recover:
+                owner = self._state.lesson_replay_owner_record
+                if owner is None or owner.run_id != run_id or owner.token != token:
+                    raise ReplayBusy(STALE_REASON)
+            elif not self._is_current_locked(token):
+                raise ReplayBusy(STALE_REASON)
+            cancel()
+            self._clear_owner_locked(run_id)
+
+    def begin_boundary_locked(self, lesson_id: int, at: float) -> LessonEntryToken:
+        if at < self._state.lesson_boundary_at:
+            raise Superseded(STALE_REASON)
+        self._state.lesson_boundary_seq += 1
+        self._state.lesson_boundary_at = at
+        self._state.boundary_cond.notify_all()
+        return LessonEntryToken(seq=self._state.lesson_boundary_seq, at=at, lesson_id=lesson_id)
+
+    def run_if_current(self, token: LessonEntryToken | None, action) -> bool:
+        with self._state.boundary_cond:
+            if token is not None and not self._is_current_locked(token):
+                return False
+            action()
+            return True
+
+    def owner_superseded_by_locked(
+        self, restore_at: float, *, only_lesson_id: int | None = None,
+    ) -> str | None:
+        """Return the active lesson-owned replay run_id if it predates `restore_at`."""
+        record = self._state.lesson_replay_owner_record
+        if record is None:
+            return None
+        if only_lesson_id is not None and record.lesson_id != only_lesson_id:
+            return None
+        if record.token.at is not None and record.token.at > restore_at:
+            return None
+        return record.run_id
+
+
+def start_replay(
+    state,
+    recording: Recording,
+    *,
+    lesson_id: int | None = None,
+    token: LessonEntryToken | None = None,
+    start_at: float | None = None,
+) -> OwnedRun:
     """Start a validated recording under the same reservation as the live decoder."""
     replay = state.replay
-    if not state.replay_start_lock.acquire(blocking=False):
-        raise ReplayBusy(REPLAY_RUNNING)
-    try:
+    guard = state.replay_guard
+    if lesson_id is not None and token is None:
+        token = guard.issue_start_token(lesson_id=lesson_id, at=start_at)
+    with guard.admit_start(token):
         if replay.running:
             raise ReplayBusy(REPLAY_RUNNING)
         if reason := replay.release_failure(pending=True):
             raise ReplayUnavailable(reason)
         deadline = time.monotonic() + CLAIM_QUEUE_WAIT_S
-        # The reservation covers stand-down and spawn only. Afterwards replay.running
-        # keeps live ISM polls from starting the decoder.
+        # Keep the rack/bench handoff in one reservation. A lesson's file-only spawn
+        # can retire after a boundary without keeping the incoming poll in the radio queue.
         with state.radio_arbiter.reserve("replay", ReplayUnavailable, deadline):
+            guard.require_current(token)
             state.decoder.release()
             if reason := state.decoder.release_failure(pending=True):
                 raise ReplayUnavailable(reason)
-            return replay.start_replay(recording)
-    finally:
-        state.replay_start_lock.release()
+            if token is None:
+                return replay.start_replay(recording)
+        return replay.start_replay(recording, token=token)
 
 # The RTL-SDR has one antenna input, so only one of these consumers can hold it at a time.
 SDR_CONSUMERS = (
@@ -635,7 +855,6 @@ def initialize_console_state(
         else:
             state.replay = (replay_factory or ReplayDecoder)(
                 events_path=state.events_path, progress=state.progress, sync=managed)
-            state.replay_start_lock = threading.Lock()
             state.ppm_calibration = PpmCalibration()
             state.ppm_measure = ppm_measure or state.ppm_calibration.measure
         state.receptions = None
@@ -656,6 +875,17 @@ def initialize_console_state(
         state.last_ppm = None
         state.radio_arbiter = RadioArbiter()
         state.tuning_gate = TuningGate()
+        state.boundary_lock = threading.Lock()
+        state.boundary_cond = threading.Condition(state.boundary_lock)
+        state.active_lesson = None
+        state.outgoing_carry = None
+        state.lesson_replay_owner = None
+        state.lesson_replay_owner_record = None
+        state.lesson_boundary_seq = 0
+        state.lesson_boundary_at = float("-inf")
+        state.replay_guard = _LessonReplayGuard(state)
+        if not trial and hasattr(state.replay, "set_token_guard"):
+            state.replay.set_token_guard(state.replay_guard)
         state.reception_sink = ReceptionSink()
         if not trial and attach_reception_hooks is not None:
             attach_reception_hooks(state)
@@ -1159,66 +1389,252 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                      "unit": unit, "tiles": tiles},
         )
 
+    def _discard_outgoing_carry(at: float | None = None) -> None:
+        """Drop a pending post-completion carry snapshot after a newer retune or rack change."""
+        with app.state.boundary_lock:
+            snap = app.state.outgoing_carry
+            if snap is not None and (at is None or at >= snap.at):
+                app.state.outgoing_carry = None
+
+    def _capture_radio_state(from_lesson: int, at: float) -> _CarrySnapshot:
+        """Read current live tuner settings in memory before a lesson boundary resets them."""
+        sweeper = app.state.sweeper
+        low, high, bin_size = sweeper.low, sweeper.high, sweeper.bin_size
+        target = getattr(sweeper, "target", None)
+        center = target if target is not None else (low + high) // 2
+        decoders = {
+            inst.api: getattr(app.state, inst.receiver).freq_hz
+            for inst in INSTRUMENTS
+            if inst.band
+        }
+        return _CarrySnapshot(
+            from_lesson=from_lesson,
+            at=at,
+            sweep_center_hz=center,
+            sweep_span_hz=high - low,
+            sweep_bin_hz=bin_size,
+            sweep_gain=getattr(sweeper, "gain", None),
+            decoder_hz=decoders,
+        )
+
+    def _restore_decoder(receiver, want):
+        if want is None or receiver.freq_hz == want:
+            return None
+        # Leave an in-progress finite capture (SSTV) running so a lesson boundary never
+        # silently discards a pass picture; the restore reports it and the next open restores.
+        if getattr(getattr(receiver, "watch", None), "finite", False) and receiver.running:
+            return CAPTURING
+        receiver.retune(want)
+        return None
+
+    def _apply_sweeper_target(sweeper, low, high, bin_size, target, gain):
+        freq_changed = (
+            (sweeper.low, sweeper.high, sweeper.bin_size) != (low, high, bin_size)
+            or getattr(sweeper, "target", None) != target
+        )
+        gain_changed = getattr(sweeper, "gain", None) != gain
+        if not freq_changed and not gain_changed:
+            return
+        if gain_changed:
+            sweeper.retune(low, high, bin_size, target=target, gain=gain)
+        elif target is None:
+            sweeper.retune(low, high, bin_size)
+        else:
+            sweeper.retune(low, high, bin_size, target=target)
+
+    def _resolve_entry_sweep(lesson, source_snapshot):
+        carried = (
+            set(lesson.carries_radio_state.settings)
+            if source_snapshot is not None and lesson.carries_radio_state is not None
+            else set()
+        )
+        want_gain = (
+            source_snapshot.sweep_gain
+            if "sweep_gain" in carried
+            else LESSON_RADIO_BASELINE["sweep_gain"]
+        )
+        sweep_carried = carried & {"sweep_center_hz", "sweep_span_hz", "sweep_bin_hz"}
+
+        def destination_plan():
+            if lesson.tune:
+                low, high, bin_size = _planned_sweep_bounds(lesson)
+                return low, high, bin_size, lesson.tune["center_hz"]
+            return (
+                LESSON_RADIO_BASELINE["sweep_low_hz"],
+                LESSON_RADIO_BASELINE["sweep_high_hz"],
+                LESSON_RADIO_BASELINE["sweep_bin_hz"],
+                LESSON_RADIO_BASELINE["sweep_target_hz"],
+            )
+
+        if not sweep_carried:
+            low, high, bin_size, target = destination_plan()
+            return low, high, bin_size, target, want_gain
+
+        base_low = LESSON_RADIO_BASELINE["sweep_low_hz"]
+        base_high = LESSON_RADIO_BASELINE["sweep_high_hz"]
+        base_center = (
+            lesson.tune["center_hz"] if lesson.tune else (base_low + base_high) // 2
+        )
+        base_span = (
+            lesson.tune["high_hz"] - lesson.tune["low_hz"]
+            if lesson.tune
+            else base_high - base_low
+        )
+        base_bin = (
+            lesson.tune["bin_hz"]
+            if lesson.tune
+            else LESSON_RADIO_BASELINE["sweep_bin_hz"]
+        )
+        c_center = (
+            source_snapshot.sweep_center_hz
+            if "sweep_center_hz" in carried
+            else base_center
+        )
+        c_span = (
+            source_snapshot.sweep_span_hz
+            if "sweep_span_hz" in carried
+            else base_span
+        )
+        c_bin = (
+            source_snapshot.sweep_bin_hz
+            if "sweep_bin_hz" in carried
+            else base_bin
+        )
+        c_target = c_center if ("sweep_center_hz" in carried or lesson.tune is not None) else None
+        try:
+            if c_target is not None:
+                low, high, bin_size = validate_target_span(c_center, c_span, c_bin)
+                return low, high, bin_size, c_target, want_gain
+            low, high, bin_size = validate_span(
+                c_center - c_span // 2, c_center + c_span // 2, c_bin
+            )
+            return low, high, bin_size, None, want_gain
+        except TuneError as exc:
+            log_event(app.state.events_path, "tuning_refused",
+                      {"lesson_id": lesson.id, "reason": str(exc)})
+            low, high, bin_size, target = destination_plan()
+            return low, high, bin_size, target, want_gain
+
+    def _run_boundary_steps(
+        token: float,
+        want_decoders: dict[str, int],
+        sweep_reset,
+        replay_run_id: str | None,
+        restore_token: LessonEntryToken | None = None,
+    ) -> tuple[dict, str | None]:
+        """Run one lesson boundary's gated receiver, sweep and owned-replay reset steps."""
+        gate = app.state.tuning_gate
+        outcomes, refusal = {}, None
+        for inst in INSTRUMENTS:
+            if inst.band:
+                receiver = getattr(app.state, inst.receiver)
+                want = want_decoders.get(inst.api, getattr(receiver, "home_hz", None))
+                outcomes[inst.receiver] = gate.restore_step(
+                    inst.receiver, token, lambda r=receiver, w=want: _restore_decoder(r, w)
+                )
+        try:
+            outcomes["sweeper"] = gate.restore_step("sweeper", token, sweep_reset)
+        except TuneError as exc:
+            refusal = str(exc)
+        if replay_run_id is not None and getattr(app.state, "replay", None) is not None:
+            def stop_lesson_replay(run_id=replay_run_id, entry_token=restore_token):
+                try:
+                    app.state.replay.stop_run_id(run_id, token=entry_token)
+                except ReplayBusy:
+                    return NEWER_LESSON
+
+            outcomes["replay"] = gate.restore_step("replay", token, stop_lesson_replay)
+        return outcomes, refusal
+
     def _restore_lesson_tuning(lesson, at: float) -> tuple[dict, str | None]:
         """Put the radios back where a lesson expects them, whatever the rack left them on.
 
-        The rack retunes the single-channel decoders and the sweep; a lesson's copy and panels
-        name its own frequencies. Each decoder goes back to the frequency it was built for, and
-        the sweep goes to the lesson's band, or to the FM sweep a lesson with no band of its own
-        was written against. Nothing restarts that is already there.
-
-        The page posts this without blocking, so it runs through the tuning gate, ordered by the
-        learner's action `at` (the page's stamp): a restore older than the newest is refused
-        before it starts (Superseded), no radio claim launches a tool until it is done, and each
-        reset is skipped if the learner tuned that receiver after `at`, or a newer lesson's
-        restore has begun. Returns each receiver's outcome, and the reason when the lesson's own
-        band is one the sweep cannot take (a pack the loader let through).
+        Starts from LESSON_RADIO_BASELINE, overlays the pack's planned sweep, then overlays only
+        explicitly declared carry-over settings when the immediately preceding lesson matches.
+        Stops any lesson-owned replay so a lesson always opens in live mode.
         """
         gate = app.state.tuning_gate
         token = gate.begin_restore(at)
-
-        def home(receiver):
-            want = getattr(receiver, "home_hz", None)
-            if want is None or receiver.freq_hz == want:
-                return None
-            # Leave an in-progress finite capture (SSTV) running so opening a lesson never
-            # silently discards a pass picture; the restore reports it and the next open restores.
-            if getattr(getattr(receiver, "watch", None), "finite", False) and receiver.running:
-                return CAPTURING
-            receiver.retune(want)
-            return None
-
-        def fm(sweeper):
-            if ((sweeper.low, sweeper.high, sweeper.bin_size) != (DEFAULT_LOW, DEFAULT_HIGH,
-                                                                  DEFAULT_BIN)
-                    or getattr(sweeper, "target", None) is not None):
-                sweeper.retune(DEFAULT_LOW, DEFAULT_HIGH, DEFAULT_BIN)
-
-        def band(sweeper):
-            # The span /api/tune builds for the waterfall's band request (centre and width, so
-            # the target lands on measured bins), set here in order with the other resets.
-            center = lesson.tune["center_hz"]
-            low, high, bin_size = _planned_sweep_bounds(lesson)
-            if ((sweeper.low, sweeper.high, sweeper.bin_size) != (low, high, bin_size)
-                    or getattr(sweeper, "target", None) != center):
-                sweeper.retune(low, high, bin_size, target=center)
-
-        outcomes, refusal = {}, None
         try:
-            for inst in INSTRUMENTS:
-                if inst.band:
-                    receiver = getattr(app.state, inst.receiver)
-                    outcomes[inst.receiver] = gate.restore_step(
-                        inst.receiver, token, lambda r=receiver: home(r))
-            sweeper = app.state.sweeper
-            try:
-                outcomes["sweeper"] = gate.restore_step(
-                    "sweeper", token, lambda: band(sweeper) if lesson.tune else fm(sweeper))
-            except TuneError as exc:
-                refusal = str(exc)
+            with app.state.boundary_cond:
+                restore_token = app.state.replay_guard.begin_boundary_locked(lesson.id, at)
+                source_snapshot = None
+                carry = lesson.carries_radio_state
+                if app.state.outgoing_carry is not None:
+                    snap = app.state.outgoing_carry
+                    app.state.outgoing_carry = None
+                    if carry is not None and snap.from_lesson == carry.from_lesson:
+                        source_snapshot = snap
+                elif (app.state.active_lesson is not None
+                      and carry is not None
+                      and app.state.active_lesson == carry.from_lesson):
+                    source_snapshot = _capture_radio_state(app.state.active_lesson, at)
+                app.state.active_lesson = lesson.id
+                replay_run_id = app.state.replay_guard.owner_superseded_by_locked(at)
+
+            want_decoders: dict[str, int] = {}
+            if source_snapshot is not None and lesson.carries_radio_state is not None:
+                for key in lesson.carries_radio_state.settings:
+                    if key.startswith("decoder:"):
+                        api = key.split(":", 1)[1]
+                        if api in source_snapshot.decoder_hz:
+                            want_decoders[api] = source_snapshot.decoder_hz[api]
+
+            def sweep_reset():
+                low, high, bin_size, target, gain = _resolve_entry_sweep(lesson, source_snapshot)
+                _apply_sweeper_target(app.state.sweeper, low, high, bin_size, target, gain)
+
+            return _run_boundary_steps(
+                token, want_decoders, sweep_reset, replay_run_id, restore_token=restore_token,
+            )
         finally:
             gate.end_restore()
-        return outcomes, refusal
+
+    def _schedule_completion_restore(lesson_id: int, at: float) -> None:
+        """Register a completion baseline reset synchronously, then run receiver I/O in background.
+
+        Captures the outgoing carry snapshot before resetting, so a newer lesson entry can
+        supersede the physical reset without losing the snapshot it declared to carry.
+        """
+        gate = app.state.tuning_gate
+        try:
+            token = gate.begin_restore(at, wait=False)
+        except Superseded:
+            return
+        try:
+            with app.state.boundary_cond:
+                restore_token = app.state.replay_guard.begin_boundary_locked(lesson_id, at)
+                app.state.outgoing_carry = _capture_radio_state(lesson_id, at)
+                app.state.active_lesson = None
+                replay_run_id = app.state.replay_guard.owner_superseded_by_locked(
+                    at, only_lesson_id=lesson_id,
+                )
+
+            def baseline_sweep():
+                _apply_sweeper_target(
+                    app.state.sweeper,
+                    LESSON_RADIO_BASELINE["sweep_low_hz"],
+                    LESSON_RADIO_BASELINE["sweep_high_hz"],
+                    LESSON_RADIO_BASELINE["sweep_bin_hz"],
+                    LESSON_RADIO_BASELINE["sweep_target_hz"],
+                    LESSON_RADIO_BASELINE["sweep_gain"],
+                )
+
+            def _run():
+                try:
+                    gate.wait_for_claims()
+                    _run_boundary_steps(
+                        token, {}, baseline_sweep, replay_run_id, restore_token=restore_token,
+                    )
+                finally:
+                    gate.end_restore()
+
+            daemon(_run, name="sigint101-complete-restore")
+        except Superseded:
+            gate.end_restore()
+        except BaseException:
+            gate.end_restore()
+            raise
 
     def _recall_sources() -> list[int]:
         """Loaded lessons that carry a check block and have been completed."""
@@ -1891,7 +2307,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         }
 
     @app.post("/api/complete")
-    def complete(lesson_id: int):
+    def complete(request: Request, lesson_id: int, epoch: str | None = None,
+                 at: str | None = None):
         """Mark a lesson finished, recording whether a fresh prediction was made."""
         _require_lesson(lesson_id)
         lesson = app.state.lessons[lesson_id]
@@ -1914,6 +2331,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 raise
             return JSONResponse(status_code=500, content={
                 "completed": False, "reason": f"event log sync failed: {exc}"})
+        gate = app.state.tuning_gate
+        _schedule_completion_restore(lesson_id, gate.stamp(epoch, at, arrival_ms(request)))
         return {"completed": True, "lesson": lesson_id}
 
     def _require_trainer():
@@ -2404,8 +2823,9 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                         raise refusal(reason)
                     protect_capture()
                     # A replay of a recording holds the ISM panel; live decoder and solo wait.
-                    if target in ("decoder", "solo") and app.state.replay.running:
-                        raise refusal(REPLAY_RUNNING)
+                    if target in ("decoder", "solo"):
+                        if reason := app.state.replay_guard.live_refusal(include_start=True):
+                            raise refusal(reason)
                     if not reclaim and getattr(receiver, "released", False):
                         raise refusal("the radio was released to another program")
                     # The last admission: a launch (a receiver, or the ppm calibration's rtl_fm)
@@ -2640,8 +3060,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         any prior release, keeping turn-taking with the sweep working.
         """
         decoder = app.state.decoder
-        if app.state.replay.running:
-            return _refused("decode", DecodeUnavailable(REPLAY_RUNNING), {"decodes": []})
+        if reason := app.state.replay_guard.live_refusal():
+            return _refused("decode", DecodeUnavailable(reason), {"decodes": []})
         if not decoder.running:
             try:
                 _claim_sdr("decoder", decoder.start)
@@ -2673,12 +3093,34 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         })
 
     @app.post("/api/replay/{instrument}/start")
-    def replay_start(instrument: str, payload: dict = Body(default={})):
+    def replay_start(request: Request, instrument: str, payload: dict = Body(default={})):
         if instrument != "ism":
             return _replay_refusal(404, "this instrument has no replay")
+        lesson_id = payload.get("lesson_id")
+        entry_token = None
+        start_at = None
+        if lesson_id is not None:
+            if type(lesson_id) is not int or lesson_id not in app.state.lessons:
+                return _replay_refusal(400, "unknown lesson_id")
+            epoch = payload.get("epoch")
+            raw_at = payload.get("at")
+            if raw_at is not None and epoch == app.state.tuning_gate.epoch:
+                start_at = app.state.tuning_gate.stamp(epoch, raw_at, arrival_ms(request))
+            try:
+                entry_token = app.state.replay_guard.issue_start_token(
+                    lesson_id=lesson_id, at=start_at,
+                )
+            except ReplayBusy as exc:
+                return _replay_refusal(409, exc)
         try:
             recording = load_recording(recordings_dir, payload.get("recording"))
-            start_replay(app.state, recording)
+            handle = start_replay(
+                app.state,
+                recording,
+                lesson_id=lesson_id,
+                token=entry_token,
+                start_at=start_at,
+            )
         except RecordingNotFound as exc:
             return _replay_refusal(404, exc)
         except RecordingRefused as exc:
@@ -2687,26 +3129,76 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             return _replay_refusal(409, exc)
         except ReplayUnavailable as exc:
             return _refused("replay", exc, {**app.state.replay.snapshot(), "reason": str(exc)})
-        return app.state.replay.snapshot()
+        body = app.state.replay.snapshot(include_run_id=True)
+        if entry_token is not None:
+            if body["run_id"] != handle.result.run_id:
+                return _replay_refusal(409, STALE_REASON)
+            body["entry_token"] = entry_token.encode(app.state.tuning_gate.epoch)
+        return body
 
     @app.post("/api/replay/{instrument}/stop")
-    def replay_stop(instrument: str):
+    def replay_stop(request: Request, instrument: str, payload: dict = Body(default={})):
         if instrument != "ism":
             return _replay_refusal(404, "this instrument has no replay")
         replay = app.state.replay
+        recover = payload.get("recover") is True
+        stop_token = None
+        if "entry_token" in payload and payload.get("entry_token") is not None:
+            raw_token = payload.get("entry_token")
+            if not isinstance(raw_token, str) or not raw_token:
+                return _replay_refusal(400, "invalid entry_token")
+            try:
+                stop_token = LessonEntryToken.decode(raw_token, app.state.tuning_gate.epoch)
+            except ValueError as exc:
+                return _replay_refusal(400, exc)
+            if stop_token is None:
+                return _replay_refusal(409, STALE_REASON)
+        raw_at = payload.get("at")
+        epoch = payload.get("epoch")
+        if raw_at is not None:
+            if epoch != app.state.tuning_gate.epoch:
+                return _replay_refusal(409, STALE_REASON)
+            stop_at = app.state.tuning_gate.stamp(epoch, raw_at, arrival_ms(request))
+            if stop_token is None:
+                with app.state.boundary_cond:
+                    stop_token = LessonEntryToken(
+                        seq=app.state.lesson_boundary_seq,
+                        at=stop_at,
+                        lesson_id=payload.get("lesson_id")
+                        if type(payload.get("lesson_id")) is int else None,
+                    )
+            elif stop_token.at is None or stop_at < stop_token.at:
+                stop_token = LessonEntryToken(
+                    seq=stop_token.seq,
+                    at=stop_at,
+                    lesson_id=stop_token.lesson_id,
+                )
         try:
-            replay.stop()
-            if reason := replay.release_failure(pending=True):
-                raise ReplayUnavailable(reason)
+            if "run_id" in payload:
+                run_id = payload.get("run_id")
+                if not isinstance(run_id, str) or not run_id:
+                    return _replay_refusal(400, "invalid run_id")
+                if recover and stop_token is None:
+                    return _replay_refusal(400, "replay recovery requires entry_token")
+                if reason := replay.stop_run_id(run_id, token=stop_token, recover=recover):
+                    raise ReplayUnavailable(reason)
+            else:
+                if "lesson_id" in payload or stop_token is not None or recover:
+                    return _replay_refusal(400, "lesson stop requires run_id")
+                replay.stop()
+                if reason := replay.release_failure(pending=True):
+                    raise ReplayUnavailable(reason)
+        except ReplayBusy as exc:
+            return _replay_refusal(409, exc)
         except ReplayUnavailable as exc:
             return _refused("replay", exc, {**replay.snapshot(), "reason": str(exc)})
-        return replay.snapshot()
+        return replay.snapshot(include_run_id=True)
 
     @app.get("/api/replay/{instrument}")
     def replay_state(instrument: str):
         if instrument != "ism":
             return _replay_refusal(404, "this instrument has no replay")
-        return app.state.replay.snapshot()
+        return app.state.replay.snapshot(include_run_id=True)
 
     @app.get("/api/lora")
     def lora(limit: int | None = None):
@@ -3272,18 +3764,19 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 app.state.sweeper.retune(low, high, bin_size)
 
         gate = app.state.tuning_gate
+        stamp = gate.stamp(payload.get("epoch"), payload.get("at"), arrival_ms(request))
         try:
-            gate.tune("sweeper", gate.stamp(payload.get("epoch"), payload.get("at"),
-                                            arrival_ms(request)), retune)
+            gate.tune("sweeper", stamp, retune)
         except (TuningBusy, Superseded) as exc:
             log_event(app.state.events_path, "tune_blocked", {"reason": str(exc)})
             return JSONResponse(status_code=409, content={"tuned": False, "reason": str(exc)})
+        _discard_outgoing_carry(stamp)
         tuned = {"low": low, "high": high, "bin_size": bin_size, "center": center}
         log_event(app.state.events_path, "tune", tuned)
         return {"tuned": True, **tuned}
 
     @app.post("/api/gain")
-    def gain(payload: dict = Body(default={})):
+    def gain(request: Request, payload: dict = Body(default={})):
         """Set the tuner gain in dB, or null for automatic, failing closed with the reason.
 
         The gain meets validate_gain first, so a gain this tuner cannot do is refused (400) with
@@ -3302,7 +3795,16 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             log_event(app.state.events_path, "gain_blocked", {"reason": reason})
             return JSONResponse(status_code=503, content={"set": False, "reason": reason})
 
-        app.state.sweeper.set_gain(value)
+        gate = app.state.tuning_gate
+        try:
+            gate.tune(
+                "sweeper",
+                gate.stamp(payload.get("epoch"), payload.get("at"), arrival_ms(request)),
+                lambda: app.state.sweeper.set_gain(value),
+            )
+        except (TuningBusy, Superseded) as exc:
+            log_event(app.state.events_path, "gain_blocked", {"reason": str(exc)})
+            return JSONResponse(status_code=409, content={"set": False, "reason": str(exc)})
         log_event(app.state.events_path, "gain", {"gain": value})
         return {"set": True, "gain": value}
 
@@ -5033,6 +5535,9 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         if inst is None:
             raise HTTPException(status_code=404, detail=f"the rack has no instrument {key!r}")
         app.state.progress.record_place(RACK_PLACE, inst.key)
+        with app.state.boundary_lock:
+            app.state.outgoing_carry = None
+            app.state.active_lesson = None
         return {"place": inst.key}
 
     @app.get("/operate/{key}", response_class=HTMLResponse)
@@ -5098,14 +5603,15 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                       {"instrument": inst.key, "reason": reason})
             return JSONResponse(status_code=503, content={"tuned": False, "reason": reason})
         gate = app.state.tuning_gate
+        stamp = gate.stamp(payload.get("epoch"), payload.get("at"), arrival_ms(request))
         try:
-            gate.tune(inst.receiver, gate.stamp(payload.get("epoch"), payload.get("at"),
-                                                arrival_ms(request)),
+            gate.tune(inst.receiver, stamp,
                       lambda: getattr(app.state, inst.receiver).retune(hz))
         except (TuningBusy, Superseded) as exc:
             log_event(app.state.events_path, "decoder_tune_blocked",
                       {"instrument": inst.key, "reason": str(exc)})
             return JSONResponse(status_code=409, content={"tuned": False, "reason": str(exc)})
+        _discard_outgoing_carry(stamp)
         out_of_band, note = decoder_band_note(inst, hz)
         event = {"instrument": inst.key, "freq_hz": hz}
         if out_of_band:

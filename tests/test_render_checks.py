@@ -1,6 +1,7 @@
 # ABOUTME: Tests render tools' verdicts and behavior when Chrome disconnects.
 # ABOUTME: A fake DevTools endpoint stands in for Chrome; the scripts run as real processes.
 
+import ast
 import base64
 import errno
 import json
@@ -1326,6 +1327,28 @@ def test_rayhunter_render_check_is_discovered_on_all_lesson_and_rack_pages():
     assert not check.scratch
     assert len(check.pages) == 8 and set(check.pages) == set(RAYHUNTER_RENDER_STAGES)
     assert set(check.pages) <= set(RENDER_CHECK_PAGES)
+
+
+def test_decode_lessons_render_check_is_discovered_on_all_five_lesson_pages():
+    path = render_tool("decode_lessons")
+    check = next((check for check in CHECKS if check.path == path), None)
+    assert check is not None, "render_decode_lessons.py must be discovered"
+    assert not check.scratch
+    stages = ("frame", "demo", "try", "predict", "observe", "explain")
+    expected = {f"/lesson/{lid}": stages for lid in (13, 24, 25, 27, 28)}
+    assert len(check.pages) == len(expected) and set(check.pages) == set(expected)
+    assert set(check.pages) <= set(RENDER_CHECK_PAGES)
+    names = {"RENDER_STAGES", "THEMES"}
+    literals = {
+        target.id: ast.literal_eval(node.value)
+        for node in ast.parse(path.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.Assign)
+        for target in node.targets
+        if isinstance(target, ast.Name) and target.id in names
+    }
+    assert literals.keys() == names
+    assert {page: tuple(steps) for page, steps in literals["RENDER_STAGES"].items()} == expected
+    assert tuple(literals["THEMES"]) == ("dark", "sunlight", "red-night")
 
 
 @pytest.mark.parametrize("defect", [

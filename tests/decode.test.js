@@ -41,7 +41,7 @@ const LIST = { recordings: [{ stem: "capture", instrument: "ism" }] };
 const REPLAYING = { mode: "replay", replay: true, state: "replaying", recording: "capture",
   frequency_hz: 433920000, decodes: [] };
 
-function page() {
+function page(lessonScoped = false) {
   const requests = [];
   const timers = [];
   const classes = new Set();
@@ -55,22 +55,38 @@ function page() {
   });
   const list = node(), empty = node(), badge = node(), key = node();
   const dial = node(), freq = node(), caption = node();
+  const next = node();
+  const stages = ["demo", "try"].map((stage, i) => ({
+    hidden: i !== 0, getAttribute: name => name === "data-stage" ? stage : null,
+  }));
+  const lesson = { getAttribute: name => name === "data-lesson-id" ? "10" : null,
+                   dataset: { lessonId: "10" } };
+  const stem = lessonScoped ? "u4-ism-bench" : null;
+  key.getAttribute = name => name === "data-replay-stem" ? stem : null;
+  key.dataset = stem ? { replayStem: stem } : {};
+  if (lessonScoped) {
+    key.disabled = true;
+    key.textContent = "No recording on this kit yet";
+  }
   dial.querySelector = selector => ({
     "[data-replay-freq]": freq, "[data-replay-caption]": caption,
   })[selector];
   const strip = { classList: { toggle(name, on) { on ? classes.add(name) : classes.delete(name); } },
     querySelector: selector => selector === "[data-replay-dial]" ? dial : null };
-  key.closest = () => strip;
+  key.closest = selector => selector === ".tune" || !lessonScoped ? strip : lesson;
   const mark = { content: { cloneNode: () => ({ textContent: "REPLAY" }) } };
-  const visible = { querySelector: selector => ({
+  const visible = { closest: () => lessonScoped ? lesson : null, querySelector: selector => ({
     "[data-decode-list]": list, "[data-decode-empty]": empty, "[data-decode-badge]": badge,
     "[data-replay-mark]": mark,
   })[selector] };
   const codec = require("../sigint101/static/decoder-panel.js");
-  runInNewContext(readFileSync(require.resolve("../sigint101/static/decode.js"), "utf8"), {
+  const scope = {
     document: {
+      querySelector: selector => lessonScoped && [".stage", "[data-lesson-id]"].includes(selector)
+        ? lesson : null,
       querySelectorAll: selector => ({
         "[data-decode-panel]": [visible], "[data-replay-toggle]": [key],
+        ".stage-panel": stages, "[data-nav='next']": [next],
       })[selector] || [],
       createElement: () => node(),
     },
@@ -85,13 +101,20 @@ function page() {
       showCommand() {},
     },
     fetch(url, init = {}) {
+      if (url.startsWith("/api/opened")) return Promise.resolve({ ok: true });
       return new Promise((resolve, reject) => {
-        requests.push({ url, method: init.method || "GET", resolve, reject });
+        requests.push({ url, method: init.method || "GET", body: init.body, resolve, reject });
       });
     },
     setTimeout(fn) { timers.push(fn); },
     clearTimeout() {},
-  });
+  };
+  scope.window = scope;
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/decode.js"), "utf8"), scope);
+  if (lessonScoped) {
+    runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"),
+                    scope);
+  }
   function take(route, method = "GET") {
     const i = requests.findIndex(q => q.url.split("?")[0] === route && q.method === method);
     assert.ok(i >= 0, "missing " + method + " " + route);
@@ -110,7 +133,8 @@ function page() {
     await answer("/api/replay/recordings", LIST);
     await answer("/api/replay/ism/start", REPLAYING, "POST");
   }
-  return { ready, start, answer, take, key, badge, list, empty, classes, timers, requests };
+  return { ready, start, answer, take, key, badge, list, empty, classes, timers, requests,
+    next, stages };
 }
 
 test("a live answer released after Replay cannot paint", async () => {
@@ -343,6 +367,100 @@ test("a lost Back to live reply resumes checking the replay", async () => {
   assert.equal(p.badge.textContent, "REPLAY");
 });
 
+const catalogue = { recordings: [
+  { stem: "fixture", instrument: "ism" },
+  { stem: "u4-ism-bench", instrument: "ism" },
+] };
+
+async function lessonCatalogue(p, body = catalogue, ok = true) {
+  await p.answer("/api/replay/recordings", body, "GET", ok);
+  if (p.requests.some(req => req.url === "/api/replay/ism")) {
+    await p.answer("/api/replay/ism", { ...REPLAYING, state: "idle" });
+  }
+}
+
+test("the lesson key says Checking for replay until the catalogue answers", async () => {
+  const p = page(true);
+  assert.equal(p.key.disabled, true);
+  assert.equal(p.key.textContent, "Checking for replay…");
+  await lessonCatalogue(p);
+  assert.equal(p.key.textContent, "Replay");
+  assert.equal(p.key.disabled, false);
+});
+
+test("lesson Replay selects its named stem and failure leaves Next usable", async () => {
+  const rack = page();
+  await rack.ready();
+  rack.key.click();
+  await rack.answer("/api/replay/recordings", LIST);
+  const unscoped = rack.take("/api/replay/ism/start", "POST");
+  assert.deepStrictEqual(JSON.parse(unscoped.body), { recording: "capture" });
+  unscoped.resolve({ ok: true, json: async () => REPLAYING });
+
+  const p = page(true);
+  await lessonCatalogue(p);
+  assert.equal(p.key.textContent, "Replay");
+  assert.equal(p.key.disabled, false);
+  p.key.click();
+  if (p.requests.some(req => req.url === "/api/replay/recordings")) {
+    await p.answer("/api/replay/recordings", catalogue);
+  }
+  const start = p.take("/api/replay/ism/start", "POST");
+  assert.deepStrictEqual(JSON.parse(start.body), { recording: "u4-ism-bench", lesson_id: 10 });
+  start.resolve({ ok: false, status: 503, json: async () => ({
+    state: "error", reason: "rtl_433 is unavailable",
+  }) });
+  await turn();
+  assert.ok(!p.classes.has("tune--replay"));
+  assert.match(p.empty.textContent, /rtl_433/);
+  assert.ok(!p.next.disabled);
+  p.next.click({ preventDefault() {} });
+  const stage = p.take("/api/stage", "POST");
+  assert.equal(stage.body, "stage=try");
+  stage.resolve({ ok: true });
+  await turn();
+  assert.deepStrictEqual(p.stages.map(panel => panel.hidden), [true, false]);
+});
+
+test("a catalogue missing the lesson stem never substitutes another recording", async () => {
+  const p = page(true);
+  await lessonCatalogue(p, { recordings: [catalogue.recordings[0]] });
+  assert.equal(p.key.textContent, "No recording on this kit yet");
+  assert.equal(p.key.disabled, true);
+  p.key.click();
+  assert.ok(!p.requests.some(req => req.url === "/api/replay/ism/start"));
+});
+
+test("a failed lesson catalogue is unavailable, not missing", async () => {
+  const p = page(true);
+  await lessonCatalogue(p, { reason: "temporarily unavailable" }, false);
+  assert.equal(p.key.textContent, "Replay unavailable");
+  assert.equal(p.key.disabled, true);
+});
+
+for (const overlap of ["on load", "after a live refusal"]) {
+  test("a lesson does not adopt a rack replay " + overlap, async () => {
+    const p = page(true);
+    const rack = { ...REPLAYING, recording: "u4-ism-bench" };
+    if (overlap === "on load") {
+      await p.answer("/api/replay/recordings", catalogue);
+      if (p.requests.some(req => req.url === "/api/replay/ism")) {
+        await p.answer("/api/replay/ism", rack);
+      }
+    } else {
+      await lessonCatalogue(p);
+      await p.answer("/api/decode", { cause: "replaying", available: false }, "GET", false);
+      if (p.requests.some(req => req.url === "/api/replay/ism")) {
+        await p.answer("/api/replay/ism", rack);
+      }
+    }
+    assert.ok(!p.classes.has("tune--replay"));
+    assert.notEqual(p.key.textContent, "Back to live");
+    assert.notEqual(p.badge.textContent, "REPLAY");
+    assert.ok(!p.requests.some(req => req.url === "/api/replay/ism/stop"));
+  });
+}
+
 test("summarizeReadings and renderRow opt in to showField while default stays byte-identical", () => {
   const fixtureLine = readFileSync(
     require.resolve("../tests/fixtures/rtl_433/acurite-tower-repeats.txt"),
@@ -388,3 +506,167 @@ test("summarizeReadings and renderRow opt in to showField while default stays by
   assert.equal(benchRead.textContent, "id: 12345 · 16.0 °C · 42% RH");
   assert.equal(benchRow.children[0].textContent, "REPLAY");
 });
+
+test("lesson Replay stamps the start POST when ActionClock is present", async () => {
+  const requests = [];
+  const node = () => ({
+    children: [], hidden: false, textContent: "",
+    appendChild(child) { this.children.push(child); },
+    prepend(text) { this.textContent = text + this.textContent; },
+    replaceChildren() { this.children = []; },
+    addEventListener(type, fn) { this[type] = fn; },
+    setAttribute() {},
+  });
+  const list = node(), empty = node(), badge = node(), key = node();
+  const dial = node(), freq = node(), caption = node();
+  const lesson = { getAttribute: name => name === "data-lesson-id" ? "10" : null };
+  key.getAttribute = name => name === "data-replay-stem" ? "u4-ism-bench" : null;
+  dial.querySelector = s => ({ "[data-replay-freq]": freq, "[data-replay-caption]": caption })[s];
+  const strip = { classList: { toggle() {} }, querySelector: s => s === "[data-replay-dial]" ? dial : null };
+  key.closest = s => s === ".tune" ? strip : lesson;
+  const mark = { content: { cloneNode: () => ({ textContent: "REPLAY" }) } };
+  const panelEl = { querySelector: s => ({
+    "[data-decode-list]": list, "[data-decode-empty]": empty, "[data-decode-badge]": badge,
+    "[data-replay-mark]": mark,
+  })[s] };
+  const codec = require("../sigint101/static/decoder-panel.js");
+  const scope = {
+    document: {
+      querySelector: s => [".stage", "[data-lesson-id]"].includes(s) ? lesson : null,
+      querySelectorAll: s => ({ "[data-decode-panel]": [panelEl], "[data-replay-toggle]": [key] })[s] || [],
+      createElement: () => node(),
+    },
+    DecoderPanel: {
+      ...codec,
+      showLive(el, body) { el.textContent = codec.liveBadge(body).text; },
+      showDown(_p, el, msg, body) { const st = codec.downState(body); el.textContent = st.badge; msg.textContent = st.reason; },
+      showCommand() {},
+    },
+    ActionClock: { stamp: () => ({ epoch: "5eed", at: 1234.5 }) },
+    fetch(url, init = {}) {
+      return new Promise((resolve, reject) => {
+        requests.push({ url, method: init.method || "GET", body: init.body, resolve, reject });
+      });
+    },
+    setTimeout() {},
+    clearTimeout() {},
+  };
+  scope.window = scope;
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/decode.js"), "utf8"), scope);
+  const take = (route, method = "GET") => {
+    const idx = requests.findIndex(q => q.url.split("?")[0] === route && q.method === method);
+    assert.ok(idx >= 0, "missing " + method + " " + route);
+    return requests.splice(idx, 1)[0];
+  };
+  take("/api/replay/recordings").resolve({ ok: true, json: async () => catalogue });
+  await turn();
+  key.click();
+  take("/api/replay/recordings").resolve({ ok: true, json: async () => catalogue });
+  await turn();
+  const start = take("/api/replay/ism/start", "POST");
+  assert.deepStrictEqual(JSON.parse(start.body), {
+    recording: "u4-ism-bench", lesson_id: 10, epoch: "5eed", at: 1234.5,
+  });
+});
+
+test("lesson Back to live sends its started run_id and never stops a foreign run", async () => {
+  const p = page(true);
+  await lessonCatalogue(p);
+  p.take("/api/decode");
+  p.key.click();
+  await p.answer("/api/replay/recordings", catalogue);
+  const start = p.take("/api/replay/ism/start", "POST");
+  start.resolve({ ok: true, json: async () => ({
+    ...REPLAYING, recording: "u4-ism-bench", run_id: "run-m10-1",
+  }) });
+  await turn();
+  assert.equal(p.badge.textContent, "REPLAY");
+  assert.equal(p.key.textContent, "Back to live");
+
+  // Back to live must target only the run_id this lesson started, never an unscoped {}.
+  p.key.click();
+  const stop = p.take("/api/replay/ism/stop", "POST");
+  assert.deepStrictEqual(JSON.parse(stop.body), { run_id: "run-m10-1" });
+  stop.resolve({ ok: true, json: async () => ({ ...REPLAYING, state: "stopped" }) });
+  await turn();
+  await p.answer("/api/decode", LIVE);
+  assert.equal(p.badge.textContent, "LIVE");
+
+  // Start again and simulate a poll returning a different rack stem/run_id: drop back to live
+  // without sending an unscoped stop.
+  p.key.click();
+  await p.answer("/api/replay/recordings", catalogue);
+  await p.answer("/api/replay/ism/start", {
+    ...REPLAYING, recording: "u4-ism-bench", run_id: "run-m10-2",
+  }, "POST");
+  while (p.timers.length) p.timers.shift()();
+  await p.answer("/api/replay/ism", {
+    ...REPLAYING, recording: "capture", run_id: "run-rack-9",
+  });
+  assert.ok(!p.classes.has("tune--replay"));
+  assert.notEqual(p.badge.textContent, "REPLAY");
+  assert.notEqual(p.key.textContent, "Back to live");
+  assert.ok(!p.requests.some(q => q.url === "/api/replay/ism/stop"));
+});
+
+test("a refused lesson stem shows Replay unavailable while absent and rack keep their labels",
+  async () => {
+    const refusedLesson = page(true);
+    await lessonCatalogue(refusedLesson, {
+      recordings: [],
+      refused: [{ stem: "u4-ism-bench", reason: "the .sigmf-data file is missing" }],
+    });
+    assert.equal(refusedLesson.key.textContent, "Replay unavailable");
+    assert.equal(refusedLesson.key.disabled, true);
+    refusedLesson.key.click();
+    assert.ok(!refusedLesson.requests.some(req => req.url === "/api/replay/ism/start"));
+
+    const absentLesson = page(true);
+    await lessonCatalogue(absentLesson, { recordings: [], refused: [] });
+    assert.equal(absentLesson.key.textContent, "No recording on this kit yet");
+    assert.equal(absentLesson.key.disabled, true);
+
+    const presentLesson = page(true);
+    await lessonCatalogue(presentLesson, {
+      recordings: [{ stem: "u4-ism-bench", instrument: "ism" }],
+      refused: [],
+    });
+    assert.equal(presentLesson.key.textContent, "Replay");
+    assert.equal(presentLesson.key.disabled, false);
+
+    const rack = page(false);
+    await rack.answer("/api/replay/recordings", {
+      recordings: [],
+      refused: [{ stem: "u4-ism-bench", reason: "the .sigmf-data file is missing" }],
+    });
+    await rack.answer("/api/replay/ism", { ...REPLAYING, state: "idle" });
+    assert.equal(rack.key.textContent, "No recording on this kit yet");
+    assert.equal(rack.key.disabled, true);
+  });
+
+test("lesson Back to live carries the start entry_token alongside run_id and never sends an unscoped stop",
+  async () => {
+    const p = page(true);
+    await lessonCatalogue(p);
+    p.take("/api/decode");
+    p.key.click();
+    await p.answer("/api/replay/recordings", catalogue);
+    const start = p.take("/api/replay/ism/start", "POST");
+    start.resolve({ ok: true, json: async () => ({
+      ...REPLAYING, recording: "u4-ism-bench", run_id: "run-m10-tok",
+      entry_token: "5eed:1:10:1100",
+    }) });
+    await turn();
+    assert.equal(p.badge.textContent, "REPLAY");
+    assert.equal(p.key.textContent, "Back to live");
+
+    p.key.click();
+    const stop = p.take("/api/replay/ism/stop", "POST");
+    assert.deepStrictEqual(JSON.parse(stop.body), {
+      run_id: "run-m10-tok", entry_token: "5eed:1:10:1100",
+    });
+    stop.resolve({ ok: true, json: async () => ({ ...REPLAYING, state: "stopped" }) });
+    await turn();
+    await p.answer("/api/decode", LIVE);
+    assert.equal(p.badge.textContent, "LIVE");
+  });

@@ -354,7 +354,11 @@
     if (!lessonId) { failed(); return; }
     btn.disabled = true;
     if (status) status.textContent = "";
-    fetch("/api/complete?lesson_id=" + encodeURIComponent(lessonId), { method: "POST" })
+    var clock = typeof window !== "undefined" && window ? window.ActionClock : null;
+    var stamp = clock && clock.stamp ? clock.stamp() : null;
+    var url = "/api/complete?lesson_id=" + encodeURIComponent(lessonId) +
+      (stamp ? "&epoch=" + encodeURIComponent(stamp.epoch) + "&at=" + stamp.at : "");
+    fetch(url, { method: "POST" })
       .then(function (response) {
         if (!response.ok) { failed(); return; }
         btn.disabled = false;
