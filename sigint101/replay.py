@@ -327,6 +327,37 @@ def list_recordings(recordings_dir) -> tuple[list[Recording], list[tuple[str, st
     return recordings, refused
 
 
+def annotated_window(recording: Recording) -> tuple[int, int]:
+    """Return the first annotation's (sample_start, sample_count) after re-checking identity."""
+    _valid_stem(recording.stem)
+    try:
+        with _directory(recording._root) as directory:
+            info = os.fstat(directory)
+            data_info = _file_info(directory, recording.stem + _DATA)
+            if ((info.st_dev, info.st_ino) != recording._root_id
+                    or _identity(data_info) != recording._data_id):
+                raise RecordingRefused(_CHANGED)
+            meta = _read_meta(directory, recording.stem + _META, recording._meta_id)
+    except RecordingRefused:
+        raise
+    except OSError as exc:
+        raise RecordingRefused(_CHANGED) from exc
+    annotations = meta.get("annotations")
+    if not isinstance(annotations, list) or not annotations or not isinstance(annotations[0], dict):
+        raise RecordingRefused("recording metadata has no usable first annotation.")
+    first = annotations[0]
+    start = first.get("core:sample_start")
+    count = first.get("core:sample_count")
+    if not _integer(start) or not _integer(count):
+        raise RecordingRefused("annotation sample bounds must be integers.")
+    start = int(start)
+    count = int(count)
+    total_pairs = recording._data_id[2] // 2
+    if start < 0 or count < 1 or start + count > total_pairs:
+        raise RecordingRefused("annotation window lies outside the recording data.")
+    return start, count
+
+
 def open_data(recording: Recording) -> int:
     _valid_stem(recording.stem)
     try:
@@ -373,6 +404,7 @@ class _Playback:
     capped: bool = False
     journal_lock: Lock = field(default_factory=Lock)
     logged_start: bool = False
+    token: object = None
 
 
 class ReplayDecoder(SupervisedReceiver):
@@ -382,21 +414,33 @@ class ReplayDecoder(SupervisedReceiver):
     _released_reason = "the replay was released"
 
     def __init__(self, *, events_path=None, progress=None, sync=False,
-                 spawn=spawn, which=shutil.which):
+                 spawn=spawn, which=shutil.which, token_guard=None):
         self._spawn = spawn
         self._which = which
         self._events_path = events_path
         self._progress = progress
         self._sync = sync
+        self._token_guard = token_guard
         # Only competing starts share this lock. Stop and shutdown remain C40 controls.
         self._starting = Lock()
         self._recording = None
+        self._pending_token = None
         self.freq_hz = None
         self._start_error = None
         self._runs = RunGuard()
         self._init_lifecycle()
         self.watch = ChildWatch(RTL_433, finite=True)
         self.error = None
+
+    def set_token_guard(self, token_guard) -> None:
+        self._token_guard = token_guard
+
+    def _run_if_current(self, token, action) -> bool:
+        guard = self._token_guard
+        if token is None or guard is None:
+            action()
+            return True
+        return guard.run_if_current(token, action)
 
     @property
     def on_reception(self):
@@ -410,7 +454,7 @@ class ReplayDecoder(SupervisedReceiver):
             raise ReplayUnavailable(
                 "rtl_433 is not installed, so SIGINT 101 cannot replay the recording"
             )
-        playback = _Playback(recording, digest_of(recording))
+        playback = _Playback(recording, digest_of(recording), token=self._pending_token)
         argv = replay_command(recording)
 
         def launch():
@@ -450,56 +494,130 @@ class ReplayDecoder(SupervisedReceiver):
                     raise ReplayBusy("a replay is already running")
         digest_of(recording)
 
-    def stop_run_id(self, expected_run_id: str | None) -> str | None:
-        """Stop the active replay only if its immutable playback run_id matches."""
-        if not expected_run_id:
-            return None
+    def _cancel(self, *, request_retry=True, token=None, recover=False):
+        # Called under _life. The reader also takes the boundary before _runs,
+        # so fencing the run here cannot cross it in the opposite order.
+        cancel = super()._cancel
+        guard = self._token_guard
+        if guard is None:
+            return cancel(request_retry=request_retry)
+        run = self._run
+        stopped = None
+
+        def commit():
+            nonlocal stopped
+            stopped = cancel(request_retry=request_retry)
+
+        guard.commit_stop(token, run.args[0].run_id if run else None, commit, recover=recover)
+        return stopped
+
+    def stop_run_id(self, expected_run_id: str | None, *, token=None,
+                    recover=False) -> str | None:
+        """Stop the active replay only if its immutable playback run_id matches and token holds."""
+        guard = self._token_guard
         with self._life:
+            if token is not None and guard is not None and not recover:
+                guard.require_current(token)
+            if not expected_run_id:
+                return None
             run = self._run
             if run is None or run.args[0].run_id != expected_run_id:
                 return None
-        # Release _life before calling shared stop_owned_run so the supervisor can take _life
+            if run.ready.is_set() or run.reaped:
+                return None
+            if recover and run.cancel.is_set() and run.args[0].token == token:
+                # The restore has already accepted the handoff and owns the reap.
+                return None
+            if run.unsupervised:
+                unsupervised = True
+                intent, retry = None, None
+                if guard is not None:
+                    guard.commit_stop(token, expected_run_id, lambda: None, recover=recover)
+            else:
+                unsupervised = False
+                run, intent, retry = self._cancel(token=token, recover=recover)
+        # Release _life before waiting for physical reap so the supervisor can take _life
         # to observe cancellation, reap, and signal physical without waiting on the outer lock.
-        return self.stop_owned_run(run)
+        self._wait_physical(run, intent, retry)
+        with self._life:
+            if run.reaped:
+                return None
+            if run.failure:
+                return run.failure
+            if unsupervised or not run.ready.is_set():
+                return f"{run.watch.tool} did not stop after Start failed"
+        return None
 
-    def start_replay(self, recording: Recording) -> OwnedRun:
+    def start_replay(self, recording: Recording, *, token=None) -> OwnedRun:
         if not self._starting.acquire(blocking=False):
             raise ReplayBusy("a replay is already starting")
+        guard = self._token_guard
+        committed_run_id = None
+        handle = None
         try:
             if reason := self.release_failure(pending=True):
                 raise ReplayUnavailable(reason)
             if self.running:
                 raise ReplayBusy("a replay is already running")
+            if token is not None and guard is not None:
+                guard.require_current(token)
             self._recording = recording
+            self._pending_token = token
             with self._life:
                 control = self._control
+
+            def before_spawn():
+                if token is not None and guard is not None:
+                    guard.require_current(token)
+
+            def on_publish(run, publish):
+                nonlocal committed_run_id, handle
+                playback = run.args[0]
+                launched = LaunchedReplay(
+                    run_id=playback.run_id,
+                    recording=recording.stem,
+                    digest=playback.digest,
+                    recording_identity=canonical_pair_identity(recording.pair_identity),
+                )
+
+                def commit():
+                    nonlocal handle
+                    publish()
+                    handle = register_owned_run(OwnedRun(
+                        name="replay", run_id=run, stop=lambda: self.stop_owned_run(run),
+                        result=launched,
+                    ))
+
+                if guard is None:
+                    commit()
+                else:
+                    guard.commit_publish(token, playback.run_id, commit)
+                committed_run_id = playback.run_id
+
             try:
                 intent = self.prepare_start()
-                self.launch_start(intent)
+                self.launch_start(intent, before_spawn=before_spawn, commit_publish=on_publish)
+            except ReplayBusy:
+                if committed_run_id is not None and guard is not None:
+                    guard.clear_owner(committed_run_id)
+                raise
             except (ReplayUnavailable, RecordingRefused) as exc:
+                if committed_run_id is not None and guard is not None:
+                    guard.clear_owner(committed_run_id)
                 with self._life:
                     # A Stop supersedes this start. Let the cancelled run report its state.
                     self._start_error = (recording, str(exc)) if control == self._control else None
                 raise
+            except BaseException:
+                if committed_run_id is not None and guard is not None:
+                    guard.clear_owner(committed_run_id)
+                raise
             self._start_error = None
-            run = intent.run
-            playback = run.args[0]
-            daemon(self._expire, run, name="sigint101-replay-cap")
-            launched = LaunchedReplay(
-                run_id=playback.run_id,
-                recording=recording.stem,
-                digest=playback.digest,
-                recording_identity=canonical_pair_identity(recording.pair_identity),
-            )
-            handle = OwnedRun(
-                name="replay",
-                run_id=run,
-                stop=lambda r=run: self.stop_owned_run(r),
-                result=launched,
-            )
-            return register_owned_run(handle)
+            daemon(self._expire, intent.run, name="sigint101-replay-cap")
+            return handle
         finally:
             self._recording = None
+            self._pending_token = None
             self._starting.release()
 
     def _stop_reason(self, run, result):
@@ -529,7 +647,14 @@ class ReplayDecoder(SupervisedReceiver):
             log_event(self._events_path, kind, payload, sync=self._sync)
 
     def _journal(self, playback, kind, payload):
-        """Append with the run's journal lock held and the run guard released."""
+        """Admit a write under the boundary, then append without holding it.
+
+        An admitted write can finish while a newer lesson registers. The separate
+        seen update must still check its token after this write.
+        """
+        guard = self._token_guard
+        if kind != "replay_end" and guard is not None and not guard.is_current(playback.token):
+            return
         recording = playback.recording
         base = {"instrument": recording.instrument, "recording": recording.stem}
         if not playback.logged_start:
@@ -552,21 +677,30 @@ class ReplayDecoder(SupervisedReceiver):
                 # Reserve this journal write before admitting the row. A stop can still
                 # fence and reap promptly; its end event waits for the admitted write.
                 with playback.journal_lock:
-                    with self._runs:
-                        if not self._runs.is_current(run):
-                            return
-                        playback.reads.append(row)
-                        playback.items += 1
-                        count = playback.items
+                    count = 0
+
+                    def _admit_row():
+                        nonlocal count
+                        with self._runs:
+                            if self._runs.is_current(run):
+                                playback.reads.append(row)
+                                playback.items += 1
+                                count = playback.items
+
+                    if not self._run_if_current(playback.token, _admit_row) or not count:
+                        return
                     if count <= _MAX_READS:
                         self._journal(playback, "replay", {
                             "digest": playback.digest, "replay": True, "source": "replay",
                             "item": row.as_dict(),
                         })
                     if count == 1 and self._progress is not None:
-                        self._progress.record_replay_seen(
-                            playback.recording.instrument, recording=playback.recording.stem,
-                            digest=playback.digest, ts=time.time(),
+                        self._run_if_current(
+                            playback.token,
+                            lambda: self._progress.record_replay_seen(
+                                playback.recording.instrument, recording=playback.recording.stem,
+                                digest=playback.digest, ts=time.time(),
+                            ),
                         )
         except (OSError, ValueError, OverflowError, SqliteError) as exc:
             with self._runs:
@@ -591,6 +725,8 @@ class ReplayDecoder(SupervisedReceiver):
         if run.exit_code not in (None, 0):
             run.diagnosed.wait(DIAGNOSTIC_WAIT_S)
         playback = run.args[0]
+        if playback.token is not None and not playback.logged_start:
+            return
         exit_code = run.exit_code if run.exit_code is not None else run.proc.poll()
         with self._runs:
             state, reason = self._state(run)

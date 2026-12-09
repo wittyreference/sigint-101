@@ -9,12 +9,27 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from types import MappingProxyType
 
 from .receiver_lifecycle import daemon
+from .spectrum import DEFAULT_BIN, DEFAULT_HIGH, DEFAULT_LOW
 
 CLAIM_QUEUE_WAIT_S = 2.0
 # PPM reads for up to 13 seconds, then can spend both C42 stop phases reaping rtl_fm.
 PPM_HOLD_S = 20.0
+
+# Neutral tuner baseline restored at lesson boundaries unless a pack declares an explicit
+# carry-over from the immediately preceding lesson. Never includes radio-owned settings
+# (region, transmit power, tx_enabled) or send permits.
+LESSON_RADIO_BASELINE = MappingProxyType({
+    "sweep_low_hz": DEFAULT_LOW,
+    "sweep_high_hz": DEFAULT_HIGH,
+    "sweep_bin_hz": DEFAULT_BIN,
+    "sweep_target_hz": None,
+    "sweep_gain": None,
+    "display_mode": "live",
+    "decoder_hz": "home",
+})
 
 
 class RadioArbiter:
@@ -167,17 +182,27 @@ class TuningGate:
             return arrived
         return min(at, arrived) if math.isfinite(at) else arrived
 
-    def begin_restore(self, at: float) -> float:
+    def begin_restore(self, at: float, *, wait: bool = True) -> float:
         """Register a restore of the learner's action at `at`, or raise Superseded if a newer
-        lesson's restore is already registered. Returns the restore's token."""
+        lesson's restore is already registered. Returns the restore's token.
+
+        When `wait` is False, the caller has marked the gate restoring before returning and must
+        call `wait_for_claims()` before taking receiver steps and `end_restore()` when finished.
+        """
         with self._state:
             if at < self._newest_restore:
                 raise Superseded(STALE_REASON)
             self._newest_restore = at
             self._restoring += 1
-            # No new permit is granted from here; the ones in hand end with their launch.
-            self._state.wait_for(lambda: self._claims == 0)
+            if wait:
+                # No new permit is granted from here; the ones in hand end with their launch.
+                self._state.wait_for(lambda: self._claims == 0)
             return at
+
+    def wait_for_claims(self) -> None:
+        """Wait for radio launch permits already in hand to finish before taking restore steps."""
+        with self._state:
+            self._state.wait_for(lambda: self._claims == 0)
 
     def end_restore(self) -> None:
         with self._state:

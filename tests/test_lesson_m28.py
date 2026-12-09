@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
+from tests.test_lesson_m13 import assert_pack_remainder, assert_stage_copy
 
 PACK = (Path(__file__).resolve().parent.parent / "lesson_packs" / "28-meshtastic.yaml")
 
@@ -40,8 +41,8 @@ def test_m28_offers_the_relayed_answer_as_a_predict_choice():
     for choice in lesson.choices:
         assert isinstance(choice.get("key"), str) and choice["key"]
         assert isinstance(choice.get("label"), str) and choice["label"]
-    # A mesh relays a packet node to node, so a message reaches a node beyond direct range.
-    assert any(c["key"] == "relayed" for c in lesson.choices)
+    # Zero hops still allows direct reception, but nothing relays the packet onward.
+    assert any(c["key"] == "b-only" for c in lesson.choices)
 
 
 def test_m28_explains_the_hop_limit_and_relay_in_the_reveal():
@@ -55,7 +56,7 @@ def test_m28_explains_the_hop_limit_and_relay_in_the_reveal():
 def test_m28_keeps_the_honest_encrypted_note_in_the_copy():
     """The lesson teaches the encrypted-channel case the LoRa panel already shows honestly."""
     lesson = load_lesson_file(PACK)
-    assert "encrypted" in lesson.stages["demo"].lower()
+    assert "encrypted" in lesson.stages["explain"].lower()
 
 
 def test_m28_try_keeps_the_second_nodes_antenna_on():
@@ -192,3 +193,76 @@ def test_m28_frame_or_try_explains_how_to_enable_transmit_with_bench_defaults():
     text = "\n".join((lesson.stages["frame"], lesson.stages["try"]))
     issues = _check_m28_tx_enable_guidance(text)
     assert issues == [], f"28-meshtastic.yaml frame/try guidance issues: {issues}"
+
+
+M28_CHOICES = (
+    ("b-only", "Only B receives it"),
+    ("b-and-c", "B and C both receive it"),
+    ("nobody", "Neither node receives it"),
+)
+M28_FRAME = (
+    'After the LoRa chirp in "Below the Noise Floor" comes the mesh, comrade. Meshtastic nodes '
+    "join channels and relay short encrypted messages beyond direct range. The box ships with "
+    "transmit off and the course never turns it on. Bench provisioning keeps the Recon on US "
+    "Long Turbo, 500 kHz in the 902–928 MHz band, with an 8 dBm ceiling. Fit the LoRa antenna "
+    f"first, then run this in Terminal — {TX_ENABLE_CMD}"
+)
+M28_TRY = (
+    "Tap Send. Read the report. A repeat's a bonus. On a second node match region and "
+    "Long Turbo, antenna always on."
+)
+
+
+def test_m28_loaded_copy_teaches_zero_hops_without_changing_the_send_instructions():
+    lesson = load_lesson_file(PACK)
+    assert lesson.id == 28 and lesson.hardware == ["lora"]
+    assert lesson.requires_tx and lesson.panels == ["lora"]
+    assert_stage_copy(lesson, {
+        "frame": M28_FRAME,
+        "try": f"{M28_TRY} Next works without a peer.",
+        "demo": (
+            "Watch — hands off. A hop limit counts repeats left; each relay uses one. In the "
+            "worked mesh the last hop is spent, so its receiver hears but cannot repeat."
+        ),
+        "predict": (
+            "Three nodes share the same channel. B alone can hear you directly. C can hear B "
+            "only. With a hop limit of zero and a clear signal, who hears your packet? Lock it in."
+        ),
+        "observe": (
+            "A mesh is many nodes repeating what they hear. Why did zero repeats left stop "
+            "your packet at B?"
+        ),
+        "explain": (
+            "Only B. Direct reception needs no relay, so B hears your packet even at hop "
+            "limit zero, but no repeat is left, so C hears nothing. A higher hop limit (three "
+            "by default) lets each relay knock it down by one until zero bounds the flood. A "
+            "modem preset such as Long Turbo sets the radio waveform; a channel key decides "
+            'who can read the text. A row reading "(encrypted — not on our channel)" means a '
+            'node heard a packet it cannot read; back in "Below the Noise Floor", routing '
+            "needed no key. Takeaway: hearing, relaying and reading are three separate things."
+        ),
+    })
+    concept = (
+        'In "Below the Noise Floor" you read one LoRa packet off the air; Meshtastic is the '
+        "network built on top of that radio. Nodes announce themselves, join named channels, "
+        "and pass short encrypted text to each other — and a message hops node to node, each "
+        "relay knocking down its hop limit, to reach a node far beyond your own range. "
+        "meshtasticd already runs on the Recon's LoRa radio; the lora panel lists what it "
+        "received — each node the Recon heard, the SNR it arrived at, and its text or an "
+        "honest encrypted note — without ever touching the SDR."
+    )
+    matches_concept = lesson.concept == concept
+    assert matches_concept, "pack 28 concept must name the Recon"
+    comment = PACK.read_text(encoding="utf-8").splitlines()[1]
+    names_recon = comment.startswith("# ABOUTME:") and "Recon's meshtasticd" in comment
+    assert names_recon, "pack 28 ABOUTME must name the Recon's meshtasticd"
+    assert tuple((chip["key"], chip["label"]) for chip in lesson.choices) == M28_CHOICES
+    assert lesson.answer == ("b-only",)
+    assert lesson.verdict == (
+        "Only B: B hears the direct send, and with zero repeats left nothing carries it on to C."
+    )
+    assert_pack_remainder(
+        PACK, "88b7bed7694fd0c9db68645005df7769af879f9b1af129033914db8bbc73645b",
+        stages={"demo", "try", "predict", "observe", "explain"},
+        fields={"concept", "choices", "answer", "verdict"},
+    )

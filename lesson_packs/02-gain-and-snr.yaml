@@ -13,32 +13,32 @@ panels: [gain]
 
 stages:
   frame: >-
-    Tonight you learn the one number that decides whether you can hear a signal: the gap between
-    the signal and the noise floor: the faint hiss every radio hears, seen on the waterfall as
-    the dim speckle under the stations. That gap is the SNR, the signal-to-noise ratio, measured
-    in decibels (dB). You also learn why gain, the first setting everyone turns up, is not that
-    number.
+    The noise floor is faint background hiss, seen as dim speckle on the waterfall. A station's
+    peak sticks above it. The gap between peak and noise floor is SNR, or signal-to-noise ratio.
+    It's measured in decibels (dB). +10 dB is ten times the power. The front end is the first part
+    of the receiver. Overload means a strong signal and too much gain push it past its limit,
+    making false copies. No live meter? Use this worked GAIN display:
+    low [FLOOR −70 | PEAK −60 | SNR 10 dB]; middle [FLOOR −60 | PEAK −50 | SNR 10 dB].
   demo: >-
-    Watch, hands off. FLOOR is the noise floor. PEAK is the station. SNR is the gap: PEAK minus
-    FLOOR, in dB. +10 dB is ten times the power.
+    On GAIN, FLOOR is the noise floor. PEAK is the strongest bin. SNR is PEAK minus FLOOR. Gain
+    is an amplifier that lifts everything, noise too.
   try: >-
-    Step gain with − and + from the bottom: stop at low, then middle. At each, read and note
-    floor, peak and gap off the meter. Don't chase the tallest peak.
+    Use −/+ for low and middle gain. Read FLOOR, PEAK and SNR. At middle, extend or move the
+    ANT500, read SNR again, then restore it.
   predict: >-
-    You've read the meter at low and middle gain. Next you'll push to maximum and the station's
-    peak will climb. Watch the noise floor: will it RISE with the peak, STAY PUT, or SINK?
-    Lock it in.
+    On the GAIN meter, imagine the next setting above middle, with the same input and no
+    overload. Watch the noise floor: will it RISE with the peak, STAY PUT or SINK?
   observe: >-
-    Take gain to maximum and compare it to your middle setting. Did the floor and peak move
-    together or apart — and did the gap grow, hold, or close at the top?
+    At the same ANT500 position, raise gain. Read noise floor, peak and SNR gap on the GAIN
+    meter. Does the SNR gap grow, hold or shrink?
   explain: >-
-    The floor rose with the peak. Gain is an amplifier — a hearing aid in a loud restaurant that
-    lifts your friend and the room alike — and it can't tell signal from noise. Read your own
-    meter: the floor climbed nearly as far as the peak, so the gap moved far less than either. At
-    the very top it can even shrink, as strong stations overload the receiver. That gap is SNR: it
-    decides what you can hear, not the peak's height. Takeaway: set gain wherever
-    your meter shows the widest gap; a bigger gap comes from a better or better-placed antenna,
-    or getting closer, not more gain past that point.
+    Gain lifted the noise floor and peak in the worked case. A live GAIN meter may show a
+    different SNR gap. Too much gain on a strong station overloads the receiver's front end,
+    spraying false copies and shrinking the gap between station and noise floor. At the same gain,
+    moving the ANT500 can widen the SNR gap: position 1 [FLOOR −60 | PEAK −50 | SNR 10 dB];
+    position 2 [FLOOR −60 | PEAK −44 | SNR 16 dB]. Takeaway: set gain where the SNR gap between
+    station and noise floor is widest. Once the SNR gap is widest, more gain won't widen it. Try a
+    different ANT500 position and compare SNR at the same gain.
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}: the key is what the commit records, the label is what the
@@ -52,23 +52,23 @@ choices:
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: [rises]
 verdict: >-
-  Rises with it: gain can't tell signal from noise, so it lifts both, and the gap between them,
-  your SNR, barely moves.
+  Rises with it in the gain-only case: the amplifier lifts both the station and the noise entering
+  the receiver.
 
 # The post-lesson check: one new situation on this lesson's idea (gain is not signal; the gap is),
 # scored after the explain. Each chip's `why` is the feedback for choosing it.
 check:
   prompt: >-
-    A weak station sits 6 dB over the floor, and your gain is already where the gap was widest.
-    Which change is most likely to widen the gap?
+    Gain already gives a weak station its widest gap between station and noise floor: 6 dB.
+    Which change might widen that gap?
   choices:
     - key: gain
       label: Turning the gain up
-      why: Gain lifts the floor with the station, so the gap barely moves; at the top it can shrink.
-    - key: contrast
-      label: More screen contrast
-      why: Contrast changes how the gap is painted, not its size; the meter's dB stay the same.
+      why: Gain lifts the noise floor with the station; past the widest gap, overload can shrink it.
+    - key: theme
+      label: Switching screen theme
+      why: Switching dark, sunlight or red-night changes colours only; meter SNR stays the same.
     - key: antenna
       label: A better antenna spot
-      why: More signal at the antenna, from a better spot or getting closer, widens the gap; gain can't.
+      why: Moving or extending the ANT500 can lift the station more than it lifts the noise floor.
   answer: antenna

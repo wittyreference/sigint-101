@@ -14,6 +14,8 @@ concept: >-
 requires_tx: false
 hardware: [rtl-sdr]
 panels: [rds]
+visuals:
+  frame: phase-clock-hand
 tune:
   center_hz: 106500000
   span_hz: 400000
@@ -21,45 +23,45 @@ tune:
 
 stages:
   frame: >-
-    Tonight, the subtlest trick yet. You have read a carrier by its height, its on and
-    off, its pitch, its chirp. The last moves the timing of the wave itself, the phase:
-    phase-shift keying, or PSK. And it hides in plain sight: many FM stations use RDS, the Radio
-    Data System, to send text and other data in the phase of a quiet subcarrier, a second signal
-    tucked inside the station's own. Tonight you read the words that were there all along.
+    Tonight, the subtlest trick yet. You have read a carrier by its height, its on and off, its
+    pitch, its chirp. The last uses the wave's timing, its phase: phase-shift keying, or PSK.
+    Picture a clock hand (above): two hands pointing opposite ways have equal length — equal
+    energy — yet opposite phase. Many FM stations use RDS, the Radio Data System, on a quiet
+    57 kHz subcarrier inside the station's own signal. The FM block is the station's wide stripe
+    on the waterfall; RadioText is the scrolling text RDS sends.
   demo: >-
-    Watch — hands off. A decoder program, redsea, reads the 57 kHz PSK signal for the station name
-    (the PS, eight characters), programme type, and RadioText.
+    Watch — hands off. redsea reads the 57 kHz subcarrier for the station name (the PS, eight
+    characters), programme type and RadioText; a waterfall plots energy, never phase.
   try: >-
-    Give the card a few seconds to assemble: RDS is slow. Read the programme type and the
-    RadioText. Empty? Set your strongest station (the quick-start shows how).
+    Tap Sweep FM for the FM block, then Decode RDS for programme type and RadioText. No signal or
+    decoder? Use the worked picture in Frame.
   predict: >-
-    RDS hides its data in the phase of a quiet subcarrier inside the station's signal. So does it
-    turn up on the waterfall at all? Lock it in.
+    Does the FM block change when the RadioText changes? Lock it in.
   observe: >-
-    On a waterfall this station is a plain FM block — did this text ever appear there? If a
-    waterfall shows energy but never phase, what instrument could show it?
+    Compare the held FM block with the RDS card. What tool reads the text? If either view is
+    empty, use the worked picture in Frame.
   explain: >-
-    A waterfall draws amplitude across frequency, moment to moment; it shows a PSK signal's energy,
-    never which phase each bit took. Two signals
-    half a cycle apart look identical yet carry opposite bits. RDS's 57 kHz subcarrier sends
-    1187.5 bits a second, locked to the 19 kHz pilot so the receiver knows where each bit begins.
-    Reading phase takes a decoder that recovers the carrier's reference and measures the shift, as
-    redsea did. Broadcast RDS is public, as ordinary as a car radio's display.
-    Takeaway: eyes see amplitude and frequency, never phase — Wi-Fi's plain 20 MHz block, RDS,
-    satellite downlinks all show energy, never the message.
+    Stays the same. A waterfall draws amplitude across frequency, moment to moment; it shows a
+    PSK signal's energy, never which phase each bit took. Two clock hands half a turn apart hold
+    equal energy yet carry opposite bits. RDS's 57 kHz subcarrier sends 1187.5 bits a second,
+    locked to the 19 kHz pilot so the receiver knows where each bit begins. Reading phase takes a
+    decoder that recovers the carrier's reference and measures the shift, as redsea did. Broadcast
+    RDS is public, as ordinary as a car radio's display. Takeaway: eyes see amplitude and
+    frequency, never phase — Wi-Fi's plain 20 MHz block, RDS, satellite downlinks all show energy,
+    never the message.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
 # (yes/no/on/off/true/false), so they load as plain strings without needing quotes.
 choices:
-  - {key: shows, label: "A bright mark"}
-  - {key: hidden, label: "Nothing at all"}
-  - {key: faint, label: "A faint smear"}
+  - {key: widens, label: "Widens with text"}
+  - {key: same, label: "Stays the same"}
+  - {key: brightens, label: "Brightens with text"}
 
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
-answer: [hidden]
+answer: [same]
 verdict: >-
-  Nothing at all here: RDS rides a subcarrier inside the FM block, and a waterfall shows energy,
-  never which phase.
+  Stays the same: RDS rides the 57 kHz subcarrier's phase inside the FM block, and a waterfall
+  shows energy, never which phase.
 
 # Check what the RDS decoder reads when new text leaves the FM block looking the same.
 check:

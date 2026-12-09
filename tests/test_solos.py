@@ -52,6 +52,131 @@ def _absent():
     return RadioProbe(False, "lsusb", "no RTL2832U on USB bus")
 
 
+_LORA_CAP = re.compile(r"(?<![\w-])LoRa cap(?![\w-])")
+_HUNT_GEAR = re.compile(r'(<p\b[^>]*\bdata-solo-hw\b[^>]*>)([^<]*)(</p>)')
+
+
+def _gear_without_part_name(note):
+    """Mask the one allowed part name in a gear field, leaving other instrument names intact."""
+    return _LORA_CAP.sub("second-node accessory", note)
+
+
+def _hunt_without_gear_part_name(html):
+    return _HUNT_GEAR.sub(
+        lambda field: field[1] + _gear_without_part_name(unescape(field[2])) + field[3], html,
+    )
+
+
+def _payload_without_gear_part_name(payload):
+    return json.dumps({**payload, "legs": [
+        {**leg, "hardware_note": _gear_without_part_name(leg["hardware_note"])}
+        for leg in payload["legs"]
+    ]})
+
+
+SOLO_KIT = {
+    5: ("rev-u5-2", "rev-u5-3",
+        "The ANT500 on the Recon's SDR covers VHF air-band; near a window or outdoors helps."),
+    8: ("rev-u8-2", "rev-u8-3",
+        "The shipped ANT500 telescopic antenna covers the 70 cm band; clear sky outdoors helps "
+        "for orbital passes."),
+    9: ("rev-u9-4", "rev-u9-5",
+        "Needs a second mesh node in range (the Cardputer with its LoRa cap works) on the same "
+        "preset and default channel."),
+}
+
+
+@pytest.mark.parametrize("unit_id", SOLO_KIT)
+def test_shipped_solo_hunt_names_the_supplied_hardware(tmp_path, unit_id):
+    _, _, note = SOLO_KIT[unit_id]
+    app = create_app(
+        data_dir=tmp_path, pack_dir=console.PACK_DIR, probe=_absent, list_devices=lambda: (),
+        power_notice_path=tmp_path / "no-power-notice",
+    )
+    with TestClient(app) as client:
+        response = client.get(f"/unit/{unit_id}/solo")
+        assert response.status_code == 200
+        gear = [unescape(field[1]) for field in _HUNT_GEAR.findall(response.text)]
+        assert gear == [note]
+        payload = client.get(f"/api/solos/u{unit_id}-solo").json()
+        assert payload["legs"][0]["hardware_note"] == note
+
+
+def test_revised_solo_legs_and_capstone_share_the_shipped_kit_notes_and_revisions():
+    from sigint101.solos import SOLOS
+
+    def unshipped(note):
+        return re.search(r"\b(?:extended whip|band antenna tuned)\b", note, re.I)
+
+    assert unshipped("Fit a 70 cm band antenna tuned for the pass.")
+    assert not unshipped("The stock ANT500 covers this band.")
+    assert not [(solo.id, leg.slot) for solo in SOLOS for leg in solo.legs
+                if unshipped(leg.hardware_note)], "the catalog still names unshipped gear"
+    unit_legs = {solo.unit_id: solo.legs[0] for solo in SOLOS if solo.unit_id in SOLO_KIT}
+    assert unit_legs.keys() == SOLO_KIT.keys()
+    for unit_id, (base, expected, note) in SOLO_KIT.items():
+        leg = unit_legs[unit_id]
+        assert leg.hardware_note == note
+        assert leg.item_revision != base and leg.item_revision == expected
+
+    cap = next(solo for solo in SOLOS if solo.id == "capstone-4-9")
+    shared = {leg.unit_id: leg for leg in cap.legs if leg.unit_id in (5, 9)}
+    assert shared.keys() == {5, 9}
+    for unit_id, leg in shared.items():
+        assert leg == replace(unit_legs[unit_id], slot=leg.slot, audit_id=leg.audit_id)
+
+
+def test_each_revised_solo_and_capstone_leg_has_a_real_audit_for_that_revision():
+    from sigint101.solos import SOLO_AUDITS, SOLOS, solo_is_audited
+
+    selected = [solo for solo in SOLOS if solo.unit_id in SOLO_KIT or solo.id == "capstone-4-9"]
+    assert {solo.id for solo in selected} == {"u5-solo", "u8-solo", "u9-solo", "capstone-4-9"}
+    audited = {
+        (solo.id, leg.slot): SOLO_AUDITS[leg.audit_id].item_revision
+        for solo in selected for leg in solo.legs
+        if leg.unit_id in SOLO_KIT and leg.audit_id in SOLO_AUDITS
+    }
+    assert audited == {
+        ("u5-solo", 0): "rev-u5-3", ("u8-solo", 0): "rev-u8-3", ("u9-solo", 0): "rev-u9-5",
+        ("capstone-4-9", 1): "rev-u5-3", ("capstone-4-9", 2): "rev-u9-5",
+    }
+    assert all(solo_is_audited(solo, SOLO_AUDITS) for solo in selected)
+
+
+def test_solo_catalog_allows_the_exact_part_name_in_a_hardware_note():
+    from sigint101.solos import SOLOS, validate_solo_catalog
+
+    solo = next(item for item in SOLOS if item.id == "u9-solo")
+    for note in (SOLO_KIT[9][2], "Attach the supplied LoRa cap to the second node."):
+        variant = replace(solo, legs=(replace(solo.legs[0], hardware_note=note),))
+        error = None
+        try:
+            validate_solo_catalog((variant,), {}, require_audit=False)
+        except ValueError as exc:
+            error = str(exc)
+        assert error is None, f"stock part in a Solo hardware note should validate: {error}"
+
+
+def test_solo_catalog_keeps_other_fields_and_instrument_names_guarded():
+    from sigint101.solos import SOLOS, find_leaked_words, validate_solo_catalog
+
+    solo = next(item for item in SOLOS if item.id == "u9-solo")
+    leg = solo.legs[0]
+    assert "lora" in {hit.lower() for hit in find_leaked_words("LoRa cap")}
+    for field in ("title", "band_label", "clue"):
+        variant = (replace(solo, title="Listen near the LoRa cap") if field == "title" else
+                   replace(solo, legs=(replace(leg, **{field: "Listen near the LoRa cap"}),)))
+        with pytest.raises(ValueError, match=rf"{field} leaks? forbidden"):
+            validate_solo_catalog((variant,), {}, require_audit=False)
+    for note in (
+        "Check the LoRa caps.", "Check the lora cap.", "Check the LoRa  cap.", "Listen for LoRa.",
+        "Open meshtasticd.", "Use dump1090 with the LoRa cap.", "Use the LoRa cap to read LoRa.",
+    ):
+        variant = replace(solo, legs=(replace(leg, hardware_note=note),))
+        with pytest.raises(ValueError, match="hardware_note leaks forbidden"):
+            validate_solo_catalog((variant,), {}, require_audit=False)
+
+
 def _tools():
     return {"radio_present": lambda: True, "which": lambda name: "/usr/bin/" + name}
 
@@ -1515,7 +1640,7 @@ def test_u5_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
 
         hunt_html = client.get("/unit/5/solo").text
         assert "117.975\u2013137 MHz" in hunt_html
-        assert leg.hardware_note in hunt_html
+        assert leg.hardware_note in [unescape(field[1]) for field in _HUNT_GEAR.findall(hunt_html)]
         assert "acarsdec" not in hunt_html
 
         # Start fresh, hear live 131.550 MHz ACARS message,.
@@ -1567,7 +1692,8 @@ def test_u9_solo_catalog_validates_lora_no_freq_sources_no_leaks_and_stays_hidde
 
     # Hunt fields leak no instrument, tool, or mesh software name (Unit 9's own title is Mesh).
     assert get_unit(9).title == "Mesh"
-    for field_text in (u9.title, leg.band_label, leg.clue, leg.hardware_note):
+    for field_text in (u9.title, leg.band_label, leg.clue,
+                       _gear_without_part_name(leg.hardware_note)):
         assert find_leaked_words(field_text) == [], field_text
         for forbidden in ("meshtastic", "meshtasticd", "lora"):
             assert not re.search(rf"\b{forbidden}\b", field_text, re.I), (forbidden, field_text)
@@ -1651,13 +1777,17 @@ def test_u9_solo_catalog_validates_lora_no_freq_sources_no_leaks_and_stays_hidde
                 "allowed", "freq_hz", "meshtasticd", "meshtastic",
             ):
                 assert secret not in raw.lower(), (state_step, secret, raw)
-            assert find_leaked_words(raw) == [], (state_step, raw)
+            leak_scan = _payload_without_gear_part_name(payload)
+            assert find_leaked_words(leak_scan) == [], (state_step, leak_scan)
 
         hunt_html = client.get("/unit/9/solo").text
         assert "902\u2013928 MHz" in hunt_html
-        assert leg.hardware_note in hunt_html
+        assert leg.hardware_note in [unescape(field[1]) for field in _HUNT_GEAR.findall(hunt_html)]
+        leak_scan = _hunt_without_gear_part_name(hunt_html)
+        for _, gear, _ in _HUNT_GEAR.findall(leak_scan):
+            assert find_leaked_words(unescape(gear)) == [], gear
         for forbidden in ("meshtastic", "meshtasticd", "lora"):
-            assert not re.search(rf"\b{forbidden}\b", hunt_html, re.I), (forbidden, hunt_html)
+            assert not re.search(rf"\b{forbidden}\b", leak_scan, re.I), (forbidden, leak_scan)
 
 
 # --- Round 7 tests: Sonnet safety review Fix 1 and Nits 2-4 ---------------------------------
@@ -2160,7 +2290,7 @@ def test_capstone_validates_reuses_unit_legs_unchanged_and_stays_hidden_unaudite
     # Leak-free hunt copy and structural catalog validation.
     assert find_leaked_words(cap.title) == []
     for leg in cap.legs:
-        for text in (leg.band_label, leg.clue, leg.hardware_note):
+        for text in (leg.band_label, leg.clue, _gear_without_part_name(leg.hardware_note)):
             assert find_leaked_words(text) == [], text
     validate_solo_catalog(SOLOS, {}, require_audit=False)
 
@@ -2197,7 +2327,8 @@ def test_capstone_hunt_renders_each_gear_note_without_leaking_the_instrument(tmp
     for (_, card), leg in zip(cards, cap.legs, strict=True):
         visible_text = unescape(re.sub(r"<[^>]*>", " ", card))
         assert leg.hardware_note in visible_text, f"Hunt omitted gear for {leg.band_label}"
-        assert not find_leaked_words(visible_text), visible_text
+        leak_scan = unescape(re.sub(r"<[^>]*>", " ", _hunt_without_gear_part_name(card)))
+        assert not find_leaked_words(leak_scan), leak_scan
 
 
 def test_capstone_reserves_one_empty_mark_per_band_in_the_result_head(tmp_path):
@@ -2326,7 +2457,8 @@ def test_capstone_requires_distinct_single_instrument_legs_across_units_4_5_9(
                 "allowed", "freq_hz", "rtl_433", "acarsdec", "meshtastic",
             ):
                 assert secret not in raw.lower(), (phase, secret, raw)
-            assert find_leaked_words(raw) == [], (phase, raw)
+            leak_scan = _payload_without_gear_part_name(snap)
+            assert find_leaked_words(leak_scan) == [], (phase, leak_scan)
 
         # Start a fresh 45-minute capstone attempt.
         now[0] += 10.0

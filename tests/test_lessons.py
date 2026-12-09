@@ -2,12 +2,16 @@
 # ABOUTME: commit-before-reveal gate — a malformed or mis-ordered pack must fail loudly.
 
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 import yaml
 
+from sigint101 import lessons, radio_control, spectrum
+from sigint101.bandmap import RADIO_NOTE
 from sigint101.lessons import (
     DEFAULT_TYPE,
+    HARDWARE_BADGES,
     KNOWN_HARDWARE,
     REQUIRED_STAGES,
     SORT_WHY_MAX_CHARS,
@@ -56,6 +60,50 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def test_lesson_declares_exact_carry_fields(tmp_path):
+    _write(tmp_path / "02-source.yaml", yaml.safe_dump(_intro()))
+
+    def load(**metadata):
+        pack = _intro(id=3, **metadata)
+        _write(tmp_path / "03-carry.yaml", yaml.safe_dump(pack))
+        return load_lessons(tmp_path)[3]
+
+    carry = getattr(load(carries_radio_state={
+        "from_lesson": 2, "settings": ["sweep_center_hz"],
+    }), "carries_radio_state", None)
+    assert carry is not None, "the pack's declared radio carry was discarded"
+    assert type(carry.from_lesson) is int and carry.from_lesson == 2
+    assert carry.settings == ("sweep_center_hz",)
+
+    gain = load(carries_radio_state={"from_lesson": 2, "settings": ["sweep_gain"]})
+    assert gain.carries_radio_state.from_lesson == 2
+    assert gain.carries_radio_state.settings == ("sweep_gain",)
+    settings = ["decoder:decode", "sweep_span_hz", "sweep_bin_hz", "sweep_center_hz", "sweep_gain"]
+    multiple = load(carries_radio_state={"from_lesson": 2, "settings": settings})
+    assert multiple.carries_radio_state.settings == tuple(settings)
+    assert getattr(load(), "carries_radio_state", None) is None
+    for setting in ("region", "tx_power", "tx_enabled", "decoder:adsb"):
+        with pytest.raises(LessonError):
+            load(carries_radio_state={"from_lesson": 2, "settings": [setting]})
+    with pytest.raises(LessonError):
+        load(carries_radio_state={"from_lesson": "2", "settings": ["sweep_gain"]})
+
+
+def test_lesson_radio_baseline_is_one_constant():
+    baseline = getattr(radio_control, "LESSON_RADIO_BASELINE", None)
+    assert isinstance(baseline, MappingProxyType), "the read-only lesson baseline is missing"
+    assert baseline == {
+        "sweep_low_hz": 88_000_000, "sweep_high_hz": 108_000_000,
+        "sweep_bin_hz": 125_000, "sweep_target_hz": None, "sweep_gain": None,
+        "display_mode": "live", "decoder_hz": "home",
+    }
+    with pytest.raises(TypeError):
+        baseline["sweep_gain"] = 29.7
+    assert (baseline["sweep_low_hz"], baseline["sweep_high_hz"], baseline["sweep_bin_hz"]) == (
+        spectrum.DEFAULT_LOW, spectrum.DEFAULT_HIGH, spectrum.DEFAULT_BIN,
+    )
+
+
 # --- pack type and stage order ------------------------------------------------
 
 
@@ -73,6 +121,38 @@ def test_intro_pack_loads_with_the_six_stage_order():
     assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain")
     for stage in REQUIRED_STAGES["intro"]:
         assert lesson.stages[stage]
+
+
+def test_lesson_visuals_mapping_and_known_ids(tmp_path):
+    _write(tmp_path / "02-visual.yaml", yaml.safe_dump(
+        _intro(visuals={"frame": "lora-dechirp"})))
+    _write(tmp_path / "01-plain.yaml", yaml.safe_dump(_consolidation()))
+    packs = load_lessons(tmp_path)
+    assert getattr(packs[2], "visuals", None) == {"frame": "lora-dechirp"}
+    assert getattr(packs[1], "visuals", None) == {}
+    assert getattr(lessons, "KNOWN_VISUALS", None) == (
+        "am-fm-rows", "ook-burst-gap", "ook-pulse-time", "fsk-bin-width", "lora-dechirp",
+        "phase-clock-hand", "mixer-difference", "iq-clock-window", "nyquist-foldback",
+    )
+
+
+@pytest.mark.parametrize("raw", [
+    pytest.param(_intro(visuals=["lora-dechirp"]), id="not-a-mapping"),
+    pytest.param(_consolidation(visuals={"frame": "lora-dechirp"}), id="missing-stage"),
+    pytest.param(_intro(visuals={"predict": "lora-dechirp"}), id="wrong-stage"),
+    pytest.param(_intro(visuals={"demo": "lora-dechirp"}, hardware=["rtl-sdr"]),
+                 id="hardware-demo"),
+    pytest.param(_intro(visuals={"demo": "lora-dechirp"}, panels=["rds"]), id="panel-demo"),
+    pytest.param(_intro(visuals={"frame": "unknown"}), id="unknown-id"),
+    pytest.param(_intro(visuals={"frame": 12}), id="non-text-id"),
+])
+def test_invalid_visuals_are_refused(raw):
+    refused = False
+    try:
+        parse_lesson(raw)
+    except LessonError:
+        refused = True
+    assert refused, "the pack loader accepted an invalid visual declaration"
 
 
 def test_a_pack_without_a_type_defaults_to_consolidation():
@@ -623,13 +703,21 @@ def test_the_answer_rides_the_reveal_with_predicted_flag():
     ([], []),                                       # a no-RF lesson needs nothing
     (["wifi-monitor"], ["Wi-Fi monitor"]),          # wlan1's adapter or Marauder's devboard
     (["orbic-rayhunter"], ["Orbic"]),
-    (["lora"], ["2nd node"]),                       # the LoRa radio is built in; the peer is not
+    (["lora"], ["Cardputer"]),  # the LoRa radio is built in; add the Cardputer
     (["flipper"], ["Flipper"]),
     (["rtl-sdr", "flipper"], ["Flipper"]),
-    (["rtl-sdr", "dipole"], ["Dipole"]),            # the kit's telescopic dipole (lessons 6 and 7)
+    pytest.param(["rtl-sdr", "portapack"], ["PortaPack"], id="rtl-sdr-portapack"),
+    pytest.param(["portapack"], ["PortaPack"], id="portapack"),
 ])
 def test_a_lesson_badges_the_hardware_it_needs_beyond_the_built_in_radio(hardware, badges):
     assert parse_lesson(_consolidation(hardware=hardware)).hardware_badges == badges
+
+
+def test_dipole_is_not_a_known_hardware():
+    registered = {name for name, keys in (("HARDWARE_BADGES", HARDWARE_BADGES),
+                                          ("KNOWN_HARDWARE", KNOWN_HARDWARE),
+                                          ("RADIO_NOTE", RADIO_NOTE)) if "dipole" in keys}
+    assert not registered, f"dipole still registered in {sorted(registered)}"
 
 
 def test_hardware_with_no_badge_label_is_named_as_written_never_hidden():

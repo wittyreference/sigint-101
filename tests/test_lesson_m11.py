@@ -5,8 +5,14 @@ import re
 from pathlib import Path
 
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
+from tests.test_instrument_fit import wrapped_lines
+from tests.test_lesson_m9 import _lesson_page, _only, _picture, _unit46_client, _view
+from tests.test_lessons_unit4 import _learner_text
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "11-lora.yaml"
+HANDHELD = PACK.with_name("43-send-handheld-text.yaml")
+LORA_SEND_STEP = "press Enter to send"
+LORA_BENCH_SPACING = "50 cm"
 
 
 def test_m11_pack_is_a_valid_intro_lesson():
@@ -67,15 +73,16 @@ LONGFAST = re.compile(r"\blong[\s_-]?fast\b", re.I)
 LONG_TURBO = re.compile(r"\blong[\s_-]?turbo\b", re.I)
 
 
-def test_m11_try_names_the_region_and_preset_the_second_node_shares_with_the_box():
+def test_m11_frame_names_the_region_and_preset_the_cardputer_shares_with_the_recon():
     # A Meshtastic node sends nothing until its region is set, and nodes need the same region and
     # modem preset to communicate. Provisioning sets the kit to US / LONG_TURBO, so the second node
     # must match Long Turbo — never LongFast.
     lesson = load_lesson_file(PACK)
-    ask = lesson.stages["try"]
-    assert "region" in ask.lower(), "the try must name the region"
-    assert LONG_TURBO.search(ask), "the try must name the Long Turbo preset"
-    assert not LONGFAST.search(ask), "the try must not tell the second node to use LongFast"
+    frame = lesson.stages["frame"]
+    assert "region" in frame.lower(), "Frame must name the shared region"
+    assert LONG_TURBO.search(frame), "Frame must name the Long Turbo preset"
+    assert not LONGFAST.search(lesson.stages["try"]), (
+        "the try must not tell the second node to use LongFast")
 
 
 def test_m11_try_keeps_its_distance_and_the_path_with_no_second_node():
@@ -84,15 +91,15 @@ def test_m11_try_keeps_its_distance_and_the_path_with_no_second_node():
     lesson = load_lesson_file(PACK)
     ask = lesson.stages["try"]
     assert "50 cm" in ask
-    assert "an empty list is the honest answer" in ask
+    assert "an empty list is the honest answer" in ask.casefold()
+    assert re.search(r"\bno Cardputer\b", lesson.stages["frame"], re.I)
 
 
-def test_m11_try_measures_the_50_cm_from_the_nomad():
-    # The half metre keeps a close transmitter from overloading the Nomad's own LoRa receiver, so
-    # it is measured from the Nomad, and the try says so.
+def test_m11_try_measures_the_50_cm_from_the_recon():
+    # The half metre keeps a close transmitter from overloading the Recon's own LoRa receiver.
     lesson = load_lesson_file(PACK)
-    assert "50 cm from the Nomad" in lesson.stages["try"], (
-        "the try must measure the distance from the Nomad: '50 cm from the Nomad'")
+    assert f"{LORA_BENCH_SPACING} from the Recon" in lesson.stages["try"], (
+        "Try must measure the half-metre spacing from the Recon")
 
 
 # SF11's limit, about -17 dB: Semtech gives -17.5 dB as the typical LoRa demodulator SNR at
@@ -163,3 +170,64 @@ def test_m11_explain_names_long_turbo_500khz_and_the_bench_power_cap():
     assert not CALLS_8DBM_THE_GRANT.search(all_prose), (
         "M11 must not call 8 dBm the module's FCC grant "
         "(the E22-900M22S grant is ~9 dBm at 500 kHz)")
+
+
+def test_m11_frame_shows_dechirping_and_sets_up_receive_only():
+    lesson = load_lesson_file(PACK)
+    assert lesson.requires_tx is False
+    assert getattr(lesson, "visuals", {}) == {"frame": "lora-dechirp"}
+    frame = lesson.stages["frame"]
+    for part in ("Cardputer with its LoRa cap", "The console only listens.",
+                 "region, Long Turbo preset and chat channel must match", "See LEGAL-NOTICE.md."):
+        assert part in frame
+
+
+def test_m11_try_names_the_bench_send_step_after_antenna_and_before_repetition():
+    # L43 confirms the same send key after its separate confirmation step.
+    assert "Enter to confirm, Enter to send" in load_lesson_file(HANDHELD).stages["try"]
+    attempt = load_lesson_file(PACK).stages["try"]
+    assert attempt.startswith("Fit the antenna before power.")
+    ordered = ("Cardputer (LoRa cap)", LORA_SEND_STEP, "repeat",
+               f"{LORA_BENCH_SPACING} from the Recon")
+    assert all(part in attempt for part in ordered)
+    positions = [attempt.index(part) for part in ordered]
+    assert positions == sorted(positions)
+    assert len(wrapped_lines(attempt, 58)) <= 3
+
+
+def test_m11_scores_a_conditional_clean_decode():
+    lesson = load_lesson_file(PACK)
+    assert lesson.stages["predict"] == (
+        "On matching Long Turbo radios, a packet arrives twelve dB below the noise floor. "
+        "Can it still decode cleanly? Lock it in.")
+    assert [(c["key"], c["label"]) for c in lesson.choices] == [
+        ("decodes", "Clean is possible"), ("garbles", "Only garbled"),
+        ("fails", "Always too weak")]
+    assert list(lesson.answer) == ["decodes"]
+    assert lesson.stages["explain"].startswith("A clean decode is possible below zero.")
+    assert lesson.verdict == (
+        "Long Turbo (SF11) sometimes decodes to about −17 dB. "
+        "Short and Medium presets fail sooner.")
+
+
+def test_m11_learner_copy_and_comments_use_the_recon():
+    lesson = load_lesson_file(PACK)
+    comments = re.findall(r"(?m)^[ \t]*#.*|[ \t]#.*", PACK.read_text(encoding="utf-8"))
+    fields = [*(text for _, text in _learner_text(lesson)), *lesson.hints, *comments]
+    old_name_found = any(re.search(r"\bNomad\b", field, re.I) for field in fields)
+    assert not old_name_found, "Use the Recon consistently in learner copy and comments"
+
+
+def test_m11_renders_the_worked_dechirp_picture(tmp_path, monkeypatch):
+    with _unit46_client(tmp_path, monkeypatch) as client:
+        html = _lesson_page(client, 11, "frame")
+    _picture(html, "frame", "lora-dechirp", "chirp", "tone", "noise", "SNR",
+             "possible clean decode")
+
+
+def test_m11_panel_names_the_recon_and_does_not_send(tmp_path, monkeypatch):
+    with _unit46_client(tmp_path, monkeypatch) as client:
+        html = _lesson_page(client, 11, "try")
+    assert "data-lora-send" not in html
+    panel = _only(_view(html, "try"), "data-lora-panel")
+    assert panel.attrs.get("aria-label") == "Live LoRa packets the Recon received"

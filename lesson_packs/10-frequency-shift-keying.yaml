@@ -13,6 +13,13 @@ concept: >-
 requires_tx: false
 hardware: [rtl-sdr]
 panels: [decode]
+visuals:
+  frame: fsk-bin-width
+  explain: fsk-bin-width
+recordings:
+  demo: "sigmf:u4-ism-bench"
+  try: "sigmf:u4-ism-bench"
+  observe: "sigmf:u4-ism-bench"
 tune:
   center_hz: 433920000
   span_hz: 600000
@@ -22,16 +29,16 @@ stages:
   frame: >-
     Tonight, the carrier refuses to vanish. Last lesson it blinked flat off to send a bit;
     this one never switches off. Its trick sits too fine to tell by eye on this screen, so tonight
-    you meet a new instrument: a decoder that reads it for you.
+    you meet a new instrument: a decoder that reads it for you. Above, a worked example shows why.
   demo: >-
     Watch — hands off. A decoder program, rtl_433, lists each sensor's make, reading and
     modulation: OOK (it prints ASK), one frequency, or FSK, two.
   try: >-
-    Sensors send every minute or two. Sort readings by OOK or FSK and note the gap between FSK
-    frequencies. Only OOK showing at 433 MHz? That's normal.
+    Sensors send every minute or two. Replay plays the shipped OOK clip. If live FSK appears, note
+    the gap between its frequencies. No row? Use the diagram in Frame.
   predict: >-
-    An FSK sensor sends a bit, but unlike last lesson's OOK its carrier never switches off. So how
-    does it carry that bit? Lock it in.
+    An FSK sensor just sent on its lower tone. It changes to the upper tone for the next bit. What
+    changed in the received signal? Lock it in.
   observe: >-
     Check the gap between the two FSK frequencies. A bin is one waterfall column. If the bins were
     125 kHz wide, could the two tones show as two columns?
@@ -39,10 +46,10 @@ stages:
     A second frequency, carrier lit: which tone is sounding, mark or space, carries the bits.
     Nothing switches off, so FSK beats OOK in noise: interference can fake a blink, but hardly a
     clean jump between two set frequencies. So many sensors, especially at 915 MHz, speak FSK
-    while the dollar-store doorbell speaks OOK. Those tones share one 125 kHz bin, below the
-    screen's resolution; rtl_433 demodulates the shift at full resolution and prints the message,
-    the temperature all along. Takeaway: some signals you read by eye, some with a decoder —
-    knowing which is half the craft.
+    while the dollar-store doorbell speaks OOK. As the worked diagram above shows, two close tones
+    share one 125 kHz bin, below the screen's resolution; rtl_433 demodulates the shift at full
+    resolution and, given an FSK sensor, can report both tones and the reading. Takeaway: some
+    signals you read by eye, some with a decoder — knowing which is half the craft.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
 # (yes/no/on/off/true/false), so they load as plain strings without needing quotes.

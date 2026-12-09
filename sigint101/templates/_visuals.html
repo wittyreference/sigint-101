@@ -1,0 +1,260 @@
+<!-- ABOUTME: Worked lesson diagrams and Lesson 9's pulse/time replay view as inline SVGs.
+     ABOUTME: Uses theme CSS tokens only so every diagram reads cleanly in dark, sunlight and red-night. -->
+
+{% macro render(visual_id, pulse_view=none) %}
+{% if visual_id == 'am-fm-rows' %}
+<figure class="lesson-visual" data-visual="am-fm-rows">
+  <figcaption class="lesson-visual__badge">WORKED EXAMPLE</figcaption>
+  <svg class="lesson-visual__svg" role="img" viewBox="0 0 720 156" aria-label="Airband AM keyed and released rows beside a wide broadcast FM block">
+    <title>Worked example: airband AM keyed and released rows beside a 200 kHz broadcast FM block</title>
+    <rect x="8" y="8" width="346" height="140" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <rect x="366" y="8" width="346" height="140" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <text x="18" y="28" fill="var(--fg)" font-size="14" font-weight="bold">Airband AM (&lt; 10 kHz)</text>
+    <text x="376" y="28" fill="var(--fg)" font-size="14" font-weight="bold">Broadcast FM (200 kHz block)</text>
+    <line x1="18" y1="36" x2="344" y2="36" stroke="var(--border)" stroke-width="1"/>
+    <line x1="376" y1="36" x2="702" y2="36" stroke="var(--border)" stroke-width="1"/>
+    <rect x="18" y="42" width="166" height="18" fill="none" stroke="var(--border)" stroke-width="1"/>
+    <rect x="97" y="43" width="8" height="16" fill="var(--accent)"/>
+    <text x="192" y="56" fill="var(--fg-dim)" font-size="13">Row 1: key held</text>
+    <rect x="18" y="64" width="166" height="18" fill="none" stroke="var(--border)" stroke-width="1"/>
+    <rect x="97" y="65" width="8" height="16" fill="var(--ok)"/>
+    <text x="192" y="78" fill="var(--fg-dim)" font-size="13">Row 2: key held</text>
+    <rect x="18" y="86" width="166" height="18" fill="none" stroke="var(--border)" stroke-width="1"/>
+    <rect x="97" y="87" width="8" height="16" fill="var(--accent)"/>
+    <text x="192" y="100" fill="var(--fg-dim)" font-size="13">Row 3: key held</text>
+    <rect x="18" y="108" width="166" height="18" fill="none" stroke="var(--border)" stroke-width="1"/>
+    <line x1="101" y1="109" x2="101" y2="125" stroke="var(--fg-mute)" stroke-width="1" stroke-dasharray="2 2"/>
+    <text x="192" y="122" fill="var(--warn)" font-size="13">Row 4: release</text>
+    <rect x="376" y="42" width="326" height="18" fill="none" stroke="var(--border)" stroke-width="1"/>
+    <rect x="466" y="43" width="136" height="16" fill="var(--accent)"/>
+    <rect x="376" y="64" width="326" height="18" fill="none" stroke="var(--border)" stroke-width="1"/>
+    <rect x="478" y="65" width="136" height="16" fill="var(--accent)"/>
+    <rect x="376" y="86" width="326" height="18" fill="none" stroke="var(--border)" stroke-width="1"/>
+    <rect x="460" y="87" width="136" height="16" fill="var(--accent)"/>
+    <rect x="376" y="108" width="326" height="18" fill="none" stroke="var(--border)" stroke-width="1"/>
+    <rect x="474" y="109" width="136" height="16" fill="var(--accent)"/>
+    <text x="539" y="142" fill="var(--fg-dim)" font-size="13" text-anchor="middle">Wide 200 kHz FM block wiggles</text>
+  </svg>
+</figure>
+
+{% elif visual_id == 'ook-burst-gap' %}
+<figure class="lesson-visual" data-visual="ook-burst-gap">
+  <figcaption class="lesson-visual__badge">WORKED EXAMPLE</figcaption>
+  <svg class="lesson-visual__svg" role="img" viewBox="0 0 720 156" aria-label="Two OOK messages at one frequency differing in burst and gap lengths">
+    <title>Worked example: two OOK messages at one frequency differing only in burst and gap lengths</title>
+    <rect x="8" y="8" width="704" height="140" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <text x="20" y="28" fill="var(--fg)" font-size="14" font-weight="bold">Pulse/time view at one spot on the frequency axis</text>
+    <text x="20" y="58" fill="var(--accent)" font-size="13" font-weight="bold">Message A</text>
+    <polyline fill="none" stroke="var(--accent)" stroke-width="2.5"
+              points="116,68 140,68 140,42 180,42 180,68 224,68 224,42 320,42 320,68 358,68 358,42 396,42 396,68 484,68 484,42 564,42 564,68 692,68"/>
+    <text x="20" y="106" fill="var(--ok)" font-size="13" font-weight="bold">Message B</text>
+    <polyline fill="none" stroke="var(--ok)" stroke-width="2.5"
+              points="116,116 140,116 140,90 236,90 236,116 262,116 262,90 296,90 296,116 388,116 388,90 432,90 432,116 464,116 464,90 598,90 598,116 692,116"/>
+    <line x1="116" y1="126" x2="692" y2="126" stroke="var(--fg-mute)" stroke-width="1.2"/>
+    <text x="404" y="142" fill="var(--fg-dim)" font-size="13" text-anchor="middle">Time — equal height, different burst and gap lengths</text>
+  </svg>
+</figure>
+
+{% elif visual_id == 'ook-pulse-time' %}
+<figure class="lesson-visual lesson-visual--pulse" data-visual="ook-pulse-time">
+  <div class="pulse-view" data-pulse-view>
+    {% if pulse_view and pulse_view.available %}
+    <div class="pulse-view__panel" data-pulse-replay>
+      <div class="pulse-view__head">
+        <span class="pulse-view__badge pulse-view__badge--replay">REPLAY · {{ pulse_view.stem }}</span>
+      </div>
+      {%- set ns = namespace(pts=[]) -%}
+      {%- set n_bins = pulse_view.bins | length -%}
+      {%- for val in pulse_view.bins -%}
+        {%- set x = 24 + (loop.index0 * 672 / (n_bins - 1 if n_bins > 1 else 1)) -%}
+        {%- set y = 64 - (val * 46) -%}
+        {%- set ns.pts = ns.pts + [("%.1f,%.1f"|format(x, y))] -%}
+      {%- endfor -%}
+      <svg class="lesson-visual__svg" viewBox="0 0 720 92" aria-label="Recorded OOK pulse envelope">
+        <rect x="8" y="6" width="704" height="80" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2"/>
+        <line x1="24" y1="66" x2="696" y2="66" stroke="var(--fg-mute)" stroke-width="1"/>
+        <polyline fill="none" stroke="var(--ok)" stroke-width="2" points="{{ ns.pts | join(' ') }}"/>
+        <text x="24" y="81" fill="var(--fg-dim)" font-size="13">0 ms</text>
+        <text x="360" y="81" fill="var(--fg-mute)" font-size="13" text-anchor="middle">Recorded burst envelope</text>
+        <text x="696" y="81" fill="var(--fg-dim)" font-size="13" text-anchor="end">{{ "%g"|format(pulse_view.duration_ms|round(1)) }} ms</text>
+      </svg>
+    </div>
+    {% else %}
+    <div class="pulse-view__unavailable" data-pulse-unavailable>No recording on this kit yet</div>
+    {% endif %}
+    <div class="pulse-view__panel" data-pulse-worked>
+      <div class="pulse-view__head">
+        <span class="lesson-visual__badge">WORKED EXAMPLE</span>
+      </div>
+      <svg class="lesson-visual__svg" role="img" viewBox="0 0 720 112" aria-label="Worked example of two OOK messages differing in burst and gap lengths">
+        <title>Worked example: Message A and Message B differing in burst and gap lengths over time</title>
+        <rect x="8" y="6" width="704" height="100" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2"/>
+        <text x="20" y="36" fill="var(--accent)" font-size="13" font-weight="bold">Message A</text>
+        <polyline fill="none" stroke="var(--accent)" stroke-width="2.5"
+                  points="116,44 146,44 146,20 188,20 188,44 236,44 236,20 338,20 338,44 384,44 384,20 428,20 428,44 520,44 520,20 598,20 598,44 692,44"/>
+        <text x="20" y="76" fill="var(--ok)" font-size="13" font-weight="bold">Message B</text>
+        <polyline fill="none" stroke="var(--ok)" stroke-width="2.5"
+                  points="116,84 146,84 146,60 246,60 246,84 274,84 274,60 310,60 310,84 408,84 408,60 452,60 452,84 486,84 486,60 626,60 626,84 692,84"/>
+        <text x="404" y="100" fill="var(--fg-dim)" font-size="13" text-anchor="middle">Time — same height and frequency, different burst and gap lengths</text>
+      </svg>
+    </div>
+  </div>
+</figure>
+
+{% elif visual_id == 'fsk-bin-width' %}
+<figure class="lesson-visual" data-visual="fsk-bin-width">
+  <figcaption class="lesson-visual__badge">WORKED EXAMPLE</figcaption>
+  <svg class="lesson-visual__svg" role="img" viewBox="0 0 720 156" aria-label="Two FSK tones inside one 125 kHz waterfall bin beside a worked decoder row">
+    <title>Illustrative worked example: two FSK tones at plus and minus 38 kHz inside one 125 kHz waterfall bin beside a decoder row</title>
+    <rect x="8" y="8" width="348" height="140" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <rect x="366" y="8" width="346" height="140" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <text x="18" y="28" fill="var(--fg)" font-size="13" font-weight="bold">One 125 kHz bin (illustrative)</text>
+    <rect x="76" y="40" width="212" height="60" fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 3"/>
+    <line x1="182" y1="40" x2="182" y2="100" stroke="var(--fg-mute)" stroke-width="1" stroke-dasharray="2 2"/>
+    <line x1="120" y1="46" x2="120" y2="94" stroke="var(--ok)" stroke-width="4"/>
+    <line x1="244" y1="46" x2="244" y2="94" stroke="var(--warn)" stroke-width="4"/>
+    <text x="120" y="118" fill="var(--ok)" font-size="13" text-anchor="middle">-38 kHz</text>
+    <text x="182" y="118" fill="var(--fg-mute)" font-size="13" text-anchor="middle">centre</text>
+    <text x="244" y="118" fill="var(--warn)" font-size="13" text-anchor="middle">+38 kHz</text>
+    <text x="182" y="138" fill="var(--fg-dim)" font-size="13" text-anchor="middle">Both tones draw as one stripe</text>
+    <text x="378" y="28" fill="var(--fg)" font-size="13" font-weight="bold">Worked decoder row (illustrative)</text>
+    <rect x="378" y="42" width="322" height="72" fill="none" stroke="var(--border)" stroke-width="1.2"/>
+    <text x="388" y="62" fill="var(--accent)" font-size="13" font-weight="bold">FSK sensor (illustrative)</text>
+    <text x="690" y="62" fill="var(--ok)" font-size="13" text-anchor="end">FSK</text>
+    <text x="388" y="84" fill="var(--fg-dim)" font-size="13">Tones: -38 kHz / +38 kHz</text>
+    <text x="388" y="104" fill="var(--fg)" font-size="13">Decoder splits both tones</text>
+    <text x="539" y="138" fill="var(--fg-mute)" font-size="13" text-anchor="middle">Illustrative — not a recording</text>
+  </svg>
+</figure>
+
+{% elif visual_id == 'lora-dechirp' %}
+<figure class="lesson-visual" data-visual="lora-dechirp">
+  <figcaption class="lesson-visual__badge">WORKED EXAMPLE</figcaption>
+  <svg class="lesson-visual__svg" role="img" viewBox="0 0 720 156" aria-label="LoRa chirp sweeping across a band collapsed by de-chirping into one tone above flat noise">
+    <title>Worked example: LoRa chirp de-chirped into one narrow tone above flat noise at a sample negative SNR</title>
+    <rect x="8" y="8" width="302" height="140" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <rect x="396" y="8" width="316" height="140" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <text x="20" y="28" fill="var(--fg)" font-size="13" font-weight="bold">1. Spread chirp below noise</text>
+    <rect x="20" y="56" width="278" height="24" fill="none" stroke="var(--fg-mute)" stroke-width="1.2" stroke-dasharray="4 3"/>
+    <text x="159" y="50" fill="var(--fg-mute)" font-size="13" text-anchor="middle">Flat noise floor</text>
+    <line x1="30" y1="116" x2="288" y2="86" stroke="var(--accent)" stroke-width="3"/>
+    <text x="159" y="136" fill="var(--accent)" font-size="13" text-anchor="middle">Chirp sweeping across band</text>
+    <line x1="318" y1="78" x2="384" y2="78" stroke="var(--fg)" stroke-width="2"/>
+    <polyline fill="none" stroke="var(--fg)" stroke-width="2" points="376,72 386,78 376,84"/>
+    <text x="353" y="64" fill="var(--fg-dim)" font-size="13" text-anchor="middle">De-chirp</text>
+    <text x="408" y="28" fill="var(--fg)" font-size="13" font-weight="bold">2. Collapsed narrow tone</text>
+    <line x1="408" y1="104" x2="700" y2="104" stroke="var(--fg-mute)" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <polyline fill="none" stroke="var(--ok)" stroke-width="3" points="408,104 538,104 554,42 570,104 700,104"/>
+    <text x="566" y="56" fill="var(--ok)" font-size="13">One tone</text>
+    <text x="694" y="96" fill="var(--fg-mute)" font-size="13" text-anchor="end">flat noise</text>
+    <text x="554" y="136" fill="var(--fg-dim)" font-size="13" text-anchor="middle">SNR -12 dB: possible clean decode</text>
+  </svg>
+</figure>
+
+{% elif visual_id == 'phase-clock-hand' %}
+<figure class="lesson-visual" data-visual="phase-clock-hand">
+  <figcaption class="lesson-visual__badge">WORKED EXAMPLE</figcaption>
+  <svg class="lesson-visual__svg" role="img" viewBox="0 0 720 164" aria-label="Two opposite clock hands with equal energy and two RadioText messages on the same FM block">
+    <title>Worked example: opposite clock hands with equal energy and opposite phase beside two RadioText messages on one same FM block</title>
+    <rect x="8" y="8" width="308" height="148" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <rect x="328" y="8" width="384" height="148" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <text x="162" y="28" fill="var(--fg)" font-size="13" font-weight="bold" text-anchor="middle">Equal energy, opposite phase</text>
+    <circle cx="94" cy="82" r="34" fill="none" stroke="var(--border)" stroke-width="1.5"/>
+    <line x1="94" y1="82" x2="126" y2="82" stroke="var(--accent)" stroke-width="3"/>
+    <circle cx="94" cy="82" r="3" fill="var(--fg)"/>
+    <text x="94" y="138" fill="var(--accent)" font-size="13" text-anchor="middle">0° (bit A)</text>
+    <circle cx="230" cy="82" r="34" fill="none" stroke="var(--border)" stroke-width="1.5"/>
+    <line x1="230" y1="82" x2="198" y2="82" stroke="var(--ok)" stroke-width="3"/>
+    <circle cx="230" cy="82" r="3" fill="var(--fg)"/>
+    <text x="230" y="138" fill="var(--ok)" font-size="13" text-anchor="middle">180° (bit B)</text>
+    <text x="520" y="28" fill="var(--fg)" font-size="13" font-weight="bold" text-anchor="middle">Two RadioText messages, same FM shape</text>
+    <rect x="340" y="40" width="126" height="84" fill="none" stroke="var(--border)" stroke-width="1.2"/>
+    <rect x="360" y="46" width="86" height="72" fill="var(--accent)"/>
+    <text x="403" y="144" fill="var(--fg-dim)" font-size="13" text-anchor="middle">Same FM block</text>
+    <rect x="478" y="40" width="222" height="38" fill="none" stroke="var(--ok)" stroke-width="1.2"/>
+    <text x="488" y="56" fill="var(--fg-mute)" font-size="13">RadioText 1</text>
+    <text x="488" y="72" fill="var(--fg)" font-size="13">NEWS AT NOON</text>
+    <rect x="478" y="86" width="222" height="38" fill="none" stroke="var(--ok)" stroke-width="1.2"/>
+    <text x="488" y="102" fill="var(--fg-mute)" font-size="13">RadioText 2</text>
+    <text x="488" y="118" fill="var(--fg)" font-size="13">WEATHER UPDATE</text>
+    <text x="589" y="144" fill="var(--fg-dim)" font-size="13" text-anchor="middle">Phase changes, energy stays</text>
+  </svg>
+</figure>
+
+{% elif visual_id == 'mixer-difference' %}
+<figure class="lesson-visual" data-visual="mixer-difference">
+  <figcaption class="lesson-visual__badge">WORKED EXAMPLE</figcaption>
+  <svg class="lesson-visual__svg" role="img" viewBox="0 0 720 156" aria-label="Mixer with LO at 90.0 MHz folding inputs 0.2 MHz above and below to 0.2 MHz">
+    <title>Worked example: LO at 90.0 MHz mixing inputs 0.2 MHz below and 0.2 MHz above to the same 0.2 MHz difference</title>
+    <rect x="8" y="8" width="704" height="140" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <line x1="40" y1="74" x2="680" y2="74" stroke="var(--fg-mute)" stroke-width="1.5"/>
+    <line x1="360" y1="34" x2="360" y2="86" stroke="var(--accent)" stroke-width="3"/>
+    <text x="360" y="26" fill="var(--accent)" font-size="13" font-weight="bold" text-anchor="middle">LO: 90.0 MHz (radio's own tone)</text>
+    <line x1="168" y1="48" x2="168" y2="84" stroke="var(--warn)" stroke-width="3"/>
+    <text x="168" y="42" fill="var(--warn)" font-size="13" font-weight="bold" text-anchor="middle">89.8 MHz (0.2 MHz below)</text>
+    <line x1="552" y1="48" x2="552" y2="84" stroke="var(--ok)" stroke-width="3"/>
+    <text x="552" y="42" fill="var(--ok)" font-size="13" font-weight="bold" text-anchor="middle">90.2 MHz (0.2 MHz above)</text>
+    <polyline fill="none" stroke="var(--warn)" stroke-width="1.8" points="168,86 168,118 258,118"/>
+    <polyline fill="none" stroke="var(--ok)" stroke-width="1.8" points="552,86 552,118 462,118"/>
+    <rect x="258" y="98" width="204" height="40" fill="none" stroke="var(--fg)" stroke-width="1.5"/>
+    <text x="360" y="115" fill="var(--fg)" font-size="13" font-weight="bold" text-anchor="middle">0.2 MHz difference</text>
+    <text x="360" y="132" fill="var(--fg-dim)" font-size="13" text-anchor="middle">unsigned: both land here</text>
+  </svg>
+</figure>
+
+{% elif visual_id == 'iq-clock-window' %}
+<figure class="lesson-visual" data-visual="iq-clock-window">
+  <figcaption class="lesson-visual__badge">WORKED EXAMPLE</figcaption>
+  <svg class="lesson-visual__svg" role="img" viewBox="0 0 720 162" aria-label="Clock hand shadows I on floor and Q on wall beside a 2.4 MHz I/Q window split into 1.2 MHz halves">
+    <title>Worked example: clock hand shadows I on floor and Q on wall beside a 2.4 MHz I/Q slice split into 1.2 MHz below and above tuning</title>
+    <rect x="8" y="8" width="308" height="146" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <rect x="328" y="8" width="384" height="146" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <text x="162" y="28" fill="var(--fg)" font-size="13" font-weight="bold" text-anchor="middle">Clock hand shadows: I and Q</text>
+    <circle cx="176" cy="78" r="36" fill="none" stroke="var(--border)" stroke-width="1.5"/>
+    <line x1="176" y1="78" x2="202" y2="52" stroke="var(--accent)" stroke-width="3"/>
+    <circle cx="176" cy="78" r="3" fill="var(--fg)"/>
+    <line x1="202" y1="52" x2="202" y2="124" stroke="var(--fg-mute)" stroke-width="1" stroke-dasharray="3 2"/>
+    <line x1="176" y1="124" x2="202" y2="124" stroke="var(--ok)" stroke-width="3.5"/>
+    <text x="188" y="144" fill="var(--ok)" font-size="13" text-anchor="middle">I on floor</text>
+    <line x1="202" y1="52" x2="120" y2="52" stroke="var(--fg-mute)" stroke-width="1" stroke-dasharray="3 2"/>
+    <line x1="120" y1="78" x2="120" y2="52" stroke="var(--warn)" stroke-width="3.5"/>
+    <text x="64" y="70" fill="var(--warn)" font-size="13" text-anchor="middle">Q on wall</text>
+    <text x="520" y="28" fill="var(--fg)" font-size="13" font-weight="bold" text-anchor="middle">2.4 MHz window (2.4 MSPS)</text>
+    <rect x="346" y="48" width="174" height="48" fill="none" stroke="var(--warn)" stroke-width="2"/>
+    <rect x="520" y="48" width="174" height="48" fill="none" stroke="var(--ok)" stroke-width="2"/>
+    <line x1="520" y1="38" x2="520" y2="106" stroke="var(--accent)" stroke-width="2.5"/>
+    <text x="433" y="77" fill="var(--warn)" font-size="13" font-weight="bold" text-anchor="middle">1.2 MHz below</text>
+    <text x="607" y="77" fill="var(--ok)" font-size="13" font-weight="bold" text-anchor="middle">1.2 MHz above</text>
+    <text x="520" y="124" fill="var(--accent)" font-size="13" text-anchor="middle">Tuning centre</text>
+    <text x="520" y="144" fill="var(--fg-dim)" font-size="13" text-anchor="middle">I and Q separate below and above</text>
+  </svg>
+</figure>
+
+{% elif visual_id == 'nyquist-foldback' %}
+<figure class="lesson-visual" data-visual="nyquist-foldback">
+  <figcaption class="lesson-visual__badge">WORKED EXAMPLE</figcaption>
+  <svg class="lesson-visual__svg" role="img" viewBox="0 0 720 172" aria-label="Signed 2.4 MSPS I/Q window showing +1.3 MHz wrapping to -1.1 MHz and a separate single real stream mirror">
+    <title>Worked example: 2.4 MSPS I/Q window from -1.2 to +1.2 MHz wrapping +1.3 MHz to -1.1 MHz, plus a separate single real stream mirror</title>
+    <rect x="8" y="6" width="704" height="90" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <text x="20" y="26" fill="var(--fg)" font-size="13" font-weight="bold">Signed I/Q window at 2.4 MSPS (-1.2 MHz to +1.2 MHz)</text>
+    <rect x="86" y="38" width="468" height="34" fill="none" stroke="var(--accent)" stroke-width="1.8"/>
+    <line x1="320" y1="34" x2="320" y2="76" stroke="var(--fg-mute)" stroke-width="1.2" stroke-dasharray="3 2"/>
+    <text x="86" y="90" fill="var(--fg-dim)" font-size="13" text-anchor="middle">-1.2 MHz</text>
+    <text x="320" y="90" fill="var(--fg-dim)" font-size="13" text-anchor="middle">0 (centre)</text>
+    <text x="554" y="90" fill="var(--fg-dim)" font-size="13" text-anchor="middle">+1.2 MHz</text>
+    <line x1="636" y1="40" x2="636" y2="70" stroke="var(--warn)" stroke-width="3"/>
+    <text x="636" y="90" fill="var(--warn)" font-size="13" font-weight="bold" text-anchor="middle">+1.3 MHz</text>
+    <line x1="116" y1="40" x2="116" y2="70" stroke="var(--ok)" stroke-width="3"/>
+    <text x="128" y="60" fill="var(--ok)" font-size="13" font-weight="bold">lands at -1.1 MHz (wrap)</text>
+    <path d="M 636 38 Q 376 14 116 38" fill="none" stroke="var(--warn)" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <rect x="8" y="104" width="704" height="62" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <text x="20" y="124" fill="var(--fg)" font-size="13" font-weight="bold">Separate case — single real stream (one-sided mirror)</text>
+    <line x1="86" y1="146" x2="554" y2="146" stroke="var(--fg-mute)" stroke-width="1.5"/>
+    <line x1="340" y1="132" x2="340" y2="154" stroke="var(--accent)" stroke-width="2"/>
+    <text x="86" y="160" fill="var(--fg-dim)" font-size="13">0 MHz</text>
+    <text x="340" y="160" fill="var(--accent)" font-size="13" text-anchor="middle">half rate</text>
+    <text x="698" y="144" fill="var(--warn)" font-size="13" text-anchor="end">Real stream mirrors across edge</text>
+  </svg>
+</figure>
+{% endif %}
+{% endmacro %}

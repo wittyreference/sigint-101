@@ -6,44 +6,51 @@ slug: meet-cardputer
 title: "Meet the Cardputer"
 type: intro
 concept: >-
-  The base is a pocket computer. Its LoRa add-on gives it a radio.
+  On the LoRa tiles, the Cardputer badge marks the Cardputer with its LoRa cap. The Cardputer gives
+  you the keyboard and screen. The cap gives it the radio.
 requires_tx: false
 hardware: []
 panels: []
 
 stages:
   frame: >-
-    Comrade, hold up the Cardputer, a pocket computer. Find its keyboard, screen and microSD slot.
-    The slot holds a small storage card. The LoRa add-on is the small board attached to the
-    Cardputer. It adds a radio for mesh text. A mesh is a group of radios that pass messages.
+    Comrade, hold up the Cardputer. Find its keyboard, screen and microSD storage card slot. The
+    LoRa add-on is the small board with the antenna socket. It gives the Cardputer a radio for mesh
+    text. An add-on rating is the maker's stated range for a part. Worked rating:
+    [LoRa cap | 868 ━━━━━ 923 MHz].
   demo: >-
-    Find the antenna socket on the LoRa add-on. Fit or remove the add-on with the switch off and
-    USB unplugged. Screw the antenna onto the socket before you switch on or connect USB. With no
-    Cardputer, picture how the parts fit.
+    Find the antenna socket. Fit or remove the add-on with the switch off and USB unplugged. Fit
+    the antenna before you switch on or connect USB. A matched load absorbs radio power for bench
+    checks. Worked bench path: [radio → matched load]. No Cardputer? Picture how the parts fit.
   try: >-
     Find the side power switch. Use the Cardputer's own battery in the field. For charging, fit the
-    antenna and connect a separate USB charger with the switch on.
+    antenna and use a separate USB charger with the switch on. dBm measures radio power from 1
+    milliwatt: [0 dBm = 1 mW]. Recent Messages lists received texts. Worked screen:
+    [Recent Messages | Reply].
   predict: >-
-    A teammate packs a charged Cardputer with a microSD card. They can type a message but need to
-    send it to another radio with no phone or cable. Which part of the Cardputer supplies that radio?
+    A Cardputer can still type a draft with its cap off. After refitting the cap with power off,
+    what capability does the board add?
   observe: >-
-    Check the board with the antenna socket. That is the LoRa add-on. With the antenna fitted,
-    switch on and look at the Cardputer screen. The Recon shows these steps as text. It does not
-    read the Cardputer.
+    With the antenna fitted, switch on and look at the Cardputer screen. A launcher is an app
+    picker. When it appears, choose Meshtastic. Some builds open Meshtastic directly. The console
+    shows these steps as text. No Cardputer? Compare [app picker → Meshtastic] with
+    [Meshtastic at start].
   explain: >-
-    The plug-in module is the LoRa add-on. It supplies the radio. The microSD card stores files,
-    and the battery supplies power. When the radio sends, the antenna gives its energy a path out.
-    A matched load absorbs that energy on a bench. Takeaway: find the LoRa add-on and fit the
-    antenna before power.
+    The plug-in module supplies the radio. The card stores files and the battery supplies power.
+    When a radio sends, its antenna gives that power a path out. A matched load absorbs the power
+    for bench checks. Band overlap is the part two ranges share. Worked bands: [US 902–928 MHz] ∩
+    [cap 868–923 MHz] → [shared 902–923 MHz]. The cap's maximum output rating is +22 dBm. The bench
+    setting for the next lesson is lower. Takeaway: fit the antenna before power and work within
+    the ranges the radios share.
 
 choices:
-  - {key: "addon", label: "Plug-in module"}
-  - {key: "card", label: "microSD card"}
-  - {key: "battery", label: "Built-in battery"}
+  - {key: "addon", label: "Over-the-air link"}
+  - {key: "card", label: "More file space"}
+  - {key: "battery", label: "Longer run time"}
 predict_kind: knowledge
 answer: ["addon"]
 verdict: >-
-  The plug-in module adds the radio. The card holds files, and the battery supplies power.
+  The add-on supplies the radio link. The card holds files and the battery supplies power.
 
 sources:
   - {url: "https://docs.m5stack.com/en/core/Cardputer-Adv", read: "2026-12-08"}

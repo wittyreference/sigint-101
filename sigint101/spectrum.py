@@ -1021,20 +1021,28 @@ class Sweeper:
         left = self._retry_at - self._clock()
         return left if left > 0 else None
 
-    def retune(self, low, high, bin_size=None, *, target=None) -> None:
+    _KEEP_GAIN = object()
+
+    def retune(self, low, high, bin_size=None, *, target=None, gain=_KEEP_GAIN) -> None:
         """Point the sweep at a new span and stand down.
 
         Rows carry their own frequency axis, so those from the old span are dropped —
         painting two bands onto one waterfall would be a lie about what was received.
         The next poll restarts the sweep on the new range. `target` is the frequency the
         span was built around (see retune_to); a span given only by its edges has none.
+        When `gain` is provided (including None for automatic), gain is validated and
+        applied in the same stand-down, clearing stale rows from the prior lesson.
         """
         low, high, bin_size = validate_span(low, high, bin_size)
+        if gain is not self._KEEP_GAIN:
+            gain = validate_gain(gain)
         with self._life:
             self.stop()
             with self._settings_lock:
                 self.low, self.high, self.bin_size = low, high, bin_size
                 self.target = None if target is None else int(target)
+                if gain is not self._KEEP_GAIN:
+                    self.gain = gain
             with self._lock:
                 self._rows.clear()
 

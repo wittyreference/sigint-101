@@ -10,6 +10,8 @@ concept: >-
 requires_tx: false
 hardware: []
 panels: []
+visuals:
+  demo: mixer-difference
 
 stages:
   frame: >-
@@ -17,13 +19,13 @@ stages:
     wobbling a hundred million times a second, and the chip can count only a few million. So tonight:
     before you measure the wave, slow it down.
   demo: >-
-    The mixer multiplies the signal by a tone from the radio's local oscillator (LO) to produce
-    the lower difference frequency the sampler can read. To change stations, move the LO: tuning
-    is sliding the LO.
+    The mixer multiplies the signal by a tone from the radio's own local oscillator (LO) to produce
+    the lower difference frequency the sampler can read (see the worked diagram above). To change
+    stations, move the LO: tuning is sliding the LO.
   try: >-
-    The mixer is blunt: it keeps only the difference, which carries no sign. Park the LO at
-    100.0 and a station at 100.1 lands at 0.1. Is 100.1 really the only signal that would land on that
-    same spot?
+    The mixer is blunt: it keeps only the distance from the LO, with no plus or minus sign. In the
+    diagram above, an LO at 90.0 MHz slides a 90.2 MHz input down to 0.2 MHz. Find the other input
+    in the picture that also lands at 0.2 MHz.
   predict: >-
     LO parked at 100.0 MHz. A station at 100.1 lands at 0.1. Is a SECOND frequency landing on that
     same spot? Lock it in.

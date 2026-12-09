@@ -10,6 +10,8 @@ concept: >-
 requires_tx: false
 hardware: []
 panels: []
+visuals:
+  demo: iq-clock-window
 
 stages:
   frame: >-
@@ -17,36 +19,36 @@ stages:
     dongle handing up to draw it? Not one stream of numbers. Two. See why there must be two, and the
     waterfall becomes arithmetic.
   demo: >-
-    The sampler reads the mixer's output millions of times a second, each sample measured as I and Q
-    against two references a quarter-cycle apart. The pair gives phase. Picture a clock hand — I its
-    shadow on the floor, Q on the wall. One shadow cannot tell which way it spins; two can, telling
-    above from below.
+    The sampler reads the mixer's output on a clock, each sample measured as I and Q against two
+    references a quarter-cycle apart. The pair gives phase — a clock hand's shadows, I on the floor
+    and Q on the wall (above). The rate sets the window: 2.4 MSPS (million samples per second)
+    gives a 2.4 MHz slice.
   try: >-
-    Your turn. Each complex pair lets the radio separate frequencies above and below where
-    you tuned. The dongle takes 2.4 million pairs a second. So how wide a slice can it watch at once —
-    and how does that compare to the waterfall?
+    Your turn. With one shadow you cannot tell which way the hand spins; two shadows tell signals
+    above your tuning from those below. At 2.4 MSPS, the slice covers 1.2 MHz above and 1.2 MHz
+    below — 2.4 MHz total. The 20 MHz waterfall stitches many slices.
   predict: >-
-    Your dongle samples at 2.4 MSPS of I/Q. Tuned to 100 MHz, how wide a slice can you watch at
+    Your dongle samples at 2.0 MSPS of I/Q. Tuned to 100 MHz, how wide a slice can you watch at
     once? Lock it in.
   observe: >-
     Hold your guess against what the complex pair bought you. A real-only stream wastes half its
     width on a mirror image it cannot read; I and Q together keep both halves. So ask yourself: does
     the slice reach only above the centre, or the same distance below it too?
   explain: >-
-    2.4 MHz — the full rate, not half. A plain stream folds half back as a mirror, giving
-    only 1.2 MHz; your complex I/Q pair resolves that mirror. So the slice runs the full 2.4 MHz, 1.2
-    above your tuning and 1.2 below — one dongle's view. (The console's 20 MHz waterfall stitches
-    many such slices.)
+    2.0 MHz — the full rate, not half. A plain stream folds half back as a mirror, giving only
+    1.0 MHz; your complex I/Q pair resolves that mirror. So the slice runs the full 2.0 MHz, 1.0
+    above your tuning and 1.0 below — one dongle's view. (At 2.4 MSPS it is 2.4 MHz; the console's
+    20 MHz waterfall stitches many such slices.)
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}; keys are quoted so a YAML-boolean word stays text, and so
 # the 1.2-vs-2.4 trap is settled by a tap, never a typed number.
 choices:
-  - {key: "half", label: "1.2 MHz"}
-  - {key: "full", label: "2.4 MHz"}
-  - {key: "double", label: "4.8 MHz"}
+  - {key: "half-2m", label: "1.0 MHz"}
+  - {key: "full-2m", label: "2.0 MHz"}
+  - {key: "double-2m", label: "4.0 MHz"}
 
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
-answer: ["full"]
+answer: ["full-2m"]
 verdict: >-
-  2.4 MHz: complex I/Q keeps both halves, 1.2 MHz above your tuning and 1.2 below.
+  2.0 MHz: complex I/Q keeps both halves, 1.0 MHz above your tuning and 1.0 below.
