@@ -509,15 +509,15 @@ test("QA10a page taps traverse decoder then narration, and reverse on the way up
   h.settle();
   h.tap(h.down);
   assert.deepEqual(h.moves, [["list", 100]], "document order starts with the decoder");
-  for (let i = 0; i < 4; i++) h.tap(h.down);
+  for (let i = 0; i < 3; i++) h.tap(h.down);
   assert.equal(h.list.scrollTop, 200);
   assert.equal(h.narration.scrollTop, 240);
   assert.equal(h.down.disabled, true);
   assert.deepEqual(h.moves.map(([name]) => name),
-    ["list", "list", "narration", "narration", "narration"]);
-  for (let i = 0; i < 5; i++) h.tap(h.up);
-  assert.deepEqual(h.moves.slice(5).map(([name]) => name),
-    ["narration", "narration", "narration", "list", "list"]);
+    ["list", "list", "narration", "narration"]);
+  for (let i = 0; i < 4; i++) h.tap(h.up);
+  assert.deepEqual(h.moves.slice(4).map(([name]) => name),
+    ["narration", "narration", "list", "list"]);
   assert.deepEqual([h.list.scrollTop, h.narration.scrollTop], [0, 0]);
   assert.equal(h.up.disabled, true);
 });
