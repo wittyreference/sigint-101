@@ -489,3 +489,82 @@ def test_m12_spectrum_refuses_while_lesson_tuning_remains_pending(tmp_path, monk
         after = client.get("/api/spectrum?limit=40")
         assert after.status_code == 200
         assert after.json()["center"] == NONDEFAULT_FM_HZ
+
+
+@pytest.fixture
+def m12_pending_restore(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    monkeypatch.setenv("SIGINT101_RDS_HZ", str(NONDEFAULT_FM_HZ))
+    sweeper = _RetuningSweeper(_rows())
+    retuning, release = Event(), Event()
+    retune = sweeper.retune
+
+    def held_retune(*args, **kwargs):
+        retuning.set()
+        assert release.wait(10), "the test did not release the lesson's restore"
+        return retune(*args, **kwargs)
+
+    fixture = _unit46_client(tmp_path, monkeypatch, probe=_present,
+                             sweeper_factory=lambda: sweeper)
+    with fixture as client, ThreadPoolExecutor(2) as requests:
+        running = client.get("/api/spectrum?limit=40")
+        assert running.status_code == 200 and sweeper.running
+        assert running.json()["rows"] and running.json()["center"] != NONDEFAULT_FM_HZ
+        _lesson_page(client, 12, "try")
+        sweeper.retune = held_retune
+        restore = requests.submit(client.post, "/api/tuning?lesson_id=12")
+        try:
+            assert retuning.wait(5), "the restore never reached the running sweeper"
+            assert client.get("/api/tuning").json()["restoring"] and sweeper.running
+            yield client, requests, release, running.json()
+        finally:
+            release.set()
+            tuned = restore.result(timeout=5)
+            assert tuned.status_code == 200 and tuned.json()["tuned"]
+
+
+def test_rack_spectrum_keeps_running_rows_after_leaving_a_lesson_with_tuning_pending(
+    m12_pending_restore,
+):
+    client, _, _, running = m12_pending_restore
+    assert client.get("/").status_code == 200
+    rack = client.get("/operate/waterfall")
+    assert rack.status_code == 200 and 'data-instrument="waterfall"' in rack.text
+    assert "lesson-tuning.js" not in rack.text
+
+    # A same-origin fetch sends the rack's page URL, not a lesson id.
+    sweep = client.get("/api/spectrum?limit=40", headers={"Referer": str(rack.url)})
+    assert sweep.status_code == 200, sweep.json()
+    assert sweep.json()["center"] == running["center"]
+    assert sweep.json()["rows"] == running["rows"]
+    assert client.get("/api/tuning").json()["restoring"]
+
+
+def test_m12_spectrum_enters_tuning_wait_before_returning_restored_band(
+    m12_pending_restore, monkeypatch,
+):
+    from threading import Event
+
+    client, requests, release, _ = m12_pending_restore
+    gate = client.app.state.tuning_gate
+    wait_idle = gate.wait_idle
+    waiter_entered, reached_wait_or_replied = Event(), Event()
+
+    def observe_wait(*args, **kwargs):
+        waiter_entered.set()
+        reached_wait_or_replied.set()
+        return wait_idle(*args, **kwargs)
+
+    monkeypatch.setattr(gate, "wait_idle", observe_wait)
+    poll = requests.submit(client.get, "/api/spectrum?limit=40",
+                           headers={"Referer": str(client.base_url.join("/lesson/12"))})
+    poll.add_done_callback(lambda _: reached_wait_or_replied.set())
+    assert reached_wait_or_replied.wait(5), "the spectrum poll never reached the console"
+    assert waiter_entered.is_set(), "the spectrum poll replied without waiting for lesson tuning"
+
+    release.set()
+    reply = poll.result(timeout=5)
+    assert reply.status_code == 200
+    assert reply.json()["center"] == NONDEFAULT_FM_HZ

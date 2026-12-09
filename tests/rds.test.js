@@ -296,6 +296,7 @@ function makeRdsLessonPage(stationHz = NONDEFAULT_FM_HZ) {
     wfBadge,
     rdsBadge,
     dial,
+    axisLabels: () => wfAxis.children.map((span) => span.textContent),
     draws,
     fetches,
     spectrumCalls: () => fetches.filter((f) => f.url.startsWith("/api/spectrum")),
@@ -415,4 +416,68 @@ test("a wrong-centre spectrum reply is rejected without painting or labelling li
   assert.ok(page.draws.length > 0, "confirmed FM channel reply paints the waterfall");
   assert.ok(/live/i.test(page.wfBadge.textContent) && page.wfBadge.className.includes("badge--live"),
     `confirmed FM channel reply labels waterfall live: ${page.wfBadge.textContent}`);
+});
+
+test("a wrong-centre reply leaves all Sweep FM axis labels unchanged", async () => {
+  const page = makeRdsLessonPage(NONDEFAULT_FM_HZ);
+  page.toggle.click();
+  await page.confirmTuning();
+  const labels = page.axisLabels();
+  assert.deepEqual(labels, ["107.7 MHz", "107.9 MHz", "108.1 MHz"]);
+
+  page.spectrumCalls()[0].answer(200, {
+    available: true,
+    center: 88_100_000,
+    freq_low: 87_900_000,
+    freq_high: 88_300_000,
+    bin_size: 25_000,
+    rows: [],
+  });
+  await settled();
+
+  assert.deepEqual(page.axisLabels(), labels, "an off-channel reply must not relabel the axis");
+});
+
+test("one Sweep FM tap survives the three-second ready window and a tuning 503", async () => {
+  const page = makeRdsLessonPage(NONDEFAULT_FM_HZ);
+  page.toggle.click();
+  await page.advance(2999);
+  assert.equal(page.toggle.getAttribute("data-mode"), "sweep", "the tap stays queued");
+  assert.equal(page.spectrumCalls().length, 0, "no spectrum request before the ready deadline");
+  assert.equal(page.draws.length, 0);
+  assert.ok(!page.wfBadge.className.includes("badge--live"));
+
+  await page.advance(1);
+  assert.equal(page.spectrumCalls().length, 1, "the ready deadline starts the queued poll");
+  page.spectrumCalls()[0].answer(503, {
+    available: false, cause: "unavailable", reason: "tuning the radios for this lesson", rows: [],
+  });
+  await settled();
+  assert.equal(page.toggle.getAttribute("data-mode"), "sweep", "503 must retain the selected mode");
+  assert.equal(page.draws.length, 0, "503 must not paint any sweep rows");
+  assert.ok(!page.wfBadge.className.includes("badge--live"));
+  assert.match(page.wfBadge.title, /tuning the radios/);
+
+  await page.confirmTuning();
+  await page.advance(5000);
+  assert.equal(page.spectrumCalls().length, 2, "the same tap retries after the restore finishes");
+  assert.deepEqual(page.rdsCalls(), [], "recovery does not fall back to RDS");
+  const low = NONDEFAULT_FM_HZ - 25_000;
+  const high = NONDEFAULT_FM_HZ + 25_000;
+  page.spectrumCalls()[1].answer(200, {
+    available: true,
+    center: NONDEFAULT_FM_HZ,
+    freq_low: low,
+    freq_high: high,
+    bin_size: 25_000,
+    stale: null,
+    rows: [{ ts: "first-fm-row", freq_low: low, freq_high: high, freq_step: 25_000,
+             dbm: [-88, -36, -88] }],
+  });
+  await settled();
+
+  assert.match(page.dial.textContent, /107\.9/);
+  assert.ok(page.draws.length > 0, "the requested station paints without another tap");
+  assert.match(page.wfBadge.textContent, /live/i);
+  assert.ok(page.wfBadge.className.includes("badge--live"));
 });
