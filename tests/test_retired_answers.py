@@ -564,6 +564,193 @@ def test_l7_failed_startup_archive_check_events_ignore_retired_predict(
         assert _rows(db, "progress") == completion
 
 
+def test_l7_failed_startup_archive_complete_ignores_retired_answers_and_defers_recall(
+    pack_dir, tmp_path, monkeypatch
+):
+    predict = L7_STORES[0][0]
+    first, retry = (L7_STORES[i][1] for i in (0, 1))
+    base_time = time.time() - 86400 * 6
+
+    def run_sequence(label, *, early_complete):
+        gen = tmp_path / label
+        gen.mkdir()
+        for store in ("progress", "exam"):
+            migrate_store_copy(
+                tmp_path / f"missing_{label}_{store}.db",
+                gen / f"{store}.db",
+                store=store,
+                allow_missing_source=True,
+                scratch_dir=tmp_path / f"scratch_{label}_{store}",
+            )
+        (gen / GENERATION_MARKER_FILENAME).write_text(
+            json.dumps({"generation_id": gen.name}) + "\n", encoding="utf-8"
+        )
+        db = gen / "progress.db"
+        _seed_l7_store(
+            gen,
+            (
+                ("prediction", predict, 0),
+                ("check", first, 1),
+                ("check_retry", retry, 0),
+            ),
+            completed=True,
+        )
+        assert _rows(db, "retrieval") == []
+
+        now = [base_time]
+        archive_retired = Progress.archive_retired_answers
+        failures = []
+
+        def disk_full_once(self, lessons, *, now=None):
+            if not failures:
+                failures.append("database or disk is full")
+                raise sqlite3.OperationalError(failures[0])
+            return archive_retired(self, lessons, now=now)
+
+        with monkeypatch.context() as mp:
+            mp.setattr(Progress, "archive_retired_answers", disk_full_once)
+            app = create_app(
+                pack_dir=pack_dir,
+                data_dir=gen,
+                probe=_absent,
+                list_devices=lambda: [],
+                managed=True,
+                clock=lambda: now[0],
+            )
+            with TestClient(app) as client:
+                assert failures == ["database or disk is full"]
+                page = client.get("/lesson/7")
+                assert page.status_code == 200
+                check = _section(page.text, "check")
+                assert "data-committed-choice" not in check
+                assert "data-complete" in check
+                assert _rows(db, "retrieval") == []
+
+                completed_events = []
+                retrieval_after_complete = []
+                if early_complete:
+                    completed = client.post("/api/complete?lesson_id=7")
+                    assert completed.status_code == 200
+                    assert completed.json() == {"completed": True, "lesson": 7}
+                    completed_events = [
+                        event["payload"]
+                        for event in read_events(gen / "events.jsonl")
+                        if event["kind"] == "completed"
+                    ]
+                    retrieval_after_complete = _rows(db, "retrieval")
+
+                now[0] += 86400 * 3
+                posted = client.post(
+                    "/api/check?lesson_id=7", data={"choice": "upright"}, follow_redirects=False
+                )
+                assert posted.status_code == 303 and posted.headers["location"] == "/lesson/7"
+
+                immediate_l8 = client.get("/lesson/8")
+                assert immediate_l8.status_code == 200
+                immediate_has_recall = 'data-stage="recall"' in immediate_l8.text
+
+                now[0] += 86400 * 3
+                later_l8 = client.get("/lesson/8")
+                assert later_l8.status_code == 200
+                later_has_l7_recall = (
+                    'data-stage="recall"' in later_l8.text and "FROM LESSON 7" in later_l8.text
+                )
+                return {
+                    "completed_events": completed_events,
+                    "retrieval_after_complete": retrieval_after_complete,
+                    "immediate_has_recall": immediate_has_recall,
+                    "later_has_l7_recall": later_has_l7_recall,
+                    "retrieval": _rows(db, "retrieval"),
+                }
+
+    without_complete = run_sequence("without-complete", early_complete=False)
+    with_complete = run_sequence("with-complete", early_complete=True)
+
+    assert with_complete["completed_events"] == [{"lesson": 7, "predicted": False}]
+    assert with_complete["retrieval_after_complete"] == []
+    assert with_complete["immediate_has_recall"] is False
+    assert without_complete["immediate_has_recall"] is False
+    assert with_complete["later_has_l7_recall"] is True
+    assert without_complete["later_has_l7_recall"] is True
+    assert with_complete["retrieval"] == without_complete["retrieval"]
+
+
+def test_l7_historical_depends_predict_is_not_committed_and_preserves_record(pack_dir, tmp_path):
+    data_dir = tmp_path / "legacy-l7"
+    data_dir.mkdir()
+    db = data_dir / "progress.db"
+    at = time.time() - 86400 * 7
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.executescript(
+            """
+            CREATE TABLE progress (
+                lesson_id INTEGER PRIMARY KEY,
+                opened    INTEGER NOT NULL DEFAULT 0,
+                completed INTEGER NOT NULL DEFAULT 0,
+                updated   REAL
+            );
+            CREATE TABLE responses (
+                lesson_id INTEGER NOT NULL,
+                kind      TEXT NOT NULL,
+                body      TEXT NOT NULL,
+                updated   REAL,
+                PRIMARY KEY (lesson_id, kind)
+            );
+            """
+        )
+        conn.execute("INSERT INTO progress VALUES (7, 1, 0, ?)", (at,))
+        conn.execute("INSERT INTO responses VALUES (7, 'prediction', 'depends', ?)", (at,))
+
+    expected_record = {
+        "lesson_id": 7,
+        "kind": "prediction",
+        "body": "depends",
+        "updated": at,
+        "correct": None,
+    }
+
+    def preserved_records():
+        rows = _rows(db, "responses") + [json.loads(row["value"]) for row in _l7_archive(db)]
+        return [
+            {key: row[key] for key in expected_record}
+            for row in rows
+            if row.get("lesson_id") == 7 and row.get("kind") == "prediction"
+        ]
+
+    app = create_app(
+        pack_dir=pack_dir, data_dir=data_dir, probe=_absent, list_devices=lambda: [], managed=False
+    )
+    with TestClient(app) as client:
+        page = client.get("/lesson/7")
+        assert page.status_code == 200
+        predict = _section(page.text, "predict")
+        assert "data-committed-choice" not in predict
+        assert 'value="depends"' not in page.text
+
+        posted = client.post(
+            "/api/check?lesson_id=7", data={"choice": "upright"}, follow_redirects=False
+        )
+        assert posted.status_code == 303 and posted.headers["location"] == "/lesson/7"
+        events = [
+            event["payload"]
+            for event in read_events(data_dir / "events.jsonl")
+            if event["kind"] == "check"
+        ]
+        assert events == [
+            {"lesson": 7, "correct": True, "predicted_first": False, "retry": False},
+        ]
+        assert preserved_records() == [expected_record]
+
+    restarted = create_app(
+        pack_dir=pack_dir, data_dir=data_dir, probe=_absent, list_devices=lambda: [], managed=False
+    )
+    with TestClient(restarted) as client:
+        page = client.get("/lesson/7")
+        assert page.status_code == 200
+        assert "data-committed-choice" not in _section(page.text, "predict")
+        assert preserved_records() == [expected_record]
+
+
 def test_l7_unlisted_key_still_fails_private_trial_readiness(pack_dir, generation):
     _seed_l7_store(generation, (("check", "bogus-chip", 0),), completed=False)
     response = _readiness(pack_dir, generation)
