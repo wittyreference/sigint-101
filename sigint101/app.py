@@ -2569,49 +2569,76 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     def spectrum(limit: int | None = None):
         """Recent real sweeps. No radio is an answer (503 with the reason), never a fake row."""
         sweeper = app.state.sweeper
-        # Start lazily on first request, not at boot: the service comes up before the USB bus
-        # settles after a power cut, and a boot-time start would wrongly conclude "no radio" and
-        # stay dark until a restart.
-        if not sweeper.running:
-            # The decoder, the RDS pipeline and the waterfall share one dongle. Taking it back from
-            # the SDR-exclusive tools (release) and clearing any prior release on the sweeper lets
-            # the sweep start after an M10/M12 lesson handed the radio to rtl_433 or rtl_fm.
-            # A refusal is logged once per streak, like every decoder's: a sweep that cannot start
-            # answers every poll, and an identical line per poll is how the log fills up.
+        gate = app.state.tuning_gate
+        budget = gate.claim_budget()
+        just_claimed = False
+        while True:
+            # Start lazily on first request, not at boot: the service comes up before the USB bus
+            # settles after a power cut, and a boot-time start would wrongly conclude "no radio" and
+            # stay dark until a restart.
+            if not sweeper.running and not just_claimed:
+                # The decoder, the RDS pipeline and the waterfall share one dongle. Taking it back
+                # from the SDR-exclusive tools (release) and clearing any prior release on the
+                # sweeper lets the sweep start after an M10/M12 lesson handed the radio to rtl_433
+                # or rtl_fm. A refusal is logged once per streak, like every decoder's: a sweep that
+                # cannot start answers every poll, and an identical line per poll is how the log
+                # fills up.
+                try:
+                    _claim_sdr("sweeper", sweeper.start)
+                except SpectrumUnavailable as exc:
+                    return _refused("spectrum", exc, {"rows": []})
+                _started("spectrum", {"command": sweeper.live_command(), "command_from": "process"})
+                just_claimed = True
+            # Even when the sweeper is already running on a previous lesson's band, wait out any
+            # pending lesson tuning restore under the claim gate so we never serve the old band.
             try:
-                _claim_sdr("sweeper", sweeper.start)
-            except SpectrumUnavailable as exc:
-                return _refused("spectrum", exc, {"rows": []})
-            _started("spectrum", {"command": sweeper.live_command(), "command_from": "process"})
-        # The span rides along with every response because the waterfall cannot label its axis
-        # (or spot a retune) from bare rows of dB values. bin_size is the requested bin — a
-        # maximum rtl_power may undercut — while each row's freq_step reports what the hardware
-        # actually delivered. gain is None while the tuner runs automatic. center is what the dial
-        # reads: the frequency tuned to when the span was built around one (offset off it so the
-        # target is measured), else the span's middle.
-        target = getattr(sweeper, "target", None)
-        # Judged before the rows are read, so a row published in between is judged on the next poll.
-        newest_row, stale, _ = sweeper.newest()
-        if newest_row is None and stale is None:
-            stale = "waiting"
-        return {
-            "available": True,
-            "freq_low": sweeper.low,
-            "freq_high": sweeper.high,
-            "center": target if target is not None else (sweeper.low + sweeper.high) // 2,
-            "bin_size": sweeper.bin_size,
-            "gain": sweeper.gain,
-            # The exact rtl_power line running now, for the panel's command strip.
-            "command": sweeper.live_command(),
-            # Whether the newest row is still a reading, by the rule the baseline panel's reading
-            # follows (Sweeper.newest): null while it is; "stalled" once rtl_power has gone too
-            # long without a pass; "resuming" for the first two passes after, which carry levels
-            # from before the stall; "restarting" from a Restart sweep press until a run after it
-            # has swept a pass. With neither a row nor a state, the current run is "waiting" for
-            # its first pass. The rows are served either way: they are real.
-            "stale": stale,
-            "rows": [row.as_dict() for row in sweeper.rows(limit)],
-        }
+                gate.wait_idle(until=budget)
+            except TuningBusy as exc:
+                return _refused("spectrum", SpectrumUnavailable(str(exc)), {"rows": []})
+            if not gate.admit_claim("sweeper"):
+                if gate.past(budget):
+                    return _refused("spectrum", SpectrumUnavailable(gate.busy_reason()),
+                                    {"rows": []})
+                just_claimed = False
+                continue
+            try:
+                if not sweeper.running and not just_claimed:
+                    # The restore stopped the sweeper to retune it; loop to claim and start on the
+                    # restored band.
+                    continue
+                # The span rides along with every response because the waterfall cannot label its
+                # axis (or spot a retune) from bare rows of dB values. bin_size is the requested bin
+                # — a maximum rtl_power may undercut — while each row's freq_step reports what the
+                # hardware actually delivered. gain is None while the tuner runs automatic. center
+                # is what the dial reads: the frequency tuned to when the span was built around one
+                # (offset off it so the target is measured), else the span's middle.
+                target = getattr(sweeper, "target", None)
+                # Judged before the rows are read, so a row published in between is judged on the
+                # next poll.
+                newest_row, stale, _ = sweeper.newest()
+                if newest_row is None and stale is None:
+                    stale = "waiting"
+                return {
+                    "available": True,
+                    "freq_low": sweeper.low,
+                    "freq_high": sweeper.high,
+                    "center": target if target is not None else (sweeper.low + sweeper.high) // 2,
+                    "bin_size": sweeper.bin_size,
+                    "gain": sweeper.gain,
+                    # The exact rtl_power line running now, for the panel's command strip.
+                    "command": sweeper.live_command(),
+                    # Whether the newest row is still a reading, by the rule the baseline panel's
+                    # reading follows (Sweeper.newest): null while it is; "stalled" once rtl_power
+                    # has gone too long without a pass; "resuming" for the first two passes after,
+                    # which carry levels from before the stall; "restarting" from a Restart sweep
+                    # press until a run after it has swept a pass. With neither a row nor a state,
+                    # the current run is "waiting" for its first pass. The rows are served either
+                    # way: they are real.
+                    "stale": stale,
+                    "rows": [row.as_dict() for row in sweeper.rows(limit)],
+                }
+            finally:
+                gate.end_claim("sweeper")
 
     @app.post("/api/spectrum/restart")
     def spectrum_restart():

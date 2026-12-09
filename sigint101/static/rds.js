@@ -15,6 +15,9 @@
       hasData: hasData,
       psOrDash: psOrDash,
       mhzLabel: mhzLabel,
+      parseMhzHz: parseMhzHz,
+      sweepCenterHz: sweepCenterHz,
+      matchesRequestedBand: matchesRequestedBand,
       createTurnTaking: createTurnTaking,
     };
     return;
@@ -37,9 +40,40 @@
     return (hz / 1e6).toFixed(1);
   }
 
+  // Parse a dial or axis MHz label (such as "107.9MHz") into Hz, or null when absent/unreadable.
+  function parseMhzHz(text) {
+    if (text == null) return null;
+    var m = /(\d+(?:\.\d+)?)/.exec(String(text));
+    if (!m) return null;
+    var mhz = parseFloat(m[1]);
+    if (!isFinite(mhz) || mhz <= 0) return null;
+    return Math.round(mhz * 1e6);
+  }
+
+  // The centre frequency a /api/spectrum reply describes, in Hz, or null when unreadable.
+  function sweepCenterHz(body) {
+    if (!body || typeof body !== "object") return null;
+    if (typeof body.center === "number" && isFinite(body.center)) {
+      return Math.round(body.center);
+    }
+    if (typeof body.freq_low === "number" && typeof body.freq_high === "number"
+        && isFinite(body.freq_low) && isFinite(body.freq_high)) {
+      return Math.round((body.freq_low + body.freq_high) / 2);
+    }
+    return null;
+  }
+
+  // True only when a /api/spectrum reply's centre matches the requested FM station.
+  function matchesRequestedBand(body, requestedHz) {
+    var center = sweepCenterHz(body);
+    if (center === null) return false;
+    if (typeof requestedHz !== "number" || !isFinite(requestedHz)) return false;
+    return center === Math.round(requestedHz);
+  }
+
   // Single-SDR turn-taking controller shared by the RDS card and its paired FM waterfall.
-  // At most one request is ever outstanding; tapping while in flight queues only the latest
-  // requested mode and retires the in-flight reply via a generation counter.
+  // At most one request is ever outstanding; tapping before start() or while in flight queues
+  // only the latest requested mode and retires any in-flight reply via a generation counter.
   function createTurnTaking(opts) {
     var request = opts.request;
     var schedule = opts.schedule;
@@ -52,6 +86,7 @@
 
     var currentMode = "rds";
     var generation = 0;
+    var started = false;
     var inFlight = false;
     var timer = null;
 
@@ -111,12 +146,16 @@
     }
 
     return {
-      start: function () { dispatch(); },
+      start: function () {
+        if (started) return;
+        started = true;
+        dispatch();
+      },
       tap: function (nextMode) {
         clearTimer();
         generation += 1;
         currentMode = nextMode;
-        if (!inFlight) dispatch();
+        if (started && !inFlight) dispatch();
       },
       mode: function () { return currentMode; },
       pending: function () { return inFlight; },
@@ -150,6 +189,31 @@
   var wfSpan = null;
   var wfStationHz = null;
   var hasWfRows = false;
+
+  function readInitialRequestedHz() {
+    for (var i = 0; i < panels.length; i++) {
+      var instrument = panels[i].closest ? panels[i].closest(".instrument") : null;
+      var dial = instrument && instrument.querySelector("[data-rds-freq]");
+      var hz = dial ? parseMhzHz(dial.textContent) : null;
+      if (hz !== null) return hz;
+    }
+    var anyDial = document.querySelector && document.querySelector("[data-rds-freq]");
+    if (anyDial) {
+      var dialHz = parseMhzHz(anyDial.textContent);
+      if (dialHz !== null) return dialHz;
+    }
+    for (var j = 0; j < waterfalls.length; j++) {
+      var axis = waterfalls[j].axis;
+      var spans = axis && axis.querySelectorAll ? axis.querySelectorAll("span") : [];
+      if (spans.length >= 3) {
+        var midHz = parseMhzHz(spans[1].textContent);
+        if (midHz !== null) return midHz;
+      }
+    }
+    return null;
+  }
+
+  var requestedHz = readInitialRequestedHz();
 
   function set(panel, sel, value) {
     var el = panel.querySelector(sel);
@@ -318,9 +382,16 @@
     }
     var body = res.body;
     waterfalls.forEach(function (wf) { showWfReason(wf, null); });
-    var center = typeof body.center === "number"
-      ? body.center
-      : Math.round((body.freq_low + body.freq_high) / 2);
+    if (!matchesRequestedBand(body, requestedHz)) {
+      var want = mhzLabel(requestedHz);
+      setWfBadge(
+        "WAITING",
+        "sample",
+        want ? "waiting for the FM sweep on " + want + " MHz" : "waiting for the FM sweep band"
+      );
+      return;
+    }
+    var center = sweepCenterHz(body);
     var spanKey = body.freq_low + ":" + body.freq_high;
     if ((wfStationHz !== null && center !== wfStationHz)
         || (wfSpan !== null && spanKey !== wfSpan)) {
@@ -366,6 +437,9 @@
       if (!res.ok || res.body.available === false) {
         panels.forEach(function (p) { showRdsEmpty(p, res.body); });
         return;
+      }
+      if (typeof res.body.freq_hz === "number" && isFinite(res.body.freq_hz)) {
+        requestedHz = Math.round(res.body.freq_hz);
       }
       if (wfStationHz !== null && res.body.freq_hz != null && res.body.freq_hz !== wfStationHz) {
         clearWaterfalls("FM SWEEP");
