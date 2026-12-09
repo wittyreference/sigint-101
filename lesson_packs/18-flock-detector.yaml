@@ -1,64 +1,59 @@
-# ABOUTME: Lesson M18 "The Camera's Fingerprint" — build the Flock ALPR detector on the Recon's own
-# ABOUTME: WiFi radio in monitor mode: recognise the camera by its MAC OUI + probe-request IE order.
+# ABOUTME: Lesson M18 "The Camera's Fingerprint" — read a Flock detections recording on the Recon
+# ABOUTME: and check why a full match requires both MAC prefix and probe-request IE order on one probe.
 
 id: 18
 slug: flock-detector
 title: "The Camera's Fingerprint"
 type: intro
 concept: >-
-  Last lesson named the counter-surveillance track's first law; this one builds the detector that
-  obeys it. A Flock ALPR camera sends its plates home over cellular, but it also carries a WiFi
-  radio that leaks a fingerprint — its MAC OUI plus the order of Information Elements in the 802.11
-  probe requests it sends in the clear. A WiFi radio in monitor mode overhears those management frames and
-  matches the shape, strictly receive-only. Recognition is tiered: a bare OUI is a weak hint, OUI
-  plus the exact IE fingerprint a strong hit. And the first law still holds — no alert does not
-  prove there is no camera.
+  A full Flock match is stronger than a single clue. Even a strong hit is not proof, and no alert
+  does not prove there is no camera.
 requires_tx: false
-hardware: [wifi-monitor]
+hardware: [marauder-wifi]
 panels: [flock]
+visuals:
+  demo: flock-detections-recording
+  try: flock-detections-recording
+  observe: flock-detections-recording
+recordings:
+  demo: static:lesson-recordings/flock-detections.webp
+  try: static:lesson-recordings/flock-detections.webp
+  observe: static:lesson-recordings/flock-detections.webp
 
 stages:
   frame: >-
-    Last lesson you learned the first law: a quiet detector never proves absence. Tonight
-    you earn the other half of that bargain — you build the detector itself, and learn exactly what
-    it can and cannot see. The Flock camera on the pole ships its plates home over cellular, but it
-    also carries a WiFi radio, and that radio, like every WiFi radio, announces itself as it probes
-    for networks. You will not
-    touch the camera. You will not transmit a thing. You will only listen to what it is already
-    saying to the air.
+    Last lesson you learned what a quiet detector cannot tell you. The kit's Wi-Fi monitor is the
+    Marauder board for your Flipper Zero. It listens for probes, the short messages devices send
+    while looking for networks. The MAC prefix is the first half of a device's hardware address, a
+    hint about its maker. Here you read a recording on the Recon.
   demo: >-
-    Watch — hands off. A WiFi radio in monitor mode hears 802.11 probes: OUI, Information Element
-    order and hunted network, all matched against a Flock camera's shape.
+    MAC prefix: first half of the hardware address. IE fingerprint: the order of information
+    elements in a probe. See a prefix-only flag beside a full match.
   try: >-
-    Let it listen: probes come in bursts. On a flagged row, check the OUI maker and
-    whether the whole fingerprint or only the prefix matched.
+    Compare the flags in the recording. On the stronger hit, check that both clues belong to the
+    same device.
   predict: >-
-    A device trips your detector: a known Flock MAC prefix, but the IE fingerprint doesn't match.
-    How sure are you it's a camera? Lock it in.
+    Two rows from different devices each match one clue. The first matches the MAC prefix. The
+    second matches the IE fingerprint. Which earns a full match?
   observe: >-
-    Many devices share one maker prefix; the fingerprint is finer. Which half of the match carries
-    the weight, and what does a half-match honestly earn?
+    Look back at the recorded strong hit. Both clues agree there. A clue from another device cannot
+    fill in what's missing.
   explain: >-
-    A weak hint, not a camera. Recognition comes in tiers: a bare OUI says only that a
-    maker Flock also buys from built the radio — a family name, nothing to stand behind. The
-    strong hit adds the exact order of Information Elements in a probe request, with a "Flock-"
-    network name as a bonus. A half-match is a lead to watch, not a verdict. Your radio sees only
-    the signatures it was taught, on 2.4 gigahertz, when a device probes; a camera powered down,
-    on another channel, or on firmware that reorders its elements is invisible.
-    Takeaway: no alert does not prove there is no camera — awareness, real but narrow; a reading, never a
-    guarantee.
+    Neither row earns a full match. A shared maker prefix does not identify a camera, and the
+    fingerprint is useful in combination. Both clues have to agree for the same probe. The recorded
+    detection is evidence, not proof of a camera. The detector can miss a device that is quiet or
+    whose signature it does not know. Takeaway: no alert does not prove there is no camera.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text.
 choices:
-  - {key: "weak-hint", label: "Weak hint only"}
-  - {key: "strong-hit", label: "Strong, likely a camera"}
-  - {key: "certain", label: "Certain it's a camera"}
+  - {key: "first-row", label: "First row"}
+  - {key: "second-row", label: "Second row"}
+  - {key: "neither-row", label: "Neither row"}
 
 # The predict asks what is true, not what the radio will show, so the reveal reads "In fact".
 predict_kind: knowledge
 
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
-answer: ["weak-hint"]
+answer: ["neither-row"]
 verdict: >-
-  A weak hint: the prefix names a maker shared by many gadgets; only the full IE fingerprint is a
-  strong hit.
+  Neither row earns a full match. The two clues must match on the same probe.

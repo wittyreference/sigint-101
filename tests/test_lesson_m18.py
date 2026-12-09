@@ -1,13 +1,16 @@
 # ABOUTME: Tests the M18 "The Camera's Fingerprint" pack loads as a valid six-stage intro —
-# ABOUTME: id 18, the flock instrument, no SDR tune, the honesty answer, text true for both radios.
+# ABOUTME: id 18, the Flock recording, no SDR tune, and the limits of split evidence.
 
 import re
 from pathlib import Path
+
+import pytest
 
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
 
 PACK = (Path(__file__).resolve().parent.parent / "lesson_packs"
         / "18-flock-detector.yaml")
+KIT_MAPPING = "The kit's Wi-Fi monitor is the Marauder board for your Flipper Zero."
 
 
 def _learner_lines(lesson):
@@ -22,8 +25,8 @@ def _learner_lines(lesson):
 
 # The site picks the Flock radio (SIGINT101_FLOCK_SOURCE): tcpdump on wlan1, a USB WiFi adapter, or
 # Marauder on the Flipper's Wi-Fi devboard, read over its USB-UART bridge. The lesson's text is the
-# same under both, so it may speak of a WiFi radio in monitor mode, but not of hardware or a tool
-# only one source has: "a plain USB WiFi adapter" was false wherever the devboard listens.
+# same under both. The frame introduces the shipped board once as kit context, not as a claim
+# about the rack's current source. The other text must not identify a source-specific radio/tool.
 WLAN1_ONLY = re.compile(
     r"\bwlan\d*\b|\btcpdump\b|\busb\b|\badapters?\b|\bdongles?\b|\brtl8821\w*", re.I)
 MARAUDER_ONLY = re.compile(
@@ -81,8 +84,8 @@ def test_m18_offers_the_honest_tiered_answer_as_a_predict_choice():
         label = choice.get("label")
         assert isinstance(key, str) and key, f"choice {choice!r} needs a non-empty string key"
         assert isinstance(label, str) and label, f"choice {choice!r} needs a non-empty string label"
-    # An OUI prefix without the IE fingerprint is only a weak hint — that answer must be on offer.
-    assert any(c["key"] == "weak-hint" for c in lesson.choices)
+    assert [c["key"] for c in lesson.choices] == ["first-row", "second-row", "neither-row"]
+    assert lesson.answer == ("neither-row",)
 
 
 def test_m18_carries_the_counter_surveillance_honesty_law_in_the_reveal():
@@ -109,7 +112,10 @@ def test_flock_quiet_line_says_no_alert_does_not_prove_there_is_no_camera():
 
 def test_no_line_of_m18_names_hardware_only_one_flock_source_has():
     lesson = load_lesson_file(PACK)
-    found = [f"{where}: {_one_source_hardware(text)}" for where, text in _learner_lines(lesson)
+    assert lesson.stages["frame"].count(KIT_MAPPING) == 1
+    lines = [(where, text.replace(KIT_MAPPING, "") if where == "frame" else text)
+             for where, text in _learner_lines(lesson)]
+    found = [f"{where}: {_one_source_hardware(text)}" for where, text in lines
              if _one_source_hardware(text)]
     assert not found, f"lesson 18 names a radio or tool only one Flock source has: {found}"
 
@@ -119,3 +125,33 @@ def test_no_line_of_m18_says_the_detector_hears_more_than_probe_requests():
     found = [f"{where}: {_hears_more_than_probes(text)}" for where, text in _learner_lines(lesson)
              if _hears_more_than_probes(text)]
     assert not found, f"lesson 18 says the detector hears what only tcpdump keeps: {found}"
+
+
+@pytest.mark.parametrize("field, expected", [
+    ("frame", (KIT_MAPPING, "The MAC prefix is the first half of a device's hardware address")),
+    ("demo", ("MAC prefix: first half of the hardware address.",
+              "IE fingerprint: the order of information elements in a probe.",
+              "See a prefix-only flag beside a full match.")),
+    ("try", ("Compare the flags in the recording.", "both clues belong to the same device")),
+    ("predict", ("Two rows from different devices each match one clue.",
+                 "The first matches the MAC prefix.", "The second matches the IE fingerprint.",
+                 "Which earns a full match?")),
+    ("observe", ("Look back at the recorded strong hit.", "A clue from another device")),
+    ("explain", ("Neither row earns a full match.",
+                 "Both clues have to agree for the same probe.")),
+    ("verdict", ("Neither row earns a full match.", "The two clues must match on the same probe.")),
+    ("answer", ("neither-row",)),
+], ids=["frame", "demo", "try", "predict", "observe", "explain", "verdict", "answer"])
+def test_l25_terms_and_split_probe_case(field, expected):
+    lesson = load_lesson_file(PACK)
+    assert lesson.id == 18 and lesson.type == "intro"
+    if field == "answer":
+        assert lesson.answer == expected
+        assert [(c["key"], c["label"]) for c in lesson.choices] == [
+            ("first-row", "First row"), ("second-row", "Second row"),
+            ("neither-row", "Neither row"),
+        ]
+    else:
+        text = lesson.verdict if field == "verdict" else lesson.stages[field]
+        for anchor in expected:
+            assert anchor in text, (field, text)

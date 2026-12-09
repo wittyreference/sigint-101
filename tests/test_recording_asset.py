@@ -10,9 +10,10 @@ from hashlib import file_digest
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
-from sigint101 import challenges
+from sigint101 import challenges, lessons
 from sigint101.app import create_app
 from sigint101.hardware import RadioProbe
 from sigint101.replay import load_recording
@@ -33,7 +34,17 @@ STEM = "u4-ism-bench"
 META = RECORDINGS / f"{STEM}.sigmf-meta"
 DATA = RECORDINGS / f"{STEM}.sigmf-data"
 NOTICE = RECORDINGS / "NOTICE.txt"
-KNOWN_MISSING_LESSON_RECORDINGS = frozenset()
+KNOWN_MISSING_LESSON_RECORDINGS = frozenset({
+    (18, "demo", "static:lesson-recordings/flock-detections.webp"),
+    (18, "try", "static:lesson-recordings/flock-detections.webp"),
+    (18, "observe", "static:lesson-recordings/flock-detections.webp"),
+    (19, "demo", "static:lesson-recordings/orbic-rayhunter-status.webp"),
+    (19, "try", "static:lesson-recordings/orbic-rayhunter-status.webp"),
+    (19, "observe", "static:lesson-recordings/orbic-rayhunter-status.webp"),
+    (29, "demo", "static:lesson-recordings/flipper-marauder-tools.webp"),
+    (29, "try", "static:lesson-recordings/flipper-marauder-tools.webp"),
+    (29, "observe", "static:lesson-recordings/flipper-marauder-tools.webp"),
+})
 META_SHA256 = "13a7ed99fb08c75c85275d6acf4aa0dc53d98131d01c2fad17190d887a7ced3f"
 DATA_SHA256 = "19359957294f160711e32cae682d73d99a574a70567dad48da9e1c6970fd5787"
 MODEL, SENSOR_ID = "Acurite-Tower", "16262"
@@ -185,6 +196,75 @@ ISM = f"sigmf:{STEM}"
 RECORDING_STAGES = ("demo", "try", "observe")
 REQUIRED_ROWS = frozenset((lid, stage, asset) for lid, asset in ((10, ISM), (24, APT))
                           for stage in RECORDING_STAGES)
+LANE464_RECORDINGS = {
+    18: ("flock-detections", "flock-detections-recording", {
+        "kind": "recording",
+        "caption": "Recording · Flock detections",
+        "alt": "A prefix-only flag beside a strong hit with both clues matched.",
+        "labels": ["Prefix only", "Full match", "STRONG HIT"],
+    }),
+    19: ("orbic-rayhunter-status", "orbic-rayhunter-recording", {
+        "kind": "recording",
+        "caption": "Recording · Rayhunter on the Orbic",
+        "alt": ("Green recording line, yellow dotted warning, orange dashed warning, solid red "
+                "warning, white paused line, and low, medium and high warning tags."),
+        "labels": ["Green · recording, no warning", "Yellow dots · warning",
+                   "Orange dashes · warning", "Solid red · warning", "White · paused",
+                   "Low", "Medium", "High"],
+    }),
+    29: ("flipper-marauder-tools", "flipper-marauder-recording", {
+        "kind": "recording",
+        "caption": "Recording · Flipper Zero and Marauder",
+        "alt": ("Flipper Zero alone with a short-range signal and wired contact, and the Marauder "
+                "board monitoring Wi-Fi probes."),
+        "labels": ["Flipper Zero alone", "Short-range signal", "Wired connection",
+                   "Marauder board alone", "Wi-Fi probes"],
+    }),
+}
+MISSING_RECORDING = "No recording on this kit yet"
+
+
+def _recording_ref(name):
+    return f"static:lesson-recordings/{name}.webp"
+
+
+def _element_text(element):
+    return " ".join(" ".join(node.text for node in (element, *element.descendants())).split())
+
+
+def _labelled_figure(markup, caption):
+    figures = [node for node in _LayoutHTML(markup).root.descendants()
+               if node.tag == "figure" and any(
+                   el.tag == "figcaption" and _element_text(el) == caption
+                   for el in node.descendants())]
+    assert len(figures) == 1, f"expected one figure captioned {caption!r}, found {len(figures)}"
+    return figures[0]
+
+
+@pytest.mark.parametrize("lesson_id", LANE464_RECORDINGS)
+def test_lane464_stage_recording_slots(lesson_id):
+    packs = lessons.load_lessons(REPO / "lesson_packs")
+    lesson = packs[lesson_id]
+    name, visual_id, figure = LANE464_RECORDINGS[lesson_id]
+    assert lesson.recordings == dict.fromkeys(RECORDING_STAGES, _recording_ref(name))
+    assert getattr(lesson, "visuals", {}) == dict.fromkeys(RECORDING_STAGES, visual_id)
+    assert getattr(lessons, "STAGE_FIGURES", {}).get(visual_id) == figure
+    visual_ids = {row[1] for row in LANE464_RECORDINGS.values()} | {"aprs-rack-stopped"}
+    assert visual_ids <= set(getattr(lessons, "KNOWN_VISUALS", ()))
+    assert KNOWN_MISSING_LESSON_RECORDINGS == frozenset(
+        (lid, stage, _recording_ref(recording[0]))
+        for lid, recording in LANE464_RECORDINGS.items() for stage in RECORDING_STAGES
+    )
+
+    path = REPO / "lesson_packs" / f"{lesson_id:02d}-{lesson.slug}.yaml"
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    for bad in (
+        {**raw, "recordings": {"try": _recording_ref(name), "observe": _recording_ref(name)}},
+        {**raw, "visuals": {"demo": "unregistered-picture"}},
+        {**raw, "visuals": {"predict": visual_id}, "recordings": {"predict": _recording_ref(name)}},
+    ):
+        with pytest.raises(lessons.LessonError):
+            lessons.parse_lesson(bad)
 
 
 @pytest.fixture
@@ -197,12 +277,12 @@ def lesson_recording_inventory(tmp_path):
                      list_devices=lambda: ())
     declared, rendered = set(), []
     with TestClient(app) as client:
-        lessons = app.state.lessons
-        assert lessons.keys() <= set(teaching_order())
+        loaded = app.state.lessons
+        assert loaded.keys() <= set(teaching_order())
         for lid in teaching_order():
-            if lid not in lessons:
+            if lid not in loaded:
                 continue
-            rows = getattr(lessons[lid], "recordings", {})
+            rows = getattr(loaded[lid], "recordings", {})
             declared.update((lid, stage, asset) for stage, asset in rows.items())
             page = client.get(f"/lesson/{lid}")
             assert page.status_code == 200, page.text
@@ -222,6 +302,13 @@ def lesson_recording_inventory(tmp_path):
                     src = el.attrs.get("src", "")
                     if el.tag == "img" and src.startswith("/static/apt/"):
                         rendered.append((lid, stage, "static:" + src.removeprefix("/static/")))
+                    if el.tag == "img" and src.startswith("/static/lesson-recordings/"):
+                        rendered.append((lid, stage, "static:" + src.removeprefix("/static/")))
+                    if el.tag == "figure" and MISSING_RECORDING in _element_text(el):
+                        visual = getattr(loaded[lid], "visuals", {}).get(stage)
+                        registered = getattr(lessons, "STAGE_FIGURES", {}).get(visual, {})
+                        if registered.get("kind") == "recording" and stage in rows:
+                            rendered.append((lid, stage, rows[stage]))
         rack = client.get("/operate/ism")
         assert rack.status_code == 200, rack.text
         [key] = [el for el in _LayoutHTML(rack.text).root.descendants()
@@ -315,5 +402,5 @@ def test_lesson_recording_inventory_rejects_missing_or_wrong_assets(lesson_recor
     rejected({row}, "stale known-missing row", known_missing=frozenset({row}))
     _assert_lesson_recording_inventory(
         declared, rendered, tracked - {"sigint101/static/" + APT.split(":", 1)[1]}, notice,
-        known_missing=frozenset(apt_rows),
+        known_missing=(KNOWN_MISSING_LESSON_RECORDINGS & declared) | frozenset(apt_rows),
     )

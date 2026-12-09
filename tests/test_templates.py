@@ -2278,13 +2278,31 @@ def test_refusals_centre_the_message_and_keep_a_command_whole():
 def test_lesson_instrument_captions_leave_activity_to_the_status_badge():
     caption_pattern = re.compile(r'<(div|span) class="tune__caption"[^>]*>(.*?)</\1>', re.S)
     activity = re.compile(r"\b(?:decoding|listening|sweeping)\b", re.I)
+    instrument_stages = ("demo", "try", "operate", "observe")
     claims = []
     for lid, lesson in load_lessons(REAL_PACKS).items():
         if not lesson.needs_hardware:
             continue
         html = _console(lesson=lesson, prediction_committed=True, current_stage="explain")
-        captions = [caption for _, caption in caption_pattern.findall(html)]
-        assert captions, f"lesson {lid} has an instrument but no dial caption"
+        captions = []
+        has_live_stage = False
+        for stage in lesson.stage_order:
+            if stage not in instrument_stages:
+                continue
+            section = _section(html, stage)
+            stage_captions = [caption for _, caption in caption_pattern.findall(section)]
+            figure = lesson.stage_figure(stage)
+            if lesson.uses_stage_recording and figure and figure.get("kind") == "recording":
+                assert not stage_captions, (
+                    f"lesson {lid} {stage} shows a recording and must not carry a dial caption"
+                )
+                continue
+            has_live_stage = True
+            if "tune__dial" in section:
+                assert stage_captions, f"lesson {lid} {stage} has a dial but no dial caption"
+            captions.extend(stage_captions)
+        if has_live_stage:
+            assert captions, f"lesson {lid} has an instrument but no dial caption"
         for caption in sorted(set(captions)):
             if activity.search(re.sub(r"<[^>]*>", "", caption)):
                 claims.append(f"lesson {lid}: {caption}")

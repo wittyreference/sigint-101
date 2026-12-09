@@ -1,56 +1,53 @@
 # ABOUTME: Lesson M19 "Catch the Catcher" — the IMSI-catcher/cell-site-simulator detector: an Orbic
-# ABOUTME: running EFF's Rayhunter, polled read-only; red means look closer, green never proves absence.
+# ABOUTME: running EFF's Rayhunter, read-only; red means look closer, green never proves absence.
 
 id: 19
 slug: catch-the-catcher
 title: "Catch the Catcher"
 type: intro
 concept: >-
-  A cell-site simulator hides inside the control-plane handshake your SDR cannot read, so you borrow
-  a hotspot running EFF's Rayhunter to read it. A red flag means look closer, never a proven catcher;
-  a green line never proves none was near.
+  Warnings describe what the Orbic hotspot's Rayhunter report noticed, not who operated the tower.
 requires_tx: false
 hardware: [orbic-rayhunter]
 panels: [rayhunter]
+visuals:
+  demo: orbic-rayhunter-recording
+  try: orbic-rayhunter-recording
+  observe: orbic-rayhunter-recording
+recordings:
+  demo: static:lesson-recordings/orbic-rayhunter-status.webp
+  try: static:lesson-recordings/orbic-rayhunter-status.webp
+  observe: static:lesson-recordings/orbic-rayhunter-status.webp
 
 stages:
   frame: >-
-    Third night on the counter-surveillance track. In the first you met the one law — a
-    quiet detector never proves you are safe. In the second you turned your own radio into a
-    camera-catcher. Tonight the quarry is the fake tower: the cell-site simulator, the Stingray,
-    the IMSI-catcher. And here is the twist — your SDR cannot catch this one. To hear a Stingray
-    you must sit inside the private conversation your phone has with the tower, and that
-    conversation is on the air, but packed inside an LTE carrier wider than your dongle and
-    addressed to one phone; only a modem in the conversation can read it. So tonight you borrow a
-    different radio. Its screen's line: green while recording cleanly; yellow, orange, then solid
-    red as a warning grows; white when paused. Warnings come tagged low, medium or high.
+    Third night on the counter-surveillance track. The Orbic hotspot is part of your hand-over kit
+    in Unit 15. Rayhunter reads what happens between the Orbic and the tower. Its status line is
+    the strip on the Orbic's screen that shows whether it is recording or has a warning. The Recon
+    shows a recording, so you can read the line without the hotspot.
   demo: >-
-    Watch — hands off. An Orbic hotspot running EFF's Rayhunter reads its modem's tower handshake
-    and flags forced 2G downgrades or out-of-turn IMSI requests.
+    A heuristic is a rule of thumb. The Orbic's status line flags alerts; Rayhunter's report tags
+    them low, medium or high. Each warning means a rule fired.
   try: >-
-    Over the Orbic's own WiFi, the console only reads 192.168.1.1:8080. Towers hear the Orbic,
-    never those reads. Watch its line. What would red tell you?
+    Read the status line. Green means recording with no warning. Yellow dots, orange dashes and
+    solid red mark warnings. White means paused.
   predict: >-
-    Rayhunter's status line snaps to solid red while you ride the bus. Does red prove a cell-site
-    simulator is operating nearby? Lock it in.
+    In two recordings, Rayhunter's status line turns solid red just after the Orbic reconnects. Do
+    the two alerts prove a cell-site simulator was nearby?
   observe: >-
-    Rayhunter matches signaling rules; it never sees a Stingray. Could only a simulator produce
-    that pattern, or could a new or misconfigured tower trip the same rule?
+    Look at the recorded tags again. They tell you the severity of a finding, not whether a tower
+    is genuine.
   explain: >-
-    No. Red doesn't prove a catcher. Rayhunter's flags are heuristics: EFF's own docs warn
-    its IMSI-request rule misfires on landing aircraft, older downgrade rules were
-    noisy, and an incomplete broadcast "on its own might just be a misconfigured base
-    station." A catcher and a brand-new legitimate tower can wear the same signature; the detector
-    reads behavior, not intent. So red means look closer — change location, note the time, save the
-    capture — never proof. Green all day means only that no known rule fired, on one modem, while
-    it recorded; a trick no rule covers, or a strike while paused, stays green.
-    Takeaway: no alert does not prove there is no catcher — awareness, bounded and read-only.
+    No. Look closer. Rayhunter's warnings describe what happened, not why. Rayhunter's IMSI-request
+    rule misfires on landing aircraft, and a misconfigured base station can also give an incomplete
+    broadcast. A clean line only says no rule fired while it recorded. The console only reads
+    Rayhunter's report over the Orbic's own Wi-Fi. Those reads never reach a tower. The Orbic
+    itself talks to towers. Takeaway: no alert does not prove there is no catcher.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text.
 choices:
   - {key: "proves-catcher", label: "Yes"}
   - {key: "look-closer", label: "No"}
-  - {key: "near-proof", label: "Nearly"}
 
 # The predict asks what is true, not what the radio will show, so the reveal reads "In fact".
 predict_kind: knowledge
@@ -58,5 +55,4 @@ predict_kind: knowledge
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: ["look-closer"]
 verdict: >-
-  No: red means a heuristic fired, and a new or misconfigured tower can trip the same rule. Look
-  closer.
+  No. Repeating an alert does not turn a rule of thumb into proof.

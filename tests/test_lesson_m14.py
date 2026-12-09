@@ -3,6 +3,9 @@
 
 from pathlib import Path
 
+import pytest
+
+from sigint101 import lessons
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "14-aprs.yaml"
@@ -48,3 +51,25 @@ def test_m14_predict_choices_are_well_formed_string_key_label():
         label = choice.get("label")
         assert isinstance(key, str) and key, f"choice {choice!r} needs a non-empty string key"
         assert isinstance(label, str) and label, f"choice {choice!r} needs a non-empty string label"
+
+
+@pytest.mark.parametrize("stage, anchors", [
+    ("frame", ("The course server is the program that runs your lessons and the rack panels.",)),
+    ("demo", ("One program at a time holds the SDR dongle.", "APRS rack panel says STOPPED",
+              "the program rtl_fm holds it")),
+], ids=["frame", "demo"])
+def test_l14_teaches_course_server_and_exclusive_receiver(stage, anchors):
+    lesson = load_lesson_file(PACK)
+    assert lesson.id == 14 and lesson.uses_aprs and lesson.answer == ("framed",)
+    for anchor in anchors:
+        assert anchor in lesson.stages[stage]
+    assert getattr(lesson, "visuals", {}) == {"demo": "aprs-rack-stopped"}
+    assert getattr(lessons, "STAGE_FIGURES", {}).get("aprs-rack-stopped") == {
+        "kind": "worked-picture",
+        "panel": "aprs",
+        "caption": "Worked picture · APRS rack panel",
+        "alt": ("Course server runs the APRS rack panel. STOPPED. The receiver could not be opened "
+                "because another program holds it."),
+        "labels": ["Course server runs this rack panel", "APRS", "STOPPED",
+                   "Receiver could not open", "Another program holds the dongle"],
+    }

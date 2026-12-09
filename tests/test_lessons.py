@@ -130,10 +130,10 @@ def test_lesson_visuals_mapping_and_known_ids(tmp_path):
     packs = load_lessons(tmp_path)
     assert getattr(packs[2], "visuals", None) == {"frame": "lora-dechirp"}
     assert getattr(packs[1], "visuals", None) == {}
-    assert getattr(lessons, "KNOWN_VISUALS", None) == (
+    assert {
         "am-fm-rows", "ook-burst-gap", "ook-pulse-time", "fsk-bin-width", "lora-dechirp",
         "phase-clock-hand", "mixer-difference", "iq-clock-window", "nyquist-foldback",
-    )
+    } <= set(getattr(lessons, "KNOWN_VISUALS", ()))
 
 
 @pytest.mark.parametrize("raw", [

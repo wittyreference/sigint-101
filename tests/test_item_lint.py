@@ -239,12 +239,10 @@ WAIVERS = {
     (14, "giveaway"): "MINOR (S, D, R+) in the review: frame and demo list callsign and path",
     (16, "giveaway"): "MINOR (S, K) in the review: the try says 'some readable text'",
     (17, "chip-length"): "OK in the review: Yes/No/Mostly, and the key 'No' is the shortest chip",
-    (19, "chip-length"): "OK in the review: Yes/No/Nearly, and the key 'No' is the shortest chip",
     (20, "giveaway"): "MINOR (R+, D) in the review: the demo says the first stage sets sensitivity",
     (22, "giveaway"): "Only the unit MHz is shared, not the rate asked in the Predict",
     (24, "giveaway"): "MINOR (K, H) in the review: 'picture' is the lesson's subject, not a cue",
     (26, "giveaway"): "MINOR (D) in the review, which notes the demo and try cue the shared ID",
-    (29, "giveaway"): "OK in the review: 'screen' only describes the device in frame and demo",
 }
 
 

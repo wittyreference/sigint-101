@@ -101,15 +101,7 @@ LEARNER_DEVICE_NAME_DIGESTS = frozenset({
 })
 
 # Shrinking ledger. These lines record the base census, not line numbers a later edit must keep.
-KNOWN_LEARNER_NAME_HITS = frozenset({
-    ("pack", "lesson_packs/29-meet-flipper.yaml", "concept"),  # 11
-    ("pack", "lesson_packs/29-meet-flipper.yaml", "frame"),  # 24
-    ("pack", "lesson_packs/29-meet-flipper.yaml", "demo"),  # 26
-    ("pack", "lesson_packs/29-meet-flipper.yaml", "try"),  # 30
-    ("pack", "lesson_packs/29-meet-flipper.yaml", "predict"),  # 32
-    ("pack", "lesson_packs/29-meet-flipper.yaml", "observe"),  # 34
-    ("pack", "lesson_packs/29-meet-flipper.yaml", "explain"),  # 39
-})
+KNOWN_LEARNER_NAME_HITS = frozenset()
 
 # What the name guard cannot see, so a person still has to look:
 #   - a name written another way: split by a space, a dot or a slash, misspelt, or with letters

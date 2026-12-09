@@ -351,6 +351,25 @@ def test_live_bands_fit_three_by_fifty_eight():
 
 
 def test_both_configured_sources_reuse_lesson_18_flock_render(tmp_path, monkeypatch):
+    from tests.test_recording_asset import (
+        LANE464_RECORDINGS,
+        MISSING_RECORDING,
+        _element_text,
+        _labelled_figure,
+    )
+
+    def assert_lesson_18_recording(html):
+        assert 'src="/static/flock.js"' not in html
+        assert "data-flock-panel" not in html
+        spec = LANE464_RECORDINGS[18][2]
+        for stage in ("demo", "try", "observe"):
+            figure = _labelled_figure(_section(html, stage), spec["caption"])
+            visible_text = _element_text(figure)
+            assert all(label in visible_text for label in spec["labels"]), stage
+            assert MISSING_RECORDING in visible_text, stage
+            assert not any(node.tag == "img" for node in figure.descendants()), stage
+        assert "Recording shown earlier" in _section(html, "predict")
+
     # Body-only preflight load of real pack 75 (fails cleanly at red when missing).
     read_pack()
     monkeypatch.setattr(flock_mod, "_open_marauder_port", _unexpected_call)
@@ -375,14 +394,11 @@ def test_both_configured_sources_reuse_lesson_18_flock_render(tmp_path, monkeypa
         assert m75_resp.status_code == 200
         m75_html = m75_resp.text
 
-        _assert_flock_predict_matches(m18_html, tool="tcpdump")
+        assert_lesson_18_recording(m18_html)
         _assert_flock_predict_matches(m75_html, tool="tcpdump")
-        for stage in ("demo", "try", "observe"):
-            _assert_flock_section_matches(m18_html, stage, tool="tcpdump")
         for stage in ("operate", "observe"):
             _assert_flock_section_matches(m75_html, stage, tool="tcpdump")
         assert ">Operate the radio</h1>" in _section(m75_html, "operate")
-        assert m18_html.count('src="/static/flock.js"') == 1
         assert m75_html.count('src="/static/flock.js"') == 1
         assert "Flock panel unavailable for this setup." not in m75_html
 
@@ -437,14 +453,11 @@ def test_both_configured_sources_reuse_lesson_18_flock_render(tmp_path, monkeypa
         assert m75_alt_resp.status_code == 200
         m75_alt = m75_alt_resp.text
 
-        _assert_flock_predict_matches(m18_alt, tool="Marauder")
+        assert_lesson_18_recording(m18_alt)
         _assert_flock_predict_matches(m75_alt, tool="Marauder")
-        for stage in ("demo", "try", "observe"):
-            _assert_flock_section_matches(m18_alt, stage, tool="Marauder")
         for stage in ("operate", "observe"):
             _assert_flock_section_matches(m75_alt, stage, tool="Marauder")
         assert ">Operate the radio</h1>" in _section(m75_alt, "operate")
-        assert m18_alt.count('src="/static/flock.js"') == 1
         assert m75_alt.count('src="/static/flock.js"') == 1
         assert "Flock panel unavailable for this setup." not in m75_alt
 

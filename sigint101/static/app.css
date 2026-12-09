@@ -5210,3 +5210,29 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   line-height: 1.2;
   color: var(--fg-dim);
 }
+/* Lesson 14 APRS live stages (try, observe): place the static dial beside narration so both the
+   76 px dial and narration fit above the fixed footer without scrolling. */
+.stage-panel--instrument .instrument--decode:has(> [data-aprs-panel]) {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 4px;
+  align-items: stretch;
+}
+.stage-panel--instrument .instrument--decode:has(> [data-aprs-panel]) > .decoder {
+  grid-row: 1;
+  grid-column: 1 / -1;
+}
+.stage-panel--instrument .instrument--decode:has(> [data-aprs-panel]) > .tune {
+  grid-row: 2;
+  grid-column: 1;
+  align-self: center;
+}
+.stage-panel--instrument .instrument--decode:has(> [data-aprs-panel]) > .scroll-frame {
+  grid-row: 2;
+  grid-column: 2;
+}
+.stage-panel--instrument .instrument--decode:has(> [data-aprs-panel]) .stage-panel__body {
+  line-height: 1.25;
+}
