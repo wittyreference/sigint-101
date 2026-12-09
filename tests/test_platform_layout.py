@@ -1131,3 +1131,264 @@ def test_qa10a_no_lesson_stage_box_relies_on_a_native_scrollbar(course, browser,
     assert overflowing > 0, "no actual scrolling boxes exercised"
     _report_errors(errors)
     _scroll_negative_controls(browser, pages, theme)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_qa05_check_chips_render_at_specified_heights(course, browser, theme):
+    lessons, pages, _ = course
+    errors = []
+    states = (
+        ("check", 96, False),
+        ("right", 76, False),
+        ("missed", 76, True),
+        ("retried", 76, True),
+    )
+    for lid in (1, 2, 62):
+        expected_labels = [c["label"].split() for c in lessons[lid].check["choices"]]
+        for state, expected_h, expect_mark in states:
+            _open(browser, pages[lid][state], theme)
+            _seek(browser, "check")
+            snap = _probe(browser, """
+              const p = panel();
+              const chips = $$('.predict-chip', p).map(chip => {
+                const box = rect(chip);
+                const inner = clientBox(chip);
+                const key = $('.predict-chip__key', chip);
+                const keyBox = key ? rect(key) : null;
+                const label = $('.predict-chip__label', chip);
+                const mark = $('.predict-chip__mark', chip);
+                const markBox = mark && visible(mark) ? rect(mark) : null;
+                const labelLines = lineRects(label);
+                const markLines = mark ? lineRects(mark) : [];
+                const clone = label.cloneNode(true);
+                $('.predict-chip__mark', clone)?.remove();
+                return {
+                  height: h(box),
+                  fontPx: parseFloat(getComputedStyle(label).fontSize),
+                  text: clone.textContent.trim(),
+                  chipScrollOk: chip.scrollHeight <= chip.clientHeight + 1 &&
+                                chip.scrollWidth <= chip.clientWidth + 1,
+                  labelScrollOk: label.scrollHeight <= label.clientHeight + 1 &&
+                                 label.scrollWidth <= label.clientWidth + 1,
+                  linesInChip: labelLines.length > 0 && labelLines.every(
+                    l => inside(l.box, inner) && unclipped(l.el, l.box)
+                  ),
+                  keyFits: !!keyBox && inside(keyBox, inner) && unclipped(key, keyBox) &&
+                           labelLines.every(l => !overlaps(l.box, keyBox)),
+                  isAnswer: chip.classList.contains('predict-chip--answer'),
+                  markText: mark ? mark.textContent.trim() : '',
+                  markFits: !mark || (!!markBox && inside(markBox, inner) &&
+                            unclipped(mark, markBox) &&
+                            (!keyBox || !overlaps(markBox, keyBox)) &&
+                            markLines.length > 0 &&
+                            markLines.every(l => inside(l.box, inner) && unclipped(l.el, l.box))),
+                };
+              });
+              return {doc: doc(), chips};
+            """)
+            prefix = f"{lid}:check:{state}"
+            if snap["doc"] != [800, 480]:
+                errors.append(f"{prefix}: document overflow {snap['doc']}")
+            if [c["text"].split() for c in snap["chips"]] != expected_labels:
+                errors.append(f"{prefix}: chip labels did not match shipped check choices")
+            for idx, chip in enumerate(snap["chips"]):
+                if abs(chip["height"] - expected_h) > 0.5:
+                    errors.append(
+                        f"{prefix}: chip {idx} rendered height {chip['height']:.2f}px, "
+                        f"expected {expected_h}px"
+                    )
+                if chip["fontPx"] != 21:
+                    errors.append(f"{prefix}: chip {idx} font size {chip['fontPx']}px != 21px")
+                if not chip["chipScrollOk"] or not chip["labelScrollOk"] or not chip["linesInChip"]:
+                    errors.append(f"{prefix}: chip {idx} label clipped inside rendered box: {chip}")
+                if not chip["keyFits"]:
+                    errors.append(f"{prefix}: chip {idx} key clipped or overlaps label: {chip}")
+                if chip["isAnswer"] and (not chip["markFits"] or "Answer" not in chip["markText"]):
+                    errors.append(f"{prefix}: chip {idx} Answer mark missing or clipped: {chip}")
+            answer_count = sum(1 for c in snap["chips"] if c["isAnswer"])
+            if answer_count != (1 if expect_mark else 0):
+                errors.append(
+                    f"{prefix}: expected {int(expect_mark)} answer mark, got {answer_count}"
+                )
+    _report_errors(errors)
+
+
+def _open_stopped_decode(browser, html, theme, stopped_body):
+    _ev(browser, FETCH + f"""
+      (() => {{
+        layoutFixture('unavailable', null);
+        const baseFetch = window.fetch;
+        const stoppedBody = {json.dumps(stopped_body)};
+        window.fetch = (input, opts) => {{
+          const path = new URL(input.url || input, location.href).pathname;
+          if (path === '/api/decode') {{
+            layoutRequests.push([opts?.method || input.method || 'GET', path]);
+            return Promise.resolve(new Response(JSON.stringify(stoppedBody), {{
+              status: 503, headers: {{'Content-Type': 'application/json'}},
+            }}));
+          }}
+          return baseFetch(input, opts);
+        }};
+        localStorage.setItem('sigint101.theme', {json.dumps(theme)});
+        document.open(); document.write({json.dumps(html)}); document.close();
+      }})();
+    """)
+    state = _ev(browser, """
+      (async () => {
+        while (document.readyState !== 'complete') await new Promise(requestAnimationFrame);
+        await document.fonts.ready;
+        await new Promise(requestAnimationFrame);
+        return [document.querySelector('.app')?.dataset.theme,
+                [...document.fonts].some(font => font.family.includes('PT Mono') &&
+                                                  font.status === 'loaded')];
+      })()
+    """, wait=True)
+    assert state == [theme, True], state
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_qa07_stopped_decoder_keeps_first_narration_line_in_view(course, browser, theme):
+    from types import SimpleNamespace
+
+    from sigint101.childproc import MAX_RETRY_S, TAIL_CHARS, describe_exits
+
+    lessons, pages, _ = course
+    raw_err = "usb_claim_interface error -6: " + " ".join(
+        f"claim attempt {i} failed while opening receiver" for i in range(1, 9)
+    )
+    assert len(raw_err) > TAIL_CHARS
+    reason = describe_exits(
+        [(SimpleNamespace(args=["rtl_433"]), 1)],
+        tail=[raw_err],
+        tool="rtl_433",
+    )
+    stopped_body = {
+        "available": False,
+        "reason": reason,
+        "command": None,
+        "decodes": [],
+        "cause": "stopped",
+        "state": "stopped",
+        "retry_in": MAX_RETRY_S,
+    }
+    _open_stopped_decode(browser, pages[10]["fsk-try"], theme, stopped_body)
+    _wait(browser, """(() => {
+      const p = document.querySelector('.stage-panel:not([hidden])');
+      const badge = p?.querySelector('[data-decode-badge]');
+      const empty = p?.querySelector('[data-decode-empty]');
+      return p?.dataset.stage === 'try' &&
+             badge?.textContent.trim() === 'STOPPED' &&
+             empty?.textContent.includes('retrying in 30 s');
+    })()""")
+    _ev(browser, "[...layoutTimers].forEach(id => clearTimeout(id));")
+
+    snap = _probe(browser, CONTROLS + SCROLL + """
+      const p = panel();
+      const inst = $('.instrument', p);
+      const empty = $('[data-decode-empty]', p);
+      const band = $('.instrument .stage-panel__body', p);
+      const copy = $('.scroll-copy', band);
+      const instBox = clientBox(inst);
+      const bandBox = clientBox(band);
+      const emptyLinesAtRest = lineRects(empty);
+      const narrLinesAtRest = lineRects(copy);
+      const firstNarrBox = narrLinesAtRest.length ? narrLinesAtRest[0].box : null;
+      const startControls = metrics();
+      const startNarration = narration();
+      const regions = scrollables(p);
+      const nativeScrollbars = regions.map(el => ({box: boxName(el), ...gutter(el)}))
+        .filter(g => g.css !== 'none' || g.width !== 0);
+
+      const lineVisibleIn = (line, box) =>
+        inside(line.box, box) && inside(line.box, instBox) && unclipped(line.el, line.box);
+      const reasonEndVisible = () => {
+        const lines = lineRects(empty);
+        return lines.length > 0 && lineVisibleIn(lines.at(-1), clientBox(empty));
+      };
+      const reasonStartVisible = () => {
+        const lines = lineRects(empty);
+        return lines.length > 0 && lineVisibleIn(lines[0], clientBox(empty));
+      };
+
+      let reachedReasonEnd = reasonEndVisible();
+      let endNarration = startNarration;
+      const down = $('[data-page-key="down"]', p);
+      const up = $('[data-page-key="up"]', p);
+      const bound = 4 + regions.reduce((n, el) => n + Math.ceil(el.scrollHeight / 10), 0);
+      for (let i = 0; i < bound && (!reachedReasonEnd || !endNarration?.lastWhole); i++) {
+        if (!hasKey(part(down), 0) || down.disabled) break;
+        const before = regions.map(el => el.scrollTop);
+        down.click();
+        await frame();
+        await frame();
+        if (reasonEndVisible()) reachedReasonEnd = true;
+        endNarration = narration();
+        if (regions.every((el, j) => Math.abs(el.scrollTop - before[j]) < .5)) break;
+      }
+      const afterDownControls = metrics();
+
+      for (let i = 0; i < bound && regions.some(el => el.scrollTop > 0.5); i++) {
+        if (!hasKey(part(up), 0) || up.disabled) break;
+        const before = regions.map(el => el.scrollTop);
+        up.click();
+        await frame();
+        await frame();
+        if (regions.every((el, j) => Math.abs(el.scrollTop - before[j]) < .5)) break;
+      }
+      const returnedTop = regions.every(el => el.scrollTop <= 0.5);
+      const backToStart = reasonStartVisible() && !!narration()?.firstWhole;
+
+      return {
+        doc: doc(),
+        badge: $('[data-decode-badge]', p)?.textContent.trim(),
+        reasonText: empty.textContent.trim(),
+        reasonLineCount: emptyLinesAtRest.length,
+        instBox,
+        bandBox,
+        firstNarrBox,
+        firstInInst: !!firstNarrBox && inside(firstNarrBox, instBox) &&
+                     inside(firstNarrBox, bandBox),
+        startControls,
+        afterDownControls,
+        startNarration,
+        endNarration,
+        reachedReasonEnd,
+        returnedTop,
+        backToStart,
+        nativeScrollbars,
+      };
+    """)
+
+    assert snap["doc"] == [800, 480], snap["doc"]
+    assert snap["badge"] == "STOPPED", snap["badge"]
+    assert reason in snap["reasonText"] and "retrying in 30 s" in snap["reasonText"], (
+        snap["reasonText"]
+    )
+    assert snap["reasonLineCount"] >= 4, (
+        f"expected 4+ line STOPPED notice, got {snap['reasonLineCount']}"
+    )
+    assert not snap["nativeScrollbars"], snap["nativeScrollbars"]
+    assert snap["firstInInst"] and snap["startNarration"]["firstWhole"], (
+        f"first narration line pushed out of instrument viewport at rest: "
+        f"inst={snap['instBox']}, band={snap['bandBox']}, firstLine={snap['firstNarrBox']}, "
+        f"startNarration={snap['startNarration']}"
+    )
+    assert snap["reachedReasonEnd"], "end of STOPPED reason is not reachable by paging"
+    assert snap["endNarration"]["lastWhole"], "last narration line is not reachable by paging"
+    assert snap["returnedTop"] and snap["backToStart"], (
+        f"paging back up did not restore top of reason and narration: "
+        f"returnedTop={snap['returnedTop']}, backToStart={snap['backToStart']}"
+    )
+
+    reference = {}
+    errors = []
+    errors.extend(
+        _check_controls(snap["startControls"], lessons[10], "try", "stopped", reference)
+    )
+    errors.extend(
+        _check_controls(snap["afterDownControls"], lessons[10], "try", "stopped", reference)
+    )
+    errors.extend(_narration_errors(
+        {"start": snap["startNarration"], "end": snap["endNarration"]}, lessons[10], "try",
+    ))
+    _report_errors(errors)
