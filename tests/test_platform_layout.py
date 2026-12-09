@@ -103,10 +103,10 @@ def course(tmp_path_factory):
                 if lid == 8:
                     saved = progress.get_latest_check
 
-                    def read_fault(check_lid):
+                    def read_fault(check_lid, *, lesson=None):
                         if check_lid == lid:
                             raise sqlite3.OperationalError("layout test read fault")
-                        return saved(check_lid)
+                        return saved(check_lid, lesson=lesson)
 
                     with patch.object(progress, "get_latest_check", side_effect=read_fault):
                         html["saved-notice"] = _get(client, lid)
