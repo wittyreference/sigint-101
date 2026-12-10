@@ -465,6 +465,11 @@ _OPTIONAL_BENCH = re.compile(
 _SIGNAL_SOURCE = re.compile(
     r"\b(hears?|hearing|heard|signals? from|bursts from|being heard|emits?)\b"
 )
+_ACTION_VERB = re.compile(
+    r"\b(?:dial\w*|tun(?:e[ds]?|ing)|set(?:s|ting)?|extend\w*|fit\w*|attach\w*"
+    r"|us(?:e[ds]?|ing)|mov(?:e[ds]?|ing)|cent(?:re|er)\w*|park\w*)\b",
+    re.I,
+)
 _EXTERNAL_DEVICES = ("phone", "computer", "charger")
 
 
@@ -494,7 +499,7 @@ def _settings(text):
             )
             or (
                 re.match(r"\s+(?:wide|of bandwidth|steps|in steps|in \w+ steps)\b", after, re.I)
-                and not re.search(r"\b(?:tune|set)\b", before, re.I)
+                and not _ACTION_VERB.search(text)
             )
         ):
             continue
@@ -510,10 +515,7 @@ def _settings(text):
         # The value must be the subject of the comparison, with no action in its clause.
         if re.match(
             r"\s+(?:is|are|sits|lies)\s+(?:above|below|beyond|outside)\b.*\brated\b", after, re.I
-        ) and not re.search(
-            r"\b(?:dial\w*|tun(?:e[ds]?|ing)|set(?:s|ting)?|extend\w*|fit\w*|attach\w*"
-            r"|us(?:e[ds]?|ing)|mov(?:e[ds]?|ing)|cent(?:re|er)\w*|park\w*)\b", text, re.I
-        ):
+        ) and not _ACTION_VERB.search(text):
             continue
         high = Decimal(match["end"]) * _SCALE[end]
         low = Decimal(match["start"]) * _SCALE[start] if match["start"] else high
