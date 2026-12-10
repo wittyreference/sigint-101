@@ -2213,11 +2213,15 @@ def test_r5_f5_interrupted_enable_preserves_first_start_intent_and_respects_late
 BOOT_FLAG = "--with-boot-theme"
 BOOT_HELP = f"{BOOT_FLAG}      apply the boot splash (engineering manager approval required)"
 BOOT_SKIP = "not enabled (--with-boot-theme applies the boot splash)"
+BOOT_CONFIG_WOULD = "disable the firmware rainbow splash (disable_splash=1)"
+BOOT_CURSOR_WOULD = "hide the console cursor (vt.global_cursor_default=0)"
 BOOT_WOULD = (
     "verify and back up the panel EDID in the boot image",
     "install Plymouth theme sigint",
     "set the default Plymouth theme, stage and verify the initramfs",
     "add splash and quiet to the kernel command line",
+    BOOT_CONFIG_WOULD,
+    BOOT_CURSOR_WOULD,
 )
 PANEL_VIDEO = "video=HDMI-A-1:e"
 PANEL_EDID = "drm.edid_firmware=HDMI-A-1:edid/nomad-mpi5001.bin"
@@ -2236,8 +2240,16 @@ PANEL_HOOK = "hooks/nomad-panel-edid"
 STOCK_CMDLINE = (
     f"console=tty1 root=PARTUUID=0000ffff-02  rootfstype=ext4 {PANEL_VIDEO} {PANEL_EDID} rootwait"
 )
+CURSOR_TOKEN = "vt.global_cursor_default=0"
+THEMED_CMDLINE = (STOCK_CMDLINE + f" splash quiet {CURSOR_TOKEN}\n").encode()
+STOCK_BOOT_CONFIG = b"auto_initramfs=1\n"
+THEMED_BOOT_CONFIG = b"auto_initramfs=1\n[all]\ndisable_splash=1\n"
 CURRENT_ARCHIVE = "previous boot archive\n"
 STAGED_ARCHIVE = "verified staged archive\n"
+BOOT_REPLACEMENTS = {
+    "initramfs8": STAGED_ARCHIVE.encode(), "cmdline.txt": THEMED_CMDLINE,
+    "config.txt": THEMED_BOOT_CONFIG,
+}
 PREVIOUS_SELECTION = "[Daemon]\nTheme=previous\n"
 CURRENT_REFUSAL = (
     "boot theme refused — panel EDID missing or unreadable in the current boot image; "
@@ -2271,6 +2283,9 @@ args = sys.argv[1:]
 box = Path(spec["box"])
 live = Path(spec["root"]) / "boot/firmware/initramfs8"
 cmdline = live.with_name("cmdline.txt")
+config = live.with_name("config.txt")
+firmware_originals = {live: spec["current"].encode().hex(), cmdline: spec["cmdline"],
+                      config: spec["config"]}
 selection = Path(spec["root"]) / "etc/plymouth/plymouthd.conf"
 fault = spec["fault"]
 trace = Path(spec["trace"])
@@ -2441,10 +2456,10 @@ def boot_barrier(targets):
     pending = pending_renames()
     already_failed = any(e[0] == "boot-barrier-error" for e in events())
     for target, swap in pending.items():
-        initial = spec["current"].encode().hex() if target == str(live) else spec["cmdline"]
+        initial = firmware_originals[Path(target)]
         if (Path(target).name == spec["barrier_error"] and swap["old"] == initial
                 and swap["replacement"] != initial and not already_failed
-                and (not targets or any(p in (boot_fs, live, cmdline) for p in targets))):
+                and (not targets or any(p == boot_fs or p in firmware_originals for p in targets))):
             pinned = held_open(swap["replaced_inode"])
             record("boot-barrier-error", target, pinned)
             fail("boot-filesystem sync failed after renaming " + Path(target).name)
@@ -2517,7 +2532,7 @@ if command == "uname":
 elif command == "plymouth-set-default-theme":
     if args != ["sigint"] or not root_call:
         reject("expected privileged theme selection without -R")
-    for path in (live, cmdline, selection):
+    for path in (*firmware_originals, selection):
         if path.is_file():
             for backup in saved(path):
                 record("backup-before-selection", str(path), backup)
@@ -2587,7 +2602,7 @@ elif command == "lsinitramfs":
         if (not builds or archive != confined(builds[-1][2]) or not archive.is_file()
                 or archive.read_text() != spec["staged"]):
             reject("listing did not read the staged archive")
-        if live.read_text() != spec["current"] or cmdline.read_bytes().hex() != spec["cmdline"]:
+        if any(p.read_bytes().hex() != body for p, body in firmware_originals.items()):
             reject("live boot files changed before staged verification")
         missing = ("staged-edid-missing", "staged-script-missing", "staged-splash-missing")
         members = dict(zip(missing, spec["members"]))
@@ -2615,7 +2630,7 @@ elif command == "sync":
             for path in targets:
                 save_recovery_sync(path, data_only=data_only)
     for path in (confined(a) for a in args if not a.startswith("-")):
-        if path.parent == live.parent and path.is_file() and path not in (live, cmdline):
+        if path.parent == live.parent and path.is_file() and path not in firmware_originals:
             record("synced-sibling", str(path), path.read_bytes().hex())
         if (fault == "interrupted-before-swap" and path.parent == live.parent and path != live
                 and path.is_file() and path.read_text() == spec["staged"]):
@@ -2648,11 +2663,11 @@ elif command in spec["file_tools"]:
             record("root-owned", str(path))
         sys.exit(0)
     real = spec["file_tools"][command]
-    if durability and command == "mv" and len(paths) >= 2 and dst in (live, cmdline):
+    if durability and command == "mv" and len(paths) >= 2 and dst in firmware_originals:
         firmware_rename(real, src, dst)
     if durability and command in ("cp", "install", "mv") and len(paths) >= 2 and src.is_file():
         # Keep provenance for old bytes even if recovery stages a copy before publishing it.
-        originals = [spec["current"].encode(), bytes.fromhex(spec["cmdline"]),
+        originals = [*(bytes.fromhex(body) for body in firmware_originals.values()),
                      b"[Daemon]\nTheme=previous\n"]
         if src.stat().st_size in {len(body) for body in originals}:
             body = src.read_bytes()
@@ -2683,8 +2698,8 @@ else:
 class BootThemeBox:
     """A ProvisionBox with the real scripts' system paths relocated into its throwaway root."""
 
-    def __init__(self, box, tmp_path, *, fault="", cmdline=STOCK_CMDLINE, selection=True,
-                 long_listing="", durability=False):
+    def __init__(self, box, tmp_path, *, fault="", cmdline=STOCK_CMDLINE,
+                 config=STOCK_BOOT_CONFIG, selection=True, long_listing="", durability=False):
         import json
         import sys
 
@@ -2698,6 +2713,7 @@ class BootThemeBox:
         self.trace.touch()
         self.live = self.root / "boot/firmware/initramfs8"
         self.cmdline = self.live.with_name("cmdline.txt")
+        self.config = self.live.with_name("config.txt")
         self.selection = self.root / "etc/plymouth/plymouthd.conf"
         self.wallpaper = self.root / SYSTEM_THEME / "wallpaper.png"
         self.initramfs_conf = self.root / "etc/initramfs-tools"
@@ -2708,10 +2724,10 @@ class BootThemeBox:
             PANEL_HOOK: b"#!/bin/sh\n# Panel EDID hook stand-in\nexit 0\n",
         }
         self.cmdline_before = (cmdline + "\n").encode()
+        self.config_before = config
         self.selection_before = PREVIOUS_SELECTION.encode() if selection else None
         self.unrelated = {
             self.live.with_name("initramfs_2712"): b"unused Pi 5 archive\n",
-            self.live.with_name("config.txt"): b"auto_initramfs=1\n",
             self.root / "boot" / f"initrd.img-{KERNEL_RELEASE}": b"unused root archive\n",
             self.root / "boot/initrd.img-other": b"other unused root archive\n",
             self.root / "boot/firmware/kernel8.img": b"firmware loads this kernel\n",
@@ -2722,6 +2738,7 @@ class BootThemeBox:
             **{self.initramfs_conf / name: data for name, data in initramfs_files.items()},
             self.live: CURRENT_ARCHIVE.encode(),
             self.cmdline: self.cmdline_before,
+            self.config: self.config_before,
             self.selection: self.selection_before,
             self.root / "etc/os-release": b"VERSION_CODENAME=bookworm\n",
             self.root / "etc/lightdm/lightdm.conf": b"autologin-user=learner\n",
@@ -2804,6 +2821,7 @@ class BootThemeBox:
             "current": CURRENT_ARCHIVE,
             "staged": STAGED_ARCHIVE,
             "cmdline": self.cmdline_before.hex(),
+            "config": self.config_before.hex(),
             "edid": EDID_MEMBER,
             "current_members": [EDID_MEMBER],
             "initramfs_files": {name: body.hex() for name, body in initramfs_files.items()},
@@ -2955,6 +2973,7 @@ def test_boot_theme_is_opt_in_and_previews_in_order_without_writing(box, tmp_pat
             assert boot.selection.read_bytes() == boot.selection_before
             assert boot.live.read_bytes() == CURRENT_ARCHIVE.encode()
             assert boot.cmdline.read_bytes() == boot.cmdline_before
+            assert boot.config.read_bytes() == boot.config_before
         boot.assert_safe_calls()
         assert not [e for e in boot.events() if e[0] in {
             "lsinitramfs", "mkinitramfs", "plymouth-set-default-theme", "sync",
@@ -2988,12 +3007,12 @@ def _boot_moves(events, destination):
 
 
 def _assert_atomic_boot_publish(events, destination, body):
+    assert destination.read_bytes() == body, f"wrong bytes published to {destination.name}"
     [move] = _boot_moves(events, destination)
     sibling = Path(move[-2])
     assert sibling != destination and sibling.parent == destination.parent
     sync = ("synced-sibling", str(sibling), body.hex())
     assert sync in events[:events.index(move)], f"{destination.name} replaced before sync"
-    assert destination.read_bytes() == body
     return events.index(move)
 
 
@@ -3039,11 +3058,13 @@ def _assert_boot_apply(boot, result, expected_cmdline):
     assert live_list in events[publish + 1:], "the booted filename was not verified after mv"
     verified_live = events.index(live_list, publish + 1)
     _assert_atomic_boot_publish(events, boot.cmdline, expected_cmdline)
+    _assert_atomic_boot_publish(events, boot.config, THEMED_BOOT_CONFIG)
     assert boot.selection.read_text() == "[Daemon]\nTheme=sigint\n"
 
     previous = {
         boot.live: CURRENT_ARCHIVE.encode(),
         boot.cmdline: boot.cmdline_before,
+        boot.config: boot.config_before,
         boot.selection: boot.selection_before,
     }
     for path, body in previous.items():
@@ -3062,16 +3083,68 @@ def _assert_boot_apply(boot, result, expected_cmdline):
 
 
 @pytest.mark.parametrize("existing,append", [
-    ("", " splash quiet"),
-    (" splash", " quiet"),
-    (" quiet", " splash"),
-], ids=["neither", "already-splash", "already-quiet"])
+    ("", f" splash quiet {CURSOR_TOKEN}"),
+    (" splash", f" quiet {CURSOR_TOKEN}"),
+    (" quiet", f" splash {CURSOR_TOKEN}"),
+    (f" {CURSOR_TOKEN}", " splash quiet"),
+], ids=["neither", "already-splash", "already-quiet", "already-cursor"])
 def test_boot_theme_apply_stages_then_publishes_only_the_verified_image(
     box, tmp_path, existing, append,
 ):
     original = STOCK_CMDLINE + existing
     boot = BootThemeBox(box, tmp_path, cmdline=original)
     _assert_boot_apply(boot, boot.run(BOOT_FLAG), (original + append + "\n").encode())
+    assert boot.cmdline.read_text().split().count(CURSOR_TOKEN) == 1
+
+
+@pytest.mark.parametrize("original,expected", [
+    (STOCK_BOOT_CONFIG, THEMED_BOOT_CONFIG),
+    (b"auto_initramfs=1", THEMED_BOOT_CONFIG),
+    (THEMED_BOOT_CONFIG, THEMED_BOOT_CONFIG),
+    (b"auto_initramfs=1\ndisable_splash=1\n", b"auto_initramfs=1\ndisable_splash=1\n"),
+], ids=["append", "missing-newline", "already-all", "already-unsectioned"])
+def test_boot_theme_ensures_firmware_splash_is_disabled(box, tmp_path, original, expected):
+    boot = BootThemeBox(box, tmp_path, config=original)
+    original_stat = boot.config.stat()
+    result = boot.run(BOOT_FLAG)
+    boot.assert_safe_calls()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert boot.config.read_bytes() == expected
+    if original == expected:
+        assert not _boot_moves(boot.events(), boot.config)
+        assert boot.config.stat().st_ino == original_stat.st_ino
+        assert boot.config.stat().st_mtime_ns == original_stat.st_mtime_ns
+    assert boot.cmdline.read_bytes() == THEMED_CMDLINE
+
+
+def test_boot_theme_refuses_conflicting_firmware_splash_setting(box, tmp_path):
+    boot = BootThemeBox(box, tmp_path, config=b"auto_initramfs=1\n[pi5]\ndisable_splash=0\n")
+    originals = _boot_originals(boot)
+    result = boot.run(BOOT_FLAG)
+    boot.assert_safe_calls()
+
+    assert result.returncode != 0, "an uncommented disable_splash=0 must refuse before boot writes"
+    messages = [line.strip().removeprefix("provision: ")
+                for line in (result.stdout + "\n" + result.stderr).splitlines()]
+    assert (
+        "boot theme refused — config.txt sets disable_splash to another value; boot files unchanged"
+    ) in messages
+    for path, (body, _) in originals.items():
+        assert path.read_bytes() == body
+    assert not [e for e in boot.events() if e[0] in {"plymouth-set-default-theme", "mkinitramfs"}
+                or (e[0] in {"cp", "install", "mv", "rm", "sed", "tee", "touch"}
+                    and any(e[-1] == str(path) for path in originals))]
+
+
+def test_boot_theme_backs_up_firmware_config(box, tmp_path):
+    boot = BootThemeBox(box, tmp_path)
+    result = boot.run(BOOT_FLAG)
+    boot.assert_safe_calls()
+    assert result.returncode == 0, result.stdout + result.stderr
+    [backup] = [p for p in (boot.root / "var/backups/sigint101-boot-theme").iterdir() if p.is_dir()]
+    saved = backup / "config.txt"
+    assert saved.is_file(), "config.txt is missing from the boot transaction backup"
+    assert saved.read_bytes() == boot.config_before
 
 
 @pytest.mark.parametrize("modules,append,module_member", [
@@ -3120,7 +3193,7 @@ def test_boot_theme_stages_early_display_configuration(
     required = {*BOOT_MEMBERS, EARLY_VC4_MARKER, LOAD_LIST_MEMBER, module_member}
     for phase in ("staged", "published"):
         assert required <= _archive_members(events, phase)
-    _assert_boot_apply(boot, result, (STOCK_CMDLINE + " quiet splash\n").encode())
+    _assert_boot_apply(boot, result, (STOCK_CMDLINE + f" quiet splash {CURSOR_TOKEN}\n").encode())
     assert not list(boot.scratch.iterdir()), "staging left files in scratch"
 
 
@@ -3212,6 +3285,11 @@ def test_boot_theme_refuses_without_leaving_unverified_boot_state(box, tmp_path,
         assert SWAP_REFUSAL not in messages
     else:
         assert boot.live.read_bytes() == CURRENT_ARCHIVE.encode()
+    assert boot.config.read_bytes() == boot.config_before
+
+    boot.clear_calls()
+    before_preview = boot.snapshot()
+    _assert_preview(boot, boot.run("--check", BOOT_FLAG), before_preview)
 
 
 @pytest.mark.parametrize("phase,member,decoy", [
@@ -3270,6 +3348,11 @@ def test_boot_theme_refuses_unverified_early_display_image(
         assert path.read_bytes() == body, f"{path.name} was not restored"
         assert (backup / path.name).read_bytes() == body
     assert not (backup_root / "pending-transaction").exists()
+    assert boot.config.read_bytes() == boot.config_before
+
+    boot.clear_calls()
+    before_preview = boot.snapshot()
+    _assert_preview(boot, boot.run("--check", BOOT_FLAG), before_preview)
 
 
 def test_boot_theme_end_to_end_preview_apply_clean_preview_and_retry(box, tmp_path):
@@ -3286,7 +3369,7 @@ def test_boot_theme_end_to_end_preview_apply_clean_preview_and_retry(box, tmp_pa
 
     boot.clear_calls()
     applied = boot.run(BOOT_FLAG)
-    _assert_boot_apply(boot, applied, (STOCK_CMDLINE + " splash quiet\n").encode())
+    _assert_boot_apply(boot, applied, THEMED_CMDLINE)
     assert _boot_kiosk_verdict(applied) == kiosk
     desktop = box.home / ".config/pcmanfm/LXDE-pi/desktop-items-0.conf"
     desktop_keys = {
@@ -3322,18 +3405,32 @@ def test_boot_theme_end_to_end_preview_apply_clean_preview_and_retry(box, tmp_pa
     assert not (box.home / ".local/share/sigint101").exists()
 
 
-THEMED_CMDLINE = (STOCK_CMDLINE + " splash quiet\n").encode()
-
-
-def test_boot_theme_rechecks_legacy_image_with_only_vc4_payload(box, tmp_path):
-    boot = BootThemeBox(box, tmp_path, cmdline=THEMED_CMDLINE.decode().removesuffix("\n"))
-    legacy_members = (*BOOT_MEMBERS, LOAD_LIST_MEMBER, VC4_MEMBER)
-    boot.set_boundary(current_members=legacy_members)
+def _seed_installed_theme(boot, members):
+    boot.set_boundary(current_members=members)
     boot.selection.write_text("[Daemon]\nTheme=sigint\n")
     theme = boot.root / THEME_DIR
     theme.mkdir(parents=True)
     for name in THEME_FILES:
         shutil.copyfile(boot.script.parent / "desktop/plymouth/sigint" / name, theme / name)
+
+
+def test_boot_theme_preview_detects_missing_firmware_splash_setting(box, tmp_path):
+    boot = BootThemeBox(box, tmp_path, cmdline=THEMED_CMDLINE.decode().removesuffix("\n"))
+    _seed_installed_theme(boot, (*BOOT_MEMBERS, LOAD_LIST_MEMBER, EARLY_VC4_MARKER, VC4_MEMBER))
+    before = boot.snapshot()
+    result = boot.run("--check", BOOT_FLAG)
+    boot.assert_safe_calls()
+    assert result.returncode == 0, result.stderr
+    assert boot.snapshot() == before
+    assert BOOT_CONFIG_WOULD in _boot_would_lines(result)
+    assert not any(line.startswith("  ok     ") for line in _boot_theme_output(result))
+
+
+def test_boot_theme_rechecks_legacy_image_with_only_vc4_payload(box, tmp_path):
+    boot = BootThemeBox(box, tmp_path, cmdline=THEMED_CMDLINE.decode().removesuffix("\n"),
+                        config=THEMED_BOOT_CONFIG)
+    legacy_members = (*BOOT_MEMBERS, LOAD_LIST_MEMBER, VC4_MEMBER)
+    _seed_installed_theme(boot, legacy_members)
 
     before = boot.snapshot()
     initial_cmdline = boot.cmdline.stat()
@@ -3379,6 +3476,11 @@ def test_boot_theme_rechecks_legacy_image_with_only_vc4_payload(box, tmp_path):
         if "--check" in args:
             assert not [e for e in events if e[0] == "sudo"]
 
+    boot.cmdline.write_bytes(THEMED_CMDLINE.replace(f" {CURSOR_TOKEN}".encode(), b""))
+    incomplete = boot.run("--check", BOOT_FLAG)
+    assert incomplete.returncode == 0, incomplete.stderr
+    assert BOOT_CURSOR_WOULD in _boot_would_lines(incomplete)
+
 
 @pytest.mark.parametrize("phase", ["current", "staged", "published"])
 def test_boot_theme_accepts_long_exact_edid_listing(box, tmp_path, phase):
@@ -3400,6 +3502,7 @@ def test_boot_theme_accepts_long_exact_edid_listing(box, tmp_path, phase):
     assert applied.returncode == 0, (
         f"valid long {phase} archive listing must not refuse or roll back apply: {applied.stderr}"
     )
+    assert boot.cmdline.read_bytes() == THEMED_CMDLINE
     _assert_boot_apply(boot, applied, THEMED_CMDLINE)
     if phase == "published":
         before = boot.snapshot()
@@ -3421,7 +3524,7 @@ def test_boot_theme_accepts_long_exact_edid_listing(box, tmp_path, phase):
 def _boot_originals(boot):
     return {
         path: (path.read_bytes(), [path.stat().st_dev, path.stat().st_ino])
-        for path in (boot.live, boot.cmdline, boot.selection)
+        for path in (boot.live, boot.cmdline, boot.config, boot.selection)
     }
 
 
@@ -3463,7 +3566,7 @@ def _assert_checked_boot_renames(events):
     assert not problems, "; ".join(problems)
 
 
-@pytest.mark.parametrize("target", ["initramfs8", "cmdline.txt"])
+@pytest.mark.parametrize("target", ["initramfs8", "cmdline.txt", "config.txt"])
 def test_boot_theme_rolls_back_failed_post_rename_barrier(box, tmp_path, target):
     boot = BootThemeBox(box, tmp_path, durability=True)
     originals = _boot_originals(boot)
@@ -3472,7 +3575,7 @@ def test_boot_theme_rolls_back_failed_post_rename_barrier(box, tmp_path, target)
     boot.assert_safe_calls()
     events = boot.events()
     renames = [e for e in events if e[0] == "firmware-rename"]
-    replacement = STAGED_ARCHIVE.encode() if target == boot.live.name else THEMED_CMDLINE
+    replacement = BOOT_REPLACEMENTS[target]
     assert any(Path(path).name == target and swap["replacement"] == replacement.hex()
                for _, path, swap in renames), f"did not publish the verified {target} replacement"
     assert result.returncode != 0, (
@@ -3550,13 +3653,14 @@ def _assert_pending_recovery(boot, retry, events, originals, copies, before_retr
     assert retry.returncode == 0, f"fresh flagged retry did not finish recovery: {retry.stderr}"
     assert boot.live.read_bytes() == STAGED_ARCHIVE.encode()
     assert boot.cmdline.read_bytes() == THEMED_CMDLINE
+    assert boot.config.read_bytes() == THEMED_BOOT_CONFIG
     assert boot.selection.read_text() == "[Daemon]\nTheme=sigint\n"
     _assert_bootable_set(boot, boot.archive_listing(), "after fresh flagged retry")
     _assert_retained_copies(copies, originals)
     _assert_checked_boot_renames(events)
 
 
-@pytest.mark.parametrize("target", ["initramfs8", "cmdline.txt"])
+@pytest.mark.parametrize("target", ["initramfs8", "cmdline.txt", "config.txt"])
 @pytest.mark.parametrize("lands", [False, True], ids=["rename-reverted", "rename-landed"])
 def test_boot_theme_recovers_cut_after_firmware_rename(box, tmp_path, target, lands):
     boot = BootThemeBox(box, tmp_path, durability=True)
@@ -3567,7 +3671,7 @@ def test_boot_theme_recovers_cut_after_firmware_rename(box, tmp_path, target, la
     events = boot.events()
     renames = [e for e in events if e[0] == "firmware-rename"]
     canonical = boot.live.with_name(target)
-    replacement = STAGED_ARCHIVE.encode() if canonical == boot.live else THEMED_CMDLINE
+    replacement = BOOT_REPLACEMENTS[target]
     assert renames and renames[-1][1] == str(canonical), f"no completed rename of {target}"
     assert renames[-1][2]["replacement"] == replacement.hex(), (
         f"cut did not reach a real rename of the verified {target} replacement"
@@ -3597,6 +3701,7 @@ def test_boot_theme_recovers_cut_after_firmware_rename(box, tmp_path, target, la
             boot, boot.archive_listing(), "pre-rerun boot set must be unattended-bootable",
         )
         assert before_retry[canonical] == (replacement if lands else originals[canonical][0])
+        assert before_retry[boot.config] in (boot.config_before, THEMED_BOOT_CONFIG)
         if canonical == boot.cmdline:
             assert before_retry[boot.live] == STAGED_ARCHIVE.encode()
 
@@ -3610,3 +3715,33 @@ def test_boot_theme_recovers_cut_after_firmware_rename(box, tmp_path, target, la
     boot.assert_safe_calls()
     check(_assert_pending_recovery, boot, retry, boot.events(), originals, copies, before_retry)
     assert not failures, "\n".join(failures)
+
+
+def test_boot_theme_recovers_older_pending_record_without_firmware_config(box, tmp_path):
+    boot = BootThemeBox(box, tmp_path, config=THEMED_BOOT_CONFIG, durability=True)
+    backup_root = boot.root / "var/backups/sigint101-boot-theme"
+    backup = backup_root / "older-transaction"
+    backup.mkdir(parents=True)
+    pending = backup_root / "pending-transaction"
+    pending.write_text(f"backup={backup.name}\nselection_existed=1\n")
+    originals = _boot_originals(boot)
+    old_paths = (boot.live, boot.cmdline, boot.selection)
+    for path in old_paths:
+        (backup / path.name).write_bytes(originals[path][0])
+    boot.live.write_bytes(STAGED_ARCHIVE.encode())
+    boot.cmdline.write_text(STOCK_CMDLINE + " splash quiet\n")
+    boot.selection.write_text("[Daemon]\nTheme=sigint\n")
+
+    result = boot.run(BOOT_FLAG)
+    boot.assert_safe_calls()
+    assert result.returncode == 0, result.stdout + result.stderr
+    events = boot.events()
+    validation = events.index(("lsinitramfs", str(boot.live)))
+    for path in old_paths:
+        assert _restored_from(
+            events[:validation], {backup / path.name}, path, originals[path][0],
+        ), f"the older pending record did not restore {path.name} before validation"
+    assert not pending.exists()
+    assert boot.config.read_bytes() == boot.config_before
+    assert not _boot_moves(events, boot.config)
+    assert boot.cmdline.read_bytes() == THEMED_CMDLINE
