@@ -1,12 +1,15 @@
 # ABOUTME: Tests build metadata from Git checkout files and the console's version route.
 # ABOUTME: Exercises the in-process app without hardware or Git subprocesses on the request path.
 
+import random
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from sigint101 import app as console_app
 from sigint101.buildinfo import read_build
 from tests.test_app import _client
 
@@ -125,3 +128,337 @@ def test_version_route_starts_no_git_process(tmp_path, monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["commit"] == commit
+
+
+FIXED_HEAD_REASONS = {"unrecognized HEAD format", "invalid ref name in HEAD", "empty ref in HEAD"}
+HOSTILE_PATH = "/home/someone/secret-notes"
+HOSTILE_WORD = "SECRETWORD"
+OTHER = PEELED_COMMIT
+COMMIT_BYTES = COMMIT.encode()
+MAIN_HEAD_BYTES = MAIN_HEAD.encode()
+MAIN_LOOSE = ".git/refs/heads/main"
+MAIN_PACKED_ENTRY = COMMIT_BYTES + b" refs/heads/main"
+
+
+def write_tree(tmp_path, files):
+    root = tmp_path / "checkout"
+    root.mkdir(parents=True)
+    for relative_path, content in files.items():
+        path = root / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    return root
+
+
+def plain(build):
+    assert set(build) == {"commit", "short", "branch", "reason"}
+    for value in build.values():
+        if isinstance(value, str):
+            assert value.isprintable()
+            assert len(value) <= 300
+
+
+def assert_no_commit(build):
+    assert (build["commit"], build["short"], build["branch"]) == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    "head, loose",
+    [
+        pytest.param(f"ref: {HOSTILE_PATH}/x\n".encode(), False, id="absolute-ref"),
+        pytest.param(MAIN_HEAD_BYTES + b"SECRETWORD second line\n", True, id="multiline"),
+        pytest.param(b"ref: refs/heads/" + b"a" * 100_000 + b"\n", False, id="oversized-ref"),
+        pytest.param(HOSTILE_WORD.encode() * 20_000, False, id="oversized-garbage"),
+        pytest.param(b"ref: refs/heads/a\x1b[31mSECRETWORD\x07\n", True, id="control-chars"),
+        pytest.param(b"ref: refs/heads/a\x00SECRETWORD\n", True, id="nul"),
+        pytest.param(b"ref: refs/heads/a\tSECRETWORD\n", True, id="tab"),
+        pytest.param(b"ref: refs/heads/a\rSECRETWORD\n", True, id="cr"),
+        pytest.param(
+            b"ref: refs/heads/../../../../home/someone/secret-notes\n", True, id="parents",
+        ),
+        pytest.param("ref: refs/heads/caf\u00e9-SECRETWORD\n".encode(), True, id="non-ascii"),
+        pytest.param(b"SECRETWORD not a commit\n", False, id="garbage"),
+        pytest.param(b"ref: \n", False, id="empty-ref"),
+    ],
+)
+def test_malformed_head_is_never_echoed(tmp_path, head, loose):
+    files = {".git/HEAD": head}
+    if loose:
+        files[MAIN_LOOSE] = COMMIT_BYTES
+    build = read_build(write_tree(tmp_path, files))
+
+    assert_no_commit(build)
+    assert build["reason"] in FIXED_HEAD_REASONS
+    if head == b"ref: \n":
+        assert build["reason"] == "empty ref in HEAD"
+    plain(build)
+    raw = head.decode()
+    for value in build.values():
+        if isinstance(value, str):
+            assert HOSTILE_PATH not in value
+            assert HOSTILE_WORD not in value
+            assert raw not in value
+            assert all(value[start:start + 20] not in raw for start in range(len(value) - 19))
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b"SECRETWORD not a hash\n", id="garbage"),
+        pytest.param(
+            (HOSTILE_WORD.encode() * (2**20 // len(HOSTILE_WORD) + 1))[:2**20],
+            id="oversized-garbage",
+        ),
+        pytest.param(COMMIT_BYTES + b" \n", id="trailing-blank"),
+        pytest.param(COMMIT_BYTES + b"\r\n", id="crlf"),
+        pytest.param(COMMIT_BYTES + b"\nSECRETWORD\n", id="second-line"),
+    ],
+)
+def test_loose_ref_content_is_never_echoed(tmp_path, content):
+    build = read_build(write_tree(tmp_path, {".git/HEAD": MAIN_HEAD_BYTES, MAIN_LOOSE: content}))
+
+    assert_no_commit(build)
+    assert build["reason"] == "invalid commit in ref refs/heads/main"
+    plain(build)
+    for value in build.values():
+        if isinstance(value, str):
+            assert HOSTILE_WORD not in value
+            assert content.decode() not in value
+
+
+def test_a_dangling_valid_ref_names_only_the_validated_ref(tmp_path):
+    build = read_build(write_tree(tmp_path, {
+        ".git/HEAD": b"ref: refs/heads/gone\n",
+        ".git/packed-refs": (
+            f"{COMMIT} refs/heads/gone2\n{COMMIT} refs/heads/Gone\n{COMMIT} refs/tags/gone\n"
+        ).encode(),
+    }))
+
+    assert_no_commit(build)
+    assert build["reason"] == "ref not found: refs/heads/gone"
+    plain(build)
+
+
+def test_hostile_head_through_the_route(tmp_path, monkeypatch):
+    root = write_tree(tmp_path, {
+        ".git/HEAD": MAIN_HEAD_BYTES + b"SECRETWORD second line\n",
+        MAIN_LOOSE: COMMIT_BYTES,
+    })
+    monkeypatch.setattr(console_app, "read_build", lambda _root: read_build(root))
+    with _client(tmp_path) as client:
+        response = client.get("/api/version")
+
+    assert response.status_code == 200
+    build = response.json()
+    assert set(build) == {"commit", "short", "branch", "reason", "started_utc"}
+    assert_no_commit(build)
+    assert build["reason"] in FIXED_HEAD_REASONS
+    for value in build.values():
+        if isinstance(value, str):
+            assert value.isprintable() and len(value) <= 300
+    assert HOSTILE_WORD not in response.text
+    assert HOSTILE_PATH not in response.text
+
+
+@pytest.mark.parametrize("size", [0, 1, 40, 41, 64, 300, 5000])
+def test_read_build_never_raises_on_random_bytes(tmp_path, size):
+    content = random.Random(476).randbytes(size)
+    for label, files in (
+        ("head", {".git/HEAD": content}),
+        ("loose", {".git/HEAD": MAIN_HEAD_BYTES, MAIN_LOOSE: content}),
+        ("packed", {".git/HEAD": MAIN_HEAD_BYTES, ".git/packed-refs": content}),
+    ):
+        plain(read_build(write_tree(tmp_path / label, files)))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("refs/heads/a..b", id="double-dot"),
+        pytest.param("refs/heads/./main", id="dot-component"),
+        pytest.param("refs/heads//main", id="double-slash"),
+        pytest.param("refs/heads/main/", id="trailing-slash"),
+        pytest.param("refs/heads/main.", id="trailing-dot"),
+        pytest.param("refs/heads/main.lock", id="lock-suffix"),
+        pytest.param("refs/heads/.hidden", id="hidden-component"),
+        pytest.param("refs/heads/a~b", id="tilde"),
+        pytest.param("refs/heads/a^b", id="caret"),
+        pytest.param("refs/heads/a:b", id="colon"),
+        pytest.param("refs/heads/a?b", id="question-mark"),
+        pytest.param("refs/heads/a*b", id="asterisk"),
+        pytest.param("refs/heads/a[b", id="open-bracket"),
+        pytest.param("refs/heads/a\\b", id="backslash"),
+        pytest.param("refs/heads/a@{b", id="reflog-syntax"),
+        pytest.param("refs/heads/caf\u00e9", id="non-ascii"),
+        pytest.param("refs/heads/x\x7f", id="del"),
+        pytest.param("refs/heads/we ird", id="interior-space"),
+        pytest.param("HEAD", id="head"),
+        pytest.param("heads/main", id="missing-refs-prefix"),
+        pytest.param("refs", id="refs-without-slash"),
+        pytest.param("refs/", id="empty-ref-suffix"),
+        pytest.param("refs/heads/", id="empty-branch-suffix"),
+        pytest.param("refs/../x", id="parent-component"),
+        pytest.param("../refs/heads/main", id="leading-parent"),
+        pytest.param("/refs/heads/main", id="absolute"),
+        pytest.param("refs/heads/" + "a" * 300, id="overlength"),
+    ],
+)
+def test_invalid_ref_names_cannot_resolve(tmp_path, name):
+    files = {
+        ".git/HEAD": f"ref: {name}\n".encode(),
+        ".git/packed-refs": f"{COMMIT} {name}\n".encode(),
+    }
+    if name == "refs/heads/we ird":
+        files[f".git/{name}"] = COMMIT_BYTES
+    build = read_build(write_tree(tmp_path, files))
+
+    assert_no_commit(build)
+    assert build["reason"] == "invalid ref name in HEAD"
+    plain(build)
+    for key, value in build.items():
+        if key != "reason" and isinstance(value, str):
+            assert name not in value
+
+
+@pytest.mark.parametrize(
+    "head, valid",
+    [
+        pytest.param(COMMIT_BYTES + b"\n", True, id="lf"),
+        pytest.param(COMMIT_BYTES, True, id="no-lf"),
+        pytest.param(COMMIT_BYTES + b" \n", False, id="trailing-blank"),
+        pytest.param(COMMIT_BYTES + b"\t\n", False, id="trailing-tab"),
+        pytest.param(COMMIT_BYTES + b"\r\n", False, id="crlf"),
+        pytest.param(b" " + COMMIT_BYTES + b"\n", False, id="leading-blank"),
+        pytest.param(COMMIT_BYTES + b"\n\n", False, id="extra-lf"),
+        pytest.param(COMMIT_BYTES + b"\nextra\n", False, id="second-line"),
+    ],
+)
+def test_detached_head_record_syntax(tmp_path, head, valid):
+    build = read_build(write_tree(tmp_path, {".git/HEAD": head}))
+
+    if valid:
+        assert build == {**MAIN_BUILD, "branch": None, "reason": None}
+    else:
+        assert_no_commit(build)
+        assert build["reason"] == "unrecognized HEAD format"
+    plain(build)
+
+
+@pytest.mark.parametrize(
+    "head, valid",
+    [
+        pytest.param(MAIN_HEAD_BYTES, True, id="lf"),
+        pytest.param(b"ref: refs/heads/main", True, id="no-lf"),
+        pytest.param(b"ref: refs/heads/main \n", False, id="trailing-blank"),
+        pytest.param(b"ref:  refs/heads/main\n", False, id="double-space"),
+        pytest.param(b"ref:refs/heads/main\n", False, id="no-space"),
+        pytest.param(b"ref: refs/heads/main\r\n", False, id="crlf"),
+        pytest.param(b" ref: refs/heads/main\n", False, id="leading-blank"),
+        pytest.param(MAIN_HEAD_BYTES + b"\n", False, id="extra-lf"),
+    ],
+)
+def test_symbolic_head_record_syntax(tmp_path, head, valid):
+    build = read_build(write_tree(tmp_path, {".git/HEAD": head, MAIN_LOOSE: COMMIT_BYTES}))
+
+    if valid:
+        assert build == {**MAIN_BUILD, "reason": None}
+    else:
+        assert_no_commit(build)
+        assert build["reason"] in FIXED_HEAD_REASONS
+    plain(build)
+
+
+@pytest.mark.parametrize("ending", [pytest.param(b"\n", id="lf"), pytest.param(b"", id="no-lf")])
+def test_loose_ref_record_syntax(tmp_path, ending):
+    build = read_build(write_tree(tmp_path, {
+        ".git/HEAD": MAIN_HEAD_BYTES, MAIN_LOOSE: COMMIT_BYTES + ending,
+    }))
+
+    assert build == {**MAIN_BUILD, "reason": None}
+    plain(build)
+
+
+@pytest.mark.parametrize(
+    "packed, valid",
+    [
+        pytest.param(MAIN_PACKED_ENTRY + b"\n", True, id="lf"),
+        pytest.param(MAIN_PACKED_ENTRY, True, id="no-lf"),
+        pytest.param(COMMIT_BYTES + b"\trefs/heads/main\n", False, id="tab"),
+        pytest.param(COMMIT_BYTES + b"  refs/heads/main\n", False, id="double-space"),
+        pytest.param(b" " + MAIN_PACKED_ENTRY + b"\n", False, id="leading-blank"),
+        pytest.param(MAIN_PACKED_ENTRY + b" \n", False, id="trailing-blank"),
+        pytest.param(MAIN_PACKED_ENTRY + b"\r\n", False, id="crlf"),
+        pytest.param(
+            f"# pack-refs with: peeled fully-peeled sorted \n^{OTHER}\n\ngarbage\n".encode()
+            + MAIN_PACKED_ENTRY + b"\n",
+            True, id="skip-non-entries",
+        ),
+        pytest.param(
+            f"{OTHER} refs/heads/elsewhere\n".encode() + MAIN_PACKED_ENTRY + b"\n",
+            True, id="match-by-name",
+        ),
+    ],
+)
+def test_packed_ref_record_syntax(tmp_path, packed, valid):
+    build = read_build(write_tree(tmp_path, {
+        ".git/HEAD": MAIN_HEAD_BYTES, ".git/packed-refs": packed,
+    }))
+
+    if valid:
+        assert build == {**MAIN_BUILD, "reason": None}
+    else:
+        assert_no_commit(build)
+        assert build["reason"] == "ref not found: refs/heads/main"
+    plain(build)
+
+
+@pytest.mark.parametrize("layout", ["loose", "packed"])
+@pytest.mark.parametrize(
+    "name, branch",
+    [
+        ("refs/heads/main", "main"),
+        ("refs/heads/feature/x-1_2.3", "feature/x-1_2.3"),
+        ("refs/heads/release-1.2", "release-1.2"),
+        ("refs/tags/v1.0", None),
+        ("refs/remotes/origin/main", None),
+    ],
+    ids=["main", "nested-branch", "release-branch", "tag", "remote"],
+)
+def test_supported_layouts_with_valid_names(tmp_path, layout, name, branch):
+    files = {".git/HEAD": f"ref: {name}\n".encode()}
+    if layout == "loose":
+        files[f".git/{name}"] = COMMIT_BYTES + b"\n"
+    else:
+        files[".git/packed-refs"] = f"{COMMIT} {name}\n".encode()
+    build = read_build(write_tree(tmp_path, files))
+
+    assert build == {**MAIN_BUILD, "branch": branch, "reason": None}
+    plain(build)
+
+
+def test_a_real_git_checkout_reads_back_correctly(tmp_path):
+    assert shutil.which("git"), "git is required to test real checkout layouts"
+
+    def git(cwd, *args):
+        return subprocess.run(
+            ["git", *args], cwd=cwd, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    def check_build(root, branch):
+        commit = git(root, "rev-parse", "HEAD")
+        build = read_build(root)
+        assert build == {"commit": commit, "short": commit[:7], "branch": branch, "reason": None}
+        plain(build)
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "--quiet", "--initial-branch=main", "--object-format=sha1")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t", "-c", "commit.gpgsign=false",
+        "commit", "--quiet", "--allow-empty", "-m", "Fixture commit")
+    check_build(repo, "main")
+    git(repo, "pack-refs", "--all")
+    check_build(repo, "main")
+
+    worktree = tmp_path / "worktree"
+    git(repo, "worktree", "add", "--quiet", "-b", "feature/worktree", str(worktree))
+    check_build(worktree, "feature/worktree")
