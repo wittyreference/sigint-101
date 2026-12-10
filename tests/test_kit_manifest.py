@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 QUICKSTART = "docs/quickstart.md"
 README = "README.md"
 KIT_MANIFEST = "docs/curriculum/kit_manifest.json"
+ACCEPT = "tests/fixtures/kit_rating_accept.json"
 KNOWN_GAPS = "docs/curriculum/known_gaps.json"
 LESSONS_SOURCE = "sigint101/lessons.py"
 UNITS_SOURCE = "sigint101/units.py"
@@ -120,11 +121,18 @@ def _json(path, keys):
                 sorted_rows(child, f"{field_path}.{key}")
         elif isinstance(value, list):
             if any(isinstance(row, dict) and "id" in row for row in value):
-                assert all(
-                    isinstance(row, dict) and isinstance(row.get("id"), str) for row in value
-                ), f"{field_path}: expected string ids"
-                ids = [row["id"] for row in value]
-                assert ids == sorted(set(ids)), f"{field_path}: expected unique ids sorted by id"
+                ids = set()
+                for i, row in enumerate(value):
+                    at = f"{field_path}[{i}]"
+                    assert isinstance(row, dict) and isinstance(row.get("id"), str), (
+                        f"{at}: expected a string id"
+                    )
+                    row_id = row["id"]
+                    assert row_id not in ids, f"{at}: duplicate id {row_id!r}"
+                    ids.add(row_id)
+                assert [row["id"] for row in value] == sorted(ids), (
+                    f"{field_path}: expected rows sorted by id"
+                )
             for i, child in enumerate(value):
                 sorted_rows(child, f"{field_path}[{i}]")
 
@@ -457,22 +465,48 @@ _SETTING = re.compile(
     re.I,
 )
 _SCALE = {"hz": 1, "khz": 1000, "mhz": 10**6, "ghz": 10**9, "cm": 1, "m": 100}
-_NOT_LIVE = re.compile(
-    r"\b(replay|recording|recorded|hypothetical|imagine|calculate|calculation|in theory|on paper"
-    r"|quarter wave reference|mathematical example)\b"
-)
 _OPTIONAL_BENCH = re.compile(
     r"\b(optional|historical|historically|used to|not shipped|on a bench)\b"
 )
 _SIGNAL_SOURCE = re.compile(
     r"\b(hears?|hearing|heard|signals? from|bursts from|being heard|emits?)\b"
 )
-_ACTION_VERB = re.compile(
-    r"\b(?:dial\w*|tun(?:e[ds]?|ing)|set(?:s|ting)?|extend\w*|fit\w*|attach\w*"
-    r"|us(?:e[ds]?|ing)|mov(?:e[ds]?|ing)|cent(?:re|er)\w*|park\w*)\b",
-    re.I,
-)
 _EXTERNAL_DEVICES = ("phone", "computer", "charger")
+
+
+def _pin(sentence):
+    return " ".join(unicodedata.normalize("NFKC", sentence).casefold().split())
+
+
+def _load_accept(path=ACCEPT):
+    rows = _json(path, ("accept",))["accept"]
+    assert isinstance(rows, list), f"{path}.accept: expected a list"
+    accepted = {}
+    for i, row in enumerate(rows):
+        at = f"{path}.accept[{i}]"
+        assert isinstance(row, dict) and row.keys() == {"id", "reason", "text"}, (
+            f"{at}: expected id, reason and text"
+        )
+        match = (
+            re.fullmatch(r"(lesson:[0-9]+)\|([0-9a-f]{64})", row["id"])
+            if isinstance(row["id"], str) else None
+        )
+        assert match, f"{at}: expected a lesson scope and lower-case SHA-256 digest"
+        text, reason = row["text"], row["reason"]
+        assert isinstance(text, str) and text and _pin(text) == text, (
+            f"{at}: expected pinned sentence text"
+        )
+        assert hashlib.sha256(text.encode("utf-8")).hexdigest() == match[2], (
+            f"{at}: digest does not match the pinned text"
+        )
+        assert (
+            isinstance(reason, str)
+            and 20 <= len(reason) <= 160
+            and reason.strip()
+            and reason.splitlines() == [reason]
+        ), f"{at}: expected a one-line reason of 20 to 160 characters"
+        accepted[match.groups()] = reason
+    return accepted
 
 
 def _norm(text):
@@ -492,36 +526,9 @@ def _settings(text):
         dimension = "rated_hz" if end.endswith("hz") else "length_cm"
         if start.endswith("hz") != end.endswith("hz"):
             continue
-        before, after = text[: match.start()], text[match.end() :]
-        if dimension == "rated_hz" and (
-            re.search(
-                r"(?:^\s*|\b(?:set|choose|select|adjust|change)\s+)(?:rate,\s*)?"
-                r"(?:(?:the|a)\s+)?sample\s+rate,?\s*(?:(?:to|of|at)\s+)?$",
-                before, re.I,
-            )
-            or (
-                re.match(r"\s+(?:wide|of bandwidth|steps|in steps|in \w+ steps)\b", after, re.I)
-                and not _ACTION_VERB.search(text)
-            )
-        ):
-            continue
-        if dimension == "length_cm" and (
-            re.match(r"\s+(?:amateur\s+)?band\b", after, re.I)
-            or re.match(
-                r"\s+(?:amateur\s+)?(?:operator|repeater|allocation|"
-                r"simplex\s+(?:segment|calling|call|channel|frequency|allocation|band|operation))\b",
-                after, re.I,
-            )
-        ):
-            continue
-        # The value must be the subject of the comparison, with no action in its clause.
-        if re.match(
-            r"\s+(?:is|are|sits|lies)\s+(?:above|below|beyond|outside)\b.*\brated\b", after, re.I
-        ) and not _ACTION_VERB.search(text):
-            continue
         high = Decimal(match["end"]) * _SCALE[end]
         low = Decimal(match["start"]) * _SCALE[start] if match["start"] else high
-        offset = len(_norm(before))
+        offset = len(_norm(text[: match.start()]))
         yield dimension, min(low, high), max(low, high), match.group(), offset
 
 
@@ -579,9 +586,11 @@ def _stock_path(pack, manifest):
 
 
 class KitScanner:
-    def __init__(self, manifest, badges):
+    def __init__(self, manifest, badges, accept=None):
         self.manifest = manifest
         self.badges = badges
+        self.accept = {} if accept is None else accept
+        self.cleared = set()
         terms = [
             (_norm(phrase), "part", part)
             for part, phrases in manifest["aliases"].items()
@@ -607,6 +616,7 @@ class KitScanner:
     def scan(self, claim, issues, *, default_antenna=None, document_parts=None):
         for sentence in _SENTENCES.split(claim.text):
             sentence_norm = _norm(sentence)
+            range_issues = {}
             for clause in _CLAUSES.split(sentence):
                 local = _norm(clause)
                 parts = set(document_parts or ())
@@ -664,11 +674,9 @@ class KitScanner:
                         "Flipper Zero needs a hardware key with an owner-labelled badge "
                         f"({claim.pack.at('hardware')})",
                     )
-                if not claim.scan_range or _NOT_LIVE.search(local):
+                if not claim.scan_range:
                     continue
                 for dimension, low, high, token, offset in _settings(clause):
-                    if low == high == 162_550_000 and re.search(r"\b(?:weather|national)\b", local):
-                        continue
                     # Off-kit rods and the stock antenna can occur in the same sentence.
                     # A nearby off-kit part has no stock range to check.
                     if antennas:
@@ -679,18 +687,37 @@ class KitScanner:
                     else:
                         candidates = self._setting_parts(parts, default_antenna, dimension, local)
                     for key in candidates:
-                        _check_range(issues, claim, self.manifest, key, dimension, low, high, token)
+                        _check_range(
+                            range_issues, claim, self.manifest, key, dimension, low, high, token
+                        )
+            if range_issues:
+                key = (claim.scope, hashlib.sha256(_pin(sentence).encode("utf-8")).hexdigest())
+                if key in self.accept:
+                    self.cleared.add(key)
+                else:
+                    for issue, witnesses in range_issues.items():
+                        issues.setdefault(issue, set()).update(witnesses)
         return issues
 
     def _setting_parts(self, parts, stock, dimension, local):
-        if stock and (not parts or parts <= {"recon-sdr"}):
-            return {stock}
-        # A sourced device setting is a claim about that device only in actionable context.
+        candidates = {stock} if stock and parts <= {"recon-sdr"} else set()
+        unrated = set()
+        nominal = {"rated_hz": "nominal_hz", "length_cm": "nominal_cm"}[dimension]
+        for key in parts:
+            row = self.manifest["parts"].get(key, {})
+            if row.get(dimension) is not None or row.get(nominal) is not None:
+                candidates.add(key)
+            elif not any(
+                row.get(field) is not None
+                for field in ("rated_hz", "length_cm", "nominal_hz", "nominal_cm")
+            ):
+                unrated.add(key)
+        # Require a source for an unrated device only in actionable context.
         if dimension == "rated_hz" and re.search(
             r"\b(tune|set|cover|rated|range|dial)\w*\b", local
         ):
-            return parts - {"recon-sdr"}
-        return set()
+            candidates.update(unrated - {"recon-sdr"})
+        return candidates
 
 
 def _hardware_claim(issues, claim, manifest, key, badges, built_in):
@@ -848,9 +875,21 @@ def _static_tiles(source):
                         yield href, role, text.strip(), line
 
 
-def _collect_kit(manifest, packs):
+def _live_stock(pack, lesson, claim, manifest):
+    if (
+        "rtl-sdr" in lesson.hardware
+        and claim.where in {"stage:demo", "stage:try", "stage:operate", "stage:observe"}
+        and not lesson.uses_apt
+        and (lesson.band_map or {}).get("status") != "replay-only"
+    ):
+        return _stock_path(pack, manifest)
+    return None
+
+
+def _collect_kit(manifest, packs, accept=None, cleared=None):
     issues = {}
-    scanner = KitScanner(manifest, HARDWARE_BADGES)
+    accept = _load_accept() if accept is None else accept
+    scanner = KitScanner(manifest, HARDWARE_BADGES, accept=accept)
     for key in sorted(
         set(HARDWARE_BADGES) | set(BUILT_IN_HARDWARE) | manifest["hardware_keys"].keys()
     ):
@@ -894,26 +933,7 @@ def _collect_kit(manifest, packs):
                     issues,
                 )
         for claim in _pack_claims(pack):
-            stock = (
-                _stock_path(pack, manifest)
-                if (
-                    "rtl-sdr" in lesson.hardware
-                    and claim.where
-                    in {
-                        "stage:demo",
-                        "stage:try",
-                        "stage:operate",
-                        "stage:observe",
-                    }
-                    and not lesson.uses_apt
-                    and (lesson.band_map or {}).get("status") != "replay-only"
-                    and re.search(
-                        r"\b(antenna|whip|tune|dial|sweep|extend)\w*\b", _norm(claim.text)
-                    )
-                )
-                else None
-            )
-            scanner.scan(claim, issues, default_antenna=stock)
+            scanner.scan(claim, issues, default_antenna=_live_stock(pack, lesson, claim, manifest))
         _stock_range(issues, pack, lesson, manifest)
 
     for unit in UNITS:
@@ -1060,6 +1080,8 @@ def _collect_kit(manifest, packs):
                         hi,
                         f"live Solo {lo}–{hi} Hz",
                     )
+    if cleared is not None:
+        cleared.update(scanner.cleared)
     return issues
 
 
