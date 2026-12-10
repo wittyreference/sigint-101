@@ -12,6 +12,7 @@ from sigint101.spectrum import DEFAULT_HIGH, DEFAULT_LOW
 from sigint101.units import teaching_order
 from tests.test_kit_manifest import (
     HARDWARE_BADGES,
+    KNOWN_GAPS,
     ROOT,
     Pack,
     _add,
@@ -27,6 +28,11 @@ from tests.test_kit_manifest import (
 )
 
 TERM_REGISTRY = "docs/curriculum/term_registry.json"
+RETIRED_TERM_GAP_IDS = {
+    "term.show_kind|lesson:13|stage:predict|adsb",
+    "term.show_kind|lesson:52|stage:predict|adsb",
+    "term.unresolved_locator|lesson:61|stage:predict|overload",
+}
 CONSOLE = "sigint101/templates/console.html"
 APT_IMAGE = "sigint101/static/apt/noaa19-apt-2021-06-18.jpg"
 TEACHING_SEEDS = {"clock-error", "row-rate", "fft", "pixel-energy", "usb-client"}
@@ -715,6 +721,9 @@ def test_term_registry_lock():
     issues = _collect_terms(
         registry, packs, teaching_order(), _read_manifest(), lambda path: (ROOT / path).is_file()
     )
+    rows = _json(KNOWN_GAPS, ("kit", "term"))["term"]
+    retired = RETIRED_TERM_GAP_IDS & {row["id"] for row in rows}
+    assert not retired, f"{KNOWN_GAPS}: retired term ids still listed: {', '.join(sorted(retired))}"
     _assert_lock("term", issues)
 
 

@@ -97,7 +97,11 @@ ITEMS = {
         pack=59,
         teaching=(
             (59, "frame", "Download reads the radio's current channels and settings into the "
-             "app. Save that, untouched, as an .img backup before any edit: it is your way back."),
+             "app. Save that, untouched, as an .img backup before any edit: it is your way back. "
+             "Uploading is Download in reverse: it writes a saved .img from the app back into "
+             "the radio."),
+            (59, "try", "Uploading an edited copy puts the edit on the radio. "
+             "Think about how to keep your current settings."),
         ),
         stem=(
             "An edit you uploaded left one radio's squelch wrong. You still hold the untouched "
@@ -116,7 +120,9 @@ ITEMS = {
         pack=60,
         teaching=(
             (59, "frame", "Each channel also has Tone columns. A receive tone filter, such as "
-             "a CTCSS tone of 100 Hz, keeps the speaker quiet until a signal carries that tone."),
+             "a CTCSS tone of 100 Hz, keeps the speaker quiet until a signal carries that tone. "
+             "Worked example: with an 88.5 Hz receive tone, a radio stays silent for a toneless "
+             "signal and opens for one carrying 88.5 Hz."),
         ),
         stem=(
             "Radio A expects a 100 Hz receive tone. Radio B sends on A's frequency with a "

@@ -66,6 +66,14 @@ RETIRED_CELLS = (
     "USB Wi-Fi adapter (RTL8821CU) + a **self-powered USB hub**",
     "An antenna for the band",
 )
+RETIRED_KIT_GAP_IDS = {
+    "kit.class|lesson:51|stage:predict|computer",
+    "kit.range|lesson:13|stage:frame|ant500",
+    "kit.range|lesson:13|stage:explain|ant500",
+    "kit.range|lesson:51|stage:demo|ant500",
+    "kit.range|lesson:57|stage:observe|ant500",
+    "kit.range|lesson:61|stage:demo|ant500",
+}
 
 
 def _text(path):
@@ -406,6 +414,8 @@ def _pack_claims(pack):
                 yield claim(f"stage:{stage}", keys, text)
         for i, choice in enumerate(root.get("choices", [])):
             if isinstance(choice, dict):
+                if stage == "predict" and choice.get("key") not in root.get("answer", []):
+                    continue
                 for role in ("label", "why") if stage == "check" else ("label",):
                     for keys, text in prose(choice.get(role), (*key, "choices", i, role)):
                         yield claim(f"stage:{stage}", keys, text)
@@ -462,10 +472,16 @@ def _settings(text):
         dimension = "rated_hz" if end.endswith("hz") else "length_cm"
         if start.endswith("hz") != end.endswith("hz"):
             continue
+        after = text[match.end() :]
+        if dimension == "rated_hz" and (
+            re.search(r"\bsample rate,?\s*(?:to|of|at)?\s*$", text[: match.start()], re.I)
+            or re.match(r"\s+(?:wide|of bandwidth|steps|in steps|in \w+ steps)\b", after, re.I)
+        ):
+            continue
         if dimension == "length_cm" and (
-            re.match(r"\s+(?:amateur\s+)?band\b", text[match.end() :], re.I)
+            re.match(r"\s+(?:amateur\s+)?band\b", after, re.I)
             or re.match(
-                r"\s+(?:amateur\s+)?(?:operator|repeater|allocation)\b", text[match.end() :], re.I
+                r"\s+(?:amateur\s+)?(?:operator|repeater|allocation|simplex)\b", after, re.I
             )
         ):
             continue
@@ -616,8 +632,15 @@ class KitScanner:
                     )
                 if not claim.scan_range or _NOT_LIVE.search(local):
                     continue
+                rating_limit = re.search(
+                    r"\b(?:above|below|beyond|outside|exceeds?)\b.*\brated\b", local
+                )
                 for dimension, low, high, token, offset in _settings(clause):
                     if low == high == 162_550_000 and re.search(r"\b(?:weather|national)\b", local):
+                        continue
+                    if rating_limit and not re.search(
+                        r"\b(?:tune|set|extend|fit|attach|use)\w*\b", local[:offset]
+                    ):
                         continue
                     # Off-kit rods and the stock antenna can occur in the same sentence.
                     # A nearby off-kit part has no stock range to check.
@@ -1075,7 +1098,7 @@ def _kit_controls():
         "quiz": [{"prompt": token, "answer": token}],
         "artifact": token,
         "sort": [{"text": token, "why": token, "cite": token}],
-        "answer": [token],
+        "answer": ["test fixture"],
         "sources": [token],
         "command": token,
     }
@@ -1097,6 +1120,27 @@ def _kit_controls():
     }, "scan every kind of visible pack copy but not answers, identifiers, sources or commands"
     for claim in claims:
         assert set(scanner.scan(claim, {})) == {f"kit.off_list|lesson:1|{claim.where}|test fixture"}
+
+    def predict_issues(answer, stem):
+        predict_raw = {
+            "type": "intro",
+            "stages": {"predict": stem},
+            "choices": [
+                {"key": "disk", "label": "A computer's disk"},
+                {"key": "card", "label": "A memory card"},
+            ],
+            "answer": [answer],
+        }
+        predict_pack = Pack(1, predict_raw, "control.yaml", 1)
+        issues = {}
+        for claim in _pack_claims(predict_pack):
+            scanner.scan(claim, issues, default_antenna="ant500")
+        return set(issues)
+
+    external_computer = {"kit.class|lesson:1|stage:predict|computer"}
+    assert not predict_issues("card", "Where does the capture go?")
+    assert predict_issues("disk", "Where does the capture go?") == external_computer
+    assert predict_issues("card", "Plug the kit into a computer.") == external_computer
 
     def scan(text, pack=None, stock=None, scanner=scanner):
         return scanner.scan(
@@ -1137,8 +1181,19 @@ def _kit_controls():
         "Replay the ANT500 capture at 1090 MHz.",
         "Tune the ANT500 for the 70 cm band.",
         "162.55 MHz is a national Weather Radio channel.",
+        "1090 MHz is above the ANT500's rated range of 75 MHz to 1 GHz.",
+        "Set Rate, the sample rate, to 500 kHz.",
+        "The Recon sweeps 20 MHz in steps with no audio.",
+        "The span includes a 2 m simplex segment.",
     ):
         assert not scan(words, stock="ant500"), words
+    for words in (
+        "Tune the ANT500 to 1090 MHz.",
+        "Tune to 1090 MHz, above the ANT500's rated range.",
+        "Tune the ANT500 to 500 kHz.",
+        "Extend the ANT500 to 2 m.",
+    ):
+        assert set(scan(words, stock="ant500")) == {"kit.range|lesson:1|stage:try|ant500"}, words
     for word in ("phone", "computer"):
         assert not scan(f"If you have a {word}, use it.")
         assert set(scan(f"Use your {word} to finish.")) == {f"kit.class|lesson:1|stage:try|{word}"}
@@ -1199,6 +1254,9 @@ def test_kit_manifest_lock():
     assert stock.get("length_cm") == [20, 88], (
         f"{KIT_MANIFEST}: ANT500 attainable length is 20 to 88 cm"
     )
+    rows = _json(KNOWN_GAPS, ("kit", "term"))["kit"]
+    retired = RETIRED_KIT_GAP_IDS & {row["id"] for row in rows}
+    assert not retired, f"{KNOWN_GAPS}: retired kit ids still listed: {', '.join(sorted(retired))}"
     _assert_lock("kit", _collect_kit(manifest, _load_packs()))
 
 
