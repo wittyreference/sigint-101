@@ -6,8 +6,12 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-_COMMIT_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+_COMMIT_PATTERN = r"[0-9a-fA-F]{40}"
+_COMMIT_RE = re.compile(_COMMIT_PATTERN)
+_PACKED_REF_RE = re.compile(rf"({_COMMIT_PATTERN}) (\S+)")
 _BRANCH_PREFIX = "refs/heads/"
+_HEAD_LIMIT = 1024
+_LOOSE_REF_LIMIT = 128
 
 
 def _empty(reason: str) -> dict[str, str | None]:
@@ -23,6 +27,11 @@ def _first_line(path: Path) -> str:
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
     return lines[0].strip() if lines else ""
+
+
+def _read_prefix(path: Path, limit: int) -> bytes:
+    with path.open("rb", buffering=0) as record:
+        return record.read(limit)
 
 
 def _resolve_git_dir(root: Path) -> tuple[Path | None, str | None]:
@@ -62,29 +71,41 @@ def _resolve_common_dir(git_dir: Path) -> tuple[Path | None, str | None]:
     return common_dir, None
 
 
+def _valid_ref_name(refname: str) -> bool:
+    # Deliberately narrow Git's ref-name rules to printable ASCII for the build response.
+    if not refname.startswith("refs/") or not re.fullmatch(r"[!-~]{1,255}", refname):
+        return False
+    if refname.endswith(".") or ".." in refname or "@{" in refname:
+        return False
+    if any(char in refname for char in "~^:?*[\\"):
+        return False
+    return all(
+        part and not part.startswith(".") and not part.endswith(".lock")
+        for part in refname.split("/")
+    )
+
+
 def _resolve_packed_ref(common_dir: Path, refname: str) -> str | None:
     packed = common_dir / "packed-refs"
     if not packed.is_file():
         return None
-    for raw_line in packed.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or line.startswith("^"):
+    for line in packed.read_bytes().decode("utf-8").split("\n"):
+        if not line or line[0] in "#^":
             continue
-        parts = line.split()
-        if len(parts) == 2 and parts[1] == refname and _COMMIT_RE.fullmatch(parts[0]):
-            return parts[0]
+        match = _PACKED_REF_RE.fullmatch(line)
+        if match and match[2] == refname:
+            return match[1]
     return None
 
 
 def _resolve_ref(common_dir: Path, refname: str) -> tuple[str | None, str | None]:
-    ref_path = Path(refname)
-    if ref_path.is_absolute() or ".." in ref_path.parts:
-        return None, f"invalid ref path: {refname}"
-    loose = common_dir / ref_path
+    loose = common_dir / refname
     if loose.is_file():
-        sha = loose.read_text(encoding="utf-8").strip()
-        if _COMMIT_RE.fullmatch(sha):
-            return sha, None
+        record = _read_prefix(loose, _LOOSE_REF_LIMIT)
+        if len(record) < _LOOSE_REF_LIMIT:
+            sha = record.decode("utf-8").removesuffix("\n")
+            if _COMMIT_RE.fullmatch(sha):
+                return sha, None
         return None, f"invalid commit in ref {refname}"
     sha = _resolve_packed_ref(common_dir, refname)
     if sha is not None:
@@ -108,11 +129,16 @@ def read_build(root: Path | str) -> dict[str, str | None]:
         if not head_path.is_file():
             return _empty("HEAD not found")
 
-        head_text = head_path.read_text(encoding="utf-8").strip()
-        if head_text.startswith("ref:"):
-            refname = head_text[len("ref:"):].strip()
+        head_bytes = _read_prefix(head_path, _HEAD_LIMIT + 1)
+        if len(head_bytes) > _HEAD_LIMIT:
+            return _empty("unrecognized HEAD format")
+        head_text = head_bytes.decode("utf-8").removesuffix("\n")
+        if head_text.startswith("ref: "):
+            refname = head_text[len("ref: "):]
             if not refname:
                 return _empty("empty ref in HEAD")
+            if not _valid_ref_name(refname):
+                return _empty("invalid ref name in HEAD")
             sha, reason = _resolve_ref(common_dir, refname)
             if sha is None:
                 return _empty(reason or f"ref not found: {refname}")
