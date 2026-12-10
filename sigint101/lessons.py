@@ -131,6 +131,7 @@ KNOWN_VISUALS = (
     "mixer-difference",
     "iq-clock-window",
     "nyquist-foldback",
+    "overload-smear",
     "flock-detections-recording",
     "orbic-rayhunter-recording",
     "flipper-marauder-recording",

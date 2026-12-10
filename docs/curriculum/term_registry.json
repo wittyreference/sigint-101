@@ -2150,7 +2150,16 @@
         "lesson": 2,
         "stage": "frame"
       },
-      "show": null
+      "show": {
+        "kind": "worked_picture",
+        "locator": {
+          "anchor": "wide smears across a sweep",
+          "field": "text",
+          "lesson": 61,
+          "stage": "frame"
+        },
+        "parts": []
+      }
     },
     "pager-framing": {
       "aliases": [

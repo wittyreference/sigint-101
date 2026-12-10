@@ -17,6 +17,8 @@ tune:
   step_hz: 5000
   bin_hz: 12500
 predict_kind: knowledge
+visuals:
+  frame: overload-smear
 
 stages:
   frame: >-
