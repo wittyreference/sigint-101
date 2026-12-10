@@ -948,6 +948,8 @@ step_kiosk() {
 BOOT_EARLY_DISPLAY_MODULE="vc4"
 BOOT_EARLY_DISPLAY_MARKER="conf/conf.d/sigint101-early-vc4"
 BOOT_EARLY_DISPLAY_MARKER_LINE="# SIGINT 101 staged early vc4"
+BOOT_THEME_DIR="/usr/share/plymouth/themes/sigint"
+BOOT_THEME_FILES=(sigint.plymouth sigint.script splash.png)
 
 cmdline_has_token() {
   local line="$1" token="$2"
@@ -1103,7 +1105,7 @@ boot_theme_is_applied() {
   local boot_config="$6" edid_member="$7" script_member="$8" splash_member="$9"
   local panel_video="${10}" panel_edid="${11}"
   local tf
-  for tf in sigint.plymouth sigint.script splash.png; do
+  for tf in "${BOOT_THEME_FILES[@]}"; do
     cmp -s "$theme_src/$tf" "$theme_dst/$tf" 2>/dev/null || return 1
   done
   plymouth_theme_is_sigint "$plymouth_conf" || return 1
@@ -1141,6 +1143,28 @@ restore_plymouth_selection() {
       sudo sync "${plymouth_conf%/*}" 7>&- &&
       [ ! -e "$plymouth_conf" ] && [ ! -L "$plymouth_conf" ]
   fi
+}
+
+restore_plymouth_state() {
+  local existed="$1" backup_dir="$2" plymouth_conf="$3"
+  local theme_backup="$backup_dir/plymouth-theme"
+  # Older pending records have no theme snapshot. In a snapshot, omitted files were absent.
+  if [ -d "$theme_backup" ]; then
+    local tf dst
+    for tf in "${BOOT_THEME_FILES[@]}"; do
+      dst="$BOOT_THEME_DIR/$tf"
+      if [ -f "$theme_backup/$tf" ]; then
+        sudo cp -p "$theme_backup/$tf" "$dst" 7>&- &&
+          cmp -s "$theme_backup/$tf" "$dst" 2>/dev/null || return 1
+      elif [ -e "$dst" ] || [ -L "$dst" ]; then
+        sudo rm -f "$dst" 7>&- || return 1
+      fi
+    done
+    if [ -d "$BOOT_THEME_DIR" ]; then
+      sudo sync -f "$BOOT_THEME_DIR" 7>&- || return 1
+    fi
+  fi
+  restore_plymouth_selection "$existed" "$backup_dir" "$plymouth_conf"
 }
 
 write_boot_pending_record() {
@@ -1206,7 +1230,7 @@ publish_boot_file() {
 restore_boot_from_backup() {
   local backup_dir="$1" boot_live="$2" boot_cmdline="$3" boot_config="$4"
   local plymouth_conf="$5" selection_existed="$6" restore_config="${7:-1}"
-  local config_ok=1 cmdline_ok=1 live_ok=0 sel_ok=1
+  local config_ok=1 cmdline_ok=1 live_ok=0 plymouth_ok=1
   local boot_dir="${boot_live%/*}"
   local config_sibling="${boot_config}.sigint101-restore.$$"
   local cmdline_sibling="${boot_cmdline}.sigint101-restore.$$"
@@ -1243,11 +1267,11 @@ restore_boot_from_backup() {
     fi
   fi
 
-  if ! restore_plymouth_selection "$selection_existed" "$backup_dir" "$plymouth_conf"; then
-    sel_ok=0
+  if ! restore_plymouth_state "$selection_existed" "$backup_dir" "$plymouth_conf"; then
+    plymouth_ok=0
   fi
 
-  if [ "$config_ok" = 1 ] && [ "$cmdline_ok" = 1 ] && [ "$live_ok" = 1 ] && [ "$sel_ok" = 1 ] &&
+  if [ "$config_ok" = 1 ] && [ "$cmdline_ok" = 1 ] && [ "$live_ok" = 1 ] && [ "$plymouth_ok" = 1 ] &&
      { [ "$restore_config" != 1 ] || cmp -s "$backup_dir/config.txt" "$boot_config" 2>/dev/null; } &&
      cmp -s "$backup_dir/cmdline.txt" "$boot_cmdline" 2>/dev/null &&
      cmp -s "$backup_dir/initramfs8" "$boot_live" 2>/dev/null &&
@@ -1264,7 +1288,7 @@ abort_boot_theme_before_swap() {
   if [ -n "$stage_dir" ]; then
     rm -rf "$stage_dir" || true
   fi
-  if ! restore_plymouth_selection "$selection_existed" "$backup_dir" "$plymouth_conf" ||
+  if ! restore_plymouth_state "$selection_existed" "$backup_dir" "$plymouth_conf" ||
      ! retire_boot_pending_record "$backup_root" "$pending_record"; then
     die "boot theme rollback incomplete — do not reboot; use the retained backup"
   fi
@@ -1332,7 +1356,7 @@ recover_pending_boot_transaction() {
 apply_boot_theme() {
   local d="$1"
   local theme_src="$d/plymouth/sigint"
-  local theme_dst="/usr/share/plymouth/themes/sigint"
+  local theme_dst="$BOOT_THEME_DIR"
   local plymouth_conf="/etc/plymouth/plymouthd.conf"
   local boot_live="/boot/firmware/initramfs8"
   local boot_cmdline="/boot/firmware/cmdline.txt"
@@ -1353,7 +1377,7 @@ apply_boot_theme() {
   local swap_early_refusal="boot theme refused — the swapped boot image lacks the early vc4 configuration or module; previous boot image, command line and theme selection restored"
 
   local tf
-  for tf in sigint.plymouth sigint.script splash.png; do
+  for tf in "${BOOT_THEME_FILES[@]}"; do
     if [ ! -f "$theme_src/$tf" ]; then
       if [ "$CHECK" = 1 ]; then
         boot_theme_preview_would
@@ -1440,19 +1464,31 @@ apply_boot_theme() {
       die "$staged_refusal"
     fi
   fi
+  local theme_backup="$backup_dir/plymouth-theme"
+  if ! sudo mkdir "$theme_backup" 7>&-; then
+    die "$staged_refusal"
+  fi
+  for tf in "${BOOT_THEME_FILES[@]}"; do
+    if [ -f "$theme_dst/$tf" ] &&
+       { ! sudo cp -p "$theme_dst/$tf" "$theme_backup/$tf" 7>&- ||
+         ! cmp -s "$theme_dst/$tf" "$theme_backup/$tf" 2>/dev/null; }; then
+      die "$staged_refusal"
+    fi
+  done
   if ! sudo sync -f "$backup_root" 7>&-; then
     die "$staged_refusal"
   fi
 
-  for tf in sigint.plymouth sigint.script splash.png; do
-    if ! sudo install -D -m 0644 "$theme_src/$tf" "$theme_dst/$tf" 7>&-; then
-      die "$staged_refusal"
-    fi
-  done
-
+  # Record recovery before replacing the installed files used by the applied check.
   if ! write_boot_pending_record "$backup_root" "$pending_record" "$backup_name" "$selection_existed" 1; then
     die "$staged_refusal"
   fi
+
+  for tf in "${BOOT_THEME_FILES[@]}"; do
+    if ! sudo install -D -m 0644 "$theme_src/$tf" "$theme_dst/$tf" 7>&-; then
+      abort_boot_theme_before_swap "" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
+    fi
+  done
 
   if ! sudo plymouth-set-default-theme sigint 7>&-; then
     abort_boot_theme_before_swap "" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
