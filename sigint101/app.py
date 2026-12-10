@@ -42,6 +42,7 @@ from .bandmap import CAPTION as BANDMAP_CAPTION
 from .bandmap import KEY_LINE as BANDMAP_KEY_LINE
 from .bandmap import build_map as build_band_map
 from .battery import BatteryGauge
+from .buildinfo import read_build
 from .capture import Capture, CaptureUnavailable
 from .challenges import (
     BENCH_CATALOG,
@@ -1190,6 +1191,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             await shutdown_console_state(app.state, trial=False)
 
     app = FastAPI(title="SIGINT 101", lifespan=lifespan)
+    build_info = {
+        **read_build(BASE_DIR.parent),
+        "started_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
     app.state.attempt_registry = {}
     app.state.reveal_exposed_lessons = set()
     app.state.solos = active_solos
@@ -3775,6 +3780,15 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         {"active": False} whenever the file is absent, stale, corrupt, or non-regular.
         """
         return read_power_notice(power_notice_path, clock=power_clock)
+
+    @app.get("/api/version")
+    def version():
+        """Report the checked-out commit read at app creation and when the console started."""
+        return JSONResponse(
+            status_code=200,
+            content=build_info,
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.post("/api/tune")
     def tune(request: Request, payload: dict = Body(default={})):
