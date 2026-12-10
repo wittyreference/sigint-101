@@ -17,10 +17,12 @@ stages:
   frame: >-
     Typing many channels on a keypad is slow. CHIRP-next edits saved channels on a computer.
     Download reads the radio's current channels and settings into the app. Save that, untouched, as
-    an .img backup before any edit: it is your way back. Each channel also has Tone columns. A
-    receive tone filter, such as a CTCSS tone of 100 Hz, keeps the speaker quiet until a signal
-    carries that tone. The K1 cable has a USB plug at the computer end and two pins at the radio
-    end. The handheld runs on its own battery. The cable moves serial data.
+    an .img backup before any edit: it is your way back. Uploading is Download in reverse: it writes
+    a saved .img from the app back into the radio. Each channel also has Tone columns. A receive
+    tone filter, such as a CTCSS tone of 100 Hz, keeps the speaker quiet until a signal carries that
+    tone. Worked example: with an 88.5 Hz receive tone, a radio stays silent for a toneless signal
+    and opens for one carrying 88.5 Hz. The K1 cable has a USB plug at the computer end and two pins
+    at the radio end. The handheld runs on its own battery. The cable moves serial data.
   demo: >-
     Fit the antenna. With the radio off, seat the two-pin K1 plug fully. Connect USB to a computer
     with CHIRP-next, then power on with the battery charged and volume up. Power off before
@@ -28,7 +30,8 @@ stages:
   try: >-
     On a computer with CHIRP-next, choose the port for your cable and vendor Baofeng. Choose UV-5R
     for the classic set, 5RM for the later set or UV-5RM Plus for the Plus. Use a build that lists
-    your model. Think about how to keep your current settings.
+    your model. Uploading an edited copy puts the edit on the radio. Think about how to keep your
+    current settings.
   predict: >-
     An edit you uploaded left one radio's squelch wrong. You still hold the untouched .img backup
     saved before the edit. Which step restores the old settings? Lock it in.

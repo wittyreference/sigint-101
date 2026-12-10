@@ -1,6 +1,8 @@
 # ABOUTME: Offline kit lock for the equipment and settings the course puts in front of a learner.
 # ABOUTME: Collects located source claims and compares them against the reviewed curriculum ledger.
 
+import hashlib
+import inspect
 import json
 import os
 import re
@@ -32,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 QUICKSTART = "docs/quickstart.md"
 README = "README.md"
 KIT_MANIFEST = "docs/curriculum/kit_manifest.json"
+ACCEPT = "tests/fixtures/kit_rating_accept.json"
 KNOWN_GAPS = "docs/curriculum/known_gaps.json"
 LESSONS_SOURCE = "sigint101/lessons.py"
 UNITS_SOURCE = "sigint101/units.py"
@@ -66,6 +69,14 @@ RETIRED_CELLS = (
     "USB Wi-Fi adapter (RTL8821CU) + a **self-powered USB hub**",
     "An antenna for the band",
 )
+RETIRED_KIT_GAP_IDS = {
+    "kit.class|lesson:51|stage:predict|computer",
+    "kit.range|lesson:13|stage:frame|ant500",
+    "kit.range|lesson:13|stage:explain|ant500",
+    "kit.range|lesson:51|stage:demo|ant500",
+    "kit.range|lesson:57|stage:observe|ant500",
+    "kit.range|lesson:61|stage:demo|ant500",
+}
 
 
 def _text(path):
@@ -110,11 +121,18 @@ def _json(path, keys):
                 sorted_rows(child, f"{field_path}.{key}")
         elif isinstance(value, list):
             if any(isinstance(row, dict) and "id" in row for row in value):
-                assert all(
-                    isinstance(row, dict) and isinstance(row.get("id"), str) for row in value
-                ), f"{field_path}: expected string ids"
-                ids = [row["id"] for row in value]
-                assert ids == sorted(set(ids)), f"{field_path}: expected unique ids sorted by id"
+                ids = set()
+                for i, row in enumerate(value):
+                    at = f"{field_path}[{i}]"
+                    assert isinstance(row, dict) and isinstance(row.get("id"), str), (
+                        f"{at}: expected a string id"
+                    )
+                    row_id = row["id"]
+                    assert row_id not in ids, f"{at}: duplicate id {row_id!r}"
+                    ids.add(row_id)
+                assert [row["id"] for row in value] == sorted(ids), (
+                    f"{field_path}: expected rows sorted by id"
+                )
             for i, child in enumerate(value):
                 sorted_rows(child, f"{field_path}[{i}]")
 
@@ -397,6 +415,12 @@ def _pack_claims(pack):
     for stage in pack.stage_order:
         for keys, text in prose(pack.raw.get("stages", {}).get(stage), ("stages", stage)):
             yield claim(f"stage:{stage}", keys, text)
+    raw_answer = pack.raw.get("answer")
+    if raw_answer in (None, "", []):
+        accepted = set()
+    else:
+        keys = raw_answer if isinstance(raw_answer, list) else [raw_answer]
+        accepted = {str(key).strip() for key in keys}
     for root, key, stage in (
         (pack.raw, (), "predict"),
         (pack.raw.get("check") or {}, ("check",), "check"),
@@ -406,7 +430,16 @@ def _pack_claims(pack):
                 yield claim(f"stage:{stage}", keys, text)
         for i, choice in enumerate(root.get("choices", [])):
             if isinstance(choice, dict):
-                for role in ("label", "why") if stage == "check" else ("label",):
+                if stage == "predict":
+                    # Unscored choices cannot be ruled out as distractors.
+                    if not accepted or str(choice.get("key")).strip() in accepted:
+                        label = choice.get("label")
+                        if label is not None:
+                            yield claim(
+                                "stage:predict", ("choices", i, "label"), str(label).strip()
+                            )
+                    continue
+                for role in ("label", "why"):
                     for keys, text in prose(choice.get(role), (*key, "choices", i, role)):
                         yield claim(f"stage:{stage}", keys, text)
     for key in ("hints", "quiz", "artifact", "sort"):
@@ -432,10 +465,6 @@ _SETTING = re.compile(
     re.I,
 )
 _SCALE = {"hz": 1, "khz": 1000, "mhz": 10**6, "ghz": 10**9, "cm": 1, "m": 100}
-_NOT_LIVE = re.compile(
-    r"\b(replay|recording|recorded|hypothetical|imagine|calculate|calculation|in theory|on paper"
-    r"|quarter wave reference|mathematical example)\b"
-)
 _OPTIONAL_BENCH = re.compile(
     r"\b(optional|historical|historically|used to|not shipped|on a bench)\b"
 )
@@ -443,6 +472,41 @@ _SIGNAL_SOURCE = re.compile(
     r"\b(hears?|hearing|heard|signals? from|bursts from|being heard|emits?)\b"
 )
 _EXTERNAL_DEVICES = ("phone", "computer", "charger")
+
+
+def _pin(sentence):
+    return " ".join(unicodedata.normalize("NFKC", sentence).casefold().split())
+
+
+def _load_accept(path=ACCEPT):
+    rows = _json(path, ("accept",))["accept"]
+    assert isinstance(rows, list), f"{path}.accept: expected a list"
+    accepted = {}
+    for i, row in enumerate(rows):
+        at = f"{path}.accept[{i}]"
+        assert isinstance(row, dict) and row.keys() == {"id", "reason", "text"}, (
+            f"{at}: expected id, reason and text"
+        )
+        match = (
+            re.fullmatch(r"(lesson:[0-9]+)\|([0-9a-f]{64})", row["id"])
+            if isinstance(row["id"], str) else None
+        )
+        assert match, f"{at}: expected a lesson scope and lower-case SHA-256 digest"
+        text, reason = row["text"], row["reason"]
+        assert isinstance(text, str) and text and _pin(text) == text, (
+            f"{at}: expected pinned sentence text"
+        )
+        assert hashlib.sha256(text.encode("utf-8")).hexdigest() == match[2], (
+            f"{at}: digest does not match the pinned text"
+        )
+        assert (
+            isinstance(reason, str)
+            and 20 <= len(reason) <= 160
+            and reason.strip()
+            and reason.splitlines() == [reason]
+        ), f"{at}: expected a one-line reason of 20 to 160 characters"
+        accepted[match.groups()] = reason
+    return accepted
 
 
 def _norm(text):
@@ -461,13 +525,6 @@ def _settings(text):
         start = (match["first"] or end).casefold()
         dimension = "rated_hz" if end.endswith("hz") else "length_cm"
         if start.endswith("hz") != end.endswith("hz"):
-            continue
-        if dimension == "length_cm" and (
-            re.match(r"\s+(?:amateur\s+)?band\b", text[match.end() :], re.I)
-            or re.match(
-                r"\s+(?:amateur\s+)?(?:operator|repeater|allocation)\b", text[match.end() :], re.I
-            )
-        ):
             continue
         high = Decimal(match["end"]) * _SCALE[end]
         low = Decimal(match["start"]) * _SCALE[start] if match["start"] else high
@@ -529,9 +586,11 @@ def _stock_path(pack, manifest):
 
 
 class KitScanner:
-    def __init__(self, manifest, badges):
+    def __init__(self, manifest, badges, accept=None):
         self.manifest = manifest
         self.badges = badges
+        self.accept = {} if accept is None else accept
+        self.cleared = set()
         terms = [
             (_norm(phrase), "part", part)
             for part, phrases in manifest["aliases"].items()
@@ -557,6 +616,7 @@ class KitScanner:
     def scan(self, claim, issues, *, default_antenna=None, document_parts=None):
         for sentence in _SENTENCES.split(claim.text):
             sentence_norm = _norm(sentence)
+            range_issues = {}
             for clause in _CLAUSES.split(sentence):
                 local = _norm(clause)
                 parts = set(document_parts or ())
@@ -614,11 +674,9 @@ class KitScanner:
                         "Flipper Zero needs a hardware key with an owner-labelled badge "
                         f"({claim.pack.at('hardware')})",
                     )
-                if not claim.scan_range or _NOT_LIVE.search(local):
+                if not claim.scan_range:
                     continue
                 for dimension, low, high, token, offset in _settings(clause):
-                    if low == high == 162_550_000 and re.search(r"\b(?:weather|national)\b", local):
-                        continue
                     # Off-kit rods and the stock antenna can occur in the same sentence.
                     # A nearby off-kit part has no stock range to check.
                     if antennas:
@@ -629,18 +687,37 @@ class KitScanner:
                     else:
                         candidates = self._setting_parts(parts, default_antenna, dimension, local)
                     for key in candidates:
-                        _check_range(issues, claim, self.manifest, key, dimension, low, high, token)
+                        _check_range(
+                            range_issues, claim, self.manifest, key, dimension, low, high, token
+                        )
+            if range_issues:
+                key = (claim.scope, hashlib.sha256(_pin(sentence).encode("utf-8")).hexdigest())
+                if key in self.accept:
+                    self.cleared.add(key)
+                else:
+                    for issue, witnesses in range_issues.items():
+                        issues.setdefault(issue, set()).update(witnesses)
         return issues
 
     def _setting_parts(self, parts, stock, dimension, local):
-        if stock and (not parts or parts <= {"recon-sdr"}):
-            return {stock}
-        # A sourced device setting is a claim about that device only in actionable context.
+        candidates = {stock} if stock and parts <= {"recon-sdr"} else set()
+        unrated = set()
+        nominal = {"rated_hz": "nominal_hz", "length_cm": "nominal_cm"}[dimension]
+        for key in parts:
+            row = self.manifest["parts"].get(key, {})
+            if row.get(dimension) is not None or row.get(nominal) is not None:
+                candidates.add(key)
+            elif not any(
+                row.get(field) is not None
+                for field in ("rated_hz", "length_cm", "nominal_hz", "nominal_cm")
+            ):
+                unrated.add(key)
+        # Require a source for an unrated device only in actionable context.
         if dimension == "rated_hz" and re.search(
             r"\b(tune|set|cover|rated|range|dial)\w*\b", local
         ):
-            return parts - {"recon-sdr"}
-        return set()
+            candidates.update(unrated - {"recon-sdr"})
+        return candidates
 
 
 def _hardware_claim(issues, claim, manifest, key, badges, built_in):
@@ -798,9 +875,21 @@ def _static_tiles(source):
                         yield href, role, text.strip(), line
 
 
-def _collect_kit(manifest, packs):
+def _live_stock(pack, lesson, claim, manifest):
+    if (
+        "rtl-sdr" in lesson.hardware
+        and claim.where in {"stage:demo", "stage:try", "stage:operate", "stage:observe"}
+        and not lesson.uses_apt
+        and (lesson.band_map or {}).get("status") != "replay-only"
+    ):
+        return _stock_path(pack, manifest)
+    return None
+
+
+def _collect_kit(manifest, packs, accept=None, cleared=None):
     issues = {}
-    scanner = KitScanner(manifest, HARDWARE_BADGES)
+    accept = _load_accept() if accept is None else accept
+    scanner = KitScanner(manifest, HARDWARE_BADGES, accept=accept)
     for key in sorted(
         set(HARDWARE_BADGES) | set(BUILT_IN_HARDWARE) | manifest["hardware_keys"].keys()
     ):
@@ -844,26 +933,7 @@ def _collect_kit(manifest, packs):
                     issues,
                 )
         for claim in _pack_claims(pack):
-            stock = (
-                _stock_path(pack, manifest)
-                if (
-                    "rtl-sdr" in lesson.hardware
-                    and claim.where
-                    in {
-                        "stage:demo",
-                        "stage:try",
-                        "stage:operate",
-                        "stage:observe",
-                    }
-                    and not lesson.uses_apt
-                    and (lesson.band_map or {}).get("status") != "replay-only"
-                    and re.search(
-                        r"\b(antenna|whip|tune|dial|sweep|extend)\w*\b", _norm(claim.text)
-                    )
-                )
-                else None
-            )
-            scanner.scan(claim, issues, default_antenna=stock)
+            scanner.scan(claim, issues, default_antenna=_live_stock(pack, lesson, claim, manifest))
         _stock_range(issues, pack, lesson, manifest)
 
     for unit in UNITS:
@@ -1010,10 +1080,12 @@ def _collect_kit(manifest, packs):
                         hi,
                         f"live Solo {lo}–{hi} Hz",
                     )
+    if cleared is not None:
+        cleared.update(scanner.cleared)
     return issues
 
 
-def _kit_controls():
+def _kit_control_scanner():
     def part(kit_class, **fields):
         return {"kit_class": kit_class, "type": "device", **fields}
 
@@ -1047,7 +1119,11 @@ def _kit_controls():
         "owner_marker": OWNER_MARKER,
     }
     badges = {"flipper": "Your own Flipper"}
-    scanner = KitScanner(manifest, badges)
+    return KitScanner(manifest, badges), manifest
+
+
+def _kit_controls():
+    scanner, manifest = _kit_control_scanner()
     issues = {}
     tile = Claim("unit:1", "field:title", "control:1", "No vocabulary here")
     _tile_claim(issues, tile, None, manifest["parts"])
@@ -1075,7 +1151,7 @@ def _kit_controls():
         "quiz": [{"prompt": token, "answer": token}],
         "artifact": token,
         "sort": [{"text": token, "why": token, "cite": token}],
-        "answer": [token],
+        "answer": ["test fixture"],
         "sources": [token],
         "command": token,
     }
@@ -1097,6 +1173,27 @@ def _kit_controls():
     }, "scan every kind of visible pack copy but not answers, identifiers, sources or commands"
     for claim in claims:
         assert set(scanner.scan(claim, {})) == {f"kit.off_list|lesson:1|{claim.where}|test fixture"}
+
+    def predict_issues(answer, stem):
+        predict_raw = {
+            "type": "intro",
+            "stages": {"predict": stem},
+            "choices": [
+                {"key": "disk", "label": "A computer's disk"},
+                {"key": "card", "label": "A memory card"},
+            ],
+            "answer": [answer],
+        }
+        predict_pack = Pack(1, predict_raw, "control.yaml", 1)
+        issues = {}
+        for claim in _pack_claims(predict_pack):
+            scanner.scan(claim, issues, default_antenna="ant500")
+        return set(issues)
+
+    external_computer = {"kit.class|lesson:1|stage:predict|computer"}
+    assert not predict_issues("card", "Where does the capture go?")
+    assert predict_issues("disk", "Where does the capture go?") == external_computer
+    assert predict_issues("card", "Plug the kit into a computer.") == external_computer
 
     def scan(text, pack=None, stock=None, scanner=scanner):
         return scanner.scan(
@@ -1132,13 +1229,46 @@ def _kit_controls():
         assert set(scan(f"Set the ANT500 to {words}.")) == {
             "kit.range|lesson:1|stage:try|ant500"
         }, words
-    for words in (
-        "Calculate 1090 MHz on paper for the ANT500.",
+    reviewed = (
+        "Calculate the quarter wavelength at 1090 MHz on paper for the ANT500.",
         "Replay the ANT500 capture at 1090 MHz.",
-        "Tune the ANT500 for the 70 cm band.",
-        "162.55 MHz is a national Weather Radio channel.",
+        "1090 MHz is above the ANT500's rated range of 75 MHz to 1 GHz.",
+        "Set Rate, the sample rate, to 500 kHz.",
+        "The Recon sweeps 20 MHz in steps with no audio.",
+        "The span includes a 2 m simplex segment.",
+    )
+    for words in reviewed:
+        assert set(scan(words, stock="ant500")) == _ANT500_TRY_ISSUES, words
+    assert "accept" in inspect.signature(KitScanner).parameters
+    assert "_pin" in globals()
+    accept = {
+        ("lesson:1", hashlib.sha256(_pin(words.removesuffix(".")).encode("utf-8")).hexdigest()):
+        "This number does not set the stock antenna."
+        for words in reviewed
+    }
+    listed = KitScanner(manifest, scanner.badges, accept=accept)
+    for words in reviewed:
+        assert not scan(words, stock="ant500", scanner=listed), words
+    assert listed.cleared == set(accept)
+    assert not scan("Tune the ANT500 for the 70 cm band.", stock="ant500")
+    assert not scan("162.55 MHz is a national Weather Radio channel.", stock="ant500")
+    assert not scan("The ANT500 at 1.2 GHz–90 cm.", stock="ant500")
+    assert not scanner.scan(
+        Claim("lesson:1", "stage:try", "control:3", "The ANT500 at 20 MHz.", scan_range=False),
+        {},
+    )
+    # The same weather value is out of range for a part with only a 915 MHz nominal rating.
+    manifest["parts"]["nominal-whip"] = {"nominal_hz": 915_000_000}
+    assert set(scan("162.55 MHz is a national Weather Radio channel.", stock="nominal-whip")) == {
+        "kit.range|lesson:1|stage:try|nominal-whip"
+    }
+    for words in (
+        "Tune the ANT500 to 1090 MHz.",
+        "Tune to 1090 MHz, above the ANT500's rated range.",
+        "Tune the ANT500 to 500 kHz.",
+        "Extend the ANT500 to 2 m.",
     ):
-        assert not scan(words, stock="ant500"), words
+        assert set(scan(words, stock="ant500")) == {"kit.range|lesson:1|stage:try|ant500"}, words
     for word in ("phone", "computer"):
         assert not scan(f"If you have a {word}, use it.")
         assert set(scan(f"Use your {word} to finish.")) == {f"kit.class|lesson:1|stage:try|{word}"}
@@ -1159,6 +1289,348 @@ def _kit_controls():
     _quickstart_row(scanner, issues, 1, "Orbic", "Set it next to the reference Recon.", {26: 19})
     assert set(issues) == {f"kit.class|doc:{QUICKSTART}|row:Orbic|reference Recon"}
     _check_comparer("kit")
+
+
+_NO_ANSWER = object()
+_COMPUTER_CHIP_ISSUES = {"kit.class|lesson:1|stage:predict|computer"}
+_ANT500_TRY_ISSUES = {"kit.range|lesson:1|stage:try|ant500"}
+
+
+def _predict_claim_issues(raw):
+    scanner, _ = _kit_control_scanner()
+    pack = Pack(1, raw, "control.yaml", 1)
+    issues = {}
+    try:
+        for claim in _pack_claims(pack):
+            scanner.scan(claim, issues, default_antenna="ant500")
+    except TypeError as exc:
+        return type(exc).__name__, str(exc)
+    return set(issues)
+
+
+@pytest.mark.parametrize(
+    ("keys", "answer", "expected"),
+    [
+        pytest.param(("disk", "card"), [" disk "], _COMPUTER_CHIP_ISSUES, id="padded-key"),
+        pytest.param(("disk", "card"), "disk", _COMPUTER_CHIP_ISSUES, id="scalar-correct"),
+        pytest.param(("disk", "card"), ["card"], set(), id="list-wrong"),
+        pytest.param(("disk", "card"), "card", set(), id="scalar-wrong"),
+        pytest.param(("a", "ab"), "ab", set(), id="scalar-prefix"),
+        pytest.param(("disk", "card"), _NO_ANSWER, _COMPUTER_CHIP_ISSUES, id="missing-answer"),
+        pytest.param(("disk", "card"), None, _COMPUTER_CHIP_ISSUES, id="null-answer"),
+        pytest.param(("disk", "card"), [], _COMPUTER_CHIP_ISSUES, id="empty-answer"),
+    ],
+)
+def test_kit_predict_claims_follow_the_lessons_accepted_keys(keys, answer, expected):
+    raw = {
+        "type": "intro",
+        "stages": {"predict": "Where does the capture go?"},
+        "choices": [
+            {"key": keys[0], "label": "A computer's disk"},
+            {"key": keys[1], "label": "A memory card"},
+        ],
+    }
+    if answer is not _NO_ANSWER:
+        raw["answer"] = answer
+    assert _predict_claim_issues(raw) == expected
+
+
+def test_kit_correct_chips_match_the_loader_on_every_shipped_pack():
+    for pack in _load_packs().values():
+        lesson = parse_lesson(pack.raw)
+        if "predict" not in lesson.stage_order:
+            continue
+        sources = {pack.at("choices", i, "label") for i in range(len(lesson.choices))}
+        labels = [
+            claim.text for claim in _pack_claims(pack)
+            if claim.where == "stage:predict" and claim.source in sources
+        ]
+        assert labels == [
+            choice["label"] for choice in lesson.choices if choice["key"] in lesson.answer
+        ], pack.source
+
+
+def _try_claim_issues(sentence):
+    scanner, _ = _kit_control_scanner()
+    claim = Claim("lesson:1", "stage:try", "control:3", sentence)
+    return set(scanner.scan(claim, {}, default_antenna="ant500"))
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        pytest.param("Dial the ANT500 to 1.2 GHz even though it is outside its rated range.",
+                     id="dial-above-rating"),
+        pytest.param("At 1.2 GHz, outside the ANT500's rated range, tune the antenna.",
+                     id="action-after-rating"),
+        pytest.param("Set the ANT500 center frequency, not the sample rate, to 500 kHz.",
+                     id="not-the-sample-rate"),
+        pytest.param("Tune the ANT500 to 20 MHz in small steps.", id="tune-in-steps"),
+        pytest.param("Dial the ANT500 to 20 MHz in small steps.", id="dial-in-steps"),
+        pytest.param("The ANT500 was tuned to 20 MHz in small steps.", id="tuned-in-steps"),
+        pytest.param("Keep tuning the ANT500 to 20 MHz in small steps.", id="tuning-in-steps"),
+        pytest.param(
+            "Take 20 MHz in small steps and tune the ANT500 there.",
+            id="verb-after-value-in-steps",
+        ),
+        pytest.param(
+            "20 MHz in small steps is where you dial the ANT500.",
+            id="dial-after-value-in-steps",
+        ),
+        pytest.param("Park the ANT500 at 20 MHz in small steps.", id="park-in-steps"),
+        pytest.param("Move the ANT500 to 20 MHz in small steps.", id="move-in-steps"),
+        pytest.param("Dial the ANT500 to 20 MHz wide.", id="dial-wide"),
+        pytest.param("Extend the ANT500 to its 2 m simplex setting, measured from base to tip.",
+                     id="simplex-fitted-length"),
+        pytest.param("Set the ANT500 to 1.2 GHz even though it is outside its rated range.",
+                     id="set-above-rating"),
+        pytest.param("Set the sample rate and tune the ANT500 center to 500 kHz.",
+                     id="sample-rate-near-tune"),
+        pytest.param("For simplex operation extend the ANT500 to 2 m before fitting it.",
+                     id="simplex-before-fitted-length"),
+        pytest.param("Set Rate, the sample rate, to 500 kHz, then tune the ANT500 to 1.2 GHz.",
+                     id="sample-rate-then-tune"),
+        pytest.param("The span includes a 2 m simplex segment, so extend the ANT500 to 2 m.",
+                     id="simplex-segment-then-extend"),
+        pytest.param("1090 MHz is above the ANT500's rated range, so tune the ANT500 to 1090 MHz.",
+                     id="comparison-then-tune"),
+        pytest.param("Adjust the ANT500 to 20 MHz in small steps.", id="adjust-in-steps"),
+        pytest.param(
+            "Adjust the Recon to 20 MHz in small steps with the stock ANT500.",
+            id="adjust-the-recon-stock",
+        ),
+        pytest.param(
+            "Try centring the sweep at 20 MHz in small steps with the stock ANT500.",
+            id="centring-in-steps",
+        ),
+        pytest.param(
+            "Keep centering the ANT500 sweep on 20 MHz in small steps.", id="centering-in-steps"
+        ),
+        pytest.param("Set the ANT500 to 20 MHz in small steps.", id="set-in-steps"),
+        pytest.param("The ANT500 at 20 MHz in small steps.", id="no-verb-in-steps"),
+        pytest.param("20 MHz in small steps with the ANT500.", id="no-verb-before-part"),
+        pytest.param("A 20 MHz wide sweep with the ANT500.", id="no-verb-wide"),
+        pytest.param("The ANT500 sweep is 20 MHz wide.", id="no-verb-width-is"),
+        pytest.param("In this recording, tune the ANT500 to 1.2 GHz.", id="recording-wording"),
+        pytest.param("In this recording the ANT500 covers 1.2 GHz.", id="no-verb-recording"),
+        pytest.param("This is hypothetical: the ANT500 at 1.2 GHz.", id="hypothetical-wording"),
+        pytest.param("The ANT500 on a 2 m amateur band.", id="amateur-band-length"),
+        pytest.param("Set the sample rate to 500 kHz.", id="plain-sample-rate"),
+        pytest.param(
+            "Use a 20 MHz wide sweep on the Recon to compare it with the single channel.",
+            id="use-wide-note",
+        ),
+        pytest.param("1090 MHz is above the ANT500's rated range of 75 MHz to 1 GHz.",
+                     id="unlisted-rating-comparison"),
+        pytest.param(
+            "This scope is a labelled worked example with made-up planes, not a reception: "
+            "1090 MHz is above the ANT500's rated 75 MHz to 1 GHz.",
+            id="unlisted-worked-comparison",
+        ),
+        pytest.param("Set Rate, the sample rate, to 500 kHz.", id="unlisted-sample-rate-target"),
+        pytest.param(
+            "The Recon sweeps 20 MHz in steps with no audio.", id="unlisted-sweep-in-steps"
+        ),
+        pytest.param("The Recon sweep is 20 MHz wide.", id="unlisted-sweep-width"),
+        pytest.param("The span includes a 2 m simplex segment.", id="unlisted-simplex-segment"),
+        pytest.param("The ANT500 is rated 75 MHz to 1 GHz, so 1.2 GHz is outside its rated range.",
+                     id="unlisted-rating-then-comparison"),
+    ],
+)
+def test_kit_range_exemptions_need_the_claims_own_wording(sentence):
+    assert _try_claim_issues(sentence) == _ANT500_TRY_ISSUES
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        pytest.param(
+            "Use a wide sweep on the Recon to compare it with the single channel.",
+            id="use-without-width",
+        ),
+        pytest.param("Tune the ANT500 to 146.520 MHz in small steps.", id="tune-in-rating"),
+        pytest.param("Dial the ANT500 to 100 MHz wide.", id="width-in-rating"),
+        pytest.param("Extend the ANT500 to 40 cm.", id="length-in-rating"),
+        pytest.param("The ANT500 hears 146.520 MHz.", id="signal-in-rating"),
+        pytest.param("The ANT500 is rated 75 MHz to 1 GHz.", id="rating-limits"),
+    ],
+)
+def test_kit_range_exemptions_clear_only_non_actionable_wording(sentence):
+    assert _try_claim_issues(sentence) == set()
+
+
+@pytest.mark.parametrize(
+    "verb",
+    [
+        "dial", "tune", "tuned", "tuning", "set", "adjust", "centre", "centring", "centering",
+        "extend", "fit", "attach", "use", "move", "park", "slide", "nudge", "walk", "pull",
+        pytest.param("", id="no-verb"),
+    ],
+)
+@pytest.mark.parametrize(
+    "shape",
+    [
+        pytest.param("{verb} the ANT500 to 20 MHz in small steps.", id="before-steps"),
+        pytest.param("20 MHz in small steps on the ANT500 — {verb}.", id="after-steps"),
+        pytest.param("The ANT500 sweep, {verb} at 20 MHz wide.", id="before-width"),
+    ],
+)
+def test_kit_range_flags_do_not_depend_on_the_verb(verb, shape):
+    assert _try_claim_issues(shape.format(verb=verb)) == _ANT500_TRY_ISSUES
+
+
+def test_kit_accept_list_clears_only_the_pinned_sentence():
+    assert "accept" in inspect.signature(KitScanner).parameters
+    assert "_pin" in globals()
+    control, manifest = _kit_control_scanner()
+    width = "Use a 20 MHz wide sweep on the Recon to compare it with the single channel"
+    dash = "The ANT500 sweep is 20 MHz wide — not a tune"
+    mixed = (
+        "The ANT500 sweep is 20 MHz wide with a test fixture and a Flipper Zero "
+        "on the reference Recon"
+    )
+    entries = (width, dash, mixed, "The ANT500 at 100 MHz", "An unmatched sentence")
+    keys = {
+        text: ("lesson:1", hashlib.sha256(_pin(text).encode("utf-8")).hexdigest())
+        for text in entries
+    }
+    scanner = KitScanner(
+        manifest, control.badges, accept=dict.fromkeys(keys.values(), "The value is not a tune.")
+    )
+
+    def scan(text, scope="lesson:1"):
+        claim = Claim(scope, "stage:try", "control:3", text, Pack(1, {}, "control.yaml", 1))
+        return scanner.scan(claim, {}, default_antenna="ant500")
+
+    assert set(scan(width + ".", "lesson:2")) == {"kit.range|lesson:2|stage:try|ant500"}
+    assert not scan("The ANT500 at 100 MHz.")
+    for edit in (width + " again", width.replace("20", "21"), dash.replace("—", "–")):
+        assert set(scan(edit + ".")) == _ANT500_TRY_ISSUES
+    assert not scanner.cleared
+
+    for variant in (
+        width, width.upper(), width.replace(" ", "  "), width.replace("20 MHz", "２０ ＭＨｚ"),
+    ):
+        assert not scan(variant + ".")
+    assert not scan(dash + ".")
+    combined = scan(width + ". The ANT500 at 30 MHz.")
+    assert set(combined) == _ANT500_TRY_ISSUES
+    witnesses = combined[next(iter(_ANT500_TRY_ISSUES))]
+    assert len(witnesses) == 1 and "30 MHz" in next(iter(witnesses))
+    assert set(scan(mixed + ".")) == {
+        "kit.off_list|lesson:1|stage:try|test fixture",
+        "kit.class|lesson:1|stage:try|reference Recon",
+        "kit.owner_label|lesson:1|stage:try|flipper-zero",
+    }
+    assert scanner.cleared == {keys[text] for text in (width, dash, mixed)}
+
+
+@pytest.mark.parametrize(
+    ("stage", "hardware", "uses_apt", "band_map", "expected"),
+    [
+        *(pytest.param(stage, ["rtl-sdr"], False, None, "ant500", id=stage)
+          for stage in ("demo", "try", "operate", "observe")),
+        *(pytest.param(stage, ["rtl-sdr"], False, None, None, id=stage)
+          for stage in ("explain", "predict", "frame")),
+        pytest.param("demo", [], False, None, None, id="no-rtl-sdr"),
+        pytest.param("demo", ["rtl-sdr"], True, None, None, id="apt"),
+        pytest.param("demo", ["rtl-sdr"], False, {"status": "replay-only"}, None, id="replay-only"),
+    ],
+)
+def test_kit_live_stock_is_structure_not_wording(stage, hardware, uses_apt, band_map, expected):
+    assert "_live_stock" in globals()
+    scanner, manifest = _kit_control_scanner()
+    pack = Pack(1, {"hardware": hardware}, "control.yaml", 1)
+    lesson = SimpleNamespace(hardware=hardware, uses_apt=uses_apt, band_map=band_map)
+    sentence = "Adjust the Recon to 20 MHz in small steps."
+    claim = Claim(pack.scope, f"stage:{stage}", pack.source, sentence, pack)
+    stock = _live_stock(pack, lesson, claim, manifest)
+    assert stock == expected
+    assert set(scanner.scan(claim, {}, default_antenna=stock)) == (
+        {f"kit.range|lesson:1|stage:{stage}|ant500"} if expected else set()
+    )
+
+
+def test_kit_rated_part_is_a_candidate_whatever_the_clause_says():
+    control, manifest = _kit_control_scanner()
+    manifest["parts"]["rated-receiver"] = {
+        "kit_class": "shipped",
+        "type": "receiver",
+        "rated_hz": [100_000_000, 200_000_000],
+    }
+    manifest["aliases"]["rated-receiver"] = ["Control Receiver"]
+    scanner = KitScanner(manifest, control.badges)
+    claim = Claim("lesson:1", "stage:try", "control:3", "The Control Receiver at 20 MHz.")
+    assert set(scanner.scan(claim, {})) == {"kit.range|lesson:1|stage:try|rated-receiver"}
+
+
+@pytest.mark.parametrize(
+    "defect",
+    [
+        "valid", "wildcard", "non-lesson", "wrong-digest", "unpinned", "multiline-reason",
+        "empty-reason", "short-reason", "long-reason", "duplicate", "extra-key", "missing-key",
+    ],
+)
+def test_kit_accept_list_form(tmp_path, defect):
+    assert "_load_accept" in globals()
+    if defect == "valid":
+        assert len(_load_accept()) == 13
+        return
+    text = "the ant500 sweep is 20 mhz wide"
+    reason = "20 MHz is a width, not a tune."
+    scopes = {"wildcard": "lesson:*", "non-lesson": "unit:1"}
+    if defect == "unpinned":
+        text = text.upper()
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    if defect == "wrong-digest":
+        digest = "0" * 64
+    reasons = {
+        "multiline-reason": reason + "\nAnother line.",
+        "empty-reason": "",
+        "short-reason": "Width only.",
+        "long-reason": "x" * 161,
+    }
+    row = {
+        "id": f"{scopes.get(defect, 'lesson:1')}|{digest}",
+        "reason": reasons.get(defect, reason),
+        "text": text,
+    }
+    if defect == "extra-key":
+        row["pattern"] = "*"
+    if defect == "missing-key":
+        del row["id"]
+    rows = [row, row] if defect == "duplicate" else [row]
+    fixture = tmp_path / "accept.json"
+    fixture.write_text(json.dumps({"accept": rows, "version": 1}, indent=2, sort_keys=True) + "\n")
+    bad_index = 1 if defect == "duplicate" else 0
+    with pytest.raises(AssertionError, match=rf"\.accept\[{bad_index}\]"):
+        _load_accept(fixture)
+
+
+_ACCEPTED_KIT_RANGE_IDS = {
+    f"kit.range|lesson:{lesson}|stage:{stage}|ant500"
+    for lesson, stage in (
+        (4, "demo"), (6, "demo"), (8, "demo"), (10, "observe"), (12, "demo"),
+        (13, "explain"), (13, "frame"), (13, "observe"), (51, "demo"), (57, "observe"),
+        (58, "operate"), (61, "demo"),
+    )
+}
+
+
+def test_kit_accept_list_is_exactly_what_the_shipped_packs_need():
+    assert {"accept", "cleared"} <= inspect.signature(_collect_kit).parameters.keys()
+    assert "_load_accept" in globals()
+    manifest, packs = _read_manifest(), _load_packs()
+    known = {row["id"] for row in _json(KNOWN_GAPS, ("kit", "term"))["kit"]}
+    assert len(known) == 48
+    assert known.isdisjoint(_ACCEPTED_KIT_RANGE_IDS)
+    unlisted = _collect_kit(manifest, packs, accept={})
+    assert unlisted.keys() - known == _ACCEPTED_KIT_RANGE_IDS, "\n".join(
+        _difference(unlisted, lambda: known | _ACCEPTED_KIT_RANGE_IDS, strict=False)
+    )
+    cleared = set()
+    assert _collect_kit(manifest, packs, cleared=cleared).keys() == known
+    assert cleared == _load_accept().keys()
 
 
 def test_quickstart_kit_table_rows():
@@ -1199,6 +1671,9 @@ def test_kit_manifest_lock():
     assert stock.get("length_cm") == [20, 88], (
         f"{KIT_MANIFEST}: ANT500 attainable length is 20 to 88 cm"
     )
+    rows = _json(KNOWN_GAPS, ("kit", "term"))["kit"]
+    retired = RETIRED_KIT_GAP_IDS & {row["id"] for row in rows}
+    assert not retired, f"{KNOWN_GAPS}: retired kit ids still listed: {', '.join(sorted(retired))}"
     _assert_lock("kit", _collect_kit(manifest, _load_packs()))
 
 

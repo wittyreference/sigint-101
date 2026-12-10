@@ -1,0 +1,70 @@
+{
+  "accept": [
+    {
+      "id": "lesson:10|4d9eabc6db4a7fb325965542afdf3b44e52d90f74ca298c84defa24fcfe563dd",
+      "reason": "125 kHz is a hypothetical waterfall bin width, not a tuned frequency or antenna setting.",
+      "text": "if the bins were 125 khz wide, could the two tones show as two columns"
+    },
+    {
+      "id": "lesson:12|a375582910c0912501bdd4abcd0c784372d16bd444e859ef5f708554a5d7afcc",
+      "reason": "57 kHz is the RDS subcarrier inside an FM signal, not a tuned frequency or antenna setting.",
+      "text": "redsea reads the 57 khz subcarrier for the station name (the ps, eight characters), programme type and radiotext"
+    },
+    {
+      "id": "lesson:13|3256b9b30eb21904cb7bc9c85ec7ad9f98c3ff994be3adca833f3f76caeab9af",
+      "reason": "States the ANT500's rating and says why the scope is a worked example, so no tuning is asked.",
+      "text": "1090 mhz is above the ant500's rated 75 mhz to 1 ghz, so this lesson draws a labelled worked example of the scope, not a live one"
+    },
+    {
+      "id": "lesson:13|7b5b26f71d680bdad1b55f444581979b320389aaaf6080ea7543221f488d8cef",
+      "reason": "Names the 1090 MHz signal shown in the labelled worked scope, not a setting of the ANT500.",
+      "text": "the worked scope gives a label, a height and a place, not just energy at 1090 mhz"
+    },
+    {
+      "id": "lesson:13|941f8846667af5a0fb3e051f7ea6731498baf3f4af27518862f9178c069532f6",
+      "reason": "States the ANT500's rating and says why the scope is a worked example, so no tuning is asked.",
+      "text": "this scope is a labelled worked example with made-up planes, not a reception: 1090 mhz is above the ant500's rated 75 mhz to 1 ghz"
+    },
+    {
+      "id": "lesson:13|94bc338a9439e7e4a9d5bfae2705dece43dfea8f290656b3ca7408b33fb8c1a4",
+      "reason": "States the ANT500's rating and says why the scope is a worked example, so no tuning is asked.",
+      "text": "1090 mhz is above the ant500's rated range of 75 mhz to 1 ghz, so tonight's scope is a labelled worked example with made-up planes, drawn the way a real one draws"
+    },
+    {
+      "id": "lesson:4|6d6b46c717102a7fb5779b8a309128c4cfed89f0feabb6cdf06f2a88d0fb5eeb",
+      "reason": "19 kHz is the stereo pilot tone inside an FM signal, not a tuned or antenna setting.",
+      "text": "stereo fm stations send a steady 19 khz tone, the pilot"
+    },
+    {
+      "id": "lesson:51|5f7112b53da0a4ff89bb1ab05dc538d0c48a064a32864d76e13d7b99ff63e318",
+      "reason": "500 kHz is the PortaPack sample rate, not an antenna or tuned frequency.",
+      "text": "set rate, the sample rate, to 500 khz"
+    },
+    {
+      "id": "lesson:57|5c0bbd46e02a5946f480460e5f16311751b995cc9a9f3569e86644a4c7f3d70e",
+      "reason": "20 MHz is the sweep width, not the tuned frequency.",
+      "text": "the recon sweeps 20 mhz in steps with no audio"
+    },
+    {
+      "id": "lesson:58|6d5e4e995c73dfda5d49d462ab31ede15e32cd2825828a90acc97e66a743d9fb",
+      "reason": "25 kHz is the handheld's VFO step size, not a Recon tuning or antenna setting.",
+      "text": "in vfo, step 162.400–162.550 mhz by 25 khz"
+    },
+    {
+      "id": "lesson:61|99181089a0dae5dbde48215e2f29268fa485782531642f234a9a6630cf305953",
+      "reason": "A 2 m simplex segment names a band segment, not a rod extension.",
+      "text": "the span includes a 2 m simplex segment and nearby repeater bands"
+    },
+    {
+      "id": "lesson:6|4642c6bea11edaf39560b06a6afbecc0451a8420921b9e149e5ba7a2e9679604",
+      "reason": "3.4 m is a worked wavelength at 88 MHz, not a length the learner sets on the antenna.",
+      "text": "at 88 mhz one wave is 3.4 m: [====/----/----/----]"
+    },
+    {
+      "id": "lesson:8|7d37ec4ff665ae51428f415962342ada2a59707620bbc59e187ecc67e7dfb349",
+      "reason": "200 kHz is the width of an FM signal, not a tuned frequency or antenna setting.",
+      "text": "fm is a wide 200 khz block"
+    }
+  ],
+  "version": 1
+}
