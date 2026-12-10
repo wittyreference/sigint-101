@@ -5,6 +5,18 @@ theme_image = Image("splash.png");
 image_width = theme_image.GetWidth();
 image_height = theme_image.GetHeight();
 
+if (image_width > 0 && image_height > 0 && (screen_width < image_width || screen_height < image_height))
+{
+	scale = screen_width / image_width;
+	if (screen_height / image_height < scale)
+	{
+		scale = screen_height / image_height;
+	}
+	theme_image = theme_image.Scale(image_width * scale, image_height * scale);
+	image_width = theme_image.GetWidth();
+	image_height = theme_image.GetHeight();
+}
+
 image_x = (screen_width - image_width) / 2;
 image_y = (screen_height - image_height) / 2;
 
@@ -13,3 +25,25 @@ if (Plymouth.GetMode() != "shutdown")
 	sprite = Sprite(theme_image);
 	sprite.SetPosition(image_x, image_y, -100);
 }
+
+message_sprite = Sprite();
+message_sprite.SetPosition(screen_width * 0.1, screen_height * 0.9, 100);
+
+fun status_callback(status)
+{
+	if (!status)
+	{
+		return;
+	}
+	for (i = 0; status.CharAt(i); i++)
+	{
+		if (status.CharAt(i) == "@")
+		{
+			return;
+		}
+	}
+	status_image = Image.Text(status, 0.18, 0.90, 0.42);
+	message_sprite.SetImage(status_image);
+}
+
+Plymouth.SetUpdateStatusFunction(status_callback);
