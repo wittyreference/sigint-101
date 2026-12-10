@@ -16,6 +16,16 @@ WALLPAPER_SHA256 = "8ec0e491e57c76425978857836b351b5b787aa58f33b90dbfd7013c1e1e2
 STOCK_SHA256 = "9d63786958f3808d96434d72315055e0c96ffc36188332f4667f3835c563b23f"
 
 
+def _script_block_end(script, start):
+    """Find the end of the callback, including any nested if or loop blocks."""
+    depth = 1
+    for token in re.finditer(r'"(?:\\.|[^"\\])*"|[{}]', script[start:]):
+        depth += (token[0] == "{") - (token[0] == "}")
+        if depth == 0:
+            return start + token.start()
+    raise AssertionError("status callback has no closing brace")
+
+
 def test_boot_theme_ships_early_display_module():
     provision = (DESKTOP.parent / "provision.sh").read_text(encoding="utf-8")
     assignments = re.findall(r"^BOOT_EARLY_DISPLAY_MODULE=.*$", provision, re.MULTILINE)
@@ -66,27 +76,88 @@ class TestBootTheme(unittest.TestCase):
             },
         }
 
-    def test_theme_centres_only_the_prerendered_splash(self):
+    def test_theme_centres_the_splash_and_draws_green_status(self):
         assert not [p for p in DESKTOP.rglob("*") if p.suffix.lower() in {".ttf", ".otf"}]
         assert not list(DESKTOP.rglob("make_splash.py"))
         path = THEME / "sigint.script"
         assert path.is_file(), "missing sigint.script"
         script = re.sub(r"/\*.*?\*/|//[^\n]*", "", path.read_text(), flags=re.DOTALL)
         assert re.search(r'\bImage\s*\(\s*"splash\.png"\s*\)', script)
-        assert not re.search(r"\bSet(?:UpdateStatus|DisplayMessage|Message)Function\b", script)
-        assert not re.search(r"\bImage\s*\.\s*Text\s*\(", script)
         assert re.search(r"\.SetPosition\s*\(", script) or all(
             re.search(rf"\.Set{axis}\s*\(", script) for axis in "XY"
         )
+        window_sizes = {}
         for dimension in ("Width", "Height"):
             window = rf"Window\s*\.\s*Get{dimension}\s*\(\s*\)"
             image = rf"(?!Window\b)\w+\s*\.\s*Get{dimension}\s*\(\s*\)"
             window_values = [window, *re.findall(rf"\b(\w+)\s*=\s*{window}", script)]
             image_values = [image, *re.findall(rf"\b(\w+)\s*=\s*{image}", script)]
-            difference = rf"(?:{'|'.join(window_values)})\s*-\s*(?:{'|'.join(image_values)})"
+            window_sizes[dimension] = rf"(?:{'|'.join(window_values)})"
+            difference = rf"{window_sizes[dimension]}\s*-\s*(?:{'|'.join(image_values)})"
             assert re.search(rf"\(\s*{difference}\s*\)\s*(?:/\s*2\b|\*\s*0\.5\b)", script), (
                 f"no centered {dimension.lower()} offset for the splash"
             )
+
+        registration = re.search(
+            r"\bPlymouth\s*\.\s*SetUpdateStatusFunction\s*\(\s*(\w+)\s*\)", script,
+        )
+        assert registration, "Plymouth does not register a named status callback"
+        definition = re.search(
+            rf"\bfun\s+{registration[1]}\s*\(\s*(\w+)\s*\)\s*\{{", script,
+        )
+        assert definition, "registered status callback is not defined with fun"
+        end = _script_block_end(script, definition.end())
+        body = script[definition.end():end]
+        outside_callback = script[:definition.start()] + script[end + 1:]
+        image_text = r"\bImage\s*\.\s*Text\s*\("
+        status_text = definition[1]
+        green = (
+            rf"{image_text}\s*{status_text}\s*,\s*0\.18\s*,\s*0\.90\s*,\s*0\.42\s*(?=[,)])"
+        )
+        assert re.search(green, body), "status callback does not draw the specified green text"
+
+        splash_image = re.search(r'\b(\w+)\s*=\s*Image\s*\(\s*"splash\.png"\s*\)', script)
+        assert splash_image, "splash image must be identifiable"
+        scaled = re.findall(rf"\b(\w+)\s*=\s*{splash_image[1]}\s*\.\s*Scale\s*\(", script)
+        splash_images = "|".join([splash_image[1], *scaled])
+        splash_sprites = set(re.findall(
+            rf"\b(\w+)\s*(?:=\s*Sprite|\.\s*SetImage)\s*\(\s*(?:{splash_images})\b",
+            outside_callback,
+        ))
+        assert splash_sprites, "splash sprite must be identifiable"
+        for sprite in splash_sprites:
+            assert not re.search(rf"\b{sprite}\s*\.\s*SetImage\s*\(", body), (
+                "status callback must not set the splash sprite image during shutdown"
+            )
+
+        def position(dimension, fraction):
+            size = window_sizes[dimension]
+            product = rf"(?:{size}\s*\*\s*{fraction}|{fraction}\s*\*\s*{size})"
+            aliases = re.findall(rf"\b(\w+)\s*=\s*{product}\s*;", script)
+            return rf"(?:{'|'.join([product, *aliases])})"
+
+        x = position("Width", r"0\.10*")
+        y = position("Height", r"0\.90*")
+        text_images = re.findall(rf"\b(\w+)\s*=\s*{green}", body)
+        message_images = "|".join([green, *(rf"\b{name}\b" for name in text_images)])
+        message_sprites = set(re.findall(
+            rf"\b(\w+)\s*(?:=\s*Sprite|\.\s*SetImage)\s*\(\s*(?:{message_images})", body,
+        )) - splash_sprites
+        assert any(
+            re.search(rf"\b{sprite}\s*\.\s*SetPosition\s*\(\s*{x}\s*,\s*{y}\s*[,)]", script)
+            for sprite in message_sprites
+        ), "no message sprite at 10% width and 90% height"
+        assert re.search(r"\.\s*Scale\s*\(", script), "splash script lacks scale-to-fit"
+
+        method = r"(?:CharAt|SubString)\s*\("
+        indexed_char = r"\s*[A-Za-z_]\w*(?:\s*,\s*1)?\s*\)"
+        char = (rf"(?:\b{status_text}\s*\.\s*{method}{indexed_char}"
+                rf"|\bString\s*\.\s*{method}\s*{status_text}\s*,{indexed_char})")
+        before_draw = re.split(image_text, body, maxsplit=1)[0]
+        assert re.search(
+            rf'\bif\s*\(\s*(?:{char}\s*==\s*"@"|"@"\s*==\s*{char})\s*\)\s*\{{?\s*return\b',
+            before_draw,
+        ), "status callback must skip text containing @ before drawing"
 
     def test_readme_records_the_pixels_provenance(self):
         path = PLYMOUTH / "README.md"
@@ -106,3 +177,7 @@ class TestBootTheme(unittest.TestCase):
             rf"boot-theme-wallpaper\.png[^\n]*800\s*[x×]\s*480[^\n]*{WALLPAPER_SHA256}",
             readme,
         )
+        assert "disable_splash=1" in readme
+        assert "vt.global_cursor_default=0" in readme
+        assert "status line in green" in readme
+        assert "no status text callback" not in readme
