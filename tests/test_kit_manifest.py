@@ -405,6 +405,12 @@ def _pack_claims(pack):
     for stage in pack.stage_order:
         for keys, text in prose(pack.raw.get("stages", {}).get(stage), ("stages", stage)):
             yield claim(f"stage:{stage}", keys, text)
+    raw_answer = pack.raw.get("answer")
+    if raw_answer in (None, "", []):
+        accepted = set()
+    else:
+        keys = raw_answer if isinstance(raw_answer, list) else [raw_answer]
+        accepted = {str(key).strip() for key in keys}
     for root, key, stage in (
         (pack.raw, (), "predict"),
         (pack.raw.get("check") or {}, ("check",), "check"),
@@ -414,9 +420,16 @@ def _pack_claims(pack):
                 yield claim(f"stage:{stage}", keys, text)
         for i, choice in enumerate(root.get("choices", [])):
             if isinstance(choice, dict):
-                if stage == "predict" and choice.get("key") not in root.get("answer", []):
+                if stage == "predict":
+                    # Unscored choices cannot be ruled out as distractors.
+                    if not accepted or str(choice.get("key")).strip() in accepted:
+                        label = choice.get("label")
+                        if label is not None:
+                            yield claim(
+                                "stage:predict", ("choices", i, "label"), str(label).strip()
+                            )
                     continue
-                for role in ("label", "why") if stage == "check" else ("label",):
+                for role in ("label", "why"):
                     for keys, text in prose(choice.get(role), (*key, "choices", i, role)):
                         yield claim(f"stage:{stage}", keys, text)
     for key in ("hints", "quiz", "artifact", "sort"):
@@ -472,22 +485,39 @@ def _settings(text):
         dimension = "rated_hz" if end.endswith("hz") else "length_cm"
         if start.endswith("hz") != end.endswith("hz"):
             continue
-        after = text[match.end() :]
+        before, after = text[: match.start()], text[match.end() :]
         if dimension == "rated_hz" and (
-            re.search(r"\bsample rate,?\s*(?:to|of|at)?\s*$", text[: match.start()], re.I)
-            or re.match(r"\s+(?:wide|of bandwidth|steps|in steps|in \w+ steps)\b", after, re.I)
+            re.search(
+                r"(?:^\s*|\b(?:set|choose|select|adjust|change)\s+)(?:rate,\s*)?"
+                r"(?:(?:the|a)\s+)?sample\s+rate,?\s*(?:(?:to|of|at)\s+)?$",
+                before, re.I,
+            )
+            or (
+                re.match(r"\s+(?:wide|of bandwidth|steps|in steps|in \w+ steps)\b", after, re.I)
+                and not re.search(r"\b(?:tune|set)\b", before, re.I)
+            )
         ):
             continue
         if dimension == "length_cm" and (
             re.match(r"\s+(?:amateur\s+)?band\b", after, re.I)
             or re.match(
-                r"\s+(?:amateur\s+)?(?:operator|repeater|allocation|simplex)\b", after, re.I
+                r"\s+(?:amateur\s+)?(?:operator|repeater|allocation|"
+                r"simplex\s+(?:segment|calling|call|channel|frequency|allocation|band|operation))\b",
+                after, re.I,
             )
+        ):
+            continue
+        # The value must be the subject of the comparison, with no action in its clause.
+        if re.match(
+            r"\s+(?:is|are|sits|lies)\s+(?:above|below|beyond|outside)\b.*\brated\b", after, re.I
+        ) and not re.search(
+            r"\b(?:dial\w*|tun(?:e[ds]?|ing)|set(?:s|ting)?|extend\w*|fit\w*|attach\w*"
+            r"|us(?:e[ds]?|ing)|mov(?:e[ds]?|ing)|cent(?:re|er)\w*|park\w*)\b", text, re.I
         ):
             continue
         high = Decimal(match["end"]) * _SCALE[end]
         low = Decimal(match["start"]) * _SCALE[start] if match["start"] else high
-        offset = len(_norm(text[: match.start()]))
+        offset = len(_norm(before))
         yield dimension, min(low, high), max(low, high), match.group(), offset
 
 
@@ -632,15 +662,8 @@ class KitScanner:
                     )
                 if not claim.scan_range or _NOT_LIVE.search(local):
                     continue
-                rating_limit = re.search(
-                    r"\b(?:above|below|beyond|outside|exceeds?)\b.*\brated\b", local
-                )
                 for dimension, low, high, token, offset in _settings(clause):
                     if low == high == 162_550_000 and re.search(r"\b(?:weather|national)\b", local):
-                        continue
-                    if rating_limit and not re.search(
-                        r"\b(?:tune|set|extend|fit|attach|use)\w*\b", local[:offset]
-                    ):
                         continue
                     # Off-kit rods and the stock antenna can occur in the same sentence.
                     # A nearby off-kit part has no stock range to check.
