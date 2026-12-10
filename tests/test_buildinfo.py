@@ -131,7 +131,7 @@ def test_version_route_starts_no_git_process(tmp_path, monkeypatch):
 
 
 FIXED_HEAD_REASONS = {"unrecognized HEAD format", "invalid ref name in HEAD", "empty ref in HEAD"}
-HOSTILE_PATH = "/home/someone/secret-notes"
+HOSTILE_PATH = "/home/learner/secret-notes"
 HOSTILE_WORD = "SECRETWORD"
 OTHER = PEELED_COMMIT
 COMMIT_BYTES = COMMIT.encode()
@@ -174,7 +174,7 @@ def assert_no_commit(build):
         pytest.param(b"ref: refs/heads/a\tSECRETWORD\n", True, id="tab"),
         pytest.param(b"ref: refs/heads/a\rSECRETWORD\n", True, id="cr"),
         pytest.param(
-            b"ref: refs/heads/../../../../home/someone/secret-notes\n", True, id="parents",
+            b"ref: refs/heads/../../../../home/learner/secret-notes\n", True, id="parents",
         ),
         pytest.param("ref: refs/heads/caf\u00e9-SECRETWORD\n".encode(), True, id="non-ascii"),
         pytest.param(b"SECRETWORD not a commit\n", False, id="garbage"),
