@@ -462,3 +462,121 @@ def test_a_real_git_checkout_reads_back_correctly(tmp_path):
     worktree = tmp_path / "worktree"
     git(repo, "worktree", "add", "--quiet", "-b", "feature/worktree", str(worktree))
     check_build(worktree, "feature/worktree")
+
+
+@pytest.mark.parametrize(
+    "head, expected_size, expected_reason",
+    [
+        pytest.param(
+            b"ref: refs/heads/" + b"a" * 1020 + b"\xff",
+            1037,
+            "unrecognized HEAD format",
+            id="oversized-non-utf8",
+        ),
+        pytest.param(
+            b"ref: refs/heads/" + b"a" * 1008 + b"\xff",
+            1025,
+            "unrecognized HEAD format",
+            id="exact-1025-non-utf8",
+        ),
+        pytest.param(
+            b"ref: refs/heads/" + b"a" * 1007 + b"\n",
+            1024,
+            "invalid ref name in HEAD",
+            id="exact-1024-ref",
+        ),
+    ],
+)
+def test_head_size_bound_outcomes(tmp_path, head, expected_size, expected_reason):
+    assert len(head) == expected_size
+    build = read_build(write_tree(tmp_path, {".git/HEAD": head}))
+
+    assert_no_commit(build)
+    assert build["reason"] == expected_reason
+    plain(build)
+
+
+def test_oversized_head_bound_through_the_route(tmp_path, monkeypatch):
+    root = write_tree(tmp_path, {".git/HEAD": b"ref: refs/heads/" + b"a" * 1020 + b"\xff"})
+    monkeypatch.setattr(console_app, "read_build", lambda _root: read_build(root))
+    with _client(tmp_path) as client:
+        response = client.get("/api/version")
+
+    assert response.status_code == 200
+    build = response.json()
+    assert set(build) == {"commit", "short", "branch", "reason", "started_utc"}
+    assert_no_commit(build)
+    assert build["reason"] == "unrecognized HEAD format"
+    for value in build.values():
+        if isinstance(value, str):
+            assert value.isprintable() and len(value) <= 300
+
+
+def test_head_read_is_bounded(tmp_path, monkeypatch):
+    root = write_tree(tmp_path, {".git/HEAD": b"ref: refs/heads/" + b"a" * 100_000 + b"\n"})
+    head_path = root / ".git" / "HEAD"
+    real_open = Path.open
+    bytes_read = 0
+    head_opened = False
+
+    class CountingReader:
+        def __init__(self, stream):
+            self._stream = stream
+
+        def __enter__(self):
+            self._stream.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._stream.__exit__(*args)
+
+        def read(self, size=-1):
+            nonlocal bytes_read
+            chunk = self._stream.read(size)
+            bytes_read += len(chunk)
+            return chunk
+
+        def read1(self, size=-1):
+            nonlocal bytes_read
+            chunk = self._stream.read1(size)
+            bytes_read += len(chunk)
+            return chunk
+
+        def readall(self):
+            nonlocal bytes_read
+            chunk = self._stream.readall()
+            bytes_read += len(chunk)
+            return chunk
+
+        def readline(self, size=-1):
+            nonlocal bytes_read
+            chunk = self._stream.readline(size)
+            bytes_read += len(chunk)
+            return chunk
+
+        def readinto(self, buffer):
+            nonlocal bytes_read
+            count = self._stream.readinto(buffer)
+            if count:
+                bytes_read += count
+            return count
+
+        def __getattr__(self, name):
+            return getattr(self._stream, name)
+
+    def tracked_open(self, *args, **kwargs):
+        nonlocal head_opened
+        stream = real_open(self, *args, **kwargs)
+        if self == head_path:
+            head_opened = True
+            return CountingReader(stream)
+        return stream
+
+    monkeypatch.setattr(Path, "open", tracked_open)
+    build = read_build(root)
+
+    assert head_opened
+    assert 0 < bytes_read <= 1025
+    assert_no_commit(build)
+    assert build["reason"] == "unrecognized HEAD format"
+    plain(build)
