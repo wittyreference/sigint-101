@@ -1051,10 +1051,57 @@ read_single_cmdline() {
   [ "$count" -eq 1 ] && [ -n "$BOOT_CMDLINE_RAW" ]
 }
 
+boot_config_splash_state() {
+  local conf="$1"
+  [ -f "$conf" ] && [ -r "$conf" ] || return 3
+  awk '
+    BEGIN { section = ""; effective = 0; conflict = 0 }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      sub(/#.*/, "", line)
+      gsub(/^[ \t]+|[ \t]+$/, "", line)
+      if (line == "") next
+      if (line ~ /^\[.*\]$/) {
+        section = tolower(line)
+        if (section != "[all]") {
+          effective = 0
+        }
+        next
+      }
+      if (line ~ /^disable_splash[ \t]*=/) {
+        val = line
+        sub(/^disable_splash[ \t]*=[ \t]*/, "", val)
+        if (val == "1") {
+          if (section == "" || section == "[all]") {
+            effective = 1
+          }
+        } else {
+          conflict = 1
+        }
+      }
+    }
+    END {
+      if (conflict) exit 2
+      if (effective) exit 0
+      exit 1
+    }
+  ' "$conf"
+}
+
+boot_theme_preview_would() {
+  would "verify and back up the panel EDID in the boot image"
+  would "install Plymouth theme sigint"
+  would "set the default Plymouth theme, stage and verify the initramfs"
+  would "add splash and quiet to the kernel command line"
+  would "disable the firmware rainbow splash (disable_splash=1)"
+  would "hide the console cursor (vt.global_cursor_default=0)"
+}
+
 boot_theme_is_applied() {
   local theme_src="$1" theme_dst="$2" plymouth_conf="$3" boot_live="$4" boot_cmdline="$5"
-  local edid_member="$6" script_member="$7" splash_member="$8"
-  local panel_video="$9" panel_edid="${10}"
+  local boot_config="$6" edid_member="$7" script_member="$8" splash_member="$9"
+  local panel_video="${10}" panel_edid="${11}"
   local tf
   for tf in sigint.plymouth sigint.script splash.png; do
     cmp -s "$theme_src/$tf" "$theme_dst/$tf" 2>/dev/null || return 1
@@ -1065,6 +1112,8 @@ boot_theme_is_applied() {
   cmdline_has_token "$BOOT_CMDLINE_RAW" "$panel_edid" || return 1
   cmdline_has_token "$BOOT_CMDLINE_RAW" "splash" || return 1
   cmdline_has_token "$BOOT_CMDLINE_RAW" "quiet" || return 1
+  cmdline_has_token "$BOOT_CMDLINE_RAW" "vt.global_cursor_default=0" || return 1
+  boot_config_splash_state "$boot_config" || return 1
   local listing="" kver=""
   listing="$(lsinitramfs "$boot_live" 2>/dev/null)" || return 1
   archive_has_member "$listing" "$edid_member" || return 1
@@ -1096,8 +1145,10 @@ restore_plymouth_selection() {
 
 write_boot_pending_record() {
   local backup_root="$1" pending_record="$2" backup_name="$3" selection_existed="$4"
+  local config_backed_up="${5:-1}"
   local pending_tmp="${pending_record}.tmp.$$"
-  if ! printf 'backup=%s\nselection_existed=%s\n' "$backup_name" "$selection_existed" |
+  if ! printf 'backup=%s\nselection_existed=%s\nconfig_backed_up=%s\n' \
+         "$backup_name" "$selection_existed" "$config_backed_up" |
          sudo tee "$pending_tmp" >/dev/null 7>&- ||
      ! sudo chmod 0644 "$pending_tmp" 7>&- ||
      ! sudo sync "$pending_tmp" 7>&- ||
@@ -1153,11 +1204,24 @@ publish_boot_file() {
 }
 
 restore_boot_from_backup() {
-  local backup_dir="$1" boot_live="$2" boot_cmdline="$3" plymouth_conf="$4" selection_existed="$5"
-  local cmdline_ok=1 live_ok=0 sel_ok=1
+  local backup_dir="$1" boot_live="$2" boot_cmdline="$3" boot_config="$4"
+  local plymouth_conf="$5" selection_existed="$6" restore_config="${7:-1}"
+  local config_ok=1 cmdline_ok=1 live_ok=0 sel_ok=1
   local boot_dir="${boot_live%/*}"
+  local config_sibling="${boot_config}.sigint101-restore.$$"
   local cmdline_sibling="${boot_cmdline}.sigint101-restore.$$"
   local live_sibling="${boot_live}.sigint101-restore.$$"
+
+  if [ "$restore_config" = 1 ]; then
+    if [ ! -f "$boot_config" ] || ! cmp -s "$backup_dir/config.txt" "$boot_config" 2>/dev/null; then
+      if publish_boot_file "$backup_dir/config.txt" "$boot_config" "$config_sibling" &&
+         cmp -s "$backup_dir/config.txt" "$boot_config" 2>/dev/null; then
+        config_ok=1
+      else
+        config_ok=0
+      fi
+    fi
+  fi
 
   # Restore cmdline.txt before initramfs8 so a cut mid-restore never pairs old initramfs8 with
   # a themed cmdline.txt.
@@ -1183,7 +1247,8 @@ restore_boot_from_backup() {
     sel_ok=0
   fi
 
-  if [ "$cmdline_ok" = 1 ] && [ "$live_ok" = 1 ] && [ "$sel_ok" = 1 ] &&
+  if [ "$config_ok" = 1 ] && [ "$cmdline_ok" = 1 ] && [ "$live_ok" = 1 ] && [ "$sel_ok" = 1 ] &&
+     { [ "$restore_config" != 1 ] || cmp -s "$backup_dir/config.txt" "$boot_config" 2>/dev/null; } &&
      cmp -s "$backup_dir/cmdline.txt" "$boot_cmdline" 2>/dev/null &&
      cmp -s "$backup_dir/initramfs8" "$boot_live" 2>/dev/null &&
      sudo sync -f "$boot_dir" 7>&-; then
@@ -1208,8 +1273,8 @@ abort_boot_theme_before_swap() {
 
 rollback_boot_theme() {
   local backup_root="$1" pending_record="$2" backup_dir="$3" boot_live="$4" boot_cmdline="$5"
-  local plymouth_conf="$6" selection_existed="$7" refusal_msg="$8"
-  if restore_boot_from_backup "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" &&
+  local boot_config="$6" plymouth_conf="$7" selection_existed="$8" refusal_msg="$9"
+  if restore_boot_from_backup "$backup_dir" "$boot_live" "$boot_cmdline" "$boot_config" "$plymouth_conf" "$selection_existed" 1 &&
      retire_boot_pending_record "$backup_root" "$pending_record"; then
     die "$refusal_msg"
   fi
@@ -1217,8 +1282,9 @@ rollback_boot_theme() {
 }
 
 recover_pending_boot_transaction() {
-  local backup_root="$1" pending_record="$2" boot_live="$3" boot_cmdline="$4" plymouth_conf="$5"
-  local backup_name="" selection_existed="" key="" val=""
+  local backup_root="$1" pending_record="$2" boot_live="$3" boot_cmdline="$4"
+  local boot_config="$5" plymouth_conf="$6"
+  local backup_name="" selection_existed="" config_backed_up="" key="" val=""
   if [ ! -f "$pending_record" ] || [ ! -r "$pending_record" ]; then
     die "boot theme rollback incomplete — do not reboot; use the retained backup"
   fi
@@ -1226,18 +1292,29 @@ recover_pending_boot_transaction() {
     case "$key" in
       backup) backup_name="$val" ;;
       selection_existed) selection_existed="$val" ;;
+      config_backed_up) config_backed_up="$val" ;;
     esac
   done < "$pending_record"
   if [[ ! "$backup_name" =~ ^[A-Za-z0-9._-]+$ ]] ||
      [ "$backup_name" = "." ] || [ "$backup_name" = ".." ] ||
-     { [ "$selection_existed" != 0 ] && [ "$selection_existed" != 1 ]; }; then
+     { [ "$selection_existed" != 0 ] && [ "$selection_existed" != 1 ]; } ||
+     { [ -n "$config_backed_up" ] && [ "$config_backed_up" != 0 ] && [ "$config_backed_up" != 1 ]; }; then
     die "boot theme rollback incomplete — do not reboot; use the retained backup"
+  fi
+  local restore_config=0
+  if [ "$config_backed_up" = 1 ]; then
+    restore_config=1
   fi
   local backup_dir="${backup_root}/${backup_name}"
   if [ ! -d "$backup_dir" ] ||
      [ ! -f "$backup_dir/initramfs8" ] || [ ! -r "$backup_dir/initramfs8" ] ||
      [ ! -f "$backup_dir/cmdline.txt" ] || [ ! -r "$backup_dir/cmdline.txt" ]; then
     die "boot theme rollback incomplete — do not reboot; use the retained backup"
+  fi
+  if [ "$restore_config" = 1 ]; then
+    if [ ! -f "$backup_dir/config.txt" ] || [ ! -r "$backup_dir/config.txt" ]; then
+      die "boot theme rollback incomplete — do not reboot; use the retained backup"
+    fi
   fi
   if [ "$selection_existed" = 1 ]; then
     if [ ! -f "$backup_dir/plymouthd.conf" ] || [ ! -r "$backup_dir/plymouthd.conf" ]; then
@@ -1246,7 +1323,7 @@ recover_pending_boot_transaction() {
   elif [ ! -f "$backup_dir/plymouthd.conf.absent" ]; then
     die "boot theme rollback incomplete — do not reboot; use the retained backup"
   fi
-  if ! restore_boot_from_backup "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" ||
+  if ! restore_boot_from_backup "$backup_dir" "$boot_live" "$boot_cmdline" "$boot_config" "$plymouth_conf" "$selection_existed" "$restore_config" ||
      ! retire_boot_pending_record "$backup_root" "$pending_record"; then
     die "boot theme rollback incomplete — do not reboot; use the retained backup"
   fi
@@ -1259,6 +1336,7 @@ apply_boot_theme() {
   local plymouth_conf="/etc/plymouth/plymouthd.conf"
   local boot_live="/boot/firmware/initramfs8"
   local boot_cmdline="/boot/firmware/cmdline.txt"
+  local boot_config="/boot/firmware/config.txt"
   local backup_root="/var/backups/sigint101-boot-theme"
   local pending_record="${backup_root}/pending-transaction"
   local edid_member="usr/lib/firmware/edid/nomad-mpi5001.bin"
@@ -1268,6 +1346,7 @@ apply_boot_theme() {
   local panel_edid="drm.edid_firmware=HDMI-A-1:edid/nomad-mpi5001.bin"
   local current_refusal="boot theme refused — panel EDID missing or unreadable in the current boot image; boot files unchanged"
   local cmdline_refusal="boot theme refused — kernel command line lacks the panel EDID pin; boot files unchanged"
+  local config_conflict_refusal="boot theme refused — config.txt sets disable_splash to another value; boot files unchanged"
   local staged_refusal="boot theme refused — staged initramfs lacks the panel EDID or the sigint theme; boot files unchanged"
   local staged_early_refusal="boot theme refused — staged initramfs lacks the early vc4 configuration or module; boot files unchanged"
   local swap_refusal="boot theme refused — the swapped boot image did not keep the panel EDID; previous boot image, command line and theme selection restored"
@@ -1277,10 +1356,7 @@ apply_boot_theme() {
   for tf in sigint.plymouth sigint.script splash.png; do
     if [ ! -f "$theme_src/$tf" ]; then
       if [ "$CHECK" = 1 ]; then
-        would "verify and back up the panel EDID in the boot image"
-        would "install Plymouth theme sigint"
-        would "set the default Plymouth theme, stage and verify the initramfs"
-        would "add splash and quiet to the kernel command line"
+        boot_theme_preview_would
         return 0
       fi
       die "boot theme source $theme_src/$tf is missing"
@@ -1290,26 +1366,20 @@ apply_boot_theme() {
   if [ -e "$pending_record" ] || [ -L "$pending_record" ]; then
     if [ "$CHECK" = 1 ]; then
       warn "pending boot theme recovery detected; rerun with --with-boot-theme to restore before applying"
-      would "verify and back up the panel EDID in the boot image"
-      would "install Plymouth theme sigint"
-      would "set the default Plymouth theme, stage and verify the initramfs"
-      would "add splash and quiet to the kernel command line"
+      boot_theme_preview_would
       return 0
     fi
-    recover_pending_boot_transaction "$backup_root" "$pending_record" "$boot_live" "$boot_cmdline" "$plymouth_conf"
+    recover_pending_boot_transaction "$backup_root" "$pending_record" "$boot_live" "$boot_cmdline" "$boot_config" "$plymouth_conf"
   fi
 
-  if boot_theme_is_applied "$theme_src" "$theme_dst" "$plymouth_conf" "$boot_live" "$boot_cmdline" \
+  if boot_theme_is_applied "$theme_src" "$theme_dst" "$plymouth_conf" "$boot_live" "$boot_cmdline" "$boot_config" \
       "$edid_member" "$script_member" "$splash_member" "$panel_video" "$panel_edid"; then
-    ok "Plymouth theme sigint, verified initramfs and kernel command line match"
+    ok "Plymouth theme sigint, verified initramfs, kernel command line and firmware config match"
     return 0
   fi
 
   if [ "$CHECK" = 1 ]; then
-    would "verify and back up the panel EDID in the boot image"
-    would "install Plymouth theme sigint"
-    would "set the default Plymouth theme, stage and verify the initramfs"
-    would "add splash and quiet to the kernel command line"
+    boot_theme_preview_would
     return 0
   fi
 
@@ -1324,6 +1394,14 @@ apply_boot_theme() {
     die "$cmdline_refusal"
   fi
   local cmdline_raw="$BOOT_CMDLINE_RAW"
+
+  local config_splash_rc=0
+  boot_config_splash_state "$boot_config" || config_splash_rc=$?
+  if [ "$config_splash_rc" -eq 2 ]; then
+    die "$config_conflict_refusal"
+  elif [ "$config_splash_rc" -ne 0 ] && [ "$config_splash_rc" -ne 1 ]; then
+    die "boot theme refused — firmware config.txt is missing or unreadable; boot files unchanged"
+  fi
 
   local live_listing=""
   if ! live_listing="$(lsinitramfs "$boot_live" 2>/dev/null)" ||
@@ -1343,8 +1421,10 @@ apply_boot_theme() {
   if ! sudo mkdir -p "$backup_dir" 7>&- ||
      ! sudo cp -p "$boot_live" "$backup_dir/initramfs8" 7>&- ||
      ! sudo cp -p "$boot_cmdline" "$backup_dir/cmdline.txt" 7>&- ||
+     ! sudo cp -p "$boot_config" "$backup_dir/config.txt" 7>&- ||
      ! cmp -s "$boot_live" "$backup_dir/initramfs8" 2>/dev/null ||
-     ! cmp -s "$boot_cmdline" "$backup_dir/cmdline.txt" 2>/dev/null; then
+     ! cmp -s "$boot_cmdline" "$backup_dir/cmdline.txt" 2>/dev/null ||
+     ! cmp -s "$boot_config" "$backup_dir/config.txt" 2>/dev/null; then
     die "$staged_refusal"
   fi
   local selection_existed=0
@@ -1370,7 +1450,7 @@ apply_boot_theme() {
     fi
   done
 
-  if ! write_boot_pending_record "$backup_root" "$pending_record" "$backup_name" "$selection_existed"; then
+  if ! write_boot_pending_record "$backup_root" "$pending_record" "$backup_name" "$selection_existed" 1; then
     die "$staged_refusal"
   fi
 
@@ -1414,14 +1494,14 @@ apply_boot_theme() {
     abort_boot_theme_before_swap "$stage_dir" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
   elif [ "$publish_rc" -eq 3 ]; then
     rm -rf "$stage_dir" || true
-    rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" \
+    rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$boot_config" "$plymouth_conf" "$selection_existed" \
       "boot theme refused — boot-filesystem sync failed after updating initramfs8; previous boot image, command line and theme selection restored"
   elif [ "$publish_rc" -ne 0 ]; then
     if cmp -s "$backup_dir/initramfs8" "$boot_live" 2>/dev/null; then
       abort_boot_theme_before_swap "$stage_dir" "$backup_root" "$pending_record" "$selection_existed" "$backup_dir" "$plymouth_conf"
     fi
     rm -rf "$stage_dir" || true
-    rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" \
+    rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$boot_config" "$plymouth_conf" "$selection_existed" \
       "boot theme refused — failed to publish initramfs8; previous boot image, command line and theme selection restored"
   fi
 
@@ -1431,11 +1511,11 @@ apply_boot_theme() {
      ! archive_has_member "$post_listing" "$script_member" ||
      ! archive_has_member "$post_listing" "$splash_member"; then
     rm -rf "$stage_dir" || true
-    rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" "$swap_refusal"
+    rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$boot_config" "$plymouth_conf" "$selection_existed" "$swap_refusal"
   fi
   if ! archive_has_early_display "$post_listing" "$kver" "$BOOT_EARLY_DISPLAY_MODULE" "$BOOT_EARLY_DISPLAY_MARKER"; then
     rm -rf "$stage_dir" || true
-    rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" "$swap_early_refusal"
+    rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$boot_config" "$plymouth_conf" "$selection_existed" "$swap_early_refusal"
   fi
 
   local cmdline_new="$cmdline_raw"
@@ -1444,6 +1524,9 @@ apply_boot_theme() {
   fi
   if ! cmdline_has_token "$cmdline_new" "quiet"; then
     cmdline_new="${cmdline_new} quiet"
+  fi
+  if ! cmdline_has_token "$cmdline_new" "vt.global_cursor_default=0"; then
+    cmdline_new="${cmdline_new} vt.global_cursor_default=0"
   fi
 
   local cmdline_changed=0
@@ -1455,14 +1538,45 @@ apply_boot_theme() {
     publish_boot_file "$cmdline_staged" "$boot_cmdline" "$cmdline_sibling" || publish_rc=$?
     if [ "$publish_rc" -eq 3 ]; then
       rm -rf "$stage_dir" || true
-      rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" \
+      rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$boot_config" "$plymouth_conf" "$selection_existed" \
         "boot theme refused — boot-filesystem sync failed after updating cmdline.txt; previous boot image, command line and theme selection restored"
     elif [ "$publish_rc" -ne 0 ] || ! cmp -s "$cmdline_staged" "$boot_cmdline" 2>/dev/null; then
       rm -rf "$stage_dir" || true
-      rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$plymouth_conf" "$selection_existed" \
+      rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$boot_config" "$plymouth_conf" "$selection_existed" \
         "boot theme refused — failed to update kernel command line; previous boot image, command line and theme selection restored"
     fi
     cmdline_changed=1
+  fi
+
+  local config_changed=0
+  if [ "$config_splash_rc" -eq 1 ]; then
+    local config_staged="$stage_dir/config.txt.staged"
+    local config_sibling="${boot_config}.sigint101-tmp.$$"
+    local config_staged_ok=1
+    if ! cp -- "$boot_config" "$config_staged"; then
+      config_staged_ok=0
+    elif [ -s "$config_staged" ] && ! file_ends_with_newline "$config_staged"; then
+      printf '\n[all]\ndisable_splash=1\n' >> "$config_staged" || config_staged_ok=0
+    else
+      printf '[all]\ndisable_splash=1\n' >> "$config_staged" || config_staged_ok=0
+    fi
+    if [ "$config_staged_ok" -ne 1 ]; then
+      rm -rf "$stage_dir" || true
+      rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$boot_config" "$plymouth_conf" "$selection_existed" \
+        "boot theme refused — failed to stage firmware config.txt; previous boot image, command line, config and theme selection restored"
+    fi
+    publish_rc=0
+    publish_boot_file "$config_staged" "$boot_config" "$config_sibling" || publish_rc=$?
+    if [ "$publish_rc" -eq 3 ]; then
+      rm -rf "$stage_dir" || true
+      rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$boot_config" "$plymouth_conf" "$selection_existed" \
+        "boot theme refused — boot-filesystem sync failed after updating config.txt; previous boot image, command line, config and theme selection restored"
+    elif [ "$publish_rc" -ne 0 ] || ! cmp -s "$config_staged" "$boot_config" 2>/dev/null; then
+      rm -rf "$stage_dir" || true
+      rollback_boot_theme "$backup_root" "$pending_record" "$backup_dir" "$boot_live" "$boot_cmdline" "$boot_config" "$plymouth_conf" "$selection_existed" \
+        "boot theme refused — failed to update firmware config.txt; previous boot image, command line, config and theme selection restored"
+    fi
+    config_changed=1
   fi
 
   if ! plymouth_theme_is_sigint "$plymouth_conf" ||
@@ -1476,9 +1590,14 @@ apply_boot_theme() {
   did "install Plymouth theme sigint"
   did "set the default Plymouth theme, stage and verify the initramfs"
   if [ "$cmdline_changed" = 1 ]; then
-    did "add splash and quiet to the kernel command line"
+    did "add splash, quiet and vt.global_cursor_default=0 to the kernel command line"
   else
-    ok "kernel command line already has splash and quiet"
+    ok "kernel command line already has splash, quiet and vt.global_cursor_default=0"
+  fi
+  if [ "$config_changed" = 1 ]; then
+    did "disable the firmware rainbow splash (disable_splash=1)"
+  else
+    ok "firmware config.txt already disables the rainbow splash (disable_splash=1)"
   fi
 }
 
