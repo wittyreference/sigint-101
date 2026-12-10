@@ -1036,7 +1036,7 @@ def _collect_kit(manifest, packs):
     return issues
 
 
-def _kit_controls():
+def _kit_control_scanner():
     def part(kit_class, **fields):
         return {"kit_class": kit_class, "type": "device", **fields}
 
@@ -1070,7 +1070,11 @@ def _kit_controls():
         "owner_marker": OWNER_MARKER,
     }
     badges = {"flipper": "Your own Flipper"}
-    scanner = KitScanner(manifest, badges)
+    return KitScanner(manifest, badges), manifest
+
+
+def _kit_controls():
+    scanner, manifest = _kit_control_scanner()
     issues = {}
     tile = Claim("unit:1", "field:title", "control:1", "No vocabulary here")
     _tile_claim(issues, tile, None, manifest["parts"])
@@ -1214,6 +1218,122 @@ def _kit_controls():
     _quickstart_row(scanner, issues, 1, "Orbic", "Set it next to the reference Recon.", {26: 19})
     assert set(issues) == {f"kit.class|doc:{QUICKSTART}|row:Orbic|reference Recon"}
     _check_comparer("kit")
+
+
+_NO_ANSWER = object()
+_COMPUTER_CHIP_ISSUES = {"kit.class|lesson:1|stage:predict|computer"}
+_ANT500_TRY_ISSUES = {"kit.range|lesson:1|stage:try|ant500"}
+
+
+def _predict_claim_issues(raw):
+    scanner, _ = _kit_control_scanner()
+    pack = Pack(1, raw, "control.yaml", 1)
+    issues = {}
+    try:
+        for claim in _pack_claims(pack):
+            scanner.scan(claim, issues, default_antenna="ant500")
+    except TypeError as exc:
+        return type(exc).__name__, str(exc)
+    return set(issues)
+
+
+@pytest.mark.parametrize(
+    ("keys", "answer", "expected"),
+    [
+        pytest.param(("disk", "card"), [" disk "], _COMPUTER_CHIP_ISSUES, id="padded-key"),
+        pytest.param(("disk", "card"), "disk", _COMPUTER_CHIP_ISSUES, id="scalar-correct"),
+        pytest.param(("disk", "card"), ["card"], set(), id="list-wrong"),
+        pytest.param(("disk", "card"), "card", set(), id="scalar-wrong"),
+        pytest.param(("a", "ab"), "ab", set(), id="scalar-prefix"),
+        pytest.param(("disk", "card"), _NO_ANSWER, _COMPUTER_CHIP_ISSUES, id="missing-answer"),
+        pytest.param(("disk", "card"), None, _COMPUTER_CHIP_ISSUES, id="null-answer"),
+        pytest.param(("disk", "card"), [], _COMPUTER_CHIP_ISSUES, id="empty-answer"),
+    ],
+)
+def test_kit_predict_claims_follow_the_lessons_accepted_keys(keys, answer, expected):
+    raw = {
+        "type": "intro",
+        "stages": {"predict": "Where does the capture go?"},
+        "choices": [
+            {"key": keys[0], "label": "A computer's disk"},
+            {"key": keys[1], "label": "A memory card"},
+        ],
+    }
+    if answer is not _NO_ANSWER:
+        raw["answer"] = answer
+    assert _predict_claim_issues(raw) == expected
+
+
+def test_kit_correct_chips_match_the_loader_on_every_shipped_pack():
+    for pack in _load_packs().values():
+        lesson = parse_lesson(pack.raw)
+        if "predict" not in lesson.stage_order:
+            continue
+        sources = {pack.at("choices", i, "label") for i in range(len(lesson.choices))}
+        labels = [
+            claim.text for claim in _pack_claims(pack)
+            if claim.where == "stage:predict" and claim.source in sources
+        ]
+        assert labels == [
+            choice["label"] for choice in lesson.choices if choice["key"] in lesson.answer
+        ], pack.source
+
+
+def _try_claim_issues(sentence):
+    scanner, _ = _kit_control_scanner()
+    claim = Claim("lesson:1", "stage:try", "control:3", sentence)
+    return set(scanner.scan(claim, {}, default_antenna="ant500"))
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        pytest.param("Dial the ANT500 to 1.2 GHz even though it is outside its rated range.",
+                     id="dial-above-rating"),
+        pytest.param("At 1.2 GHz, outside the ANT500's rated range, tune the antenna.",
+                     id="action-after-rating"),
+        pytest.param("Set the ANT500 center frequency, not the sample rate, to 500 kHz.",
+                     id="not-the-sample-rate"),
+        pytest.param("Tune the ANT500 to 20 MHz in small steps.", id="tune-in-steps"),
+        pytest.param("Extend the ANT500 to its 2 m simplex setting, measured from base to tip.",
+                     id="simplex-fitted-length"),
+        pytest.param("Set the ANT500 to 1.2 GHz even though it is outside its rated range.",
+                     id="set-above-rating"),
+        pytest.param("Set the sample rate and tune the ANT500 center to 500 kHz.",
+                     id="sample-rate-near-tune"),
+        pytest.param("For simplex operation extend the ANT500 to 2 m before fitting it.",
+                     id="simplex-before-fitted-length"),
+        pytest.param("Set Rate, the sample rate, to 500 kHz, then tune the ANT500 to 1.2 GHz.",
+                     id="sample-rate-then-tune"),
+        pytest.param("The span includes a 2 m simplex segment, so extend the ANT500 to 2 m.",
+                     id="simplex-segment-then-extend"),
+        pytest.param("1090 MHz is above the ANT500's rated range, so tune the ANT500 to 1090 MHz.",
+                     id="comparison-then-tune"),
+    ],
+)
+def test_kit_range_exemptions_need_the_claims_own_wording(sentence):
+    assert _try_claim_issues(sentence) == _ANT500_TRY_ISSUES
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        pytest.param("1090 MHz is above the ANT500's rated range of 75 MHz to 1 GHz.",
+                     id="rating-comparison"),
+        pytest.param(
+            "This scope is a labelled worked example with made-up planes, not a reception: "
+            "1090 MHz is above the ANT500's rated 75 MHz to 1 GHz.", id="worked-comparison"
+        ),
+        pytest.param("Set Rate, the sample rate, to 500 kHz.", id="sample-rate-target"),
+        pytest.param("The Recon sweeps 20 MHz in steps with no audio.", id="sweep-in-steps"),
+        pytest.param("The Recon sweep is 20 MHz wide.", id="sweep-width"),
+        pytest.param("The span includes a 2 m simplex segment.", id="simplex-segment"),
+        pytest.param("The ANT500 is rated 75 MHz to 1 GHz, so 1.2 GHz is outside its rated range.",
+                     id="rating-then-comparison"),
+    ],
+)
+def test_kit_range_exemptions_clear_only_non_actionable_wording(sentence):
+    assert _try_claim_issues(sentence) == set()
 
 
 def test_quickstart_kit_table_rows():
