@@ -3414,6 +3414,158 @@ def _seed_installed_theme(boot, members):
         shutil.copyfile(boot.script.parent / "desktop/plymouth/sigint" / name, theme / name)
 
 
+BOOT_THEME_MATCH = (
+    "  ok     Plymouth theme sigint, verified initramfs, "
+    "kernel command line and firmware config match"
+)
+
+
+@pytest.fixture
+def themed_boot(box, tmp_path):
+    boot = BootThemeBox(box, tmp_path, cmdline=THEMED_CMDLINE.decode().removesuffix("\n"),
+                        config=THEMED_BOOT_CONFIG, durability=True)
+    _seed_installed_theme(boot, (*BOOT_MEMBERS, LOAD_LIST_MEMBER, EARLY_VC4_MARKER, VC4_MEMBER))
+    return boot
+
+
+@pytest.fixture
+def older_boot_theme(themed_boot):
+    script = themed_boot.root / THEME_DIR / "sigint.script"
+    script.write_bytes(script.read_bytes() + b"\n# Previous theme revision\n")
+    themed_boot.selection.write_text("[Daemon]\nTheme=sigint\n# Local configuration\n")
+    return themed_boot
+
+
+def _fail_boot_theme_upgrade(boot):
+    boot.set_boundary(fault="mkinitramfs-error")
+    result = boot.run(BOOT_FLAG)
+    boot.assert_safe_calls()
+    assert ("fault", "mkinitramfs-error") in boot.events()
+    assert result.returncode != 0, result.stdout
+    assert STAGED_REFUSAL in result.stderr
+    assert BOOT_THEME_MATCH not in _boot_theme_output(result)
+
+
+def test_boot_theme_failed_upgrade_preserves_previous_theme(older_boot_theme):
+    boot = older_boot_theme
+    originals = {path: path.read_bytes() for path in (boot.live, boot.cmdline, boot.config,
+                                                     boot.selection)}
+    script = boot.root / THEME_DIR / "sigint.script"
+    previous_script = script.read_bytes()
+
+    _fail_boot_theme_upgrade(boot)
+
+    backup_root = boot.root / "var/backups/sigint101-boot-theme"
+    [backup] = backup_root.iterdir()
+    assert backup.is_dir() and re.fullmatch(r"\d{8}T\d{6}Z-\d+", backup.name)
+    assert not (backup_root / "pending-transaction").exists()
+    for path, body in originals.items():
+        assert path.read_bytes() == body, f"{path.name} changed after the failed build"
+        assert (backup / path.name).read_bytes() == body
+    assert script.read_bytes() == previous_script, "packaged script left beside the old image"
+
+
+def test_boot_theme_preview_after_failed_upgrade_still_offers_rebuild(older_boot_theme):
+    boot = older_boot_theme
+    _fail_boot_theme_upgrade(boot)
+    boot.clear_calls()
+    before = boot.snapshot()
+
+    result = boot.run("--check", BOOT_FLAG)
+
+    assert BOOT_THEME_MATCH not in _boot_theme_output(result), "preview accepted the old image"
+    _assert_preview(boot, result, before)
+
+
+def test_boot_theme_retry_rebuilds_even_if_upgrade_still_fails(older_boot_theme):
+    boot = older_boot_theme
+    _fail_boot_theme_upgrade(boot)
+    boot.clear_calls()
+    boot.set_boundary(fault="mkinitramfs-error")
+
+    result = boot.run(BOOT_FLAG)
+
+    boot.assert_safe_calls()
+    assert any(e[0] == "mkinitramfs" for e in boot.events()), "retry skipped the rebuild"
+    assert result.returncode != 0, result.stdout
+    assert STAGED_REFUSAL in result.stderr
+    assert BOOT_THEME_MATCH not in _boot_theme_output(result)
+    assert boot.live.read_bytes() == CURRENT_ARCHIVE.encode()
+
+
+def test_boot_theme_retry_after_failed_upgrade_verifies_a_rebuilt_image(older_boot_theme):
+    boot = older_boot_theme
+    _fail_boot_theme_upgrade(boot)
+    boot.clear_calls()
+    boot.set_boundary(fault="")
+
+    result = boot.run(BOOT_FLAG)
+
+    boot.assert_safe_calls()
+    assert result.returncode == 0, result.stderr
+    assert boot.live.read_bytes() == STAGED_ARCHIVE.encode(), "apply succeeded with the old image"
+    events = boot.events()
+    [build] = [e for e in events if e[0] == "mkinitramfs"]
+    [publish] = _boot_moves(events, boot.live)
+    stage_list = ("lsinitramfs", build[2])
+    live_list = ("lsinitramfs", str(boot.live))
+    assert events.index(build) < events.index(stage_list) < events.index(publish)
+    assert live_list in events[events.index(publish) + 1:]
+    assert "  did    set the default Plymouth theme, stage and verify the initramfs" in (
+        _boot_theme_output(result)
+    )
+    assert boot.cmdline.read_bytes() == THEMED_CMDLINE
+    assert boot.config.read_bytes() == THEMED_BOOT_CONFIG
+
+    before = boot.snapshot()
+    for args in (("--check", BOOT_FLAG), (BOOT_FLAG,)):
+        boot.clear_calls()
+        clean = boot.run(*args)
+        assert clean.returncode == 0, clean.stderr
+        assert BOOT_THEME_MATCH in _boot_theme_output(clean)
+        assert not _boot_would_lines(clean)
+        assert boot.snapshot() == before
+        boot.assert_safe_calls()
+        assert not [e for e in boot.events()
+                    if e[0] in {"mkinitramfs", "plymouth-set-default-theme"}]
+
+
+def test_boot_theme_matching_installation_does_not_rebuild(themed_boot):
+    boot = themed_boot
+    before = boot.snapshot()
+    preview = boot.run("--check", BOOT_FLAG)
+    assert preview.returncode == 0, preview.stderr
+    assert BOOT_THEME_MATCH in _boot_theme_output(preview)
+    assert boot.snapshot() == before
+    assert not [e for e in boot.events() if e[0] in {"sudo", "mkinitramfs"}]
+    boot.assert_safe_calls()
+
+    boot.clear_calls()
+    applied = boot.run(BOOT_FLAG)
+    assert applied.returncode == 0, applied.stderr
+    assert BOOT_THEME_MATCH in _boot_theme_output(applied)
+    assert not [e for e in boot.events() if e[0] in {"mkinitramfs", "plymouth-set-default-theme"}]
+    assert boot.live.read_bytes() == CURRENT_ARCHIVE.encode()
+    boot.assert_safe_calls()
+
+
+def test_boot_theme_preview_after_upgrade_rollback_still_offers_rebuild(older_boot_theme):
+    boot = older_boot_theme
+    boot.set_boundary(barrier_error=boot.live.name)
+    rolled_back = boot.run(BOOT_FLAG)
+    assert rolled_back.returncode != 0, rolled_back.stdout
+    assert "boot-filesystem sync failed after updating initramfs8" in rolled_back.stderr
+    assert len(_boot_moves(boot.events(), boot.live)) == 2
+    assert boot.live.read_bytes() == CURRENT_ARCHIVE.encode()
+    boot.assert_safe_calls()
+
+    boot.clear_calls()
+    before = boot.snapshot()
+    result = boot.run("--check", BOOT_FLAG)
+    assert BOOT_THEME_MATCH not in _boot_theme_output(result), "preview accepted the restored image"
+    _assert_preview(boot, result, before)
+
+
 def test_boot_theme_preview_detects_missing_firmware_splash_setting(box, tmp_path):
     boot = BootThemeBox(box, tmp_path, cmdline=THEMED_CMDLINE.decode().removesuffix("\n"))
     _seed_installed_theme(boot, (*BOOT_MEMBERS, LOAD_LIST_MEMBER, EARLY_VC4_MARKER, VC4_MEMBER))
