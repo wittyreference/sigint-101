@@ -35,7 +35,7 @@ stages:
     holds it, so the APRS rack panel says STOPPED.
   try: >-
     Give it a few minutes — stations beacon in bursts. Read a row: who sent it, its
-    latitude and longitude, or who a message was for.
+    latitude and longitude, or who a message was for. Quiet? Tap Next step.
   predict: >-
     A 2m APRS burst is a half-second blip on the waterfall. Decoded, what is inside it? Lock it in.
   observe: >-

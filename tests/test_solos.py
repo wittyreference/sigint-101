@@ -1498,7 +1498,7 @@ def test_u4_solo_catalog_validates_single_leg_us_allocation_sources_and_stays_hi
 
         hunt_html = client.get("/unit/4/solo").text
         assert "420\u2013450 MHz" in hunt_html
-        assert leg.hardware_note in hunt_html
+        assert leg.hardware_note in [unescape(field[1]) for field in _HUNT_GEAR.findall(hunt_html)]
         assert "rtl_433" not in hunt_html
 
         # Start fresh, hear live 433.92 MHz sensor,.

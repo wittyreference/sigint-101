@@ -26,14 +26,14 @@ stages:
     hissy. One meets the bare whisper first; the other sees a signal already lifted. Which position
     does more to decide what you can hear?
   predict: >-
-    Two amplifiers go behind the antenna: one quiet, one ordinary. To hear the faintest signal, what
-    order do they go in? Lock it in.
+    Two amplifiers with equal gain go behind the antenna: one quiet, one ordinary. To hear the
+    faintest signal, what order do they go in? Lock it in.
   observe: >-
     Hold your guess against the chain. The first amplifier is the only one that meets the signal
     while it is still a bare whisper, and whatever hiss it adds no later stage can undo. So whose hiss
     matters most?
   explain: >-
-    The quiet one first — always. Its hiss lands on the bare whisper and rides forever; a
+    The quiet one first, at equal gain. Its hiss lands on the bare whisper and rides forever; a
     noisy amp there poisons the well. That is why the first stage's noise figure sets sensitivity. But
     too much gain overloads the front end on a strong signal, spraying false copies.
 

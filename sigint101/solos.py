@@ -108,7 +108,7 @@ SOLOS: tuple[Solo, ...] = (
                 ),
                 instrument="ism",
                 band_hz=((420_000_000, 450_000_000),),
-                hardware_note="Stock kit and whip suffice indoors; no extra antenna needed.",
+                hardware_note="The Recon's ANT500 suffices indoors; no extra antenna needed.",
                 audit_id="audit-u4-0",
                 item_revision="rev-u4-1",
             ),

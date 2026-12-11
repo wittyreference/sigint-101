@@ -25,7 +25,8 @@ stages:
     (see the worked picture above). No waterfall tonight: the Recon's own mesh radio listens for
     packets — short bursts of data — sent from the Cardputer with its LoRa cap. The console only
     listens. For the Recon to hear it in the US LoRa band, region, Long Turbo preset and chat
-    channel must match. No Cardputer, or transmit still off? Follow the worked picture. See
+    channel must match. Unit 12 introduces the Cardputer and its send steps. No Cardputer, or
+    transmit still off? Follow the worked picture. See
     LEGAL-NOTICE.md.
   demo: >-
     Watch — hands off. The Recon's LoRa radio logs sender, message and SNR — often NEGATIVE,

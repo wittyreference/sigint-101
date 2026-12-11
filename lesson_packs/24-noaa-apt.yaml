@@ -43,9 +43,9 @@ stages:
     brightness. Recording: no NOAA satellite has sent APT since August 2025.
   try: >-
     Digital frames pass a checksum or vanish; APT has neither — just a tone whose
-    loudness is a pixel. Buried in hiss, what does that picture do?
+    loudness is a pixel. With hiss over a faint tone, what does that picture do?
   predict: >-
-    A weak, noisy pass, the tone buried in hiss. What does that leave you? Lock it in.
+    A weak, noisy pass: the tone is faint but still above the hiss. What does that leave you? Lock it in.
   observe: >-
     Past its error correction, a packet fails its checksum and is thrown away whole; APT has none.
     What does hiss do to a brightness — is a half-spoiled line lost?

@@ -204,7 +204,9 @@ M28_FRAME = (
     'After the LoRa chirp in "Below the Noise Floor" comes the mesh, comrade. Meshtastic nodes '
     "join channels and relay short encrypted messages beyond direct range. The box ships with "
     "transmit off and the course never turns it on. Bench provisioning keeps the Recon on US "
-    "Long Turbo, 500 kHz in the 902–928 MHz band, with an 8 dBm ceiling. Fit the LoRa antenna "
+    "Long Turbo, 500 kHz in the 902–928 MHz band, with an 8 dBm ceiling. To reach Terminal, "
+    "exit SIGINT 101 from Home and open Terminal from the desktop menu; reopen SIGINT 101 from "
+    "the desktop when done. Fit the LoRa antenna "
     f"first, then run this in Terminal — {TX_ENABLE_CMD}"
 )
 M28_TRY = (
@@ -262,7 +264,7 @@ def test_m28_loaded_copy_teaches_zero_hops_without_changing_the_send_instruction
         "Only B: B hears the direct send, and with zero repeats left nothing carries it on to C."
     )
     assert_pack_remainder(
-        PACK, "88b7bed7694fd0c9db68645005df7769af879f9b1af129033914db8bbc73645b",
+        PACK, "51260c94c5fdc114f0a1843a4656d9cdd7c37a6484acb5aedecba5cfa092f787",
         stages={"demo", "try", "predict", "observe", "explain"},
         fields={"concept", "choices", "answer", "verdict"},
     )

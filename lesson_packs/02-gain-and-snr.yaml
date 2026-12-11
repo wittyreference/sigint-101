@@ -13,7 +13,8 @@ panels: [gain]
 
 stages:
   frame: >-
-    The noise floor is faint background hiss, seen as dim speckle on the waterfall. A station's
+    The ANT500 is the Recon's telescopic SDR antenna. The noise floor is faint background hiss,
+    seen as dim speckle on the waterfall. A station's
     peak sticks above it. The gap between peak and noise floor is SNR, or signal-to-noise ratio.
     It's measured in decibels (dB). +10 dB is ten times the power. The front end is the first part
     of the receiver. Overload means a strong signal and too much gain push it past its limit,

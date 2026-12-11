@@ -21,7 +21,9 @@ stages:
     After the LoRa chirp in "Below the Noise Floor" comes the mesh, comrade. Meshtastic nodes join channels and relay short
     encrypted messages beyond direct range. The box ships with transmit off and the course never
     turns it on. Bench provisioning keeps the Recon on US Long Turbo, 500 kHz in the 902–928 MHz
-    band, with an 8 dBm ceiling. Fit the LoRa antenna first, then run this in Terminal —
+    band, with an 8 dBm ceiling. To reach Terminal, exit SIGINT 101 from Home and open Terminal from
+    the desktop menu; reopen SIGINT 101 from the desktop when done. Fit the LoRa antenna first, then
+    run this in Terminal —
     ~/sigint-101/.venv/bin/meshtastic --host 127.0.0.1 --set lora.tx_enabled true
   demo: >-
     Watch — hands off. A hop limit counts repeats left; each relay uses one. In the worked mesh the

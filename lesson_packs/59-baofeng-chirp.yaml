@@ -69,7 +69,7 @@ check:
       why: "The 5RM and Plus have their own model choices."
     - key: "own-model"
       label: "Download exact model"
-      why: "Download with the matching model. A CSV is a text table of channels."
+      why: "Download with the matching model."
   answer: "own-model"
 
 sources:

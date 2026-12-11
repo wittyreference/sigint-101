@@ -27,7 +27,7 @@ stages:
     withheld by this console, which drops them at parse time, by design. A text row shows its
     character count, as in “text withheld · 8 chars”. A tone-only row says “(tone only)”.
   demo: >-
-    Watch — hands off. These 929 MHz pages are POCSAG. A decoder program called multimon-ng
+    Watch — hands off. Pages decoded here are POCSAG. A decoder program called multimon-ng
     reads each one: cap code, kind, length, speed — words withheld.
   try: >-
     Pages come in bursts. Read cap code, kind and speed. Look for “text withheld · 8 chars” or
@@ -36,8 +36,8 @@ stages:
     Two pages reach the console. One shows “(tone only)”, the other “text withheld · 24 chars”.
     Which one had words for the console to drop? Lock it in.
   observe: >-
-    The waterfall showed a burst near 929.6; the decoder names the cap code and twenty characters.
-    Was anything cryptographic in the way? If not, what is?
+    Find a “text withheld” row on the page log, or use the predict's 24-character page if the log
+    is empty. Was anything cryptographic in the way? If not, what is?
   explain: >-
     The longer one: “text withheld · 24 chars” counts the characters the console drops. The row
     marked “(tone only)” carried no text. The console drops text at parse time, before anything is

@@ -32,9 +32,9 @@ stages:
     flight number, message label and any text, terse or plain English.
   try: >-
     Give it time: bursts arrive as aircraft pass. Read a row — which tail number, and
-    what it said, from terse codes to readable airline text.
+    what it said, from terse codes to readable airline text. Quiet? Tap Next step.
   predict: >-
-    An ACARS burst is a quarter-second buzz on the waterfall. Decoded, what is inside? Lock it in.
+    An ACARS burst is a quarter-second buzz on the waterfall. Decoded, what do most bursts hold? Lock it in.
   observe: >-
     Look at a message. The radar said "this aircraft is here"; this log, "this aircraft said
     this." What changed — the radio, or what you knew to do with what it heard?

@@ -189,7 +189,8 @@ def test_m24_frame_uses_the_ant500_on_the_sdr_without_changing_predict():
     lesson = load_lesson_file(PACK)
     assert lesson.id == 24
     assert lesson.stages["predict"] == (
-        "A weak, noisy pass, the tone buried in hiss. What does that leave you? Lock it in."
+        "A weak, noisy pass: the tone is faint but still above the hiss. "
+        "What does that leave you? Lock it in."
     )
     assert lesson.answer == ("grainy",)
     assert_stage_copy(lesson, {"frame": (
@@ -203,7 +204,7 @@ def test_m24_frame_uses_the_ant500_on_the_sdr_without_changing_predict():
         "That is the prize."
     )})
     assert_pack_remainder(
-        PACK, "73a355af728a1c7b6a19a409f61e3698fdb3d9412899ceeb6cf433339af67842",
+        PACK, "9da7e06c23105e7b929effbe586062cfcaac9ae29a71b2d1bc9730162d68964f",
         stages={"frame"}, fields=("recordings",),
     )
 

@@ -553,8 +553,8 @@
       "nominal_cm": null,
       "nominal_hz": null,
       "rated_hz": null,
-      "source": "run38-requirements 0.4",
-      "type": "handheld SDR transceiver"
+      "source": "run38-requirements 0.4; owner 2026-12-11 (card fitted)",
+      "type": "handheld SDR transceiver with a fitted microSD card"
     },
     "power-supply": {
       "connector": "DC barrel",
