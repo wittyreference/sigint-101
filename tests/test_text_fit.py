@@ -164,23 +164,48 @@ def _controls(browser):
            '<span style="white-space:nowrap;font:18px monospace">{text}</span></div>')
     svg = ('<svg viewBox="0 0 200 40" width="200"><rect width="190" height="30"/> '
            '<text x="{x}" y="20" font-size="13" font-family="monospace">{text}</text></svg>')
+    # The label fits the SVG and its centre is inside the drawn plate, but its right edge isn't.
+    plate_spill = ('<svg viewBox="0 0 200 40" width="200">'
+                   '<rect x="20" width="80" height="30"/>'
+                   '<text x="55" y="20" font-size="13" font-family="monospace">'
+                   'MMMMMMMM</text></svg>')
+    clip_axes = (("x", "width:80px", "M" * 30), ("y", "height:8px", "One line"))
     controls = (
         ("HTML spill", box.format(extra="", text="M" * 30), [1, 0]),
         ("SVG spill", svg.format(x=150, text="M" * 20), [1, 0]),
+        ("drawn plate spill", plate_spill, [1, 0]),
+        *((f"borderless {kind} {axis}",
+           f'<div style="{size};overflow-{axis}:{kind};white-space:nowrap;font:18px monospace">'
+           f'{label}</div>', [1, 0])
+          for kind in ("hidden", "clip") for axis, size, label in clip_axes),
         ("HTML and SVG fit", box.format(extra="", text="Fits") + svg.format(x=20, text="Fits"),
          [0, 0]),
         ("intentional ellipsis", box.format(extra="text-overflow:ellipsis", text="M" * 30), [0, 1]),
         ("scrolling text", '<div style="height:120px;overflow-y:auto;border:1px solid">'
          + "<div>One line</div>" * 20 + "</div>", [0, 0]),
     )
+    # Remove only one boundary at a time. Each isolated spill must disappear only with its rule.
+    mutations = (
+        ("drawn plate", "holder || svgBox", "svgBox", ("drawn plate spill",)),
+        ("HTML hidden", "['hidden', 'clip'].includes", "['clip'].includes",
+         ("borderless hidden x", "borderless hidden y")),
+        ("HTML clip", "['hidden', 'clip'].includes", "['hidden'].includes",
+         ("borderless clip x", "borderless clip y")),
+    )
+    variants = [("full rule", MEASURE, ())]
+    for name, original, replacement, ignored in mutations:
+        assert MEASURE.count(original) == 1, f"cannot isolate {name} rule"
+        variants.append((f"without {name}", MEASURE.replace(original, replacement), ignored))
+    detectors = ",".join(f"(() => {{ {code} return measureTextFit; }})()"
+                         for _, code, _ in variants)
     # A sandboxed data document needs no server and keeps the top-level tab on the render fence.
     data_url = "data:text/html," + quote(f"""<!doctype html><body><script>
       {DOM}
-      {MEASURE}
-      const measurements = {json.dumps([html for _, html, _ in controls])}.map(html => {{
-        document.body.innerHTML = html;
-        return measureTextFit(document.body);
-      }});
+      const measurements = [{detectors}].map(measure =>
+        {json.dumps([html for _, html, _ in controls])}.map(html => {{
+          document.body.innerHTML = html;
+          return measure(document.body);
+        }}));
       parent.postMessage(measurements, '*');
     </script>""", safe="")
     results = _ev(browser, f"""new Promise(resolve => {{
@@ -198,10 +223,11 @@ def _controls(browser):
       test.src = {json.dumps(data_url)};
       document.body.appendChild(test);
     }})""", wait=True)
-    assert len(results) == len(controls), "text-fit controls did not all return measurements"
-    for (name, _, expected), result in zip(controls, results, strict=True):
-        assert [len(result["issues"]), len(result["truncated"])] == expected, (
-            f"text-fit control {name}: expected {expected} offenders/truncations, got {result}")
+    for (rule, _, ignored), measurements in zip(variants, results, strict=True):
+        for (name, _, expected), result in zip(controls, measurements, strict=True):
+            expected = [0, 0] if name in ignored else expected
+            assert [len(result["issues"]), len(result["truncated"])] == expected, (
+                f"{rule}, {name}: expected {expected} offenders/truncations, got {result}")
 
 
 def _describe(route, stage, theme, issue, state=""):
@@ -297,12 +323,13 @@ LIVE_FETCH = r"""
   const sweep = {freq_low: 87500000, freq_high: 108000000, center: 97750000, bin_size: 125000};
   const replay = {available: true, state: 'running', recording: sample.stem,
     frequency_hz: 433920000, decodes: []};
+  const floorDb = sample.floor ?? -109.9, peakDb = -99.9;
   const replies = {
     'GET /api/adsb': {available: true, state: 'running', receiver_located: true, aircraft: planes},
     'GET /api/rds': {available: true, state: 'running', freq_hz: 97750000,
       station: {ps: 'TEST FM', radiotext: sample.radiotext}},
     'GET /api/spectrum': {...sweep, available: true, command: 'Layout sample', gain: sample.db,
-      rows: [{...sweep, ts: 1, dbm: [-109.9, -99.9], floor_db: -109.9, peak_db: -99.9,
+      rows: [{...sweep, ts: 1, dbm: [floorDb, peakDb], floor_db: floorDb, peak_db: peakDb,
         snr_db: sample.db}]},
     'GET /api/replay/recordings': {recordings: [{stem: sample.stem, instrument: 'ism'}]},
     'POST /api/replay/ism/start': replay,
@@ -317,6 +344,69 @@ LIVE_FETCH = r"""
   };
 })
 """
+
+
+GAIN_METER = r"""
+const meter = $('[data-gain-meter]', panel());
+if (!meter) return null;
+const band = $('[data-gain-gap]', meter);
+const reading = $('[data-gain-gap-v]', meter);
+const peak = $('[data-gain-peak]', meter), floor = $('[data-gain-floor]', meter);
+for (let i = 0; i < 45 && reading.textContent.trim() !== sample.snr; i++) await frame();
+await frame();
+const readingBox = reading.parentElement;
+const labelBoxes = el => lineRects(el).map(line => line.box);
+const markY = el => rect(el)[1] + parseFloat(getComputedStyle(el, '::before').top);
+const [peakY, floorY] = [markY(peak), markY(floor)];
+const bandBox = rect(band), meterBox = rect(meter), callout = rect(readingBox);
+const lines = labelBoxes(readingBox);
+return {
+  values: ['peak', 'floor', 'gap'].map(name =>
+    $(`[data-gain-${name}-v]`, meter).textContent.trim()),
+  visible: [band, reading, peak, floor].every(visible),
+  trackH: h(rect($('.gain-meter__track', meter))),
+  marks: [peakY, floorY],
+  edges: [bandBox[1], bandBox[3]],
+  fits: inside(callout, meterBox) && lines.length === 2 && lines.every(line =>
+    inside(line, callout) && unclipped(readingBox, line)),
+  clear: [...labelBoxes(peak), ...labelBoxes(floor)].every(line => !overlaps(line, callout)),
+};
+"""
+
+
+@pytest.mark.parametrize("snr", [10.0, 1.0])
+def test_gain_meter_band_matches_readings(course, browser, snr):
+    lessons, pages, _ = course
+    floor = -99.9 - snr
+    payload = json.dumps(dict(callsigns=CALLSIGNS, radiotext=RADIOTEXT, stem=RACK_STEM,
+                              db=snr, floor=floor, snr=f"{snr:.1f} dB"))
+    script = f"<script>{LIVE_FETCH}({payload});</script>"
+    visit = f"const sample = {payload};\n" + GAIN_METER
+    faults = []
+    for theme in THEMES:
+        for lid in (2, 7):
+            lesson = lessons[lid]
+            _open(browser, pages[lid]["walk"].replace("<head>", "<head>" + script, 1), theme)
+            result = _walk(browser, lesson.stage_order, visit)
+            assert not (navigation := _check_walk(lesson, result)), navigation
+            hits = set()
+            for stage, sample in zip(lesson.stage_order, result["visits"], strict=True):
+                if sample is None:
+                    continue
+                hits.add(stage)
+                at = f"/lesson/{lid} {stage} {theme}, {snr:.1f} dB"
+                assert sample["visible"] and sample["values"] == [
+                    "-99.9 dB", f"{floor:.1f} dB", f"{snr:.1f} dB"], (at, sample)
+                peak_y, floor_y = sample["marks"]
+                assert floor_y - peak_y == pytest.approx(snr / 60 * sample["trackH"], abs=1), at
+                if sample["edges"] != pytest.approx(sample["marks"], abs=1):
+                    faults.append(f'{at}: band edges {sample["edges"]} '
+                                  f'miss marks {sample["marks"]}')
+                if not sample["fits"] or not sample["clear"]:
+                    faults.append(f'{at}: SNR fits its box={sample["fits"]}, '
+                                  f'clear={sample["clear"]}')
+            assert hits == {"demo", "try", "observe"}, (lid, theme, hits)
+    assert not faults, "Gain meter:\n" + "\n".join(faults)
 
 
 LIVE_VISIT = r"""
