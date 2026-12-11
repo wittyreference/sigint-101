@@ -241,7 +241,7 @@ def test_m12_teaches_energy_and_phase_before_the_new_radiotext_prediction():
 def test_m12_try_and_observe_compare_the_same_station_or_use_the_worked_picture():
     lesson = load_lesson_file(PACK)
     assert lesson.stages["try"] == (
-        "Tap Sweep FM for the FM block, then Decode RDS for programme type and RadioText. "
+        "Tap Sweep FM for the FM block, then Decode RDS for program type and RadioText. "
         "No signal or decoder? Use the worked picture in Frame.")
     assert lesson.stages["observe"] == (
         "Compare the held FM block with the RDS card. What tool reads the text? "

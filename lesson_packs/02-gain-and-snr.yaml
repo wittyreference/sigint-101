@@ -67,7 +67,7 @@ check:
       why: Gain lifts the noise floor with the station; past the widest gap, overload can shrink it.
     - key: theme
       label: Switching screen theme
-      why: Switching dark, sunlight or red-night changes colours only; meter SNR stays the same.
+      why: Switching dark, sunlight or red-night changes colors only; meter SNR stays the same.
     - key: antenna
       label: A better antenna spot
       why: Moving or extending the ANT500 can lift the station more than it lifts the noise floor.

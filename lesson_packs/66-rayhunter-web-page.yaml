@@ -40,7 +40,7 @@ stages:
     one action button for the current state (Stop while recording, Start while stopped). When
     stopped, the Orbic line turns white (if enabled) and a connected panel shows Not recording on
     the next successful refresh. After Start, it may show waiting for analysis until rows are read.
-    Delete sits on each finished recording's row. PCAP exports selected cellular modem signalling
+    Delete sits on each finished recording's row. PCAP exports selected cellular modem signaling
     and diagnostics, not your Wi-Fi browsing or nearby phone calls. Saved files can hold SIM, tower,
     and location data. Takeaway: read the stopped state before restarting, and use the web page for
     exports.

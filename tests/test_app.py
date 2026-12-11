@@ -1037,7 +1037,7 @@ def test_home_links_to_the_exam_trainer(tmp_path):
     tile = re.search(r'<a class="tile tile--track" href="/exam">(.*?)</a>', resp.text, re.S)
     assert tile, "home shows the EXAM tile"
     assert re.search(r'class="tile__code">\s*EXAM\s*<', tile.group(1))
-    assert re.search(r'class="tile__name">\s*Licence exam\s*<', tile.group(1))
+    assert re.search(r'class="tile__name">\s*License exam\s*<', tile.group(1))
     assert "exam-cta" not in resp.text
 
 
@@ -4492,7 +4492,7 @@ def test_home_exam_bar_invites_study_while_the_pool_is_good(tmp_path):
         home = client.get("/")
         card = client.get("/exam")
     assert card.status_code == 200          # the shipped pool passes its check: the trainer is on
-    assert _exam_bar(home) == ("Licence exam", "Technician study")
+    assert _exam_bar(home) == ("License exam", "Technician study")
     assert "practice" not in _exam_bar(home)[1].lower()
     assert "trainer disabled" not in unescape(home.text).lower()
 
@@ -4508,7 +4508,7 @@ def test_home_exam_bar_says_trainer_disabled_while_the_pool_is_refused(tmp_path,
     shown = " ".join(unescape(heading.group(1)).split())
     assert shown == "Trainer disabled"
     # The bar is still the link in, and its subtitle is the refusal page's heading, word for word.
-    assert _exam_bar(home) == ("Licence exam", shown)
+    assert _exam_bar(home) == ("License exam", shown)
     assert "technician practice" not in unescape(home.text).lower()
 
 

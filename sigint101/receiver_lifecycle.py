@@ -411,7 +411,7 @@ class SupervisedReceiver:
         while True:
             with self._life:
                 if self._closing or control != self._control:
-                    raise self._unavailable("receiver start was cancelled")
+                    raise self._unavailable("receiver start was canceled")
                 if self._released and not for_claim:
                     raise self._unavailable(self._released_reason)
                 run, other = self._run, self._intent
@@ -437,7 +437,7 @@ class SupervisedReceiver:
             intent.spawn, intent.args = self._prepare_launch(intent.freq_hz, intent.number)
             with self._life:
                 if self._intent is not intent or control != self._control:
-                    raise self._unavailable("receiver start was cancelled")
+                    raise self._unavailable("receiver start was canceled")
                 if run and run.unreported_death:
                     run.unreported_death = False
                     reason, self.error = run.watch.reason, None
@@ -464,7 +464,7 @@ class SupervisedReceiver:
         """Reject a cancelled preflight before the caller stands another receiver down."""
         with self._life:
             if self._closing or (intent is not None and self._intent is not intent):
-                raise self._unavailable("receiver start was cancelled")
+                raise self._unavailable("receiver start was canceled")
         if intent is None:
             if not self.running:
                 raise self._unavailable("receiver is finishing its previous run")
@@ -476,7 +476,7 @@ class SupervisedReceiver:
         try:
             with self._life:
                 if self._closing or self._intent is not intent or (self._released and not claimed):
-                    raise self._unavailable("receiver start was cancelled")
+                    raise self._unavailable("receiver start was canceled")
                 if before_spawn is not None:
                     before_spawn()
                 if claimed:
@@ -558,7 +558,7 @@ class SupervisedReceiver:
                 if launch_failure is not None:
                     reason = f"cannot finish starting {run.watch.tool}: {launch_failure}"
                     raise self._unavailable(run.failure or reason) from launch_failure
-                raise self._unavailable("receiver start was cancelled")
+                raise self._unavailable("receiver start was canceled")
         finally:
             self.discard_start(intent)
 

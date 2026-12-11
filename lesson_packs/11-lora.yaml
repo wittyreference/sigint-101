@@ -10,7 +10,7 @@ concept: >-
   "de-chirps" it, collapsing the spread-out signal into one narrow tone while the noise stays
   spread and low. That processing gain lets a packet decode at a negative SNR, below the noise
   floor, where a plain data signal as wide would be lost and a waterfall shows nothing. It is why
-  LoRa reaches kilometres on a small battery, and the code the Recon's own mesh radio speaks.
+  LoRa reaches kilometers on a small battery, and the code the Recon's own mesh radio speaks.
 requires_tx: false
 hardware: [lora]
 panels: [lora]

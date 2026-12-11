@@ -25,9 +25,9 @@ THEMES = ("dark", "sunlight", "red-night")
 OUTCOMES = (
     ("handed", "Handed to the radio."),
     ("no-repeat", "Previous send · No node repeated it. A mesh of one hears nothing."),
-    ("relayed", "Relayed. No destination acknowledgement yet."),
+    ("relayed", "Relayed. No destination acknowledgment yet."),
     ("acknowledged", "The destination acknowledged it."),
-    ("no-ack", "No acknowledgement from the destination."),
+    ("no-ack", "No acknowledgment from the destination."),
     ("error", "The radio reports that transmit is disabled."),
 )
 

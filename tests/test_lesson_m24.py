@@ -194,7 +194,7 @@ def test_m24_frame_uses_the_ant500_on_the_sdr_without_changing_predict():
     assert lesson.answer == ("grainy",)
     assert_stage_copy(lesson, {"frame": (
         "Tonight, comrade, the radio looks up. Not at a tower or a plane but past them — at a "
-        "satellite eight hundred kilometres over your head, falling around the Earth pole to "
+        "satellite eight hundred kilometers over your head, falling around the Earth pole to "
         "pole, and for about a quarter of an hour it climbs your horizon, crosses your sky, and "
         "sets again: one pass. The whole time it is painting: a photograph of the clouds below "
         "it, sent down line by line as a plain tone on 137 megahertz, a signal called APT "
@@ -203,7 +203,7 @@ def test_m24_frame_uses_the_ant500_on_the_sdr_without_changing_predict():
         "That is the prize."
     )})
     assert_pack_remainder(
-        PACK, "889399eb7f001d6f6c5ceef7efc363a3d0fbeca2bd362b539c901902db7e1319",
+        PACK, "73a355af728a1c7b6a19a409f61e3698fdb3d9412899ceeb6cf433339af67842",
         stages={"frame"}, fields=("recordings",),
     )
 

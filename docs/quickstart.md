@@ -43,8 +43,8 @@ nothing is on the air, or when the antenna doesn't suit the band.
 Tap the theme button in the status bar to cycle **dark → sunlight → red-night**. Sunlight is
 for outdoors. Red-night keeps your night vision. The box remembers your choice.
 
-## Licence exam trainer
-Tap the **Licence exam** tile (EXAM) on the home screen: it follows the units at the end of the
+## License exam trainer
+Tap the **License exam** tile (EXAM) on the home screen: it follows the units at the end of the
 tile grid, so scroll the grid down to reach it. It has study cards drawn from the official
 Technician question pool and a 35-question practice exam.
 

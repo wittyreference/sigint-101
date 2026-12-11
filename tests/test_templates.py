@@ -1392,7 +1392,7 @@ def test_home_ends_its_tile_grid_with_the_exam_then_the_operator_tile(exam_disab
     assert exam_tag == '<a class="tile tile--track" href="/exam">'
     assert ops_tag == '<a class="tile tile--track" href="/operate">'
     for inner, code, name, sub, glyph in (
-        (exam_tile, "EXAM", "Licence exam", exam_sub, EXAM_TILE_GLYPH),
+        (exam_tile, "EXAM", "License exam", exam_sub, EXAM_TILE_GLYPH),
         (ops_tile, "OPS", "Operator mode", "The radios, no script", OPS_TILE_GLYPH),
     ):
         assert _tile_words(inner, "code") == code

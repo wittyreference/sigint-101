@@ -2676,7 +2676,7 @@
       "show": {
         "kind": "panel:rds",
         "locator": {
-          "anchor": "programme type and RadioText",
+          "anchor": "program type and RadioText",
           "field": "text",
           "lesson": 12,
           "stage": "demo"

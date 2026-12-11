@@ -141,8 +141,9 @@ def test_quickstart_bench_radio_section_notes_tx_ships_off_and_names_lesson_28()
 
 def test_quickstart_exam_is_study_and_bench_keeps_conducted_provenance():
     text = QUICKSTART.read_text(encoding="utf-8")
-    exam = text.split("## Licence exam trainer", 1)[1].split("\n## ", 1)[0]
-    assert "**Licence exam**" in exam and "EXAM" in exam
+    assert "## License exam trainer" in text
+    exam = text.split("## License exam trainer", 1)[1].split("\n## ", 1)[0]
+    assert "**License exam**" in exam and "EXAM" in exam
     bench = _markdown_section(text, "Setting up the bench radio")
     assert re.search(r"\b8\s*dBm\b", bench, re.I)
     assert re.search(r"\b0\.0076\s*W\s+conducted\b", bench, re.I)

@@ -229,7 +229,7 @@ def test_m3_explain_never_calls_a_dropped_reference_a_deaf_radio():
     # The opener reports what the setup stopped hearing, and the contrast explains why both
     # waterfalls match. Exempt only those two.
     contrast = (
-        "This screen rescales its colours to whatever noise reaches it, so an empty sky and a "
+        "This screen rescales its colors to whatever noise reaches it, so an empty sky and a "
         "deaf receiver both paint a plain noise floor."
     )
     assert about_a_drop[:2] == [EXPLAIN_OPENING, contrast]
@@ -289,7 +289,7 @@ def _collapse(text: str) -> str:
 def test_m3_frame_defines_band_and_deaf():
     frame = _collapse(load_lesson_file(PACK).stages["frame"])
     assert (
-        "The waterfall repaints its colours to whatever noise arrives, so a quiet band and a "
+        "The waterfall repaints its colors to whatever noise arrives, so a quiet band and a "
         "deaf receiver draw the same plain floor."
     ) in frame
     original = (
@@ -342,7 +342,7 @@ def test_m3_uses_ant500_not_corroded_cable_and_shows_ref_vs_base():
     )
     assert _collapse(lesson.stages["explain"]) == (
         f"{EXPLAIN_OPENING} "
-        "This screen rescales its colours to whatever noise reaches it, so an empty sky and a "
+        "This screen rescales its colors to whatever noise reaches it, so an empty sky and a "
         "deaf receiver both paint a plain noise floor. REF against base tells you whether the "
         "setup still hears your known station. "
         "Collapsing the ANT500 may lower REF. "
