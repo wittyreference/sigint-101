@@ -2036,8 +2036,7 @@ body {
 }
 .gain-meter__mark--peak { color: var(--fg); }
 .gain-meter__mark--floor { color: var(--fg-dim); }
-/* Each label sits outside the band it bounds — PEAK above its line, FLOOR below — clear of the SNR
-   reading inside the band; a band too narrow for the reading moves them further out (below). */
+/* Each label starts outside the band it bounds — PEAK above its line, FLOOR below. */
 .gain-meter__mark--peak { transform: translateY(-100%); }
 .gain-meter__mark--peak::before { top: 100%; }
 .gain-meter__mark--floor { transform: none; }
@@ -2045,29 +2044,48 @@ body {
 /* Where the real gap is too thin for all three readings, they give way to each other: waterfall.js
    sets each one's --label-shift (meterLabelTops). It moves the label only, so each line stays at
    its true dB. */
-.gain-meter__mark > *,
-.gain-meter__gap > * {
+.gain-meter__mark > * {
   transform: translateY(var(--label-shift, 0px));
 }
 .gain-meter__tag { font-size: 13px; letter-spacing: 0.1em; }
-.gain-meter__gap {
+.gain-meter__band {
   position: absolute;
   left: 4px;
   right: 0;
-  min-height: 24px;
   background: var(--surface-3);
+}
+/* Paint each dashed edge at its measured level without adding to the band's height. */
+.gain-meter__band::before,
+.gain-meter__band::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
   border-top: 1px dashed var(--accent);
-  border-bottom: 1px dashed var(--accent);
+  transform: translateY(-50%);
+}
+.gain-meter__band::before { top: 0; }
+.gain-meter__band::after { top: 100%; }
+/* A short band leaves room to its right for this separate, full-height reading. */
+.gain-meter__gap {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
   display: flex;
-  gap: 6px;
+  gap: 4px;
   align-items: center;
-  justify-content: center;
+  padding: 1px 2px;
+  background: var(--surface-3);
   color: var(--accent);
   font-family: var(--font-mono);
-  line-height: 1;
-  /* Keeps the band at least tall enough for its SNR reading when the real gap is narrow; PEAK and
-     FLOOR labels give way outside it (meterLabelTops), while their lines stay at true dB. */
-  overflow: visible;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.gain-meter__gap--aside {
+  left: auto;
+  right: 0;
+  transform: none;
 }
 /* The marks and the gap are flex boxes, which beats the UA [hidden] rule; without this the empty
    meter shows PEAK, FLOOR and SNR piled on its "no radio" line. */
@@ -2078,14 +2096,6 @@ body {
 }
 .gain-meter__gap-label { font-size: 13px; letter-spacing: 0.16em; }
 .gain-meter__gap b { font-size: 18px; }
-/* Over a band thinner than the text, the reading paints over the band's dashed edges. */
-.gain-meter__gap-label,
-.gain-meter__gap b {
-  position: relative;
-  z-index: 1;
-  padding: 1px 2px;
-  background: var(--surface-3);
-}
 .gain-meter__empty {
   position: absolute;
   inset: 0;

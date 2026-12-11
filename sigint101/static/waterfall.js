@@ -617,6 +617,7 @@
       peak: meter.querySelector("[data-gain-peak]"),
       floor: meter.querySelector("[data-gain-floor]"),
       gap: meter.querySelector("[data-gain-gap]"),
+      reading: meter.querySelector("[data-gain-reading]"),
       peakV: meter.querySelector("[data-gain-peak-v]"),
       floorV: meter.querySelector("[data-gain-floor-v]"),
       gapV: meter.querySelector("[data-gain-gap-v]"),
@@ -631,7 +632,7 @@
     var g = gainMeterGeometry(p.reading.floor, p.reading.peak, 60, 14);
     p.geometry = g;
     if (m.empty) m.empty.hidden = true;
-    [m.peak, m.floor, m.gap].forEach(function (el) { if (el) el.hidden = false; });
+    [m.peak, m.floor, m.gap, m.reading].forEach(function (el) { if (el) el.hidden = false; });
     if (m.peak) m.peak.style.top = g.peakTop + "%";
     if (m.floor) m.floor.style.top = g.floorTop + "%";
     if (m.gap) { m.gap.style.top = g.gapTop + "%"; m.gap.style.height = g.gapHeight + "%"; }
@@ -641,32 +642,26 @@
     placeMeterLabels(p);
   }
 
-  // Slide the three readings clear of each other (meterLabelTops). Each label moves off its
-  // natural spot through --label-shift, which app.css applies to the label alone, so the peak and
-  // floor lines stay at their true dB. A meter with no size yet (a hidden stage) is left for its
-  // ResizeObserver.
+  // Slide the three readings clear of each other (meterLabelTops) without moving the measured
+  // lines. If the band is shorter than the SNR reading, make room beside it, not below the floor.
+  // A meter with no size yet (a hidden stage) is left for its ResizeObserver.
   function placeMeterLabels(p) {
     var m = p.meter, g = p.geometry;
-    if (!m || !g || !m.track || !m.peak || !m.floor || !m.gap) return;
-    var trackH = m.track.clientHeight;
+    if (!m || !g || !m.track || !m.peak || !m.floor || !m.gap || !m.reading) return;
+    var track = m.track.getBoundingClientRect();
+    var trackH = track.height;
     if (!trackH) return;
-    var height = function (el) { return el.getBoundingClientRect().height; };
-    var h = {
-      peak: height(m.peak),
-      snr: Math.max.apply(null, Array.prototype.map.call(m.gap.children, height)),
-      floor: height(m.floor),
-    };
+    var peak = m.peak.getBoundingClientRect();
+    var floor = m.floor.getBoundingClientRect();
+    var reading = m.reading.getBoundingClientRect();
+    var h = { peak: peak.height, snr: reading.height, floor: floor.height };
     var tops = meterLabelTops(trackH, g.peakTop / 100 * trackH, g.floorTop / 100 * trackH, h);
-    // Each shift is measured from where the label sits unshifted, read off the page: a mark's
-    // own box never moves (only its label does), and the SNR reading's spot is where it is now
-    // less the shift it already has.
-    var trackTop = m.track.getBoundingClientRect().top;
-    var topOf = function (el) { return el.getBoundingClientRect().top - trackTop; };
-    var snrShift = parseFloat(m.gap.style.getPropertyValue("--label-shift")) || 0;
-    var snrNow = Math.min.apply(null, Array.prototype.map.call(m.gap.children, topOf)) - snrShift;
-    m.peak.style.setProperty("--label-shift", (tops.peak - topOf(m.peak)) + "px");
-    m.gap.style.setProperty("--label-shift", (tops.snr - snrNow) + "px");
-    m.floor.style.setProperty("--label-shift", (tops.floor - topOf(m.floor)) + "px");
+    var aside = g.gapHeight / 100 * trackH < reading.height;
+    m.reading.classList.toggle("gain-meter__gap--aside", aside);
+    m.gap.style.right = aside ? (reading.width + 4) + "px" : "";
+    m.reading.style.top = tops.snr + "px";
+    m.peak.style.setProperty("--label-shift", (tops.peak - (peak.top - track.top)) + "px");
+    m.floor.style.setProperty("--label-shift", (tops.floor - (floor.top - track.top)) + "px");
   }
 
   // Empty the meter: its own "no radio" line, or the note given (stalled, resuming) in its place.
@@ -679,7 +674,7 @@
       m.empty.textContent = meterNoteText(note, m.emptyText);
       m.empty.hidden = false;
     }
-    [m.peak, m.floor, m.gap].forEach(function (el) { if (el) el.hidden = true; });
+    [m.peak, m.floor, m.gap, m.reading].forEach(function (el) { if (el) el.hidden = true; });
   }
 
   var seen = [];          // timestamps already painted, newest last
