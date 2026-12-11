@@ -15,6 +15,8 @@ panels: [survey]
 
 stages:
   frame: >-
+    The decode lessons read signals off the SDR. Tonight the SDR rests: like "The Envelope Only,"
+    this lesson reads only the outside of the traffic.
     The device keeps a list of Wi-Fi access points it has seen. This panel counts the entries, one
     row per band and channel. Each entry is an access point's own announcement of itself: its band,
     channel, name and security. A network is open when it needs no password to join. The panel lists

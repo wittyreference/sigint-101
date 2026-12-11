@@ -155,6 +155,7 @@ M7_PACK = PACK.parent / "07-build-and-aim.yaml"
 
 M6_CONCEPT = "Wavelength in meters = 300 ÷ MHz. A quarter wave is one fourth of that distance."
 M6_FRAME = (
+    "You set the gain and checked the clock; now the antenna in front of them. "
     "Tonight, comrade, meet wavelength, the distance a radio wave travels in one cycle. The "
     "Recon's ANT500 telescopes from 20 to 88 cm and is rated 75 MHz to 1 GHz. Beside it, the "
     "fitted 915 MHz LoRa whip is about 17 cm and stays on its jack. It serves one higher band. "

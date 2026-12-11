@@ -34,8 +34,8 @@ stages:
     Orbic P has a seated SIM card with no paid plan. Orbic Q has an empty SIM slot. Orbic R has a
     seated card with a paid plan. Which can run Rayhunter's SIM-dependent checks? Lock it in.
   observe: >-
-    Read the status line. It shows if recording is on, not if the SIM has a paid plan. Only the
-    Orbic talks to towers.
+    Read the status line "Catch the Catcher" showed as a recording. It shows if recording is on,
+    not if the SIM has a paid plan. Only the Orbic talks to towers.
   explain: >-
     Both P and R. Use a seated SIM card for normal cellular signaling. An inactive card can work
     without a paid data plan. Without a working SIM card, the Orbic may still record some tower

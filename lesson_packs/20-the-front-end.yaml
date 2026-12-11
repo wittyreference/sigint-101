@@ -13,7 +13,7 @@ panels: []
 
 stages:
   frame: >-
-    Tonight, comrade, we lift the lid. So far you mostly worked the radio from outside. Now we
+    Tonight, comrade, we lift the lid on the SDR. So far you mostly worked it from outside. Now we
     go inside, to the first inch between antenna and everything else — pure theory, but the inch that
     decides how faint a signal you can ever hear.
   demo: >-

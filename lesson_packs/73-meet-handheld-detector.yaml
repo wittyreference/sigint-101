@@ -14,7 +14,9 @@ panels: []
 
 stages:
   frame: >-
-    Comrade, pick up the handheld. Flock-You is its detector firmware, the software inside it. A
+    Comrade, pick up the handheld. "The Camera's Fingerprint" showed a recorded Flock match; this
+    handheld looks for that kind of clue on its own.
+    Flock-You is its detector firmware, the software inside it. A
     match is a clue it flags. Worked alert: [one match] → [screen + sound + buzz]. The firmware
     decides which cues appear.
   demo: >-
