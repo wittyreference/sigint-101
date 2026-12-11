@@ -125,3 +125,21 @@ test("verdicts split the reason onto its own line and keep reference judgements 
     assert.deepStrictEqual(panel.verdictLines(text), lines, text);
   }
 });
+
+test("power label says sag only for under-voltage and hot for other throttle flags", () => {
+  const cases = [
+    [null, "—"],
+    [undefined, "—"],
+    [{ ok: true, flags: [] }, "OK"],
+    [{ ok: false, flags: ["under-voltage now"] }, "⚠ sag"],
+    [{ ok: false, flags: ["under-voltage since boot"] }, "⚠ sag"],
+    [{ ok: false, flags: ["soft temperature limit now", "under-voltage since boot"] }, "⚠ sag"],
+    [{ ok: false, flags: ["soft temperature limit now"] }, "⚠ hot"],
+    [{ ok: false, flags: ["throttled since boot"] }, "⚠ hot"],
+    [{ ok: false, flags: ["arm frequency capped now"] }, "⚠ hot"],
+    [{ ok: false, flags: [] }, "⚠ hot"],
+  ];
+  for (const [throttled, label] of cases) {
+    assert.strictEqual(panel.powerLabel(throttled), label, JSON.stringify(throttled));
+  }
+});

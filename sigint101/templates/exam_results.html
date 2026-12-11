@@ -6,7 +6,7 @@
 
 {% block content %}
 <section class="exam-results exam-results--{{ 'pass' if result.passed else 'fail' }}">
-  <div class="stage-panel__eyebrow">&#9773; PRACTICE EXAM &middot; RESULTS</div>
+  <div class="stage-panel__eyebrow">PRACTICE EXAM &middot; RESULTS</div>
 
   <div class="exam-results__verdict">{% if result.passed %}PASS{% else %}NOT YET{% endif %}</div>
   <div class="exam-results__score">{{ result.correct }} of {{ result.total }} correct &middot; {{ pct }}%</div>

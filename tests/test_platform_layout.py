@@ -37,7 +37,7 @@ SELECTORS = {
 }
 OUTCOMES = (
     ("handed", "Handed to the radio."),
-    ("no-repeat", "Previous send · No node repeated it. A mesh of one hears nothing."),
+    ("no-repeat", "Previous send · No repeat heard; a peer may still have it."),
     ("relayed", "Relayed. No destination acknowledgement yet."),
     ("acknowledged", "The destination acknowledged it."),
     ("no-ack", "No acknowledgement from the destination."),
@@ -583,6 +583,7 @@ function metrics() {
     role, $$(selector, p).map(el => ({
       part: part(el), inFooter: !!foot?.contains(el),
       primary: el.classList.contains('btn--primary'), tuneNext: el.classList.contains('tune__next'),
+      secondary: el.classList.contains('btn--secondary'),
       aria: el.getAttribute('aria-label'), type: el.getAttribute('type'),
       glyph: el.textContent.trim(), order: $$('*', p).indexOf(el),
     })),
@@ -796,7 +797,11 @@ def _check_controls(facts, lesson, stage, state, reference):
                     "Retry save" if state == "completion-retry" else "Complete lesson")
                 require(seen["text"] == text, f"missing {text!r} onward role")
                 if stage != order[-1]:
-                    require(item["primary"], "Next step is not primary")
+                    if stage == "predict" and state != "committed":
+                        require(item["primary"] or item["secondary"],
+                                "Next step has no action style")
+                    else:
+                        require(item["primary"], "Next step is not primary")
                     if facts["instrument"]:
                         require(item["tuneNext"], "instrument Next step lost its tune__next hook")
             if role == "prev":
@@ -1019,6 +1024,115 @@ def test_qa07_controls_keep_fixed_boxes_on_every_stage(course, browser, theme):
         """)
         if observed != badge:
             errors.append(f"65:demo:{mode}: expected Orbic state {badge!r}, got {observed!r}")
+    _report_errors(errors)
+
+
+def test_page_keys_sit_together_beside_prev(course, browser):
+    lessons, pages, _ = course
+    expected_x = {
+        "prev": (18, 114), "up": (138, 214), "down": (226, 302),
+        "commit": (326, 542), "onward": (566, 782),
+    }
+    visit = f"const selectors = {json.dumps(SELECTORS)};" + """
+      const p = panel(), foot = $('.stage-foot', p), notice = $('.safety-notice', p);
+      const boxes = Object.fromEntries(Object.entries(selectors).map(([role, selector]) => {
+        const el = $(selector, p);
+        return [role, visible(el) ? rect(el) : null];
+      }));
+      return {view, boxes, foot: foot && rect(foot),
+              nextDisabled: $('[data-nav="next"]', p)?.matches(':disabled') ?? false,
+              gap: foot && getComputedStyle(foot).columnGap,
+              tracks: foot && getComputedStyle(foot).gridTemplateColumns,
+              notice: visible(notice) ? rect(notice) : null,
+              noticeFits: !!foot?.contains(notice) &&
+                          inside(rect(notice), rect(foot)) && inside(rect(notice), view) &&
+                          textFits(notice)};
+    """
+
+    def near(actual, expected):
+        return all(abs(a - b) <= 1 for a, b in zip(actual, expected, strict=True))
+
+    errors, measured, first_stage_keys, notices = [], {}, set(), set()
+    for theme in THEMES:
+        for lid, lesson in lessons.items():
+            _open(browser, pages[lid]["walk"], theme, "normal")
+            result = _walk(browser, lesson.stage_order, visit)
+            errors.extend(_check_walk(lesson, result))
+            for i, (stage, snap) in enumerate(zip(lesson.stage_order, result["visits"])):
+                label = f"{lid}:{stage}:{theme}"
+                boxes = snap["boxes"]
+                if snap["view"] != list(SCREEN) or snap["nextDisabled"]:
+                    errors.append(f"{label}: wrong viewport or disabled Next: {snap}")
+                if snap["gap"] != "24px" or snap["tracks"] != "96px 164px 216px 216px":
+                    errors.append(f"{label}: action tracks {snap['tracks']}, gap {snap['gap']}")
+                for role, box in boxes.items():
+                    if not box:
+                        if ((role == "prev" and i > 0) or role == "onward" or
+                                (role == "commit" and stage in ("predict", "check"))):
+                            errors.append(f"{label}: missing {role}")
+                        continue
+                    x, y = (box[0], box[2]), (box[1], box[3])
+                    measured.setdefault((stage, role), set()).add(x)
+                    if i == 0 and role in ("up", "down"):
+                        first_stage_keys.add((theme, role))
+                    if not near(x, expected_x[role]) or not near(y, (401, 477)):
+                        errors.append(f"{label}: {role} x={x}, y={y} expected "
+                                      f"x={expected_x[role]}, y=(401, 477)")
+                    if role in ("up", "down") and not near(
+                        (box[2] - box[0], box[3] - box[1]), (76, 76)
+                    ):
+                        errors.append(f"{label}: {role} is not 76×76: {box}")
+                if i == 0 and boxes["prev"] is not None:
+                    errors.append(f"{label}: first-stage Prev slot is not empty")
+                if boxes["prev"]:
+                    right = boxes["prev"][2]
+                    if any(box and box[0] - right < 23.5
+                           for role, box in boxes.items() if role != "prev"):
+                        errors.append(f"{label}: Prev has less than 24 px clearance")
+                up, down = boxes["up"], boxes["down"]
+                if up and down and abs(down[0] - up[2] - 12) > 1:
+                    errors.append(f"{label}: page keys do not have a 12 px gap")
+                if lid == 6 and (snap["notice"] or stage not in ("predict", "check")):
+                    notice = snap["notice"]
+                    notices.add(tuple(notice) if notice else None)
+                    if not (notice and snap["noticeFits"] and near(
+                            (notice[0], notice[2]), (326, 542))):
+                        errors.append(f"{label}: antenna notice {notice} outside its action cell "
+                                      f"in {snap['foot']}")
+
+    assert first_stage_keys == {(theme, role) for theme in THEMES for role in ("up", "down")}, (
+        f"did not exercise visible keys with an empty Prev slot in each theme: {first_stage_keys}"
+    )
+    assert not errors, (
+        f"{len(errors)} violations\n" + "\n".join(errors[:12]) +
+        f"\nObserved x ranges by stage and role: {measured}\nLesson 6 antenna boxes: {notices}"
+    )
+
+
+def test_first_frame_shows_a_prose_line_under_the_figure(course, browser):
+    _, pages, _ = course
+    errors = []
+    for lid in (8, 10):
+        for theme in THEMES:
+            _open(browser, pages[lid]["walk"], theme)
+            snap = _probe(browser, """
+              const p = panel(), body = $('.stage-panel__body', p);
+              const figure = body && $('figure', body);
+              const copy = body && $('.scroll-copy', body);
+              const reading = body && clientBox(body);
+              const fragments = lineRects(copy);
+              const first = fragments[0];
+              const line = first ? fragments.filter(l => l.box[1] < first.box[3] &&
+                                                         l.box[3] > first.box[1]) : [];
+              return {stage: activeStage(), view, scrollTop: body?.scrollTop, reading,
+                      figure: figure && rect(figure), line: line.map(l => l.box),
+                      whole: !!figure && !!first && figure.nextElementSibling === copy &&
+                             line.every(l => inside(l.box, reading) && unclipped(l.el, l.box))};
+            """)
+            if (snap["stage"], snap["view"], snap["scrollTop"], snap["whole"]) != (
+                "frame", list(SCREEN), 0, True,
+            ):
+                errors.append(f"{lid}:frame:{theme}: first prose line not wholly visible: {snap}")
     _report_errors(errors)
 
 

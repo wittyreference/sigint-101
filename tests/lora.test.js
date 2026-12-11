@@ -20,8 +20,6 @@ test("send outcomes display only what came back from the radio", () => {
   assert.equal(panel.sendOutcome({ status: "handed" }), "handed to the radio");
   assert.equal(panel.sendOutcome({ status: "repeated" }), "a node repeated it");
   assert.equal(panel.sendOutcome({ status: "error", reason: "NO_CHANNEL" }), "NO_CHANNEL");
-  assert.equal(panel.sendOutcome({ status: "no-repeat" }),
-    "No node repeated it. A mesh of one hears nothing.");
   assert.equal(panel.sendOutcome({ status: "lost", reason: "connection closed" }),
     "connection closed");
 });
@@ -90,6 +88,18 @@ test("a fresh rack labels the latest outcome as a previous send", async () => {
   assert.equal(view.repeat.hidden, false);
   assert.equal(view.note.hidden, true);
   assert.deepEqual(view.counts(), [0, 0]);
+});
+
+test("no-repeat result does not claim nobody heard", async () => {
+  const send = { status: "no-repeat" };
+  const view = await rack({ sends: [send] });
+  assert.deepStrictEqual(
+    { outcome: panel.sendOutcome(send), previous: view.outcome.textContent },
+    {
+      outcome: "No repeat heard; a peer may still have it.",
+      previous: "Previous send · No repeat heard; a peer may still have it.",
+    },
+  );
 });
 
 test("a tap in a hidden Send strip does nothing", async () => {

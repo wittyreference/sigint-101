@@ -85,7 +85,7 @@ function measureStrip(root, panel, refusal, nav = [], narration = null) {
     ['pending', 'Sending…'],
     ['handed', 'handed to the radio'],
     ['repeated', 'Previous send · a node repeated it'],
-    ['no-repeat', 'Previous send · No node repeated it. A mesh of one hears nothing.'],
+    ['no-repeat', 'Previous send · No repeat heard; a peer may still have it.'],
     ['relayed', 'Relayed. No destination acknowledgment yet.'],
     ['acknowledged', 'The destination acknowledged it.'],
     ['no-ack', 'No acknowledgment from the destination.'],
