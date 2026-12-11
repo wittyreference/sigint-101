@@ -116,7 +116,7 @@ def test_b_retired_routes_return_404_with_kiosk_back(kiosk, method, path, body):
 
 
 @pytest.mark.parametrize("path,kept", [
-    ("/", ("Licence exam", "Solo capstone", 'href="/exam"', 'href="/operate"')),
+    ("/", ("License exam", "Solo capstone", 'href="/exam"', 'href="/operate"')),
     ("/unit/5", ('href="/lesson/13"', 'href="/lesson/15"', 'href="/lesson/39"')),
     ("/bands", ("Band map", "ADS-B")),
     ("/operate/lora", ("data-lora-send-permit=", "data-lora-send>", ANTENNA_NOTICE)),

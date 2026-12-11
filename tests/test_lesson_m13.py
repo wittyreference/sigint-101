@@ -90,7 +90,7 @@ M13_CONCEPT = (
     "opens the decode unit: you stop naming a signal's shape and start turning it into meaning. "
     "dump1090 reads those reports and hands you callsign, altitude and position, and the console "
     "places each aircraft on a radar scope by its range and bearing. 1090 MHz is above the "
-    "ANT500's rated 75 MHz to 1 GHz, so this lesson draws a labelled worked example of the scope, "
+    "ANT500's rated 75 MHz to 1 GHz, so this lesson draws a labeled worked example of the scope, "
     "not a live one. Nothing is cracked: the standard is simply decoded."
 )
 M13_STAGES = {
@@ -99,11 +99,11 @@ M13_STAGES = {
         "— on, off, a pitch, a chirp, a phase. Tonight you stop naming and start reading. Above "
         "you, airliners send short Mode S radio reports on 1090 MHz, several times a second, and "
         "a report can carry a plane's identity, its height and its position. 1090 MHz is above "
-        "the ANT500's rated range of 75 MHz to 1 GHz, so tonight's scope is a labelled worked "
+        "the ANT500's rated range of 75 MHz to 1 GHz, so tonight's scope is a labeled worked "
         "example with made-up planes, drawn the way a real one draws. Tonight you build a radar."
     ),
     "demo": (
-        "Watch — hands off. The decoder program dump1090 draws a scope like this: you at centre, "
+        "Watch — hands off. The decoder program dump1090 draws a scope like this: you at center, "
         "rings for distance, angle for bearing. Plane A was read as it arrived."
     ),
     "try": (
@@ -124,7 +124,7 @@ M13_STAGES = {
         "is built on everyone hearing everyone. Decoding demodulates pulses into bits and reads "
         "the fields a published international standard defines: a 24-bit aircraft address, "
         "callsign, barometric altitude, latitude and longitude; the console turns each position "
-        "into range and bearing. This scope is a labelled worked example with made-up planes, "
+        "into range and bearing. This scope is a labeled worked example with made-up planes, "
         "not a reception: 1090 MHz is above the ANT500's rated 75 MHz to 1 GHz. Takeaway: in Unit "
         "4 a signal's value was its shape; from here it is its content, read by a decoder."
     ),

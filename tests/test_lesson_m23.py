@@ -23,10 +23,10 @@ def test_m23_defines_foldback_without_using_the_answer_chips():
 def test_m23_uses_a_different_signed_offset_and_rate_in_predict():
     lesson = load_lesson_file(PACK)
     attempt, predict, explain = (lesson.stages[s] for s in ("try", "predict", "explain"))
-    assert "at 2.4 MSPS, a tone 1.3 MHz above centre can land 1.1 MHz below centre" in attempt
-    assert "sample at 2.0 MSPS" in predict and "1.1 MHz above centre" in predict
+    assert "at 2.4 MSPS, a tone 1.3 MHz above center can land 1.1 MHz below center" in attempt
+    assert "sample at 2.0 MSPS" in predict and "1.1 MHz above center" in predict
     assert "2.4 MSPS" not in predict and "1.3 MHz above" not in predict
-    assert "2.0 MSPS, 1.1 MHz above centre aliases to 0.9 MHz below centre" in explain
+    assert "2.0 MSPS, 1.1 MHz above center aliases to 0.9 MHz below center" in explain
 
 
 def test_m23_renders_a_signed_window_and_a_separate_real_mirror(tmp_path, monkeypatch):

@@ -6,14 +6,19 @@
       "text": "if the bins were 125 khz wide, could the two tones show as two columns"
     },
     {
-      "id": "lesson:12|a375582910c0912501bdd4abcd0c784372d16bd444e859ef5f708554a5d7afcc",
+      "id": "lesson:12|4c26e28a43d79a1a302b6fd8156b42403c5ea15426471f455e2ae28209622f68",
       "reason": "57 kHz is the RDS subcarrier inside an FM signal, not a tuned frequency or antenna setting.",
-      "text": "redsea reads the 57 khz subcarrier for the station name (the ps, eight characters), programme type and radiotext"
+      "text": "redsea reads the 57 khz subcarrier for the station name (the ps, eight characters), program type and radiotext"
     },
     {
-      "id": "lesson:13|3256b9b30eb21904cb7bc9c85ec7ad9f98c3ff994be3adca833f3f76caeab9af",
+      "id": "lesson:13|2791e0b8eefcc9aa9bbbbbbd1b7e171a69a0c04bd5e961ba4d79ffd07bcb9f3b",
       "reason": "States the ANT500's rating and says why the scope is a worked example, so no tuning is asked.",
-      "text": "1090 mhz is above the ant500's rated 75 mhz to 1 ghz, so this lesson draws a labelled worked example of the scope, not a live one"
+      "text": "1090 mhz is above the ant500's rated range of 75 mhz to 1 ghz, so tonight's scope is a labeled worked example with made-up planes, drawn the way a real one draws"
+    },
+    {
+      "id": "lesson:13|6596ab48ba3e2fca123c5bff051db8dfc30b8250f4747cb442feec8a744ad779",
+      "reason": "States the ANT500's rating and says why the scope is a worked example, so no tuning is asked.",
+      "text": "1090 mhz is above the ant500's rated 75 mhz to 1 ghz, so this lesson draws a labeled worked example of the scope, not a live one"
     },
     {
       "id": "lesson:13|7b5b26f71d680bdad1b55f444581979b320389aaaf6080ea7543221f488d8cef",
@@ -21,14 +26,9 @@
       "text": "the worked scope gives a label, a height and a place, not just energy at 1090 mhz"
     },
     {
-      "id": "lesson:13|941f8846667af5a0fb3e051f7ea6731498baf3f4af27518862f9178c069532f6",
+      "id": "lesson:13|9d0be06ccaacbcf362c445630ff31c7a66cd043dddc6d38d7f53509550604dcd",
       "reason": "States the ANT500's rating and says why the scope is a worked example, so no tuning is asked.",
-      "text": "this scope is a labelled worked example with made-up planes, not a reception: 1090 mhz is above the ant500's rated 75 mhz to 1 ghz"
-    },
-    {
-      "id": "lesson:13|94bc338a9439e7e4a9d5bfae2705dece43dfea8f290656b3ca7408b33fb8c1a4",
-      "reason": "States the ANT500's rating and says why the scope is a worked example, so no tuning is asked.",
-      "text": "1090 mhz is above the ant500's rated range of 75 mhz to 1 ghz, so tonight's scope is a labelled worked example with made-up planes, drawn the way a real one draws"
+      "text": "this scope is a labeled worked example with made-up planes, not a reception: 1090 mhz is above the ant500's rated 75 mhz to 1 ghz"
     },
     {
       "id": "lesson:4|6d6b46c717102a7fb5779b8a309128c4cfed89f0feabb6cdf06f2a88d0fb5eeb",

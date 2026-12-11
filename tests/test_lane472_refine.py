@@ -13,7 +13,7 @@ from tests.test_lesson_m9 import _lesson_page, _text, _unit46_client, _view
 
 TEACHING = {
     (3, "frame"): (
-        "The waterfall repaints its colours to whatever noise arrives, so a quiet band and a deaf "
+        "The waterfall repaints its colors to whatever noise arrives, so a quiet band and a deaf "
         "receiver draw the same plain floor."
     ),
     (3, "demo"): "No waterfall shows this.",

@@ -389,7 +389,7 @@ def test_home_shows_three_whole_rows_then_scrolls_to_every_remaining_tile(consol
     if any(solo.unit_id is None and solo_is_audited(solo, app.state.solo_audits)
            for solo in app.state.solos):
         expected.append(("CAPSTONE", "/capstone", "Solo capstone", "READY"))
-    expected.extend([("EXAM", "/exam", "Licence exam", "Technician study"),
+    expected.extend([("EXAM", "/exam", "License exam", "Technician study"),
                      ("OPS", "/operate", "Operator mode", "The radios, no script")])
     assert [t["code"] for t in tiles if t["active"]] == ["U1"]
     assert all(t["box"][3] - t["box"][1] >= 72 for t in tiles), tiles

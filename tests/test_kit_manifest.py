@@ -948,7 +948,7 @@ def _collect_kit(manifest, packs, accept=None, cleared=None):
         scanner.scan(claim, issues)
     # These fixed tracks are topics, not equipment. Any other literal title/subtitle needs review.
     static = {
-        ("/exam", "name"): {"Licence exam"},
+        ("/exam", "name"): {"License exam"},
         ("/exam", "sub"): {"Trainer disabled", "Technician study"},
         ("/operate", "name"): {"Operator mode"},
         ("/operate", "sub"): {"The radios, no script"},

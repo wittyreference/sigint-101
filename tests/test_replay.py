@@ -505,7 +505,7 @@ def test_stop_during_spawn_leaves_replay_stopped(replay, recording, tmp_path):
             if stopper.ident is not None:
                 stopper.join(3)
         assert not starter.is_alive() and not stopper.is_alive()
-        assert refusals == ["receiver start was cancelled"]
+        assert refusals == ["receiver start was canceled"]
         assert child.sent == ["TERM"] and decoder._run.reaped
         assert _snapshot(decoder, "stopped")["reason"] is None
         assert read_events(events_path)[-1]["payload"]["state"] == "stopped"

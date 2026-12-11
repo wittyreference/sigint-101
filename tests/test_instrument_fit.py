@@ -105,7 +105,7 @@ FIDELITY_PINS = [
     # "÷" or "/": the narration font may not draw "÷", so the pin takes either sign.
     ("L06-demo-number-form", 6, "demo",
      [r"At 88 MHz one wave is 3\.4 m", r"\[====/----/----/----\]", r"about 85 cm",
-      r"Wavelength in metres = 300 [÷/] MHz"], [r"1090"]),
+      r"Wavelength in meters = 300 [÷/] MHz"], [r"1090"]),
     ("L07-demo-compare-angles", 7, "demo",
      [r"wave \| with antenna \|", r"wave — with antenna —"], [r"\bdipole\b"]),
     ("L07-try-one-change-at-a-time", 7, "try",
