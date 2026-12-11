@@ -338,7 +338,7 @@
                         data-ready-text="Not locked in — Next skips your call"
                         data-exposed-ready-text="Not locked in — call stays unscored">{% if progress_notice %}{{ progress_notice }}{% elif unlocked_choice_obj %}{{ 'Not locked in — call stays unscored' if reveal_exposed|default(false) else 'Not locked in — Next skips your call' }}{% else %}Choose one answer{% endif %}</span>
                   <button class="btn btn--primary btn-commit" type="submit"{% if not unlocked_choice_obj %} disabled{% endif %}>Lock it in</button>
-                  <button class="btn btn--primary" type="submit"
+                  <button class="btn btn--secondary" type="submit"
                           formaction="/api/stage?lesson_id={{ lesson.id }}&amp;redirect=1"
                           formmethod="post" formnovalidate
                           name="stage" value="{{ lesson.sealed_stages[0] }}"

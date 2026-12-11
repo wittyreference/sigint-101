@@ -9,9 +9,12 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
+from fastapi.testclient import TestClient
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from sigint101 import exam
+from sigint101.app import PACK_DIR, create_app
+from sigint101.hardware import RadioProbe
 from sigint101.lessons import load_lessons, parse_lesson
 from sigint101.operate import INSTRUMENTS, instrument
 from sigint101.safety import ANTENNA_NOTICE
@@ -377,6 +380,54 @@ def test_predict_commit_is_a_single_tap_control():
     html = _console()
     assert "btn-commit" in html
     assert 'name="prediction"' in html  # radio-style selection, keyboard-free
+
+
+def test_uncommitted_predict_has_one_primary_action():
+    lesson = _intro_lesson()
+    next_styles, primary_actions = {}, {}
+    for state, context in (
+        ("unselected", {}),
+        ("selected", {"unlocked_choice": "b"}),
+        ("committed", {"prediction_committed": True, "committed_choice": "b"}),
+    ):
+        panel = _section(_console(lesson=lesson, **context), "predict")
+        selected = re.findall(r'<input\b[^>]*name="prediction"[^>]*value="([^"]+)"[^>]*\bchecked\b',
+                              panel)
+        assert selected == ([] if state == "unselected" else ["b"]), state
+        buttons = re.findall(r'<button\b([^>]*)>([^<]+)</button>', panel)
+        next_index, (attrs, label) = next(
+            (i, button) for i, button in enumerate(buttons) if 'data-nav="next"' in button[0]
+        )
+        assert label == "Next step" and not re.search(r"\bdisabled\b", attrs), state
+        assert unescape(re.search(r'\bformaction="([^"]+)"', attrs)[1]) == (
+            f"/api/stage?lesson_id={lesson.id}&redirect=1"
+        ), state
+        assert 'formmethod="post"' in attrs and "formnovalidate" in attrs, state
+        assert f'value="{lesson.sealed_stages[0]}"' in attrs, state
+        next_styles[state] = set(re.search(r'\bclass="([^"]+)"', attrs)[1].split()) & {
+            "btn--primary", "btn--secondary",
+        }
+        primary_actions[state] = [
+            text for attrs, text in buttons
+            if "btn--primary" in re.search(r'\bclass="([^"]+)"', attrs)[1].split()
+        ]
+
+        if state != "committed":
+            commit_index, (attrs, label) = next(
+                (i, button) for i, button in enumerate(buttons) if "btn-commit" in button[0]
+            )
+            assert label == "Lock it in" and commit_index < next_index, state
+            classes = set(re.search(r'\bclass="([^"]+)"', attrs)[1].split())
+            assert {"btn", "btn--primary", "btn-commit"} <= classes, state
+            assert "btn--secondary" not in classes, state
+
+    assert next_styles == {
+        "unselected": {"btn--secondary"}, "selected": {"btn--secondary"},
+        "committed": {"btn--primary"},
+    }
+    assert primary_actions == {
+        "unselected": ["Lock it in"], "selected": ["Lock it in"], "committed": ["Next step"],
+    }
 
 
 # --- commit-before-reveal (both pack shapes) ----------------------------------
@@ -1596,6 +1647,40 @@ def test_exam_results_not_passed_reads_not_yet():
     assert "NOT YET" in html
 
 
+def test_exam_results_eyebrow_gets_its_emblem_only_from_css():
+    result = exam.ExamResult(total=exam.EXAM_SIZE, correct=30, passed=True, detail=())
+    html = _render("exam_results.html", **_exam_ctx(
+        title="Practice Exam", back_href="/", back_label="Home", result=result,
+        pass_mark=exam.PASS_MARK, total=exam.EXAM_SIZE, pct=round(100 * 30 / exam.EXAM_SIZE),
+        pass_pct=round(100 * exam.PASS_MARK / exam.EXAM_SIZE), breakdown=[]))
+    eyebrow = re.search(r'<div class="stage-panel__eyebrow">([^<]*)</div>', html)
+    assert eyebrow, "exam results eyebrow missing"
+    assert _css_decl(".stage-panel__eyebrow::before", "content") == r'"\262D "'
+    assert unescape(eyebrow[1]).strip() == "PRACTICE EXAM · RESULTS", eyebrow[1]
+
+
+def test_capstone_start_sits_after_the_rack_link(tmp_path):
+    app = create_app(
+        pack_dir=PACK_DIR, data_dir=tmp_path, list_devices=lambda: (),
+        probe=lambda: RadioProbe(False, "lsusb", "template test"),
+        power_notice_path=tmp_path / "power-notice",
+    )
+    with TestClient(app) as client:
+        unit = client.get("/unit/4/solo")
+        capstone = client.get("/capstone")
+    assert unit.status_code == capstone.status_code == 200
+
+    row = r'<div class="solo-hunt__row">\s*<div class="solo-hunt__status">.*?</div>(.*?)</div>'
+    rack = r'<a\b[^>]*\bdata-solo-rack\b[^>]*>Open the rack</a>'
+    start = r'<button\b[^>]*\bdata-solo-start\b[^>]*>Start</button>'
+    unit_row = re.search(row, unit.text, re.S)
+    assert unit_row and re.fullmatch(start, unit_row[1].strip()), "unit Start row changed"
+    assert re.search(r'<div class="solo-hunt__actions">\s*' + rack + r'\s*</div>', unit.text)
+    capstone_row = re.search(row, capstone.text, re.S)
+    assert capstone_row, "Capstone hunt row missing"
+    assert re.fullmatch(rack + r"\s*" + start, capstone_row[1].strip()), capstone_row[1].strip()
+
+
 # --- opted-in lesson decoder panels in a refusal --------------------------------
 # A refusal's end (the cause, the remedy, the countdown) is what a learner acts on, and a long
 # refusal runs past the two lines the fixed 124 px panel holds. In a lesson, panels that opt into
@@ -1645,6 +1730,33 @@ def _css_decl(selector, prop, css=None):
             if m:
                 return m.group(1).strip()
     return None
+
+
+def test_lora_send_key_draws_as_primary():
+    expected = {
+        (".tune-btn.btn--primary", "background"): "var(--accent)",
+        (".tune-btn.btn--primary", "color"): "var(--accent-ink)",
+        (".tune-btn.btn--primary", "border-color"): "var(--accent)",
+        (".tune-btn.btn--primary::after", "content"): "none",
+    }
+    assert {key: _css_decl(*key) for key in expected} == expected
+
+
+def test_link_buttons_have_no_underline():
+    selectors = (".btn", ".btn-back")
+    assert {s: _css_decl(s, "text-decoration") for s in selectors} == dict.fromkeys(
+        selectors, "none"
+    )
+
+
+def test_no_clip_bench_badge_border_uses_a_defined_token():
+    selector = ".bench-mark--no_clip"
+    css = APP_CSS.read_text()
+    tokens = set(re.findall(r"var\(\s*(--[\w-]+)", _css_rule(selector)))
+    defined = set(re.findall(r"(?:^|[;{])\s*(--[\w-]+)\s*:", css, re.M))
+    assert (_css_decl(selector, "border", css), tokens - defined) == (
+        "2px dotted var(--border-strong)", set()
+    )
 
 
 def _px(value):

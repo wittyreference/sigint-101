@@ -369,7 +369,8 @@ def test_change_27_quickstart_documents_flock_source_variable_and_dropin():
     expected_row = (
         "| SIGINT101_FLOCK_SOURCE | The Flock detector's Wi-Fi monitor. Set marauder for the "
         "kit's Marauder board on your Flipper (Flipper: GPIO → USB-UART Bridge, USB Channel 1) | "
-        "not set (a USB Wi-Fi adapter on wlan1, not in this kit) | L25 and L75: the Flock panel |"
+        "not set (a USB Wi-Fi adapter on wlan1, not in this kit) | "
+        "L75 and the Operate Flock panel (L25 plays a recording) |"
     )
     assert expected_row in text
     assert "Environment=SIGINT101_FLOCK_SOURCE=marauder" in text
