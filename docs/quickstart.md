@@ -55,7 +55,7 @@ Technician question pool and a 35-question practice exam.
 | Fitted 915 MHz LoRa whip (about 17 cm) | Stays on the Recon's LoRa jack whenever it is powered. The fixed 915 MHz example in M6; live radio for M11, M28 and M44 |
 | Your own Flipper Zero (not shipped; use a **data** USB cable) | L30 meets it. The shipped Marauder Wi-Fi board fits it |
 | Marauder Wi-Fi board (shipped; it fits your own Flipper Zero) | L25 Flock detector and L75 compare two receivers use it as the Wi-Fi monitor |
-| Orbic hotspot running Rayhunter | L26 and Unit 15's live panels (L65 to L69). Power it from its own battery, or from a charger if you have one. Join the Orbic's Wi-Fi to read its reports. You can finish the lessons without pairing. |
+| Orbic hotspot running Rayhunter (SIM card seated) | L26 and Unit 15's live panels (L65 to L69). Power it from its own battery, or from a charger if you have one. Join the Orbic's Wi-Fi to read its reports. You can finish the lessons without pairing. |
 | A second Meshtastic node | L11 LoRa and L29 Meshtastic need someone to hear. Attach the antenna before powering it and leave it on. Match the box's region, Long Turbo preset and default primary channel |
 
 **Tower clues.** The Rayhunter panel only reads reports. Use Rayhunter's own web page to stop or
@@ -72,6 +72,7 @@ default, but the defaults describe the place this course was built, not yours.
 | `SIGINT101_RDS_HZ` | Your strongest local FM station, in Hz (e.g. `94700000`) | `106500000` | M12: the station redsea decodes RDS from |
 | `SIGINT101_REF_HZ` | A steady local FM station, in Hz: the reference a baseline is measured against | `106500000` | M3: the provenance panel's reference level |
 | `SIGINT101_RX_LAT`, `SIGINT101_RX_LON` | The box's latitude and longitude, in decimal degrees | not set | M13: places aircraft on the radar by range and bearing |
+| SIGINT101_FLOCK_SOURCE | The Flock detector's Wi-Fi monitor. Set marauder for the kit's Marauder board on your Flipper (Flipper: GPIO → USB-UART Bridge, USB Channel 1) | not set (a USB Wi-Fi adapter on wlan1, not in this kit) | L25 and L75: the Flock panel |
 
 - **Finding your stations.** Open Lesson 1 and look at the FM band. The brightest stripe is your
   strongest station. Tap it, or step to it with − and +, and read its frequency off the dial. Pick
@@ -95,6 +96,7 @@ Environment=SIGINT101_RDS_HZ=94700000
 Environment=SIGINT101_REF_HZ=94700000
 Environment=SIGINT101_RX_LAT=40.7128
 Environment=SIGINT101_RX_LON=-74.0060
+Environment=SIGINT101_FLOCK_SOURCE=marauder
 ```
 
 Save it, then run `systemctl --user restart sigint101`.

@@ -25,13 +25,12 @@ stages:
     (missed) samples. The Recon keeps sweeping.
   predict: >-
     The kit finishes a save. The Recon shows its own waterfall the whole time, and no cable joins
-    the two. You want to find the saved pairs of signal samples. Where will you look for both
-    files?
+    the two. You want to find the saved capture. Where will you look?
   observe: >-
     Go back to the kit's main menu. Open Utilities, File Manager, then the CAPTURES folder. Find
     the C16 and TXT pair. Selecting C16 opens Replay.
   explain: >-
-    The C16 file holds the sample pairs. Its matching TXT file is plain text. It gives the center
+    The capture stays on the kit's microSD card. The C16 file holds the sample pairs. Its matching TXT file is plain text. It gives the center
     frequency, the middle of the slice you recorded, and the sample rate, how fast the kit took
     samples. A missing or full card can leave no file pair. A failed save can leave an incomplete
     pair. A dropped count means samples are missing. These are save results, not signs of a quiet

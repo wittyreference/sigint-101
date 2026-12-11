@@ -23,7 +23,7 @@ stages:
     Watch for a new Flock row or a count that rises. Compare with the handheld if its screen is on.
     If nothing changes, tap Next step.
   explain: >-
-    The Flock panel shows matches from the Recon's Wi-Fi radio. Rows can stay from earlier in the
+    The Flock panel shows matches from the Wi-Fi monitor. Rows can stay from earlier in the
     session. The panel shows no time stamp. A rising count on the same row shows new matches. From
     3 to 5 is two more. After a reconnect, take a fresh baseline. The radios can listen on
     different channels or at different times and use different rules. The handheld may also hear

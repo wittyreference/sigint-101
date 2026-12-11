@@ -916,16 +916,16 @@
         "CSV"
       ],
       "define": {
-        "anchor": "A CSV is a text table of channels",
-        "field": "why:own-model",
-        "lesson": 59,
-        "stage": "check"
+        "anchor": "a text table of channels",
+        "field": "text",
+        "lesson": 60,
+        "stage": "operate"
       },
       "introduce": {
-        "anchor": "A CSV is a text table of channels",
-        "field": "why:own-model",
-        "lesson": 59,
-        "stage": "check"
+        "anchor": "a text table of channels",
+        "field": "text",
+        "lesson": 60,
+        "stage": "operate"
       },
       "show": null
     },

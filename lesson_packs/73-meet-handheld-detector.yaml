@@ -20,7 +20,7 @@ stages:
   demo: >-
     Find the left power button and the bottom reset button. Find the three touch zones below the
     screen and the USB-C charging port, which charges the handheld's internal pack. With no cable
-    it works from that pack. The speaker makes sound. A motor makes it buzz. The microSD slot holds
+    it works from that pack. The speaker makes sound. A motor makes it buzz. The microSD slot takes
     a small memory card.
   try: >-
     Press the left power button once, with no cable attached. The search screen is the handheld

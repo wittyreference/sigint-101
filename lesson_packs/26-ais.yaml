@@ -49,7 +49,7 @@ stages:
     same MMSI plus name, call sign, dimensions and destination, long enough to arrive as two AIVDM
     sentences the console rejoins. Nothing is cracked: safety at sea means everyone hears everyone,
     AIVDM is a published format, and ship-tracking websites run on exactly this.
-    Takeaway: same instrument, new water; an empty inland sea means no ships, not a broken decoder.
+    Takeaway: same instrument, new water; an empty inland roster means no big ships were heard.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text.
 choices:
