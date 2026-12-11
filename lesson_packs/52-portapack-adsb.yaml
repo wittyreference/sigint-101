@@ -32,7 +32,9 @@ stages:
     the receiver's own position to place a dot. The kit lists aircraft and counts reports for each
     one. A map needs its own files. A missing or gray ADS-B entry can mean a build needs matching
     app files on the card. Check the installed version first. Each radio hears through its own
-    antenna. Takeaway: compare the same aircraft when you can find it on both screens.
+    antenna. The ANT500 is rated only to 1 GHz, below ADS-B's 1090 MHz, so the Recon's scope can
+    stay empty while the kit lists aircraft.
+    Takeaway: compare the same aircraft when you can find it on both screens.
 
 choices:
   - {key: "kit-list", label: "Kit aircraft list"}

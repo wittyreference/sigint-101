@@ -28,7 +28,10 @@ stages:
     A screen count does not keep the match reason. A finished save keeps the session through a
     restart. The public handheld screen shows no saved history, and USB reads live matches. A note
     keeps the reason you saw and gives you something you can read later. The rack LOG shows the
-    latest reading logged by the Recon's radio, if it has one. Takeaway: keep the match reason in
+    latest reading logged by the Recon's radio, if it has one. On a field walk, start the Orbic
+    recording and this handheld first, check a known station on the Recon, then compare with the
+    PortaPack or the Marauder board, noting each reading's time and source.
+    Takeaway: keep the match reason in
     a record you can open later.
 
 choices:

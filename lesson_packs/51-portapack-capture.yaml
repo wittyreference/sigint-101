@@ -28,7 +28,7 @@ stages:
     the two. You want to find the saved capture. Where will you look?
   observe: >-
     Go back to the kit's main menu. Open Utilities, File Manager, then the CAPTURES folder. Find
-    the C16 and TXT pair. Selecting C16 opens Replay.
+    the C16 and TXT pair. Selecting C16 opens Replay, the kit's send app.
   explain: >-
     The capture stays on the kit's microSD card. The C16 file holds the sample pairs. Its matching TXT file is plain text. It gives the center
     frequency, the middle of the slice you recorded, and the sample rate, how fast the kit took
