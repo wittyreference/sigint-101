@@ -42,8 +42,8 @@
         <span class="solo-mark solo-mark--{{ solo.state }}" data-solo-mark>{{ SOLO_MARKS.get(solo.state, 'READY') }}</span>
         <span class="solo-hunt__clock" data-solo-clock>{{ "%02d:%02d"|format(rem // 60, rem % 60) }}</span>
       </div>
-      <button class="btn btn--primary solo-hunt__start" type="button" data-solo-start>{{ START_LABELS.get(solo.state, 'Start') }}</button>
       {% if multi %}{{ rack_button }}{% endif %}
+      <button class="btn btn--primary solo-hunt__start" type="button" data-solo-start>{{ START_LABELS.get(solo.state, 'Start') }}</button>
     </div>
 
     {% if not multi %}

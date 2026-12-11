@@ -246,6 +246,7 @@ body {
   justify-content: center;
   gap: 10px;
   letter-spacing: 0.08em;
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -327,6 +328,7 @@ body {
 
 .btn-back {
   border-right: 3px double var(--border);
+  text-decoration: none;
 }
 
 .btn-theme {
@@ -2553,7 +2555,7 @@ button.tune__dial:active {
   position: relative;
   flex: none;
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr) 200px 216px;
+  grid-template-columns: 96px 164px minmax(0, 1fr) 216px;
   grid-template-rows: var(--touch);
   column-gap: 24px;
   row-gap: 0;
@@ -3470,6 +3472,14 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   min-width: var(--touch);
   padding-inline: 7px;
 }
+.tune-btn.btn--primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.tune-btn.btn--primary::after {
+  content: none;
+}
 .lora-send__readout {
   flex: 1 1 auto;
   min-width: 0;
@@ -3972,7 +3982,7 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   color: var(--fg);
 }
 .bench-mark--no_clip {
-  border: 2px dotted var(--border-hi);
+  border: 2px dotted var(--border-strong);
   background: transparent;
   color: var(--fg-dim);
 }
@@ -4937,6 +4947,10 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.stage-panel[data-stage="frame"] :is([data-visual="am-fm-rows"], [data-visual="fsk-bin-width"]) {
+  padding-block: 4px;
+  margin-bottom: 6px;
 }
 .lesson-visual__badge,
 .pulse-view__badge {

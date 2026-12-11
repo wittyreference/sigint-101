@@ -13,7 +13,15 @@
     return;
   }
 
-  function powerLabel(throttled) { throw new Error("not implemented"); }
+  function powerLabel(throttled) {
+    if (throttled === null || throttled === undefined) return "—";
+    if (throttled.ok) return "OK";
+    var flags = Array.isArray(throttled.flags) ? throttled.flags : [];
+    var underVoltage = flags.some(function (f) {
+      return f === "under-voltage now" || f === "under-voltage since boot";
+    });
+    return underVoltage ? "⚠ sag" : "⚠ hot";
+  }
 
   // Every instrument stage of an M3 lesson carries its own provenance panel (demo/try/observe), so
   // like the waterfall we drive them ALL from the one poll — the hidden stages stay in step and are
@@ -37,8 +45,7 @@
     sel("[data-prov-gain]").textContent = (p.gain === null || p.gain === undefined) ? "auto" : p.gain;
     sel("[data-prov-temp]").textContent = (p.soc_temp_c === null || p.soc_temp_c === undefined)
       ? "—" : Math.round(p.soc_temp_c) + "°C";
-    sel("[data-prov-power]").textContent = (p.throttled === null || p.throttled === undefined)
-      ? "—" : (p.throttled.ok ? "OK" : "⚠ sag");
+    sel("[data-prov-power]").textContent = powerLabel(p.throttled);
     sel("[data-prov-capture]").disabled = !(p.ref_db !== null && p.ref_db !== undefined);
   }
 
