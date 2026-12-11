@@ -1560,7 +1560,7 @@ class MeteorDecoder(SupervisedReceiver):
                 if self._closing:
                     self._interrupt(run, capture, "shutdown", "Console shut down.")
                 elif run.cancel.is_set() and capture.interrupted is None:
-                    self._interrupt(run, capture, "handoff", "SatDump launch was cancelled.")
+                    self._interrupt(run, capture, "handoff", "SatDump launch was canceled.")
                 elif now >= capture.deadline:
                     self._interrupt(run, capture, "watchdog",
                                     "SatDump exceeded its finishing deadline.")

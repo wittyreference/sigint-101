@@ -385,7 +385,7 @@ def test_m2_check_names_gap_and_uses_existing_theme_control():
     whys = {
         "gain": "Gain lifts the noise floor with the station; past the widest gap, overload can "
                 "shrink it.",
-        "theme": "Switching dark, sunlight or red-night changes colours only; meter SNR stays "
+        "theme": "Switching dark, sunlight or red-night changes colors only; meter SNR stays "
                  "the same.",
         "antenna": "Moving or extending the ANT500 can lift the station more than it lifts the "
                    "noise floor.",

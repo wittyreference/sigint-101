@@ -67,7 +67,7 @@ AIS_CAPABILITY_RETRY_S = 30.0
 # "not defined" default a transponder sends when the status is unset.
 NAV_STATUS = (
     "Under way using engine", "At anchor", "Not under command",
-    "Restricted manoeuverability", "Constrained by her draught", "Moored",
+    "Restricted maneuverability", "Constrained by her draft", "Moored",
     "Aground", "Engaged in fishing", "Under way sailing",
     "Reserved (HSC)", "Reserved (WIG)", "Reserved", "Reserved",
     "Reserved", "AIS-SART", "Not defined",

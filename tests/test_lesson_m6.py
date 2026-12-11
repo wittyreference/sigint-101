@@ -153,7 +153,7 @@ def test_m7_and_m13_never_call_the_antenna_deaf(pack):
 # below reads "÷" as "/" on both sides.
 M7_PACK = PACK.parent / "07-build-and-aim.yaml"
 
-M6_CONCEPT = "Wavelength in metres = 300 ÷ MHz. A quarter wave is one fourth of that distance."
+M6_CONCEPT = "Wavelength in meters = 300 ÷ MHz. A quarter wave is one fourth of that distance."
 M6_FRAME = (
     "Tonight, comrade, meet wavelength, the distance a radio wave travels in one cycle. The "
     "Recon's ANT500 telescopes from 20 to 88 cm and is rated 75 MHz to 1 GHz. Beside it, the "
@@ -162,7 +162,7 @@ M6_FRAME = (
 )
 M6_EDITORIAL_STAGES = {
     "demo": "At 88 MHz one wave is 3.4 m: [====/----/----/----]. The filled quarter wave is "
-            "about 85 cm. Wavelength in metres = 300 ÷ MHz.",
+            "about 85 cm. Wavelength in meters = 300 ÷ MHz.",
     "try": "Follow one strong local FM stripe. Slide the ANT500 between its 20 and 88 cm stops. "
            "No stripe or antenna? Use the Demo picture.",
     "predict": "Imagine a quarter-wave setting on the ANT500 for a national weather channel at "

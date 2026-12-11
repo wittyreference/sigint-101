@@ -23,7 +23,7 @@ tune:
 stages:
   frame: >-
     A cousin of "The Sky Talks" and the same trick on the water. Up there, airliners shouted their
-    names into the sky; down here every big ship does the same across the harbour. AIS — the sea's own
+    names into the sky; down here every big ship does the same across the harbor. AIS — the sea's own
     collision-avoidance chatter — rides marine VHF around 162 megahertz: a vessel announces who it is,
     where it sits, which way it is steaming, several times a minute, in the clear, to anyone listening.
     No key, no secret. The position and name reports this console decodes carry their sender's MMSI,

@@ -30,8 +30,8 @@
     if (send.status === "repeated") return "a node repeated it";
     if (send.status === "no-repeat") return "No node repeated it. A mesh of one hears nothing.";
     if (send.status === "acknowledged") return "The destination acknowledged it.";
-    if (send.status === "relayed") return "Relayed. No destination acknowledgement yet.";
-    if (send.status === "no-ack") return "No acknowledgement from the destination.";
+    if (send.status === "relayed") return "Relayed. No destination acknowledgment yet.";
+    if (send.status === "no-ack") return "No acknowledgment from the destination.";
     return send.reason || "";
   }
 

@@ -1591,7 +1591,7 @@ def test_shutdown_only_stops_a_live_or_opening_aprs_child_once(monkeypatch, spaw
                 spawn_open.set()
 
             if spawning:
-                with pytest.raises(aprs.AprsUnavailable, match="receiver start was cancelled"):
+                with pytest.raises(aprs.AprsUnavailable, match="receiver start was canceled"):
                     start.result(timeout=8)
             with pytest.raises(aprs.AprsUnavailable, match="survived kill"):
                 shutdown.result(timeout=8)
@@ -1854,12 +1854,12 @@ def test_decode_retune_cancels_inflight_preflight_before_standdown(tmp_path):
                 release_census.set()
             refusal = stale.result(timeout=5)
         assert refusal.status_code == 503
-        assert refusal.json()["reason"] == "receiver start was cancelled"
+        assert refusal.json()["reason"] == "receiver start was canceled"
         assert spawned == []
         assert sweeper.running and not sweeper.released
         blocked = [e for e in read_events(tmp_path / "events.jsonl")
                    if e["kind"] == "decode_blocked"]
-        assert blocked and blocked[-1]["payload"]["reason"] == "receiver start was cancelled"
+        assert blocked and blocked[-1]["payload"]["reason"] == "receiver start was canceled"
 
         ok = client.get("/api/decode")
         assert ok.status_code == 200
@@ -1891,7 +1891,7 @@ def test_decode_cancelled_spawn_is_tracked_and_refuses_start(tmp_path, monkeypat
                 assert client.get("/api/hardware").json()["state"] == "busy"
             finally:
                 finish_spawn.set()
-            with pytest.raises(decode.DecodeUnavailable, match="receiver start was cancelled"):
+            with pytest.raises(decode.DecodeUnavailable, match="receiver start was canceled"):
                 start.result(timeout=5)
             stand_down.result(timeout=5)
         assert child.sent[:2] == ["TERM", "KILL"]

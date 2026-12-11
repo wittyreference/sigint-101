@@ -15,7 +15,7 @@ visuals:
 
 stages:
   frame: >-
-    All course, the waterfall has painted signals as colour across a band. But what is the
+    All course, the waterfall has painted signals as color across a band. But what is the
     dongle handing up to draw it? Not one stream of numbers. Two. See why there must be two, and the
     waterfall becomes arithmetic.
   demo: >-
@@ -33,7 +33,7 @@ stages:
   observe: >-
     Hold your guess against what the complex pair bought you. A real-only stream wastes half its
     width on a mirror image it cannot read; I and Q together keep both halves. So ask yourself: does
-    the slice reach only above the centre, or the same distance below it too?
+    the slice reach only above the center, or the same distance below it too?
   explain: >-
     2.0 MHz — the full rate, not half. A plain stream folds half back as a mirror, giving only
     1.0 MHz; your complex I/Q pair resolves that mirror. So the slice runs the full 2.0 MHz, 1.0

@@ -11,7 +11,7 @@ concept: >-
   whose loudness is pixel brightness, 120 lines a minute, two channels (visible and infrared) side by
   side. Because it is analog it degrades gracefully — a weak pass is grainy long before it is gone.
   No NOAA satellite has transmitted APT since August 2025 (NESDIS: NOAA-18 on 6 June, NOAA-19 on
-  13 August, NOAA-15 on 19 August 2025): this panel shows a labelled recording from NOAA-19 on
+  13 August, NOAA-15 on 19 August 2025): this panel shows a labeled recording from NOAA-19 on
   18 June 2021 (decoded with WXtoImg), not a live pass, and live 137 MHz passes are Meteor-M N2-3
   or N2-4 LRPT on 137.900 MHz with its decoder.
 requires_tx: false
@@ -32,7 +32,7 @@ band_map:
 stages:
   frame: >-
     Tonight, comrade, the radio looks up. Not at a tower or a plane but past them — at a satellite
-    eight hundred kilometres over your head, falling around the Earth pole to pole, and for about a
+    eight hundred kilometers over your head, falling around the Earth pole to pole, and for about a
     quarter of an hour it climbs your horizon, crosses your sky, and sets again: one pass. The
     whole time it is painting: a photograph of the clouds below it, sent down line by line as a
     plain tone on 137 megahertz, a signal called APT (Automatic Picture Transmission). The ANT500
@@ -54,7 +54,7 @@ stages:
     false brightness, and a weak pass comes down faded and speckled, banded with static where the
     signal dropped — yet real clouds over real coastline. Honest coda: no NOAA satellite has
     transmitted APT since August 2025 (NESDIS: NOAA-18 6 June, NOAA-19 13 August, NOAA-15 19 August
-    2025), so this panel shows a labelled recording (NOAA-19, 18 June 2021), not a live pass; live
+    2025), so this panel shows a labeled recording (NOAA-19, 18 June 2021), not a live pass; live
     passes are Meteor-M LRPT on 137.900 MHz with its decoder. Takeaway: digital decoders behind you were all-or-nothing; analog gets noisier, then gone — and a picture
     shouted in the clear is yours to read.
 

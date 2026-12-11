@@ -114,7 +114,7 @@ test("Send uses the radio's node list and accepts a typed node id", async () => 
 
 test("direct send outcomes describe the acknowledgement without a broadcast claim", () => {
   assert.equal(panel.sendOutcome({ status: "acknowledged" }), "The destination acknowledged it.");
-  assert.equal(panel.sendOutcome({ status: "no-ack" }), "No acknowledgement from the destination.");
+  assert.equal(panel.sendOutcome({ status: "no-ack" }), "No acknowledgment from the destination.");
 });
 
 // Synthetic readback, not the reference Recon's hand-over slot or a channel centre.

@@ -200,7 +200,7 @@ class Capture(SupervisedReceiver):
         ticket, = intent.args
         with self._life:
             if not ticket.busy or ticket.cancelled.is_set() or ticket is not self._pending:
-                raise CaptureUnavailable("Capture start was cancelled")
+                raise CaptureUnavailable("Capture start was canceled")
         if ticket.tune != ticket.settings():
             raise CaptureUnavailable("Confirm the current Waterfall dial", status=409)
         measured = ticket.ppm()
@@ -210,7 +210,7 @@ class Capture(SupervisedReceiver):
         with self._life:
             ticket = self._pending
             if ticket is None or not ticket.busy or ticket.cancelled.is_set():
-                raise CaptureUnavailable("Capture start was cancelled")
+                raise CaptureUnavailable("Capture start was canceled")
         hz, gain = ticket.tune["hz"], ticket.tune["gain"]
         argv = [TOOL, "-d", str(ticket.radio["index"]), "-f", str(hz), "-s", str(RATE),
                 "-n", str(SAMPLES)]
@@ -221,7 +221,7 @@ class Capture(SupervisedReceiver):
         def launch():
             with self._life:
                 if ticket.cancelled.is_set():
-                    raise CaptureUnavailable("Capture start was cancelled")
+                    raise CaptureUnavailable("Capture start was canceled")
                 # Preflight and claim admission succeeded. Only now protect the radio.
                 self._ticket = ticket
                 ticket.launched_at = _utc()

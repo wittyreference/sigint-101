@@ -36,7 +36,7 @@ NOAA_DATES = (
 LIVE_APT_PROMISE = re.compile(
     r"\bsatdump\s+decodes\s+it\s+live\b"
     r"|\bpanel\s+stays\s+empty\s+until\s+you\s+aim\b", re.I)
-LABELLED_RECORDING = re.compile(r"\blabelled?\s+recording\b", re.I)
+LABELLED_RECORDING = re.compile(r"\blabel(l)?ed\s+recording\b", re.I)
 METEOR_LRPT_137900 = re.compile(
     r"\bmeteor[\s-]*m\b[^.?!]*\blrpt\b[^.?!]*\b137\.900\s*MHz\b[^.?!]*\bdecoder\b", re.I)
 

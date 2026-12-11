@@ -17,11 +17,11 @@ stages:
   frame: >-
     New unit, comrade. Rest the Recon on a surface. Hold the Orbic hotspot. A hotspot shares a
     mobile connection over Wi-Fi. Its 4G LTE modem talks to cell towers. The Electronic Frontier
-    Foundation (EFF) makes Rayhunter to flag unusual tower behaviour. A fake tower is a cell-site
+    Foundation (EFF) makes Rayhunter to flag unusual tower behavior. A fake tower is a cell-site
     simulator. Rayhunter watches the control plane, the messages that manage the modem's link to
     the tower. A SIM card is the chip for mobile service. Rayhunter's SIM-dependent checks need a
     seated SIM card, not a paid plan. Power the Orbic from its own battery or a separate USB-C wall
-    charger, away from the Recon's USB ports. With the line on, green (colourblind blue) means
+    charger, away from the Recon's USB ports. With the line on, green (colorblind blue) means
     recording with no warning shown, white means stopped, and yellow, orange or red mark Low,
     Medium or High, with patterns on supported builds. The console reads reports in words.
   demo: >-
@@ -37,11 +37,11 @@ stages:
     Read the status line. It shows if recording is on, not if the SIM has a paid plan. Only the
     Orbic talks to towers.
   explain: >-
-    Both P and R. Use a seated SIM card for normal cellular signalling. An inactive card can work
+    Both P and R. Use a seated SIM card for normal cellular signaling. An inactive card can work
     without a paid data plan. Without a working SIM card, the Orbic may still record some tower
     broadcasts, but SIM-dependent checks can miss events. The recording line does not check the
     SIM. Power the Orbic off before opening the back cover to check the battery or SIM card. The
-    screen uses colour and, on supported builds, patterns. Over Wi-Fi, the console only reads
+    screen uses color and, on supported builds, patterns. Over Wi-Fi, the console only reads
     reports and gives the state in words. Takeaway: run the Orbic on its own battery with a seated
     SIM card, paid plan or not.
 choices:

@@ -20,7 +20,7 @@ stages:
     hearing signals it should hear. A baseline is a saved known-good reading. Worked panel:
     [REF −50 dB | base −50 dB] shows a match. [REF −65 dB | base −50 dB] shows weaker reception,
     not deafness. Worked antenna-off case: [station peak merges with noise | no distinct stripe].
-    The waterfall repaints its colours to whatever noise arrives, so a quiet band and a deaf
+    The waterfall repaints its colors to whatever noise arrives, so a quiet band and a deaf
     receiver draw the same plain floor. An unchanged station disappearing into noise means the
     receiver is deaf to it in that setup. No reading? Use this worked panel.
   demo: >-
@@ -37,7 +37,7 @@ stages:
     then extend it again. No REF? Use the worked panel.
   explain: >-
     The right one stopped hearing the known station, which sank into the noise. This screen
-    rescales its colours to whatever noise reaches it, so an empty sky and a deaf receiver both
+    rescales its colors to whatever noise reaches it, so an empty sky and a deaf receiver both
     paint a plain noise floor. REF against base tells you whether the setup still hears your
     known station. Collapsing the ANT500 may lower REF. If your known station holds its baseline,
     the radio hears strong signals at that frequency, so a quiet band is likelier real.

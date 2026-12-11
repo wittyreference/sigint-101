@@ -86,7 +86,7 @@ def test_apt_pending_local_start_does_not_block_a_sweep_claim(tmp_path, monkeypa
             if sweep.ident is not None:
                 sweep.join(5)
         assert replies["apt"].status_code == 503
-        assert "cancelled" in replies["apt"].json()["reason"]
+        assert "canceled" in replies["apt"].json()["reason"]
         assert replies["spectrum"].status_code == 200
         assert not launched
 
@@ -194,6 +194,6 @@ def test_cancelled_apt_intent_cannot_release_the_successor_sweep(tmp_path, monke
                 capture.join(5)
         assert replies["spectrum"].status_code == 200
         assert replies["apt"].status_code == 503
-        assert "cancelled" in replies["apt"].json()["reason"]
+        assert "canceled" in replies["apt"].json()["reason"]
         assert not launched
         assert client.app.state.sweeper.running
