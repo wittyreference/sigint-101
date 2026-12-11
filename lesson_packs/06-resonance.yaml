@@ -6,7 +6,7 @@ slug: resonance
 title: "Antennas Are Tuning Forks"
 type: intro
 concept: >-
-  Wavelength in metres = 300 ÷ MHz. A quarter wave is one fourth of that distance.
+  Wavelength in meters = 300 ÷ MHz. A quarter wave is one fourth of that distance.
 requires_tx: false
 hardware: [rtl-sdr]
 panels: []
@@ -19,7 +19,7 @@ stages:
     The Demo picture works even if the sweep is blank.
   demo: >-
     At 88 MHz one wave is 3.4 m: [====/----/----/----]. The filled quarter wave is about 85 cm.
-    Wavelength in metres = 300 ÷ MHz.
+    Wavelength in meters = 300 ÷ MHz.
   try: >-
     Follow one strong local FM stripe. Slide the ANT500 between its 20 and 88 cm stops. No stripe
     or antenna? Use the Demo picture.

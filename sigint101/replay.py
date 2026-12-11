@@ -485,7 +485,7 @@ class ReplayDecoder(SupervisedReceiver):
             raise ReplayUnavailable(blocked)
         with self._life:
             if self._closing:
-                raise ReplayUnavailable("receiver start was cancelled")
+                raise ReplayUnavailable("receiver start was canceled")
             if self._starting.locked():
                 raise ReplayBusy("a replay is already starting")
             if self.running:

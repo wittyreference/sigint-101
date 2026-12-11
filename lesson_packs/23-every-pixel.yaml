@@ -25,18 +25,18 @@ stages:
     mixer image.
   try: >-
     The FFT turns each I/Q block into a row of bins. Stacked rows make the waterfall. Follow the
-    picture: at 2.4 MSPS, a tone 1.3 MHz above centre can land 1.1 MHz below centre.
+    picture: at 2.4 MSPS, a tone 1.3 MHz above center can land 1.1 MHz below center.
   predict: >-
-    Now sample at 2.0 MSPS. An unfiltered signal is 1.1 MHz above centre, just outside the I/Q
+    Now sample at 2.0 MSPS. An unfiltered signal is 1.1 MHz above center, just outside the I/Q
     window. On the waterfall, is it gone, at its true frequency, or a ghost? Lock it in.
   observe: >-
     Hold your guess against one fact: energy does not know where you drew your edges. The
     sampler ticks at its fixed rate no matter what arrives. So a wave wiggling faster than your ticks
     — what does it look like?
   explain: >-
-    A ghost. At 2.0 MSPS, 1.1 MHz above centre aliases to 0.9 MHz below centre: a false line at the
+    A ghost. At 2.0 MSPS, 1.1 MHz above center aliases to 0.9 MHz below center: a false line at the
     wrong frequency, so every receiver filters it out first. Now the payoff: every pixel is an FFT
-    number — place is frequency, colour is energy, row is time.
+    number — place is frequency, color is energy, row is time.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text, and so
 # each chip's tap records a plain string. Labels kept to one short phrase for the 800x480 console.

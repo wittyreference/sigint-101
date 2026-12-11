@@ -28,7 +28,7 @@ stages:
   frame: >-
     Tonight, you meet on-off keying, or OOK, the simplest code on the air. Last lesson both
     carriers stayed lit through the quiet; this one does the opposite — it blinks all the way out
-    and back, a flashlight signalling in the dark. Doorbells, cheap sensors, some remotes: much of
+    and back, a flashlight signaling in the dark. Doorbells, cheap sensors, some remotes: much of
     433 MHz speaks it. Above is a pulse/time view, a worked example: two messages at the same spot
     on the dial, differing only in burst and gap lengths.
   demo: >-

@@ -260,7 +260,7 @@ def validate_target_span(center, width, bin_size=None) -> tuple:
     Fails closed like validate_span: the span centred on the target must pass its gate before any
     offset is worked out, and the offset span must pass it too.
     """
-    center = _hz(center, "centre")
+    center = _hz(center, "center")
     width = _hz(width, "span")
     low = center - width // 2
     _, _, bin_size = validate_span(low, low + width, bin_size)

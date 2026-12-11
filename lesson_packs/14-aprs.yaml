@@ -24,7 +24,7 @@ visuals:
 
 stages:
   frame: >-
-    Another signal to read, and this one announces itself. On the 2-metre band, radio amateurs use
+    Another signal to read, and this one announces itself. On the 2-meter band, radio amateurs use
     a packet network called APRS. A burst carries a station's callsign, the digipeaters that
     relayed it, and a position (latitude and longitude) or a short message. On the waterfall it's a
     blip. Decoded, it's a postcard with a return address. The course server is the program that
