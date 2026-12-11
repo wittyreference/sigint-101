@@ -1574,7 +1574,7 @@ def test_kit_rated_part_is_a_candidate_whatever_the_clause_says():
 def test_kit_accept_list_form(tmp_path, defect):
     assert "_load_accept" in globals()
     if defect == "valid":
-        assert len(_load_accept()) == 13
+        assert len(_load_accept()) == 14
         return
     text = "the ant500 sweep is 20 mhz wide"
     reason = "20 MHz is a width, not a tune."
@@ -1611,8 +1611,8 @@ _ACCEPTED_KIT_RANGE_IDS = {
     f"kit.range|lesson:{lesson}|stage:{stage}|ant500"
     for lesson, stage in (
         (4, "demo"), (6, "demo"), (8, "demo"), (10, "observe"), (12, "demo"),
-        (13, "explain"), (13, "frame"), (13, "observe"), (51, "demo"), (57, "observe"),
-        (58, "operate"), (61, "demo"),
+        (13, "explain"), (13, "frame"), (13, "observe"), (51, "demo"), (52, "explain"),
+        (57, "observe"), (58, "operate"), (61, "demo"),
     )
 }
 

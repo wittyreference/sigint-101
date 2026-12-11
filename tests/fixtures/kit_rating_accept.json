@@ -41,6 +41,11 @@
       "text": "set rate, the sample rate, to 500 khz"
     },
     {
+      "id": "lesson:52|d2da262b9c4c39b3e115b34e08268c3b07409502ba45de29e663dce9c74d259b",
+      "reason": "Compares the ANT500's rating with the ADS-B frequency to explain an empty scope, not to set the antenna or tune the radio.",
+      "text": "the ant500 is rated only to 1 ghz, below ads-b's 1090 mhz, so the recon's scope can stay empty while the kit lists aircraft"
+    },
+    {
       "id": "lesson:57|5c0bbd46e02a5946f480460e5f16311751b995cc9a9f3569e86644a4c7f3d70e",
       "reason": "20 MHz is the sweep width, not the tuned frequency.",
       "text": "the recon sweeps 20 mhz in steps with no audio"
