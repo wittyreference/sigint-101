@@ -72,7 +72,7 @@ default, but the defaults describe the place this course was built, not yours.
 | `SIGINT101_RDS_HZ` | Your strongest local FM station, in Hz (e.g. `94700000`) | `106500000` | M12: the station redsea decodes RDS from |
 | `SIGINT101_REF_HZ` | A steady local FM station, in Hz: the reference a baseline is measured against | `106500000` | M3: the provenance panel's reference level |
 | `SIGINT101_RX_LAT`, `SIGINT101_RX_LON` | The box's latitude and longitude, in decimal degrees | not set | M13: places aircraft on the radar by range and bearing |
-| SIGINT101_FLOCK_SOURCE | The Flock detector's Wi-Fi monitor. Set marauder for the kit's Marauder board on your Flipper (Flipper: GPIO → USB-UART Bridge, USB Channel 1) | not set (a USB Wi-Fi adapter on wlan1, not in this kit) | L25 and L75: the Flock panel |
+| SIGINT101_FLOCK_SOURCE | The Flock detector's Wi-Fi monitor. Set marauder for the kit's Marauder board on your Flipper (Flipper: GPIO → USB-UART Bridge, USB Channel 1) | not set (a USB Wi-Fi adapter on wlan1, not in this kit) | L75 and the Operate Flock panel (L25 plays a recording) |
 
 - **Finding your stations.** Open Lesson 1 and look at the FM band. The brightest stripe is your
   strongest station. Tap it, or step to it with − and +, and read its frequency off the dial. Pick
