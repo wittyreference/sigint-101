@@ -9,9 +9,10 @@ from tests.test_lesson_closing import PACK_PATH, RESTART_CMD, STOP_CMD
 from tests.test_lesson_reading_load import EXPLAIN_MAX_WORDS, NARRATION_MAX_WORDS
 
 OPERATE = (
-    "Exit SIGINT 101 from Home. Open Terminal from the desktop menu. On the physical keyboard, "
-    f"free the radio with {STOP_CMD}. Run the sensor command shown above. Wait for a sensor to "
-    f"chirp, then press Ctrl-C. Run {RESTART_CMD} and reopen SIGINT 101 from the desktop."
+    "No command above? Run ISM once in the rack. Note the command and these steps, then exit "
+    "SIGINT 101 from Home and open Terminal. On the physical keyboard, run "
+    f"{STOP_CMD}, then the sensor command shown above. After a chirp or a quiet minute, press "
+    f"Ctrl-C. Run {RESTART_CMD} and reopen SIGINT 101."
 )
 OBSERVE = (
     "Compare the rack's ISM panel with your Terminal. Quiet band, no radio or no tool? Note what "

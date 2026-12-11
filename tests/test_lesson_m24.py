@@ -194,7 +194,8 @@ def test_m24_frame_uses_the_ant500_on_the_sdr_without_changing_predict():
     )
     assert lesson.answer == ("grainy",)
     assert_stage_copy(lesson, {"frame": (
-        "Tonight, comrade, the radio looks up. Not at a tower or a plane but past them — at a "
+        "The watcher lessons asked who might be listening. Back to reading what a signal carries: "
+        "tonight, comrade, the radio looks up. Not at a tower or a plane but past them — at a "
         "satellite eight hundred kilometers over your head, falling around the Earth pole to "
         "pole, and for about a quarter of an hour it climbs your horizon, crosses your sky, and "
         "sets again: one pass. The whole time it is painting: a photograph of the clouds below "
