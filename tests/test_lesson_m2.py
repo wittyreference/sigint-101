@@ -305,6 +305,7 @@ def _collapse(text: str) -> str:
 def test_m2_frame_defines_the_noise_floor_at_first_use():
     frame = _collapse(load_lesson_file(PACK).stages["frame"])
     assert frame == (
+        "The ANT500 is the Recon's telescopic SDR antenna. "
         "The noise floor is faint background hiss, seen as dim speckle on the waterfall. A "
         "station's peak sticks above it. The gap between peak and noise floor is SNR, or "
         "signal-to-noise ratio. It's measured in decibels (dB). +10 dB is ten times the power. "

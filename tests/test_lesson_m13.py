@@ -104,7 +104,7 @@ M13_STAGES = {
     ),
     "demo": (
         "Watch — hands off. The decoder program dump1090 draws a scope like this: you at center, "
-        "rings for distance, angle for bearing. Plane A was read as it arrived."
+        "rings for distance, angle for bearing. Plane A is a made-up contact."
     ),
     "try": (
         "Read plane A: its ring is distance, its angle is bearing. Legend: a key unlocks "
@@ -119,7 +119,7 @@ M13_STAGES = {
         "turned plane B's report into range and bearing?"
     ),
     "explain": (
-        "Nothing extra. ADS-B, Automatic Dependent Surveillance–Broadcast, has every equipped "
+        "Nothing extra. ADS-B, Automatic Dependent Surveillance–Broadcast, has every 1090-equipped "
         "aircraft announce its identity and position unscrambled on 1090 MHz, because air traffic "
         "is built on everyone hearing everyone. Decoding demodulates pulses into bits and reads "
         "the fields a published international standard defines: a 24-bit aircraft address, "

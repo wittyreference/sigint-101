@@ -101,8 +101,8 @@ def _check_m43_tx_enable_guidance(text: str) -> list[str]:
                  text, re.I):
         issues.append("automatic course transmit or settings write")
     needs("antenna on each radio before power",
-          rf"\b(?:fit|attach)\b[^.!?]*\b{CAP_WHIP_MHZ} MHz whip\b"
-          r"[^.!?]*\bCardputer['’]s LoRa cap\b[^.!?]*\bbefore\b[^.!?]*\b(?:power\w*|USB)\b"
+          r"\b(?:fit|attach)\b[^.!?]*\bLoRa cap['’]s own antenna\b"
+          r"[^.!?]*\bCardputer\b[^.!?]*\bbefore\b[^.!?]*\b(?:power\w*|USB)\b"
           r"(?:[^.!?]*[.!?])?[^.!?]*\bother radio['’]s antenna\b[^.!?]*\b(?:fit\w*|attach\w*)\b")
     load = r"\bmatched load\b"
     if re.search(rf"\bantenna\s+(?:or|and/or)\s+(?:a\s+)?{load}|"
@@ -153,7 +153,7 @@ def test_manual_transmit_template():
             "The course never keys the radio or changes radio settings."
         ),
         "antenna on each radio before power": (
-            f"Fit the {CAP_WHIP_MHZ} MHz whip on the Cardputer's LoRa cap before power or USB. "
+            "Fit the LoRa cap's own antenna on the Cardputer before power or USB. "
             "Keep the other radio's antenna fitted."
         ),
         "launcher instruction": LAUNCHER_OPEN_PHRASE + ".",
@@ -176,7 +176,7 @@ def test_manual_transmit_template():
     good = " ".join(clauses.values())
     reworded = (
         "The unit ships with transmit disabled. Bench note: this course won't enable transmit. "
-        f"Attach the {CAP_WHIP_MHZ} MHz whip to the Cardputer's LoRa cap before powering it "
+        "Attach the LoRa cap's own antenna to the Cardputer before powering it "
         "and keep the other radio's antenna attached. "
         f"{LAUNCHER_OPEN_PHRASE} if shown. Optional, if you have a computer: "
         "a USB client is a separate program that talks to the cap over a data cable. "
@@ -193,7 +193,9 @@ def test_manual_transmit_template():
     for claim, defect in {
         "hand-over transmit state": "Transmit is already enabled out of the box.",
         "course never enables transmit": "The course turns it on when you start.",
-        "antenna on each radio before power": "Attach one antenna after powering both radios.",
+        "antenna on each radio before power": (
+            f"Fit the {CAP_WHIP_MHZ} MHz whip on the Cardputer's LoRa cap before power or USB."
+        ),
         "launcher instruction": "Open the pocket library from the launcher.",
         "optional computer and separate USB client": "Connect the phone to change settings.",
         "manual USB power, enable, save and readback in order": (
@@ -236,7 +238,7 @@ def test_manual_transmit_template():
     frame, demo, explain = (lesson.stages[stage] for stage in ("frame", "demo", "explain"))
     _assert_ordered("L43 Frame", frame, "starts with transmit off", "[TX off → no outbound packet]",
                     "course never keys the radio or changes radio settings",
-                    f"{CAP_WHIP_MHZ} MHz whip", "Cardputer's LoRa cap before power or USB",
+                    "LoRa cap's own antenna", "Cardputer before power or USB",
                     "902–923 MHz overlap",
                     f"{LAUNCHER_OPEN_PHRASE} if shown", "LEGAL-NOTICE.md")
     _assert_ordered("L43 Demo", demo,

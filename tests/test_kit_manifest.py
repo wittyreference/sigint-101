@@ -57,9 +57,9 @@ OWNED_ROWS = (
     "The shipped Marauder Wi-Fi board fits it |",
     "| Marauder Wi-Fi board (shipped; it fits your own Flipper Zero) | L25 Flock detector "
     "and L75 compare two receivers use it as the Wi-Fi monitor |",
-    "| Orbic hotspot running Rayhunter | L26 and Unit 15's live panels (L65 to L69). "
-    "Power it from its own battery, or from a charger if you have one. Join the Orbic's Wi-Fi "
-    "to read its reports. You can finish the lessons without pairing. |",
+    "| Orbic hotspot running Rayhunter (SIM card seated) | L26 and Unit 15's live panels "
+    "(L65 to L69). Power it from its own battery, or from a charger if you have one. "
+    "Join the Orbic's Wi-Fi to read its reports. You can finish the lessons without pairing. |",
     "| A second Meshtastic node | L11 LoRa and L29 Meshtastic need someone to hear. "
     "Attach the antenna before powering it and leave it on. Match the box's region, "
     "Long Turbo preset and default primary channel |",

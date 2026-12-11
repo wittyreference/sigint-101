@@ -276,8 +276,8 @@ def test_m61_follows_m28_transmit_template_and_honest_overload_scope():
         "frame": (
             "The course never keys the radio. The course never changes radio settings. Fit an "
             "antenna or load first. Keep the transmitting antenna apart from the Recon's SDR "
-            "antenna to protect its input. For a simplex call, select CALL2M in Channel (MR) mode "
-            "with Low power saved. TXP is the transmit power setting. Hold PTT, pause, speak, "
+            "antenna to protect its input. If CALL2M is saved, select it in Channel (MR) mode, "
+            "Low power, for simplex. TXP is the transmit power setting. Hold PTT, pause, speak, "
             "release, then listen. PTT requests transmission on a transmit-enabled channel. A "
             "receive-only channel or Busy Channel Lock (BCL) on a busy channel can stop PTT from "
             "keying. VOX can key when enabled. These radios use 2 m and 70 cm. See LEGAL-NOTICE.md."
