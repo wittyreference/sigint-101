@@ -8,9 +8,12 @@
   // its display lines — and there is no document. Export them and stop before any DOM access, the
   // same guard waterfall.js uses.
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { provenanceVerdict: provenanceVerdict, verdictLines: verdictLines };
+    module.exports = { provenanceVerdict: provenanceVerdict, verdictLines: verdictLines,
+      powerLabel: powerLabel };
     return;
   }
+
+  function powerLabel(throttled) { throw new Error("not implemented"); }
 
   // Every instrument stage of an M3 lesson carries its own provenance panel (demo/try/observe), so
   // like the waterfall we drive them ALL from the one poll — the hidden stages stay in step and are
