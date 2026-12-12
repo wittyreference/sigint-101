@@ -6,8 +6,8 @@ Pre-rendered 800x480 artwork and Plymouth `script` theme for the SpecFive Nomad 
 
 | File | Size | SHA-256 |
 | --- | --- | --- |
-| `deploy/desktop/plymouth/sigint/splash.png` | 800x480 | `52ed638569147c4944184287324d9b2854bd103105b371aef8cc0e37e6208e12` |
-| `deploy/desktop/boot-theme-wallpaper.png` | 800x480 | `52ed638569147c4944184287324d9b2854bd103105b371aef8cc0e37e6208e12` |
+| `deploy/desktop/plymouth/sigint/splash.png` | 800x480 | `1dd3a1da6892bdca04208204a017b1a5bd1beb4d1113180f4b4a4290d5f93f20` |
+| `deploy/desktop/boot-theme-wallpaper.png` | 800x480 | `1dd3a1da6892bdca04208204a017b1a5bd1beb4d1113180f4b4a4290d5f93f20` |
 | `deploy/desktop/plymouth/sigint/sigint.plymouth` | descriptor | `Name=SIGINT`, `ModuleName=script` |
 | `deploy/desktop/plymouth/sigint/sigint.script` | script | centres `splash.png` (scaling to fit smaller displays) and draws a status line in green |
 
@@ -16,9 +16,9 @@ Pre-rendered 800x480 artwork and Plymouth `script` theme for the SpecFive Nomad 
 ## Pixel provenance
 
 - **Boot splash (`deploy/desktop/plymouth/sigint/splash.png`, 800x480) and desktop wallpaper (`deploy/desktop/boot-theme-wallpaper.png`, 800x480):**
-  - Both pictures share one source and carry identical bytes (`52ed638569147c4944184287324d9b2854bd103105b371aef8cc0e37e6208e12`, 800x480 RGB PNG with `IHDR`, `IDAT`, and `IEND` chunks only).
-  - Rendered by the uncommitted generator `make_splash.py` (SHA-256 `e5949cf2a9d14653a72fc1c29ab8d077a0e673ea7b0d65c0ded86ddbfa9ce0cf`, seed 1917, PT Mono `PTM55F.ttf`/`PTM75F.ttf`, emblem from `deploy/desktop/sigint101-wallpaper.png`): it draws the 1280x720 art, centre-crops with box `(40, 0, 1240, 720)` to 1200x720, then resizes with Lanczos to 800x480 using Pillow 11.1.0 (FreeType 2.13.3).
-  - Same art as the earlier 1280x720 source (SHA-256 `c5ae52d62c0ac19d0d9b608434dd307a7fdac9e240493d299a43f68b1e7b7641`), except that horizontal sync tears now skip the title and log-line rows, so the title is no longer cut in half; the generator asserts that no tear shifts a text row and that every text line fits inside the crop.
+  - Both pictures share one source and carry identical bytes (`1dd3a1da6892bdca04208204a017b1a5bd1beb4d1113180f4b4a4290d5f93f20`, 800x480 RGB PNG with `IHDR`, `IDAT`, and `IEND` chunks only).
+  - Rendered by the uncommitted generator `make_splash.py` (SHA-256 `6d17ebc3f511d1f1b771fcea902ed173d5dc3d2405805fb7030e0bfba649c564`, seed 1917, PT Mono `PTM55F.ttf`/`PTM75F.ttf`, emblem from `deploy/desktop/sigint101-wallpaper.png`): it draws the 1280x720 art, centre-crops with box `(40, 0, 1240, 720)` to 1200x720, then resizes with Lanczos to 800x480 using Pillow 11.1.0 (FreeType 2.13.3).
+  - Same layout, seed and random sequence as the earlier 1280x720 source (SHA-256 `c5ae52d62c0ac19d0d9b608434dd307a7fdac9e240493d299a43f68b1e7b7641`), with these differences: horizontal sync tears skip the title and log-line rows, so the title is no longer cut in half; the dead-glyph pass no longer drops title letters, so the title spells WELCOME COMRADE in full; log line 1 uses the D-435 token row with padded dots so `[ OK ]` lines up with the lines below; and glyph rasterization differs slightly with Pillow 11.1.0 / FreeType 2.13.3. The generator asserts that no tear shifts a text row, that every title glyph is drawn, and that every text line fits inside the crop.
   - The picture reads `SIGINT`. `sigint.script` draws a status line in green showing systemd unit names (skipping any text containing `@`, such as template units) and no host name, leaving shutdown splash behaviour unchanged.
 
 ## Opt-in deployment and routine provisioning
