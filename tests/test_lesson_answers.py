@@ -63,7 +63,7 @@ def test_no_pack_offers_a_label_that_gives_the_answer_away():
 # predict (what a detection proves, what you need) reads "In fact".
 @pytest.mark.parametrize("lesson_id", [1, 2, 3, 4, 8, 11, 14])
 def test_an_instrument_predict_reveals_what_the_radio_does(lesson_id):
-    assert LESSONS[lesson_id].reveal_label == "What the radio does"
+    assert LESSONS[lesson_id].reveal_label == "In fact"
 
 
 # L7 reasons from a stipulated 915 MHz case (no tower near, legs cut for 1090) that the panel never

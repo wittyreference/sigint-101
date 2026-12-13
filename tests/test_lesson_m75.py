@@ -213,7 +213,7 @@ def _check_m75_baseline_and_changes(observe: str, explain: str) -> list[str]:
     return issues
 
 
-def _assert_flock_section_matches(html: str, stage: str, *, tool: str) -> None:
+def _assert_flock_section_matches_wifi(html: str, stage: str, *, tool: str) -> None:
     section = _section(html, stage)
     assert section, f"missing stage section {stage!r}"
     assert 'class="instrument instrument--decode"' in section
@@ -225,17 +225,17 @@ def _assert_flock_section_matches(html: str, stage: str, *, tool: str) -> None:
     assert "data-flock-empty" in section
     assert 'class="tune tune--fixed"' in section
     assert "2.4<span>GHz</span>" in section
-    assert "WiFi &middot; monitor mode, receive-only" in section
+    assert "Wi-Fi &middot; monitor mode, receive-only" in section
     assert 'data-nav="next"' in section and "Next step" in section
 
 
-def _assert_flock_predict_matches(html: str, *, tool: str) -> None:
+def _assert_flock_predict_matches_wifi(html: str, *, tool: str) -> None:
     predict = _section(html, "predict")
     assert predict, "missing predict section"
     assert "instrument--frozen" in predict
     assert "DEVICES HIDDEN" in predict
     assert "<small>Predict first</small>" in predict
-    assert f"{tool} &middot; monitor mode &middot; 2.4 GHz WiFi" in predict
+    assert f"{tool} &middot; monitor mode &middot; 2.4 GHz Wi-Fi" in predict
     assert "data-flock-panel" not in predict
 
 
@@ -262,7 +262,7 @@ def test_flock_panel_reads_only_reference_recon_wifi():
 
     assert lesson.id == 75
     assert lesson.slug == "compare-flock-receivers"
-    assert lesson.title == "Compare two receivers"
+    assert lesson.title == "Compare Two Receivers"
     assert lesson.type == "consolidation"
     assert lesson.stage_order == REQUIRED_STAGES["consolidation"]
     _check_teaching_order(73, 75)
@@ -395,10 +395,10 @@ def test_both_configured_sources_reuse_lesson_18_flock_render(tmp_path, monkeypa
         m75_html = m75_resp.text
 
         assert_lesson_18_recording(m18_html)
-        _assert_flock_predict_matches(m75_html, tool="tcpdump")
+        _assert_flock_predict_matches_wifi(m75_html, tool="tcpdump")
         for stage in ("operate", "observe"):
-            _assert_flock_section_matches(m75_html, stage, tool="tcpdump")
-        assert ">Operate the radio</h1>" in _section(m75_html, "operate")
+            _assert_flock_section_matches_wifi(m75_html, stage, tool="tcpdump")
+        assert ">Operate the kit</h1>" in _section(m75_html, "operate")
         assert m75_html.count('src="/static/flock.js"') == 1
         assert "Flock panel unavailable for this setup." not in m75_html
 
@@ -454,10 +454,10 @@ def test_both_configured_sources_reuse_lesson_18_flock_render(tmp_path, monkeypa
         m75_alt = m75_alt_resp.text
 
         assert_lesson_18_recording(m18_alt)
-        _assert_flock_predict_matches(m75_alt, tool="Marauder")
+        _assert_flock_predict_matches_wifi(m75_alt, tool="Marauder")
         for stage in ("operate", "observe"):
-            _assert_flock_section_matches(m75_alt, stage, tool="Marauder")
-        assert ">Operate the radio</h1>" in _section(m75_alt, "operate")
+            _assert_flock_section_matches_wifi(m75_alt, stage, tool="Marauder")
+        assert ">Operate the kit</h1>" in _section(m75_alt, "operate")
         assert m75_alt.count('src="/static/flock.js"') == 1
         assert "Flock panel unavailable for this setup." not in m75_alt
 

@@ -32,7 +32,6 @@ test("the open stage reads active", () => {
 
 test("every stage reached before, behind or ahead of the open one, reads done", () => {
   assert.equal(nav.pipState(0, 2, 4), "done");   // went back past it
-  assert.equal(nav.pipState(4, 2, 4), "done");   // reached, then stepped back from
 });
 
 test("a stage not reached yet waits", () => {
@@ -1064,4 +1063,61 @@ test("successful reveal save and Prev cancel clear Saving… on a page opened af
   assert.notEqual(cancelRun.chkStatus.textContent, "Saving…");
   assert.equal(cancelRun.predStatus.textContent, NOTICE);
   assert.equal(cancelRun.chkStatus.textContent, NOTICE);
+});
+
+test("the furthest stage, when not open, reads reached without a check", () => {
+  assert.equal(nav.pipState(4, 2, 4), "reached");
+  assert.equal(nav.pipState(3, 2, 4), "done");
+  assert.equal(nav.pipState(3, 2, 3, 3), "reached");
+  assert.equal(nav.pipState(2, 3, 3, 2), "skipped");
+});
+
+test("the explain nudge says to step back to Predict", () => {
+  const submit = { disabled: true, classList: { contains: n => n === "btn-commit" } };
+  const status = {
+    textContent: "Choose one answer",
+    getAttribute: k => ({
+      "data-ready-text": "Not locked in — Next skips your call",
+    }[k] ?? null),
+  };
+  submit.parentElement = { querySelector: s => s === "[data-choice-status]" ? status : null };
+  const labelNode = { textContent: L08_PTT_LABEL };
+  const radio = {
+    checked: false,
+    value: "ptt",
+    closest: () => ({ querySelector: () => labelNode }),
+  };
+  const unlockedCall = { hidden: true };
+  const unlockedLabel = { textContent: "" };
+  const explainNudge = { textContent: "No prediction logged — predicting first helps it stick." };
+  const handlers = {};
+  const form = {
+    elements: [submit],
+    getAttribute: () => null,
+    querySelector: s => {
+      if (s === 'input[name="prediction"]') return radio;
+      if (s === 'input[type="radio"]:checked:not(:disabled)') return radio.checked ? radio : null;
+      return null;
+    },
+    addEventListener: (ev, fn) => { handlers[ev] = fn; },
+  };
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
+    window: { addEventListener: () => {} },
+    document: {
+      querySelector: () => null,
+      querySelectorAll: s => ({
+        "form[data-choice-commit]": [form],
+        "[data-unlocked-call]": [unlockedCall],
+        "[data-unlocked-call-label]": [unlockedLabel],
+        "[data-explain-nudge]": [explainNudge],
+      }[s] || []),
+    },
+  });
+  radio.checked = true;
+  handlers.change();
+  assert.equal(
+    explainNudge.textContent,
+    `Not locked in (${L08_PTT_LABEL}): step back to Predict to lock it in.`,
+  );
+  assert.ok(!explainNudge.textContent.includes("tap Prev"));
 });
