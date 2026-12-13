@@ -113,7 +113,7 @@ def test_m24_uses_the_apt_image_instrument_on_the_137_mhz_band():
     assert lesson.needs_hardware is True
     assert lesson.requires_tx is False
     assert lesson.tune is not None
-    assert lesson.tune["center_hz"] == 137_500_000
+    assert lesson.tune["center_hz"] == 137_100_000
 
 
 def test_m24_offers_the_grainy_but_real_answer_as_a_predict_choice():
@@ -199,13 +199,13 @@ def test_m24_frame_uses_the_ant500_on_the_sdr_without_changing_predict():
         "satellite eight hundred kilometers over your head, falling around the Earth pole to "
         "pole, and for about a quarter of an hour it climbs your horizon, crosses your sky, and "
         "sets again: one pass. The whole time it is painting: a photograph of the clouds below "
-        "it, sent down line by line as a plain tone on 137 megahertz, a signal called APT "
-        "(Automatic Picture Transmission). The ANT500 on the SDR could catch it until 2025, "
-        "and when the lines stacked up you held a picture of your own sky, taken from space. "
-        "That is the prize."
+        "it, sent down line by line as a 2400-hertz tone riding an FM signal on 137 megahertz, "
+        "a signal called APT (Automatic Picture Transmission). The ANT500 on the SDR could catch "
+        "it until 2025, and when the lines stacked up you held a picture of your own sky, taken "
+        "from space. That is the prize."
     )})
     assert_pack_remainder(
-        PACK, "9da7e06c23105e7b929effbe586062cfcaac9ae29a71b2d1bc9730162d68964f",
+        PACK, "735a75dfec7236f0f96257e661db6b5b1987c6f72c1d298d2180e0747182d3ea",
         stages={"frame"}, fields=("recordings",),
     )
 

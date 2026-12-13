@@ -122,7 +122,7 @@ def test_m15_predict_scores_the_page_with_a_visible_character_count():
     for text in (*lesson.stages.values(), lesson.verdict):
         assert not re.search(r"\blength\s+0\b|\btone-only page shows 0\b", text, re.I)
     predict = lesson.stages["predict"]
-    assert "One shows “(tone only)”, the other “text withheld · 24 chars”" in predict
+    assert "One shows “(tone only),” the other “text withheld · 24 chars.”" in predict
     assert "Which one had words for the console to drop?" in predict
     assert lesson.answer == ("longer",)
 

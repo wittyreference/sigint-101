@@ -213,7 +213,7 @@ def test_one_match_can_drive_three_alert_outputs():
 
     assert lesson.id == 74
     assert lesson.slug == "read-handheld-alert"
-    assert lesson.title == "Read the alert"
+    assert lesson.title == "Read the Alert"
     assert lesson.type == "consolidation"
     assert lesson.stage_order == REQUIRED_STAGES["consolidation"]
     _check_teaching_order(73, 74)
