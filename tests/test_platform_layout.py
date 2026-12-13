@@ -1506,3 +1506,332 @@ def test_qa07_stopped_decoder_keeps_first_narration_line_in_view(course, browser
         {"start": snap["startNarration"], "end": snap["endNarration"]}, lessons[10], "try",
     ))
     _report_errors(errors)
+
+
+A1_LINES = r"""
+const px = value => Number(value.toFixed(2));
+const pixels = box => box.map(px).join(',');
+
+function copyClipBox(copy) {
+  const box = rect(copy);
+  const inset = /^inset\(([^)]+)\)$/.exec(getComputedStyle(copy).clipPath);
+  if (!inset) return [-Infinity, -Infinity, Infinity, Infinity];
+  const [top, right = top, bottom = top, left = right] = inset[1].split(/\s+round\s+/)[0]
+    .trim().split(/\s+/);
+  const length = (value, size) => parseFloat(value) * (value.endsWith('%') ? size / 100 : 1);
+  return [box[0] + length(left, w(box)), box[1] + length(top, h(box)),
+          box[2] - length(right, w(box)), box[3] - length(bottom, h(box))];
+}
+
+function narrationLines(band, copy) {
+  const box = clientBox(band), clip = copyClipBox(copy), lines = lineRects(copy);
+  const whole = [], partial = [];
+  lines.forEach(({box: line, el}, index) => {
+    const painted = [Math.max(clip[0], line[0]), Math.max(clip[1], line[1]),
+                     Math.min(clip[2], line[2]), Math.min(clip[3], line[3])];
+    if (w(painted) <= .5 || h(painted) <= .5 || !overlaps(painted, box)) return;
+    if (inside(line, box) && inside(line, clip) && unclipped(el, line)) whole.push(index);
+    if (line[1] < box[1] - .5) partial.push('top');
+    if (line[3] > box[3] + .5) partial.push('bottom');
+  });
+  const lineHeight = parseFloat(getComputedStyle(band).lineHeight);
+  return {whole, partial: [...new Set(partial)], count: lines.length,
+          size: `${band.clientHeight}px band, ${px(lineHeight)}px line`};
+}
+
+function narrationRest(snap) {
+  return snap.count > 0 && (snap.whole.length === snap.count ||
+                           (snap.whole.length >= 3 && !snap.partial.length));
+}
+
+function restOffender(snap) {
+  if (narrationRest(snap)) return null;
+  const partLines = snap.partial.length ? `, part at ${snap.partial.join('/')}` : '';
+  return `rest: ${snap.whole.length}/${snap.count} whole${partLines}; ${snap.size}`;
+}
+"""
+
+
+A1_NARRATION = r"""
+const p = panel();
+if (!p.matches('.stage-panel--instrument')) return null;
+const band = $('.instrument .stage-panel__body', p), copy = band && $('.scroll-copy', band);
+if (!visible(band) || !visible(copy)) return ['rest: missing narration band or copy'];
+
+const regions = [p, ...$$('*', p)].filter(el => visible(el) && isScroll(el));
+for (const el of regions) el.scrollTop = 0;
+await frame();
+await frame();
+let snap = narrationLines(band, copy);
+const errors = [restOffender(snap)].filter(Boolean);
+
+const dial = $('.tune', p), caption = dial && $('.tune__caption', dial);
+if (visible(dial) && rect(dial)[2] <= clientBox(band)[0] + .5 && caption &&
+    (!visible(caption) || !inside(rect(caption), rect(dial)) ||
+     caption.scrollWidth > caption.clientWidth + .5)) {
+  errors.push(`caption cut: ${caption.scrollWidth}/${caption.clientWidth}px; ${snap.size}`);
+}
+
+const last = snap.count - 1;
+let reachedLast = snap.whole.includes(last);
+const down = $('[data-page-key="down"]', p);
+const ready = () => visible(down) && !down.matches(':disabled');
+const limit = 2 + Math.ceil(regions.reduce((n, el) =>
+  n + Math.max(0, el.scrollHeight - el.clientHeight), 0) / 10);
+for (let tap = 1; tap <= limit && ready(); tap++) {
+  const before = snap.whole, top = band.scrollTop;
+  const positions = regions.map(el => el.scrollTop);
+  down.click();
+  await frame();
+  await frame();
+  snap = narrationLines(band, copy);
+  const move = `${px(top)}→${px(band.scrollTop)}px; ${snap.size}`;
+  if (snap.partial.length)
+    errors.push(`part line after tap ${tap} (${snap.partial.join('/')}): ${move}`);
+  reachedLast ||= snap.whole.includes(last);
+  const moved = regions.some((el, i) => Math.abs(el.scrollTop - positions[i]) > .5);
+  if (!moved || (Math.abs(band.scrollTop - top) > .5 &&
+                 !snap.whole.some(index => !before.includes(index)))) {
+    errors.push(`empty tap ${tap}: ${move}`);
+  }
+  if (!moved) break;
+}
+if (ready()) errors.push(`down key still enabled at paging limit; ${snap.size}`);
+if (!reachedLast) errors.push(`last line not reached; ${snap.size}`);
+if (copy.textContent.trim().split(/\s+/).slice(-expected.length).join(' ') !== expected.join(' '))
+  errors.push(`last words differ from the shipped stage text; ${snap.size}`);
+return errors;
+"""
+
+
+def _a1_line_controls(browser):
+    # A data document in the same tab keeps the console's navigation fence in place.
+    script = DOM + A1_LINES + r"""
+      function sample(height, lineHeight) {
+        const band = document.createElement('div'), copy = document.createElement('div');
+        Object.assign(band.style, {height: height + 'px', overflowY: 'auto',
+          font: `18px/${lineHeight}px monospace`, whiteSpace: 'pre'});
+        copy.textContent = 'First line\nSecond line\nThird line';
+        band.append(copy);
+        document.body.append(band);
+        return {band, copy};
+      }
+      const fit = sample(68, 22.5), short = sample(40, 26.1);
+      const measure = ({band, copy}) => narrationLines(band, copy);
+      const good = measure(fit), atRest = measure(short);
+      short.band.scrollTop = 13;
+      const scrolled = measure(short);
+      short.band.scrollTop = 0;
+      const first = lineRects(short.copy)[0].box;
+      short.copy.style.clipPath = `inset(0 0 ${rect(short.copy)[3] - first[3]}px 0)`;
+      parent.postMessage({good, atRest, scrolled, masked: measure(short),
+                          rest: [restOffender(good), restOffender(atRest)]}, '*');
+    """
+    html = f"<!doctype html><meta charset=utf-8><body><script>{script}</script>"
+    controls = _probe(browser, f"""
+      const fixture = document.createElement('iframe');
+      fixture.sandbox = 'allow-scripts';
+      fixture.src = 'data:text/html,' + encodeURIComponent({json.dumps(html)});
+      Object.assign(fixture.style, {{position: 'fixed', inset: '0', width: '800px',
+        height: '480px', border: '0', zIndex: '9999'}});
+      return await new Promise(resolve => {{
+        const timeout = setTimeout(() => finish({{error: 'data page did not reply'}}), 5000);
+        function finish(result) {{
+          clearTimeout(timeout);
+          window.removeEventListener('message', receive);
+          fixture.remove();
+          resolve(result);
+        }}
+        function receive(event) {{
+          if (event.source === fixture.contentWindow) finish(event.data);
+        }}
+        window.addEventListener('message', receive);
+        document.body.append(fixture);
+      }});
+    """)
+    assert "error" not in controls, controls
+    assert (controls["good"]["count"], controls["rest"][0]) == (3, None), (
+        f"68px control should fit three lines: {controls['good']}"
+    )
+    rest_error = controls["rest"][1] or ""
+    assert controls["atRest"]["count"] == 3 and rest_error.startswith("rest:"), (
+        f"40px control should report rest: {controls['atRest']}"
+    )
+    assert "top" in controls["scrolled"]["partial"], (
+        f"13px scroll control should report a part line at top: {controls['scrolled']}"
+    )
+    assert ("bottom" in controls["atRest"]["partial"] and
+            not controls["masked"]["partial"] and controls["masked"]["whole"] == [0]), (
+        f"inset control should hide just the part line: {controls['masked']}"
+    )
+
+
+def _a1_walk_errors(lesson, mode, theme, walked):
+    errors = [f"{lesson.id}:walk:{mode}:{theme}: {e}" for e in _check_walk(lesson, walked)]
+    for stage, offenders in zip(lesson.stage_order, walked["visits"]):
+        errors.extend(f"{lesson.id}:{stage}:{mode}:{theme}: {e}" for e in offenders or ())
+    return errors
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_instrument_narration_reads_whole_lines(course, browser, theme):
+    _a1_line_controls(browser)
+    lessons, pages, _ = course
+    errors = []
+    for lid, lesson in lessons.items():
+        words = {stage: copy.split() for stage, copy in lesson.stages.items()}
+        visit = (A1_LINES + f"const expected = {json.dumps(words)}[activeStage()];\n" +
+                 A1_NARRATION)
+        modes = ("normal", "unavailable", "tool") if lesson.needs_hardware else ("normal",)
+        for mode in modes:
+            _open(browser, pages[lid]["walk"], theme, mode)
+            errors.extend(_a1_walk_errors(lesson, mode, theme,
+                                          _walk(browser, lesson.stage_order, visit)))
+    assert not errors, "\n" + "\n".join(errors)
+
+
+A1_REFUSAL_TEXT = """
+async function wrapToLines(el, original, count) {
+  const words = 'check the receiver and try again'.split(' ');
+  el.textContent = original;
+  for (let i = 0; i < 256 && lineRects(el).length < count; i++)
+    el.textContent += ' ' + words[i % words.length];
+  await frame();
+  await frame();
+  return lineRects(el);
+}
+"""
+
+
+A1_DECODER_REFUSAL = """
+const p = panel();
+if (!p.matches('.stage-panel--instrument')) return null;
+const instrument = $('.instrument', p);
+const receiver = $('[data-lora-panel], [data-survey-panel]', p);
+const title = receiver && $('.decoder__title', receiver);
+const badge = receiver && $('.decoder__status', receiver);
+const empty = receiver && $('.decoder__empty', receiver);
+const band = $('.instrument .stage-panel__body', p), copy = band && $('.scroll-copy', band);
+for (let i = 0; i < 8 && !badge?.matches('.decoder__status--empty'); i++) await frame();
+if (!visible(badge) || !badge.matches('.decoder__status--empty') || !visible(empty))
+  return [`fixture: missing refusal, badge=${badge?.textContent.trim()}, ` +
+          `panel=${receiver?.clientHeight ?? 0}px`];
+if (!visible(band) || !visible(copy)) return ['rest: missing narration band or copy'];
+
+const dial = $('.tune', p), narrationFrame = band.closest('.scroll-frame');
+const send = instrument.matches('.instrument--lora-send');
+const split = !send && !instrument.matches('.instrument--mesh-demo');
+const obstacles = {dial, narration: narrationFrame};
+if (send) Object.assign(obstacles, {
+  destination: $('.lora-send__destination', p), Send: $('[data-lora-send]', p),
+  safety: $('[data-safety-notice]', p), readout: $('.lora-send__readout', p),
+});
+const errors = [], original = empty.textContent.trim();
+for (const count of split ? [3, 6] : [send ? 2 : 3]) {
+  const lines = await wrapToLines(empty, original, count);
+  const inner = clientBox(empty), outer = clientBox(receiver), panelBox = rect(receiver);
+  const style = getComputedStyle(empty), lineHeight = parseFloat(style.lineHeight);
+  const cap = 3 * lineHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  const size = `${count} lines, refusal ${empty.clientHeight}/${empty.scrollHeight}px ` +
+    `(client/scroll), ${px(lineHeight)}px line, panel ${h(outer)}px`;
+  const require = (ok, check) => { if (!ok) errors.push(`${check}; ${size}`); };
+  const fits = line => inside(line.box, inner) && inside(line.box, outer) &&
+    unclipped(line.el, line.box);
+
+  require(lines.length === count, `fixture: expected ${count} refusal lines, got ${lines.length}`);
+  if (count === 6) {
+    require(empty.clientHeight <= cap + .5 && isScroll(empty) &&
+            empty.scrollHeight > empty.clientHeight + .5, `long refusal cap ${px(cap)}px`);
+    require(lines.length > 0 && fits(lines[0]), 'first refusal line clipped');
+  } else {
+    require(lines.length > 0 && lines.every(fits) && empty.scrollHeight <= empty.clientHeight + .5,
+            'short refusal clipped or scrolls');
+    for (const [name, el] of Object.entries({title, badge}))
+      require(visible(el) && inside(rect(el), outer) && textFits(el), `${name} clipped`);
+    const dialPart = part(dial);
+    if (!send || dial) require(dialPart?.fits && dialPart.hit, 'dial clipped or covered');
+  }
+  for (const [name, el] of Object.entries(obstacles)) {
+    if (send && name === 'dial' && !el) continue;
+    require(visible(el), `missing ${name}`);
+    if (visible(el)) require(!overlaps(panelBox, rect(el)),
+                             `panel [${pixels(panelBox)}] overlaps ${name} [${pixels(rect(el))}]`);
+  }
+  const rest = restOffender(narrationLines(band, copy));
+  if (rest) require(false, rest);
+}
+empty.textContent = original;
+return errors;
+"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_refusals_fit_whole(course, browser, theme):
+    lessons, pages, _ = course
+    errors = []
+    for lid, mode in ((11, "unavailable"), (28, "unavailable"), (39, "tool"), (44, "unavailable")):
+        _open(browser, pages[lid]["walk"], theme, mode)
+        visit = A1_LINES + A1_REFUSAL_TEXT + A1_DECODER_REFUSAL
+        errors.extend(_a1_walk_errors(lessons[lid], mode, theme,
+                                      _walk(browser, lessons[lid].stage_order, visit)))
+    assert not errors, "\n" + "\n".join(errors)
+
+
+A1_NO_RADIO = """
+const p = panel();
+if (!p.matches('.stage-panel--instrument')) return null;
+const wraps = $$('.waterfall-wrap', p).filter(visible);
+if (!wraps.length) return ['fixture: missing waterfall (0px)'];
+
+// RDS starts in decode mode. Use its shipped control to see the FM sweep refusal.
+const rdsSweep = $('[data-rds-mode-toggle][data-mode="rds"]', p);
+if (rdsSweep) rdsSweep.click();
+const errors = [];
+for (const wrap of wraps) {
+  const badge = $('.badge', wrap), reason = $('[data-wf-reason]', wrap);
+  const noRadio = () => visible(badge) && badge.textContent.trim() === 'NO RADIO';
+  for (let i = 0; i < 8 && (!noRadio() || !visible(reason)); i++) await frame();
+  if (!noRadio() || !visible(reason) || !$('span', reason)) {
+    errors.push(`fixture: missing NO RADIO or visible reason; ` +
+                `badge=${badge?.textContent.trim()}, waterfall=${wrap.clientHeight}px`);
+    continue;
+  }
+  const span = $('span', reason), original = span.textContent.trim();
+  const badgeBox = rect(badge), reasonBox = clientBox(reason);
+  if (overlaps(reasonBox, badgeBox)) {
+    errors.push(`reason box overlaps badge: top ${px(reasonBox[1])}px, ` +
+                `badge bottom ${px(badgeBox[3])}px, ` +
+                `overlap ${px(Math.min(reasonBox[3], badgeBox[3]) -
+                              Math.max(reasonBox[1], badgeBox[1]))}px`);
+  }
+  const lines = await wrapToLines(span, original, 2);
+  const inner = clientBox(reason), outer = clientBox(wrap);
+  const labels = $$('.waterfall__axis span', wrap).filter(visible).map(rect);
+  const size = `reason ${reason.clientHeight}/${reason.scrollHeight}px (client/scroll), ` +
+               `waterfall ${h(outer)}px`;
+  if (lines.length !== 2) errors.push(`fixture: got ${lines.length} reason lines; ${size}`);
+  if (lines.some(({box}) => !inside(box, inner) || !inside(box, outer)) ||
+      reason.scrollHeight > reason.clientHeight + .5)
+    errors.push(`two-line reason clipped or scrolls; ${size}; ` +
+                `line boxes ${lines.map(({box}) => '[' + pixels(box) + ']').join(' ')}`);
+  if (lines.some(({box}) => [rect(badge), ...labels].some(label => overlaps(box, label))))
+    errors.push(`reason text overlaps badge or axis label; ${size}`);
+  span.textContent = original;
+}
+return errors;
+"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_no_radio_reason_clears_its_badge(course, browser, theme):
+    lessons, pages, _ = course
+    waterfall_packs = {1, 2, 3, 4, 6, 7, 8, 9, 12, 50, 51, 57, 58, 61}
+    errors = []
+    for lid, lesson in lessons.items():
+        if lid not in waterfall_packs:
+            continue
+        _open(browser, pages[lid]["walk"], theme, "unavailable")
+        visit = A1_LINES + A1_REFUSAL_TEXT + A1_NO_RADIO
+        errors.extend(_a1_walk_errors(lesson, "unavailable", theme,
+                                      _walk(browser, lesson.stage_order, visit)))
+    assert not errors, "\n" + "\n".join(errors)
