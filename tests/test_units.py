@@ -184,7 +184,7 @@ def test_handover_lessons_take_their_own_numbers_and_shipped_positions_hold():
         73, 74, 75, 76,
     )
     assert [teaching_position(lid) for lid in built_handover] == list(range(31, 55))
-    built_from_30 = {40, *built_handover}
+    built_from_30 = {39, 40, *built_handover}
     for lesson_id in range(30, 81):
         if lesson_id not in built_from_30:
             assert teaching_position(lesson_id) is None, lesson_id
