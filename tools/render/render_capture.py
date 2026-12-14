@@ -157,11 +157,11 @@ MEASURE = r"""
         ]) && disjoint(confirmButtons),
       } : null,
     } : null,
-    entry: control('a.capture-link'),
+    entry: control('.rack__picker a[href="/capture"]'),
     header: barRect.width === 800 && barRect.height === 75 && within(bar) &&
       siblingsFit(bar) && siblingsFit(pick('.statusbar__status')) &&
       siblingsFit(pick('.statusbar__readouts')) &&
-      ['.btn-back', 'a.capture-link', 'a[href="/logbook"]', 'a[href="/field"]', '.btn-theme']
+      ['.btn-back', 'a[href="/logbook"]', 'a[href="/field"]', '.btn-theme']
         .every(selector => control('.statusbar ' + selector) &&
           fitsBar(pick('.statusbar ' + selector))),
   };

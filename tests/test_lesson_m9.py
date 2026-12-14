@@ -197,8 +197,8 @@ def test_m9_teaches_receive_only_ook_in_a_new_case():
     assert "worked timing example in Frame" in attempt
     assert not re.search(r"\bFlipper\b|\b(?:press|key) (?:a|your|the) \w+", frame + attempt, re.I)
     assert lesson.stages["predict"] == (
-        "An OOK sensor uses the 915 MHz band. After one burst ends and before the next, "
-        "what sits where its column was? Lock it in.")
+        "An OOK sensor sends on 433.92 MHz. After one burst ends and before the next, what sits "
+        "where its column was? Lock it in.")
     assert "column's frequency" in lesson.stages["observe"]
     assert "worked timing example in Frame" in lesson.stages["observe"]
     assert "the carrier off in each gap" in lesson.stages["explain"]
@@ -237,7 +237,7 @@ def test_m9_pulse_replay_or_honest_fallback_still_allows_completion(tmp_path, mo
         assert label in _text(worked)
     if capture:
         replay = _only(view, "data-pulse-replay")
-        for label in ("REPLAY · u4-ism-bench", "0 ms", "125 ms"):
+        for label in ("REPLAY · bench sensor, 433.92 MHz", "0 ms", "125 ms"):
             assert label in _text(replay)
         traces = [el for el in replay.descendants() if el.tag == "polyline"]
         assert len(traces) == 1 and len(traces[0].attrs.get("points", "").split()) >= 4

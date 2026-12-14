@@ -18,7 +18,7 @@ IMAGE_NAME = "noaa19-apt-2021-06-18.jpg"
 IMAGE_URL = f"/static/apt/{IMAGE_NAME}"
 IMAGE_SHA256 = "638562c62e25410531a019d5fe8d1da5e8acdeba48f8c935984464fdb6801834"
 SOURCE_URL = "https://commons.wikimedia.org/wiki/File:NOAA_19_APT_Image.jpg"
-CAPTION = "RECORDING · NOAA-19 · 18 Jun 2021 01:14 UTC · public domain (NOAA)"
+CAPTION = "RECORDING · NOAA-19 · Jun 18, 2021 01:14 UTC · public domain (NOAA)"
 
 
 def test_noaa19_recording_ships_with_its_pinned_sha256():
@@ -73,7 +73,9 @@ def test_lesson_24_panel_shows_the_recording_with_a_replay_mark_and_caption(tmp_
         assert re.search(
             r'<span class="[^"]*\blogbook-mark--replay\b[^"]*">\s*REPLAY\s*</span>', demo
         )
-        assert CAPTION in " ".join(unescape(demo).split())
+        demo_text = " ".join(unescape(demo).split())
+        assert CAPTION in demo_text
+        assert "18 Jun 2021" not in demo_text
 
         asset = client.get(IMAGE_URL)
         assert asset.status_code == 200

@@ -18,7 +18,7 @@ tune:
   bin_hz: 12500
 predict_kind: knowledge
 visuals:
-  frame: overload-smear
+  explain: overload-smear
 
 stages:
   frame: >-
@@ -30,13 +30,13 @@ stages:
     Lock (BCL) on a busy channel can stop PTT from keying. VOX can key on your voice when enabled.
     These radios use 2 m and 70 cm for simplex. A strong signal right at the antenna can push the
     receiver past its limit, spreading false copies and wide smears across a sweep. Distance
-    weakens that signal. See LEGAL-NOTICE.md.
+    weakens that signal.
   demo: >-
     Watch. The Recon sweeps around 146.520 MHz. The span includes a 2 m simplex segment and nearby
     repeater bands. Quiet means no trace to compare.
   try: >-
     Tune your handheld to 146.520 MHz and listen. No handheld or quiet? Tap Next step. For weather,
-    return to "Listening: Weather and Calling".
+    return to "Listening: Weather and Calling."
   predict: >-
     Imagine you key the same handheld twice on 146.520 MHz: once right beside the Recon's SDR
     antenna, once across the room. Which key-up is more likely to smear the sweep? Lock it in.
@@ -45,7 +45,7 @@ stages:
     step. The overload example is a thought experiment.
   explain: >-
     The nearer one. A strong nearby transmission can overload the receiver front end from "The
-    First Inch". That can hide weak traces or create false ones and wide smears. A single trace
+    First Inch." That can hide weak traces or create false ones and wide smears. A single trace
     does not prove overload, and this lesson's example is a thought experiment. Output varies by
     model and setting. Low is a power setting. An antenna or a 50-ohm dummy load gives the
     transmitter a path for its power. Keeping transmitting antennas apart from the Recon's SDR

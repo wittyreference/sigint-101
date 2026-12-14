@@ -15,7 +15,8 @@ panels: [gain]
 stages:
   frame: >-
     Tonight you compare length and aim on the 88–108 MHz FM sweep. Aim here is the tilt of the
-    ANT500. A wave can be upright, flat or in between. On a clear path, an antenna hears best
+    ANT500. A wave's polarization is the direction its electric field swings: upright, flat or in
+    between. It is not the direction to the station. On a clear path, an antenna hears best
     when its tilt matches the wave. The ANT500's rotating shaft and elbow change the angle
     without changing its length.
   demo: >-
@@ -23,13 +24,13 @@ stages:
     flat does not match.
   try: >-
     On one FM stripe, move the ANT500 between stops, then tilt it at fixed length. Compare both
-    antenna angles. No antenna, stripe or change? Use the Demo picture.
+    antenna angles. No antenna, stripe or change? Use the Demo's match rule.
   predict: >-
     The ANT500 is near a quarter wave at 88 MHz. Now use 108 MHz. Should you shorten it, extend
     it, or keep that length? Lock it in.
   observe: >-
-    Hold ANT500 length and tilt fixed. Step gain with + and the minus button: AUTO, lowest,
-    higher. Compare the SNR gap. No reading or change? Move on.
+    At 108 MHz, slide the ANT500 to 70 cm; indoors the SNR gap may not change. Hold ANT500 length
+    and tilt fixed. Step gain: AUTO, lowest, higher. No reading or change? Move on.
   explain: >-
     Shorten it. At 108 MHz a quarter wave is about 69 cm, compared with 85 cm at 88 MHz. The
     88 cm limit is an end stop, not exact resonance or a guarantee of a stronger stripe. On a

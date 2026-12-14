@@ -602,7 +602,7 @@ def test_m39_pack_is_a_valid_unit_5_intro_lesson_with_survey_panel():
     assert lesson.requires_tx is False
     assert lesson.tune is None
     assert lesson.predict_kind == "instrument"
-    assert lesson.reveal_label == "What the radio does"
+    assert lesson.reveal_label == "In fact"
     assert unit_for_lesson(39).id == 5
     assert teaching_position(39) < teaching_position(18)
 
@@ -1053,7 +1053,7 @@ def test_m39_upgrade_preserves_reveal_history_and_classifies_revision(
     with _m39_managed(generation) as intro:
         _m39_saved(intro, generation, "observe", 5)
         html = _m39_resume(intro, "observe", 5, exposed=True, committed=True)
-        assert re.search(r'<li class="rail-pip rail-pip--done" data-stage="explain"', html)
+        assert re.search(r'<li class="rail-pip rail-pip--reached" data-stage="explain"', html)
         _m39_step(intro, "predict", furthest=5, exposed=True)
         _m39_saved(intro, generation, "predict", 5)
         _m39_resume(intro, "predict", 5, exposed=True, committed=True)

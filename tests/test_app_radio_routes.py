@@ -630,7 +630,7 @@ def test_a_deauthorized_radio_lsusb_still_lists_gives_no_radio(
 
 @pytest.mark.parametrize(("reason", "cause", "next_step"), [
     ("no RTL-SDR on the USB bus — SIGINT 101 will not fake a waterfall", "no_radio",
-     "Plug in the RTL-SDR."),
+     "Plug in the RTL-\u2060SDR."),
     ("cannot survey the bus: rtl_power is not installed, so the USB bus is unknown", "missing_tool",
      "Run deploy/provision.sh"),
     ("cannot run rtl_power: Exec format error", "unavailable", None),

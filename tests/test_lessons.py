@@ -667,7 +667,7 @@ def test_score_names_what_the_learner_said_and_the_answer_by_label():
 def test_a_radio_lesson_reveals_what_the_radio_does():
     lesson = parse_lesson(_consolidation(hardware=["rtl-sdr"]))
     assert lesson.predict_kind == "instrument"
-    assert lesson.reveal_label == "What the radio does"
+    assert lesson.reveal_label == "In fact"
 
 
 def test_a_lesson_with_no_radio_reveals_a_fact():

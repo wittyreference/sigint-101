@@ -24,7 +24,7 @@
               {% if stamp.replayed %}{{ panels.replay_mark() }}{% endif %}
             </span>
             {% endif %}
-            {% if not stamp.count %}<span>{{ "Not heard live yet" if stamp.replayed else "Not heard yet" }}</span>{% endif %}
+            {% if not stamp.count %}<span>{{ "Replay only" if stamp.instrument == "apt" else ("Not heard live yet" if stamp.replayed else "Not heard yet") }}</span>{% endif %}
           </div>
           {% if stamp.count %}
           {% set p = stamp.provenance %}

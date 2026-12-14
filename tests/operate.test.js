@@ -33,7 +33,7 @@ function tapOn(key) {
 }
 
 test("opening the rack centres the current instrument within its picker", () => {
-  assert.deepEqual(openRack().calls, ["center"]);
+  assert.equal(openRack().calls.length, 1);
 });
 
 test("opening the rack records nothing: only a pick posts the rack place", () => {
@@ -369,4 +369,61 @@ test("a decoder step carries the stamp of its tap through the debounce and a req
   assert.deepEqual(sent.map(([, stamp]) => stamp.at), [2000, 2005]);
   const body = JSON.parse(rack.decoderTuneRequest("aprs", sent[1][0], sent[1][1]).init.body);
   assert.equal(body.at, 2005, "the request went out with its send time, not its tap time");
+});
+
+// --- Item A2-4: rack picker scroll positioning and more-above cue -------------------------------
+
+function openRackWithChooser(scrollTop = 0) {
+  const calls = [];
+  const listeners = {};
+  const attrs = new Map();
+  const chooser = {
+    setAttribute: (name, value) => { attrs.set(name, String(value ?? "")); },
+    removeAttribute: (name) => { attrs.delete(name); },
+    toggleAttribute: (name, force) => {
+      const on = force === undefined ? !attrs.has(name) : Boolean(force);
+      if (on) attrs.set(name, "");
+      else attrs.delete(name);
+      return on;
+    },
+    hasAttribute: (name) => attrs.has(name),
+  };
+  const current = { scrollIntoView: options => calls.push(options.block) };
+  const picker = {
+    scrollTop,
+    clientHeight: 400,
+    scrollHeight: 800,
+    parentElement: chooser,
+    closest: selector => selector === ".rack__chooser" ? chooser : null,
+    querySelector: name => name === ".rack__pick--on" ? current : null,
+    addEventListener: (type, listener) => { listeners[type] = listener; },
+  };
+  const bench = { querySelector: () => null };
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/operate.js"), "utf8"), {
+    document: { querySelector: name => ({
+      ".rack__bench": bench, ".rack__picker": picker, ".rack__pick[aria-current]": current,
+    })[name] },
+    fetch: () => Promise.resolve(),
+  });
+  return { calls, listeners, picker, chooser };
+}
+
+test("A2 opening the rack scrolls the current instrument only as far as needed", () => {
+  assert.deepEqual(openRack().calls, ["nearest"]);
+});
+
+test("A2 scrolling the picker marks the chooser as having more above", () => {
+  const page = openRackWithChooser(0);
+  assert.equal(page.chooser.hasAttribute("data-more-above"), false,
+               "chooser must not carry data-more-above at scrollTop 0");
+  assert.equal(typeof page.listeners.scroll, "function",
+               "picker must register a scroll listener to update data-more-above");
+  page.picker.scrollTop = 40;
+  page.listeners.scroll();
+  assert.equal(page.chooser.hasAttribute("data-more-above"), true,
+               "chooser must carry data-more-above once scrolled down");
+  page.picker.scrollTop = 0;
+  page.listeners.scroll();
+  assert.equal(page.chooser.hasAttribute("data-more-above"), false,
+               "chooser must drop data-more-above when scrolled back to 0");
 });

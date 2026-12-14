@@ -5,8 +5,6 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from decimal import Decimal
-from html import unescape
 from pathlib import Path
 
 import yaml
@@ -271,15 +269,12 @@ def test_m57_uses_default_fm_waterfall_and_baofeng_badge(tmp_path):
         lesson_resp = client.get("/lesson/57")
         assert lesson_resp.status_code == 200
         predict = _section(lesson_resp.text, "predict")
-        axis = re.search(r'<div class="waterfall__axis"[^>]*>(.*?)</div>', predict, re.S)
-        assert axis, "expected planned sweep axis in Lesson 57 Predict"
-        parts = re.findall(r"<(?:span|b)\b[^>]*>(.*?)</(?:span|b)>", axis.group(1), re.S)
-        ticks = tuple(
-            int(Decimal(re.search(r"(\d+(?:\.\d+)?)", unescape(p)).group(1)) * Decimal(1_000_000))
-            for p in parts
+        assert "waterfall-wrap--frozen" in predict
+        assert "waterfall__sealed" in predict
+        assert "SIGNAL HIDDEN" in predict
+        assert "waterfall__axis" not in predict, (
+            "Lesson 57 Predict must omit the planned sweep axis"
         )
-        assert ticks == (88_000_000, 98_000_000, 108_000_000)
-        assert "Planned sweep" in unescape(parts[1])
         assert "100.300" in _section(lesson_resp.text, "observe")
 
 

@@ -75,8 +75,8 @@ def test_m27_loaded_copy_teaches_the_two_encrypted_calls_case():
     assert lesson.predict_kind == "knowledge"
     assert_stage_copy(lesson, {
         "frame": (
-            f"{M27_FRAME} A talkgroup ID names a conversation. A source ID names the radio that "
-            "sent it. An encryption key unlocks scrambled voice."
+            f"{M27_FRAME} A talkgroup ID names the set of radios a call goes to. A source ID "
+            "names the radio that sent it. An encryption key unlocks scrambled voice."
         ),
         "demo": (
             "Watch — hands off. The decoder program DSD-FME reads IDs; a vocoder, or speech "
@@ -92,8 +92,8 @@ def test_m27_loaded_copy_teaches_the_two_encrypted_calls_case():
             "are encrypted. What do the readable IDs tell you?"
         ),
         "observe": (
-            "One group, two radios: both IDs stayed readable while the voice did not. What "
-            "does a readable header leave unsaid?"
+            "In the predict's case, one group, two radios: both IDs stayed readable while the "
+            "voice did not. What does a readable header leave unsaid?"
         ),
         "explain": (
             "One group, two radios. Every call sends its talkgroup and source IDs where the "

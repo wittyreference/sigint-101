@@ -392,7 +392,10 @@ CHALLENGES: tuple[Challenge, ...] = (
         unit_id=5,
         allowed=("adsb", "aprs", "pager", "acars", "ais", "dmr"),
         window_s=900,
-        prompt="Log a live ADS-B, APRS, pager, ACARS, AIS or DMR/P25 reception within 15 minutes.",
+        prompt=(
+            "Log a live ADS-B, APRS, pager (POCSAG), ACARS, AIS or DMR/P25 reception"
+            " within 15 minutes."
+        ),
     ),
     Challenge(
         unit_id=9,
@@ -585,6 +588,8 @@ def format_evidence(payload: dict) -> str:
         return f"Found: {_pass_parts(latest)}"
     if payload.get("reason") == "clock_moved":
         return "The clock changed. Start again."
+    if payload.get("notice"):
+        return str(payload["notice"])
     if latest:
         return f"Found before: {_pass_parts(latest)}"
     return ""

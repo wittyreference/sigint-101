@@ -96,6 +96,9 @@
     if (body.reason === "clock_moved") {
       return "The clock changed. Start again.";
     }
+    if (body.notice) {
+      return String(body.notice);
+    }
     if (body.latest_pass) {
       return "Found before: " + passParts(body.latest_pass);
     }
@@ -175,7 +178,7 @@
     function render(body) {
       if (!body || typeof body !== "object") return;
       currentState = body.state || "idle";
-      remaining = Math.max(0, Number(body.remaining_s) || 0);
+      remaining = Math.max(0, Number(currentState === "idle" ? body.window_s : body.remaining_s) || 0);
       var mark = markFor(currentState);
       if (markEl) {
         markEl.textContent = mark.word;
@@ -189,6 +192,7 @@
       }
       if (startBtn) {
         startBtn.textContent = startLabel(currentState);
+        startBtn.className = "btn " + (currentState === "active" ? "btn--secondary" : "btn--primary") + " find-screen__start";
         startBtn.disabled = currentState === "unreadable";
       }
       if (evidenceEl) {

@@ -515,7 +515,7 @@ def test_two_card_queue_never_serves_third_card_and_feedback_shows_right_and_mis
         assert fb2.count("Beta why for L2.") == 1
         assert "Alpha why for L2." not in fb2
         assert "predict-chip--answer" not in fb2
-        assert "/lesson/6?recall=skip" in fb2
+        assert "/lesson/6?recall=skip" not in fb2
         # Even though L3 is still due, card 2 ends with Start lesson, never a 3rd card!
         assert 'href="/lesson/6?recall=done"' in fb2
         assert "Start lesson" in fb2
@@ -722,7 +722,7 @@ def test_resubmitting_served_recall_returns_saved_feedback_without_scoring(serve
     assert "verdict--miss" in fb
     assert "Alpha why for L1." in fb
     assert "Beta why for L1." in fb
-    assert 'href="/lesson/6?recall=skip"' in fb
+    assert 'href="/lesson/6?recall=skip"' not in fb
     assert 'href="/lesson/6?recall=done">Start lesson</a>' in fb
     assert 'data-stage="frame" aria-current="step"' in client.get("/lesson/6?recall=done").text
     assert "Lesson 6" in unescape(fb)

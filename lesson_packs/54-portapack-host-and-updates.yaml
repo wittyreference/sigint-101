@@ -1,9 +1,9 @@
-# ABOUTME: Lesson pack M54 "A computer or the kit" — Unit 13 walkthrough of USB host mode,
+# ABOUTME: Lesson pack M54 "A Computer or the Kit" — Unit 13 walkthrough of USB host mode,
 # ABOUTME: firmware updates via Flash Utility, and the non-actuating transmit template.
 
 id: 54
 slug: portapack-host-and-updates
-title: "A computer or the kit"
+title: "A Computer or the Kit"
 type: intro
 concept: >-
   A computer can use the kit as a receiver. An update changes its built-in software.
@@ -20,8 +20,8 @@ stages:
     transmit on. To send, fit the antenna or a load first. In Settings, open TX Limit and clear
     Disable TX. Load a capture in Replay, check the frequency shown, then press Play. The HackRF
     tunes 1 MHz to 6 GHz. Its output is up to about 15 dBm below 2.7 GHz, and less above. A sending
-    antenna close to the Recon's antenna can overload its receiver, so keep them apart. See
-    LEGAL-NOTICE.md. No kit today? Read along and tap Next step.
+    antenna close to the Recon's antenna can overload its receiver, so keep them apart. No kit
+    today? Read along and tap Next step.
   demo: >-
     On the PortaPack's main menu, find Receive and HackRF. Receive is the kit listening on its own.
     HackRF starts host mode: desktop software then runs the receiver over a USB data cable. Read

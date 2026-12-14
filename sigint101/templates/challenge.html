@@ -37,7 +37,7 @@
 {% else %}
 {% set MARKS = {'idle': 'READY', 'active': 'HUNTING', 'passed': 'FOUND', 'expired': 'TIME UP', 'unreadable': 'UNREADABLE'} %}
 {% set START_LABELS = {'idle': 'Start', 'active': 'Restart', 'passed': 'Try again', 'expired': 'Start again', 'unreadable': 'Unavailable'} %}
-{% set rem = challenge.remaining_s|int %}
+{% set rem = (challenge.window_s if challenge.state == 'idle' else challenge.remaining_s)|int %}
 <section class="find-screen" data-find-screen data-unit-id="{{ unit.id }}">
   <p class="find-screen__prompt" data-find-prompt>{{ challenge.prompt }}</p>
 
@@ -46,7 +46,7 @@
       <span class="find-mark find-mark--{{ challenge.state }}" data-find-mark>{{ MARKS.get(challenge.state, 'UNREADABLE') }}</span>
       <span class="find-screen__clock" data-find-clock>{{ "%02d:%02d"|format(rem // 60, rem % 60) }}</span>
     </div>
-    <button class="btn btn--primary find-screen__start" type="button" data-find-start{% if challenge.state == 'unreadable' %} disabled{% endif %}>{{ START_LABELS.get(challenge.state, 'Start') }}</button>
+    <button class="btn {{ 'btn--secondary' if challenge.state == 'active' else 'btn--primary' }} find-screen__start" type="button" data-find-start{% if challenge.state == 'unreadable' %} disabled{% endif %}>{{ START_LABELS.get(challenge.state, 'Start') }}</button>
   </div>
 
   <div class="find-screen__links" aria-label="Allowed rack instruments">
