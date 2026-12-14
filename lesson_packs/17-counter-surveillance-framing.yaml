@@ -23,7 +23,7 @@ stages:
     Start with the camera. An automated license-plate reader — Flock is the common brand —
     photographs every plate, stamps it with time and place, and ships it to a searchable map of who
     went where. Wire dozens together and the map covers everyone, not just the wanted. It sends
-    plates home over cellular, but it also carries a WiFi radio that chatters in the clear: a
+    plates home over cellular, but it also carries a Wi-Fi radio that chatters in the clear: a
     fingerprint you can recognize without ever touching the camera. The second machine is the
     cell-site simulator — a Stingray, an IMSI-catcher. It stands up a fake tower stronger than the real ones; your phone trusts it, hands
     over its permanent ID, and can be shoved down to flimsy old 2G where it is easy to track. You
@@ -32,7 +32,7 @@ stages:
     detection is a guess, never a guarantee.
   try: >-
     Think it through before the next screen. Both machines leak something you can catch by
-    listening alone — the camera's WiFi chatter, the fake tower's too-strong, too-pushy signal.
+    listening alone — the camera's Wi-Fi chatter, the fake tower's too-strong, too-pushy signal.
     Neither needs you to transmit a thing to find it. So here is the question the whole track turns
     on: if you listen for an hour and your detector stays dark, what exactly have you learned?
   predict: >-

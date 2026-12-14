@@ -122,7 +122,7 @@ def test_m15_predict_scores_the_page_with_a_visible_character_count():
     for text in (*lesson.stages.values(), lesson.verdict):
         assert not re.search(r"\blength\s+0\b|\btone-only page shows 0\b", text, re.I)
     predict = lesson.stages["predict"]
-    assert "One shows “(tone only)”, the other “text withheld · 24 chars”" in predict
+    assert "One shows “(tone only),” the other “text withheld · 24 chars.”" in predict
     assert "Which one had words for the console to drop?" in predict
     assert lesson.answer == ("longer",)
 
@@ -146,8 +146,10 @@ def test_m15_teaches_the_panel_summary_labels():
     for stage in ("frame", "try", "predict", "explain", "verdict"):
         text = lesson.verdict if stage == "verdict" else lesson.stages[stage]
         count = example if stage in ("frame", "try") else predicted
-        assert f"“{count}”" in text, f"{stage} must quote the panel's text summary"
-        assert f"“{tone}”" in text, f"{stage} must quote the panel's tone summary"
+        assert re.search(f"“{re.escape(count)}[,.]?”(?![,.])", text), (
+            f"{stage} must quote the panel's text summary")
+        assert re.search(f"“{re.escape(tone)}[,.]?”(?![,.])", text), (
+            f"{stage} must quote the panel's tone summary")
 
 
 def test_m15_dial_reads_the_channel_the_decoder_listens_on():

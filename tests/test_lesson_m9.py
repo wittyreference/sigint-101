@@ -197,8 +197,8 @@ def test_m9_teaches_receive_only_ook_in_a_new_case():
     assert "worked timing example in Frame" in attempt
     assert not re.search(r"\bFlipper\b|\b(?:press|key) (?:a|your|the) \w+", frame + attempt, re.I)
     assert lesson.stages["predict"] == (
-        "An OOK sensor uses the 915 MHz band. After one burst ends and before the next, "
-        "what sits where its column was? Lock it in.")
+        "An OOK sensor sends on 433.92 MHz. After one burst ends and before the next, what sits "
+        "where its column was? Lock it in.")
     assert "column's frequency" in lesson.stages["observe"]
     assert "worked timing example in Frame" in lesson.stages["observe"]
     assert "the carrier off in each gap" in lesson.stages["explain"]

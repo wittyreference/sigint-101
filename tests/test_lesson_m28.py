@@ -240,7 +240,7 @@ def test_m28_loaded_copy_teaches_zero_hops_without_changing_the_send_instruction
             "by default) lets each relay knock it down by one until zero bounds the flood. A "
             "modem preset such as Long Turbo sets the radio waveform; a channel key decides "
             'who can read the text. A row reading "(encrypted — not on our channel)" means a '
-            'node heard a packet it cannot read; back in "Below the Noise Floor", routing '
+            'node heard a packet it cannot read; back in "Below the Noise Floor," routing '
             "needed no key. Takeaway: hearing, relaying and reading are three separate things."
         ),
     })

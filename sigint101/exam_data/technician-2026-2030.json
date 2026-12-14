@@ -122,7 +122,7 @@
         "A": "Anywhere in the Technician portion of 10 meters",
         "B": "Anywhere, if they are registered with the FCC",
         "C": "In a specific portion of each of the HF Technician bands",
-        "D": "On ten meters, between 28.200 MHz and 28.300 MHz"
+        "D": "On ten meters, between 28.200 MHz and 28.300 MHz"
       },
       "answer": "D",
       "fcc_refs": [
@@ -222,8 +222,8 @@
       "question": "Which of the following frequency ranges are available for phone operation by Technician licensees?",
       "options": {
         "A": "28.050 MHz to 28.150 MHz",
-        "B": "28.100 MHz to 28.300 MHz",
-        "C": "28.300 MHz to 28.500 MHz",
+        "B": "28.100 MHz to 28.300 MHz",
+        "C": "28.300 MHz to 28.500 MHz",
         "D": "28.500 MHz to 28.600 MHz"
       },
       "answer": "C",
@@ -586,12 +586,12 @@
       "options": {
         "A": "Immediately on receiving your Certificate of Successful Completion of Examination (CSCE)",
         "B": "As soon as your operator/station license grant appears on the ARRL website",
-        "C": "As soon as your operator/station license grant appears in the FCC’s license database",
+        "C": "As soon as your operator/station license grant appears in the FCC's license database",
         "D": "As soon as you receive your license in the mail from the FCC"
       },
       "answer": "C",
       "fcc_refs": [
-        "97.5a"
+        "97.5(a)"
       ],
       "figure": null
     },
@@ -811,7 +811,7 @@
       "question": "Which of the following is required when making on-the-air test transmissions?",
       "options": {
         "A": "Identify the transmitting station",
-        "B": "Conduct tests only between 10 p.m. and 6 a.m. local time",
+        "B": "Conduct tests only between 10 p.m. and 6 a.m. local time",
         "C": "Notify the FCC of the transmissions",
         "D": "All these choices are correct"
       },
@@ -894,10 +894,10 @@
       "id": "T1E05",
       "subelement": "T1",
       "group": "T1E",
-      "question": "What is an amateur station’s control point?",
+      "question": "What is an amateur station's control point?",
       "options": {
-        "A": "The location of the station’s transmitting antenna",
-        "B": "The location of the station’s transmitting apparatus",
+        "A": "The location of the station's transmitting antenna",
+        "B": "The location of the station's transmitting apparatus",
         "C": "The location at which the control operator function is performed",
         "D": "The mailing address of the station licensee"
       },
@@ -1031,7 +1031,7 @@
       "id": "T1F02",
       "subelement": "T1",
       "group": "T1F",
-      "question": "How often must you identify with your FCC-assigned call sign when using tactical call signs such as “Race Headquarters”?",
+      "question": "How often must you identify with your FCC-assigned call sign when using tactical call signs such as \"Race Headquarters\"?",
       "options": {
         "A": "Never, the tactical call is sufficient",
         "B": "Once every hour",
@@ -1248,7 +1248,7 @@
       "group": "T2A",
       "question": "What is an appropriate way to call another station on a repeater if you know the other station's call sign?",
       "options": {
-        "A": "Say \"break, break,\" then the other station’s call sign, followed by your call sign",
+        "A": "Say \"break, break,\" then the other station's call sign, followed by your call sign",
         "B": "Say the station's call sign, then identify with your call sign",
         "C": "Say \"CQ\" three times, then the other station's call sign, followed by your call sign",
         "D": "Wait for the station to call CQ, then answer with your call sign"
@@ -1263,9 +1263,9 @@
       "group": "T2A",
       "question": "How should you respond to a station calling CQ?",
       "options": {
-        "A": "Transmit \"CQ\" followed by the other station’s call sign",
-        "B": "Transmit your call sign followed by the other station’s call sign",
-        "C": "Transmit the other station’s call sign followed by your call sign",
+        "A": "Transmit \"CQ\" followed by the other station's call sign",
+        "B": "Transmit your call sign followed by the other station's call sign",
+        "C": "Transmit the other station's call sign followed by your call sign",
         "D": "Transmit a signal report followed by your call sign"
       },
       "answer": "C",
@@ -1278,10 +1278,10 @@
       "group": "T2A",
       "question": "What is an effective way to seek a call from any phone station when not using a repeater?",
       "options": {
-        "A": "Sign your call sign once, followed by the words “listening for a call;” if there is no answer, change the frequency and repeat",
-        "B": "Say “QTC,” followed by “this is” and your call sign; if there is no answer, change the frequency and repeat",
-        "C": "Transmit an unmodulated carrier for approximately 10 seconds, followed by “this is” and your call sign, and pause to listen; repeat as necessary",
-        "D": "Repeat “CQ” a few times, followed by “this is,” and your call sign, then pause to listen; repeat as necessary"
+        "A": "Sign your call sign once, followed by the words \"listening for a call;\" if there is no answer, change the frequency and repeat",
+        "B": "Say \"QTC,\" followed by \"this is\" and your call sign; if there is no answer, change the frequency and repeat",
+        "C": "Transmit an unmodulated carrier for approximately 10 seconds, followed by \"this is\" and your call sign, and pause to listen; repeat as necessary",
+        "D": "Repeat \"CQ\" a few times, followed by \"this is,\" and your call sign, then pause to listen; repeat as necessary"
       },
       "answer": "D",
       "fcc_refs": [],
@@ -1293,9 +1293,9 @@
       "group": "T2A",
       "question": "What does the term \"repeater offset\" mean?",
       "options": {
-        "A": "The difference between a repeater’s transmit and receive frequencies",
+        "A": "The difference between a repeater's transmit and receive frequencies",
         "B": "The repeater has a time delay to prevent interference",
-        "C": "The approximately half-second delay to allow for the “squelch tail” to be removed",
+        "C": "The approximately half-second delay to allow for the \"squelch tail\" to be removed",
         "D": "The fee charged by the repeater owner or club to provide for maintenance"
       },
       "answer": "A",
@@ -1306,10 +1306,10 @@
       "id": "T2A08",
       "subelement": "T2",
       "group": "T2A",
-      "question": "What is the meaning of the procedural signal “CQ”?",
+      "question": "What is the meaning of the procedural signal \"CQ\"?",
       "options": {
-        "A": "A shortened form of the term “Contest QSO”",
-        "B": "“Communication Quality,” used to indicate transmitted audio clarity",
+        "A": "A shortened form of the term \"Contest QSO\"",
+        "B": "\"Communication Quality,\" used to indicate transmitted audio clarity",
         "C": "Only the called station should transmit",
         "D": "Calling any station"
       },
@@ -1323,10 +1323,10 @@
       "group": "T2A",
       "question": "Which of the following is a customary way to indicate a station is listening on a repeater and looking for a contact?",
       "options": {
-        "A": "“CQ CQ” followed by the repeater’s call sign",
-        "B": "The station’s call sign followed by the word “listening”",
-        "C": "The repeater’s call sign followed by the station’s call sign",
-        "D": "“QSY” followed by your call sign"
+        "A": "\"CQ CQ\" followed by the repeater's call sign",
+        "B": "The station's call sign followed by the word \"listening\"",
+        "C": "The repeater's call sign followed by the station's call sign",
+        "D": "\"QSY\" followed by your call sign"
       },
       "answer": "B",
       "fcc_refs": [],
@@ -1370,8 +1370,8 @@
       "options": {
         "A": "To reduce power output",
         "B": "To increase power output",
-        "C": "To listen on a repeater’s input frequency",
-        "D": "To listen on a repeater’s output frequency"
+        "C": "To listen on a repeater's input frequency",
+        "D": "To listen on a repeater's output frequency"
       },
       "answer": "C",
       "fcc_refs": [],
@@ -1456,11 +1456,11 @@
       "id": "T2B07",
       "subelement": "T2",
       "group": "T2B",
-      "question": "How can you join a digital repeater’s “talkgroup”?",
+      "question": "How can you join a digital repeater's \"talkgroup\"?",
       "options": {
         "A": "Register with the local Frequency Coordinator",
         "B": "Register with the digital repeater control operator",
-        "C": "Program your radio with the group’s ID or code",
+        "C": "Program your radio with the group's ID or code",
         "D": "Program your radio with the DTMF tone used by the talkgroup"
       },
       "answer": "C",
@@ -1561,10 +1561,10 @@
       "id": "T2B14",
       "subelement": "T2",
       "group": "T2B",
-      "question": "Which of the following is a “talkgroup”?",
+      "question": "Which of the following is a \"talkgroup\"?",
       "options": {
         "A": "A group of amateur radio operators who share email on a specific amateur radio topic",
-        "B": "An identifier used by DMR to organize radio traffic so that those who want to hear the group aren’t bothered by other radio traffic",
+        "B": "An identifier used by DMR to organize radio traffic so that those who want to hear the group aren't bothered by other radio traffic",
         "C": "The members of a net organized for amateur radio operators with a specific common interest",
         "D": "A method of automatically alerting all group members to the frequency where any member is transmitting"
       },
@@ -1611,7 +1611,7 @@
       "question": "What technique is used to ensure that voice messages containing unusual words are received correctly?",
       "options": {
         "A": "Send the words by voice and Morse code",
-        "B": "Use the Q-code “QSR” to ask the receiving station to repeat the words back",
+        "B": "Use the Q-code \"QSR\" to ask the receiving station to repeat the words back",
         "C": "Spell the words using a standard phonetic alphabet",
         "D": "All these choices are correct"
       },
@@ -1627,7 +1627,7 @@
       "options": {
         "A": "An emergency organization combining amateur radio and citizens band operators and frequencies",
         "B": "An international radio experimentation society",
-        "C": "A radio contest held in a short period, sometimes called a “sprint”",
+        "C": "A radio contest held in a short period, sometimes called a \"sprint\"",
         "D": "An FCC Part 97 amateur radio service for civil defense communications during national emergencies"
       },
       "answer": "D",
@@ -1638,7 +1638,7 @@
       "id": "T2C05",
       "subelement": "T2",
       "group": "T2C",
-      "question": "What does the term “traffic” refer to in net operation?",
+      "question": "What does the term \"traffic\" refer to in net operation?",
       "options": {
         "A": "Formal messages exchanged by net stations",
         "B": "The number of stations checking in and out of a net",
@@ -1728,7 +1728,7 @@
       "id": "T2C11",
       "subelement": "T2",
       "group": "T2C",
-      "question": "What is meant by “check” in a radiogram header?",
+      "question": "What is meant by \"check\" in a radiogram header?",
       "options": {
         "A": "The number of words or word equivalents in the text portion of the message",
         "B": "The call sign of the originating station",
@@ -1833,7 +1833,7 @@
       "id": "T3A06",
       "subelement": "T3",
       "group": "T3A",
-      "question": "What is the meaning of the term “picket fencing”?",
+      "question": "What is the meaning of the term \"picket fencing\"?",
       "options": {
         "A": "Alternating transmissions during a net operation",
         "B": "Rapid flutter on mobile signals due to multipath propagation",
@@ -2253,11 +2253,11 @@
       "id": "T3C10",
       "subelement": "T3",
       "group": "T3C",
-      "question": "Which of the following bands may provide long-distance communications via the ionosphere’s F region during the peak of the sunspot cycle?",
+      "question": "Which of the following bands may provide long-distance communications via the ionosphere's F region during the peak of the sunspot cycle?",
       "options": {
         "A": "6 and 10 meters",
         "B": "23 centimeters",
-        "C": "70 centimeters and 1.25 meters",
+        "C": "70 centimeters and 1.25 meters",
         "D": "All these choices are correct"
       },
       "answer": "A",
@@ -2313,7 +2313,7 @@
       "id": "T4A03",
       "subelement": "T4",
       "group": "T4A",
-      "question": "Why are short, heavy-gauge wires used for a transceiver’s DC power connection?",
+      "question": "Why are short, heavy-gauge wires used for a transceiver's DC power connection?",
       "options": {
         "A": "To minimize voltage drop when transmitting",
         "B": "To provide a close match to the power supply output impedance",
@@ -2375,10 +2375,10 @@
       "group": "T4A",
       "question": "Which of the following is one of the connections required between a computer and a transceiver to operate digital modes?",
       "options": {
-        "A": "Computer “line out” to transceiver push-to-talk",
-        "B": "Computer “line in” to transceiver push-to-talk",
-        "C": "Computer “line in” to transceiver speaker connector",
-        "D": "Computer “line out” to transceiver speaker connector"
+        "A": "Computer \"line out\" to transceiver push-to-talk",
+        "B": "Computer \"line in\" to transceiver push-to-talk",
+        "C": "Computer \"line in\" to transceiver speaker connector",
+        "D": "Computer \"line out\" to transceiver speaker connector"
       },
       "answer": "C",
       "fcc_refs": [],
@@ -2438,7 +2438,7 @@
         "A": "At the 12-volt battery chassis ground",
         "B": "To the shell of the power connector",
         "C": "To any metal part of the vehicle",
-        "D": "Through the transceiver’s mounting bracket"
+        "D": "Through the transceiver's mounting bracket"
       },
       "answer": "A",
       "fcc_refs": [],
@@ -2478,7 +2478,7 @@
       "id": "T4B02",
       "subelement": "T4",
       "group": "T4B",
-      "question": "Which of the following can be used to enter a transceiver’s operating frequency?",
+      "question": "Which of the following can be used to enter a transceiver's operating frequency?",
       "options": {
         "A": "The keypad or VFO knob",
         "B": "The CTCSS or DTMF encoder",
@@ -2528,7 +2528,7 @@
         "A": "Checks incoming signal deviation",
         "B": "Prevents interference to nearby repeaters",
         "C": "Tunes through a range of frequencies to check for activity",
-        "D": "Tunes through a range of frequencies to determine the antenna’s resonant frequency"
+        "D": "Tunes through a range of frequencies to determine the antenna's resonant frequency"
       },
       "answer": "C",
       "fcc_refs": [],
@@ -2553,7 +2553,7 @@
       "id": "T4B07",
       "subelement": "T4",
       "group": "T4B",
-      "question": "What is a DMR “code plug”?",
+      "question": "What is a DMR \"code plug\"?",
       "options": {
         "A": "An adapter cable used to connect a DMR radio to a computer for internet access",
         "B": "Configuration data loaded onto your radio to access repeaters and talkgroups",
@@ -2586,8 +2586,8 @@
       "question": "How is a specific group of stations selected on a DMR digital voice transceiver?",
       "options": {
         "A": "By retrieving the frequencies from transceiver memory",
-        "B": "By enabling the group’s CTCSS tone",
-        "C": "By entering the group’s identification code",
+        "B": "By enabling the group's CTCSS tone",
+        "C": "By entering the group's identification code",
         "D": "By inserting a five-pin, pre-programmed code plug"
       },
       "answer": "C",
@@ -2723,7 +2723,7 @@
         "A": "They have relatively high density",
         "B": "They have many free electrons",
         "C": "They have many free protons",
-        "D": "They have relatively high Young’s modulus values"
+        "D": "They have relatively high Young's modulus values"
       },
       "answer": "B",
       "fcc_refs": [],
@@ -3097,7 +3097,7 @@
       "options": {
         "A": "P = I x E",
         "B": "P = E / I",
-        "C": "P = I2 x E",
+        "C": "P = I² x E",
         "D": "P = I / E"
       },
       "answer": "A",
@@ -3172,8 +3172,8 @@
       "options": {
         "A": "I = E x R",
         "B": "I = E / R",
-        "C": "I = E2 x R",
-        "D": "I = E2 / R"
+        "C": "I = E² x R",
+        "D": "I = E² / R"
       },
       "answer": "B",
       "fcc_refs": [],
@@ -3187,8 +3187,8 @@
       "options": {
         "A": "E = I x R",
         "B": "E = I / R",
-        "C": "E = I2 x R",
-        "D": "E = I2 / R"
+        "C": "E = I² x R",
+        "D": "E = I² / R"
       },
       "answer": "A",
       "fcc_refs": [],
@@ -4158,7 +4158,7 @@
       "id": "T7A07",
       "subelement": "T7",
       "group": "T7A",
-      "question": "What is the function of a transceiver’s PTT input?",
+      "question": "What is the function of a transceiver's PTT input?",
       "options": {
         "A": "Input for a key used to send CW",
         "B": "Switches transceiver from receive to transmit when grounded",
@@ -4308,7 +4308,7 @@
       "id": "T7B06",
       "subelement": "T7",
       "group": "T7B",
-      "question": "Which of the following actions should you take if a neighbor tells you that your station’s transmissions are interfering with their radio or TV reception?",
+      "question": "Which of the following actions should you take if a neighbor tells you that your station's transmissions are interfering with their radio or TV reception?",
       "options": {
         "A": "Make sure that your station is functioning properly and that it does not cause interference to your own radio or television when it is tuned to the same channel",
         "B": "Immediately turn off your transmitter and contact the nearest FCC office for assistance",
@@ -4338,7 +4338,7 @@
       "id": "T7B08",
       "subelement": "T7",
       "group": "T7B",
-      "question": "What should you do if something in a neighbor’s home is causing harmful interference to your amateur station?",
+      "question": "What should you do if something in a neighbor's home is causing harmful interference to your amateur station?",
       "options": {
         "A": "Work with your neighbor to identify the offending device",
         "B": "Politely inform your neighbor that FCC rules prohibit the use of devices that cause interference",
@@ -4387,7 +4387,7 @@
       "options": {
         "A": "Adding extra feedline to the antenna to lower SWR",
         "B": "Turning the radio on and off to reset the computer-controlled circuitry",
-        "C": "Adding a clip-on ferrite “choke” to the microphone cable to prevent the transmitted signal from feeding back into the transmitter",
+        "C": "Adding a clip-on ferrite \"choke\" to the microphone cable to prevent the transmitted signal from feeding back into the transmitter",
         "D": "Turning the squelch control fully clockwise to prevent the transmitted signal from triggering the squelch circuit"
       },
       "answer": "C",
@@ -4536,7 +4536,7 @@
       "question": "Why should the outer jacket of coaxial cable be resistant to ultraviolet light?",
       "options": {
         "A": "Ultraviolet light can increase the resistance of the conductors",
-        "B": "Ultraviolet light can increase losses in the cable’s jacket",
+        "B": "Ultraviolet light can increase losses in the cable's jacket",
         "C": "Ultraviolet and RF signals can mix, causing interference",
         "D": "Ultraviolet light can damage the jacket and allow water to enter the cable"
       },
@@ -5138,7 +5138,7 @@
         "A": "Signing only the last two letters of your call if there are many other stations calling",
         "B": "Contacting the station twice to be sure that you are in his log",
         "C": "Sending only the minimum information needed for proper identification and the contest exchange",
-        "D": "Adding “Please copy” before your exchange"
+        "D": "Adding \"Please copy\" before your exchange"
       },
       "answer": "C",
       "fcc_refs": [],
@@ -5181,7 +5181,7 @@
       "question": "What is Voice Over Internet Protocol (VoIP)?",
       "options": {
         "A": "A set of rules specifying how to identify your station when linked over the internet to another station",
-        "B": "A technique employed to “spot” DX stations via the internet",
+        "B": "A technique employed to \"spot\" DX stations via the internet",
         "C": "A technique for measuring the modulation quality of a transmitter using remote sites monitored via the internet",
         "D": "A method of delivering voice communications over the internet using digital techniques"
       },
@@ -5478,7 +5478,7 @@
       "id": "T9A04",
       "subelement": "T9",
       "group": "T9A",
-      "question": "What is a disadvantage of a handheld radio transceiver’s short flexible antenna compared to a full-sized quarter-wave antenna?",
+      "question": "What is a disadvantage of a handheld radio transceiver's short flexible antenna compared to a full-sized quarter-wave antenna?",
       "options": {
         "A": "It has low efficiency",
         "B": "It transmits only circularly polarized signals",
@@ -5768,7 +5768,7 @@
         "A": "A measure of how well a load is matched to a transmission line",
         "B": "The ratio of amplifier power output to input",
         "C": "The transmitter efficiency ratio",
-        "D": "An indication of the quality of your station’s ground connection"
+        "D": "An indication of the quality of your station's ground connection"
       },
       "answer": "A",
       "fcc_refs": [],
