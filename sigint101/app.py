@@ -123,7 +123,7 @@ from .provenance import (
     gather_provenance,
     record_baseline_sample,
 )
-from .pulse_view import load_pulse_view
+from .pulse_view import display_stem, load_pulse_view
 from .radio_control import (
     CAPTURING,
     CLAIM_QUEUE_WAIT_S,
@@ -207,6 +207,23 @@ class SoloStandDownError(RuntimeError):
 
 class SoloSendBusyError(RuntimeError):
     """A LoRa send is in flight or awaiting its report, so a solo Start must wait."""
+
+
+# Technician exam subelement titles, shown when a learner taps a topic chip on results.
+SUBELEMENT_TITLES: dict[str, str] = {
+    "T1": "COMMISSION'S RULES",
+    "T2": "OPERATING PROCEDURES",
+    "T3": "RADIO WAVE PROPAGATION",
+    "T4": "AMATEUR RADIO PRACTICES",
+    "T5": "ELECTRICAL PRINCIPLES",
+    "T6": "ELECTRONIC AND ELECTRICAL COMPONENTS",
+    "T7": "PRACTICAL CIRCUITS",
+    "T8": "SIGNALS AND EMISSIONS",
+    "T9": "ANTENNAS AND FEED LINES",
+    "T0": "SAFETY",
+}
+
+_NO_RTL_HUNT_NOTICE = "No RTL-\u2060SDR attached: the timer still runs."
 
 
 @dataclass(frozen=True)
@@ -1939,11 +1956,11 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 context["step_hz"] = lesson.tune["step_hz"]
                 context["tune_band"] = lesson.tune
         context["planned_sweep"] = _planned_sweep_context(lesson)
-        context["pulse_view"] = (
-            load_pulse_view(recordings_dir)
-            if "ook-pulse-time" in lesson.visuals.values()
-            else None
-        )
+        if "ook-pulse-time" in lesson.visuals.values():
+            pulse = load_pulse_view(recordings_dir)
+            context["pulse_view"] = {**pulse, "stem": display_stem(pulse["stem"])}
+        else:
+            context["pulse_view"] = None
         return templates.TemplateResponse(
             request=request, name="console.html", context=context, status_code=status_code
         )
@@ -2481,8 +2498,15 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         """Per-subelement correct/total for the results screen, in exam order (T1..T9, T0 last)."""
         rows: dict = {}
         for q in questions:
-            cell = rows.setdefault(q.subelement, {"subelement": q.subelement, "correct": 0,
-                                                  "total": 0})
+            cell = rows.setdefault(
+                q.subelement,
+                {
+                    "subelement": q.subelement,
+                    "title": SUBELEMENT_TITLES.get(q.subelement, ""),
+                    "correct": 0,
+                    "total": 0,
+                },
+            )
             cell["total"] += 1
             if answers.get(q.id) == q.answer:
                 cell["correct"] += 1
@@ -2607,7 +2631,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         return templates.TemplateResponse(
             request=request,
             name="exam_results.html",
-            context={"title": "Practice Exam", "back_href": "/", "back_label": "Home",
+            context={"title": "Practice Exam", "back_href": "/exam", "back_label": "Exam",
                      "result": result, "pass_mark": PASS_MARK, "total": EXAM_SIZE,
                      "pct": round(100 * result.correct / result.total),
                      "pass_pct": round(100 * PASS_MARK / EXAM_SIZE),
@@ -3711,7 +3735,16 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
 
     @app.get("/api/meteor")
     def meteor_status():
-        return app.state.meteor.snapshot()
+        snap = app.state.meteor.snapshot()
+        if snap.get("state") == "idle" and not probe().present:
+            reason = "no RTL-SDR on the USB bus — plug in the RTL-SDR"
+            return {
+                **snap,
+                "available": False,
+                "reason": reason,
+                **_receiver_cause("meteor", None, reason),
+            }
+        return snap
 
     @app.post("/api/meteor/listen")
     def meteor_listen():
@@ -4544,6 +4577,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "remaining_s": 0,
                 "reason": "store_unreadable",
                 "error": error,
+                "notice": None,
                 "passed_before_date": None,
                 "legs": [
                     {
@@ -4557,7 +4591,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 ],
             }
         now = round(clock(), 3)
-        return format_solo_payload(
+        payload = format_solo_payload(
             solo,
             saved["attempt"],
             saved.get("attempt_passes", []),
@@ -4565,6 +4599,13 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             now,
             error=error,
         )
+        needs_rtl = any(leg.instrument != "lora" for leg in solo.legs)
+        payload["notice"] = (
+            _NO_RTL_HUNT_NOTICE
+            if payload["state"] == "active" and needs_rtl and not probe().present
+            else None
+        )
+        return payload
 
     _register_attempt_kind(CHALLENGE_KIND, qualifies=_challenge_qualifies)
     _register_attempt_kind(
@@ -4614,6 +4655,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                     or app.state.challenge_start_errors.get(unit_id)
                     or app.state.challenge_error
                 ),
+                "notice": None,
             }
         now = round(clock(), 3)
         st = challenge_status(
@@ -4625,6 +4667,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             if st["state"] == "passed" and saved["attempt_pass"] is not None
             else saved["latest_pass"]
         )
+        needs_rtl = any(key != "lora" for key in ch.allowed)
         return {
             "unit_id": unit_id,
             "state": st["state"],
@@ -4640,6 +4683,11 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 read_error
                 or app.state.challenge_start_errors.get(unit_id)
                 or app.state.challenge_error
+            ),
+            "notice": (
+                _NO_RTL_HUNT_NOTICE
+                if st["state"] == "active" and needs_rtl and not probe().present
+                else None
             ),
         }
 
@@ -5585,7 +5633,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             name="solo.html",
             status_code=503 if payload["state"] == "unreadable" else 200,
             context={
-                "title": "Capstone · Solo",
+                "title": "Capstone · hear all 3 bands",
                 "back_href": "/",
                 "back_label": "Home",
                 "solo": payload,

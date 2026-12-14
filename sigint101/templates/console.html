@@ -8,6 +8,10 @@
 
 {# Headings per stage, by lesson type: hardware lessons put the learner in front of a live
    instrument, while no-hardware lessons (17, 20-23, 40) walk through ideas and scenarios in text. #}
+{% set call_choice = (predict_choices | selectattr('key', 'equalto', committed_choice) | list | first)
+    if (prediction_committed and committed_choice) else none %}
+{% set unlocked_choice_obj = (predict_choices | selectattr('key', 'equalto', unlocked_choice) | list | first)
+    if (not prediction_committed and unlocked_choice|default(none)) else none %}
 {% set kit_only = lesson.needs_hardware and not lesson.field_instrument and 'rtl-sdr' not in lesson.hardware %}
 {% set HEADINGS = {
   'frame': 'The setup',
@@ -16,17 +20,13 @@
   'predict': 'Predict first',
   'operate': ('Operate the kit' if kit_only else
               'Operate the radio' if lesson.needs_hardware or lesson.field_instrument else 'Try it in hand'),
-  'observe': 'Observe' if lesson.needs_hardware else 'Check your call',
+  'observe': 'Observe' if (lesson.needs_hardware or not (call_choice or unlocked_choice_obj)) else 'Check your call',
   'explain': 'What happened' if lesson.needs_hardware else 'Why it holds',
 } %}
 {# Stages that put you in front of the radio get the waterfall + tune controls. #}
 {% set INSTRUMENT = ['demo', 'try', 'operate', 'observe'] %}
 {% set cur = current_stage if current_stage else lesson.stage_order[0] %}
 {% set mhz = (tuned_hz|default(100300000)) / 1000000 %}
-{% set call_choice = (predict_choices | selectattr('key', 'equalto', committed_choice) | list | first)
-    if (prediction_committed and committed_choice) else none %}
-{% set unlocked_choice_obj = (predict_choices | selectattr('key', 'equalto', unlocked_choice) | list | first)
-    if (not prediction_committed and unlocked_choice|default(none)) else none %}
 {% set call_prefix = 'Your call (revised):' if prediction_revised|default(false)
     else ('Your call (after reveal):' if prediction_after_reveal|default(false)
           else 'Your call:') %}
@@ -103,13 +103,18 @@
             {% if lesson.needs_hardware %}
             {% if lesson.uses_stage_recording %}
             {# A recorded-figure lesson seals its recording frame with a neutral caption. #}
+            {% set veil = namespace(shown=false) %}
+            {% for prior in lesson.stage_order[:loop.index0] %}
+              {% set prior_fig = lesson.stage_figure(prior) %}
+              {% if prior_fig and prior_fig.src %}{% set veil.shown = true %}{% endif %}
+            {% endfor %}
             <div class="instrument instrument--frozen">
               <div class="decoder decoder--frozen">
                 <div class="decoder__sealed">
                   <span>&mdash; RECORDING HIDDEN &mdash;</span>
                   <small>Predict first</small>
                 </div>
-                <div class="decoder__axis" aria-hidden="true">Recording shown earlier</div>
+                <div class="decoder__axis" aria-hidden="true">{{ 'Recording shown earlier' if veil.shown else 'No recording on this kit yet' }}</div>
               </div>
             </div>
             {% elif lesson.uses_decoder %}
@@ -337,8 +342,8 @@
                           data-nav="next">Next step</button>
                 {% else %}
                   <span class="predict__hint" role="status" data-choice-status
-                        data-ready-text="Not locked in — Next skips your call"
-                        data-exposed-ready-text="Not locked in — call stays unscored">{% if progress_notice %}{{ progress_notice }}{% elif unlocked_choice_obj %}{{ 'Not locked in — call stays unscored' if reveal_exposed|default(false) else 'Not locked in — Next skips your call' }}{% else %}Choose one answer{% endif %}</span>
+                        data-ready-text="Not locked in — Next step skips your call"
+                        data-exposed-ready-text="Not locked in — call stays unscored">{% if progress_notice %}{{ progress_notice }}{% elif unlocked_choice_obj %}{{ 'Not locked in — call stays unscored' if reveal_exposed|default(false) else 'Not locked in — Next step skips your call' }}{% else %}Choose one answer{% endif %}</span>
                   <button class="btn btn--primary btn-commit" type="submit"{% if not unlocked_choice_obj %} disabled{% endif %}>Lock it in</button>
                   <button class="btn btn--secondary" type="submit"
                           formaction="/api/stage?lesson_id={{ lesson.id }}&amp;redirect=1"
@@ -674,12 +679,12 @@
               <div class="tune{% if stage == 'demo' %} tune--fixed{% endif %}" data-tune-strip
                    data-step-hz="{{ step_hz|default(100000) }}">
                 {% if stage != 'demo' %}
-                <button class="tune-btn" type="button" data-tune-step="-1" aria-label="Tune down {{ ((step_hz|default(100000)) / 1000)|int }} kHz">&minus;</button>
+                <button class="tune-btn" type="button" data-tune-step="-1" aria-label="Tune down {{ ((step_hz|default(100000)) / 1000)|int }} kHz">&minus;<span class="rack__adjust-label">Freq</span></button>
                 <button class="tune__dial" type="button" data-stations-open aria-expanded="false">
                   <span class="tune__freq tune__freq--pending" data-freq>{{ "%.3f"|format(mhz) }}<span>MHz</span></span>
                   <span class="tune__caption" data-tune-caption>Tap: stations</span>
                 </button>
-                <button class="tune-btn" type="button" data-tune-step="1" aria-label="Tune up {{ ((step_hz|default(100000)) / 1000)|int }} kHz">+</button>
+                <button class="tune-btn" type="button" data-tune-step="1" aria-label="Tune up {{ ((step_hz|default(100000)) / 1000)|int }} kHz">+<span class="rack__adjust-label">Freq</span></button>
                 {% else %}
                 <div class="tune__dial">
                   <div class="tune__freq tune__freq--pending" data-freq>{{ "%.3f"|format(mhz) }}<span>MHz</span></div>

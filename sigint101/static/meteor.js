@@ -48,7 +48,7 @@
       };
     }
     var msg = body.message || body.reason || "Receiver unavailable.";
-    var note = body.next_step ? msg + " · " + body.next_step : msg;
+    var note = body.next_step ? msg.replace(/\.$/, "") + " · " + body.next_step : msg;
     return {
       badge: down.badge,
       cls: down.cls,
@@ -293,7 +293,11 @@
       }
     }
     if (btn) {
-      var active = Boolean(ok && body && body.available !== false && ACTIVE_STATES[body.state]);
+      var unavailable = !ok || !body || body.available === false;
+      var active = Boolean(!unavailable && ACTIVE_STATES[body.state]);
+      btn.className = unavailable
+        ? "btn btn--secondary meteor__listen"
+        : "btn btn--primary meteor__listen";
       btn.disabled = entry.posting || active;
     }
     if (typeof DecoderPanel !== "undefined") {
