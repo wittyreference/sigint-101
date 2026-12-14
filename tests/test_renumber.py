@@ -130,7 +130,8 @@ JS_TOKEN_RE = re.compile(
 )
 
 KNOWN_REFERENCES = (
-    ("lesson_packs/11-lora.yaml", r"Unit (\d+) introduces the Cardputer", "unit", "cardputer", 11),
+    ("lesson_packs/11-lora.yaml", r"Unit (\d+) covers its setup in\s+full",
+     "unit", "cardputer", 11),
     ("lesson_packs/13-adsb.yaml", r"All of Unit (\d+) you spent naming shapes",
      "unit", "modulation", 3),
     ("lesson_packs/13-adsb.yaml", r"in Unit (\d+) a signal's value was its shape",
@@ -139,7 +140,7 @@ KNOWN_REFERENCES = (
      "unit", "orbic-rayhunter", 14),
     ("lesson_packs/53-portapack-pocsag.yaml", r"Tap Unit (\d+), Home, Operator mode",
      "unit", "portapack-hackrf", 12),
-    ("lesson_packs/68-orbic-with-recon.yaml", r"tap Unit (\d+), Home, Exit SIGINT 101",
+    ("lesson_packs/68-orbic-with-recon.yaml", r"tap Unit (\d+), Home, “Exit SIGINT 101,”",
      "unit", "orbic-rayhunter", 14),
     ("sigint101/templates/_panels.html", r"Use L(\d+) for recorded APT imagery",
      "lesson", 24, 26),
