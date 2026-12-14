@@ -451,6 +451,8 @@
     if (!document.querySelector) return null;
     var exam = document.querySelector(".exam__body");
     if (exam && exam.scrollHeight - exam.clientHeight > 2) return exam;
+    var examScroll = document.querySelector(".exam__scroll");
+    if (examScroll && examScroll.scrollHeight - examScroll.clientHeight > 2) return examScroll;
     var tiles = document.querySelector(".tiles");
     if (tiles && tiles.scrollHeight - tiles.clientHeight > 2) return tiles;
     var picker = document.querySelector(".rack__picker");
