@@ -41,7 +41,7 @@ stages:
     repeat is left, so C hears nothing. A higher hop limit (three by default) lets each relay knock
     it down by one until zero bounds the flood. A modem preset such as Long Turbo sets the radio
     waveform; a channel key decides who can read the text. A row reading "(encrypted — not on our
-    channel)" means a node heard a packet it cannot read; back in "Below the Noise Floor", routing
+    channel)" means a node heard a packet it cannot read; back in "Below the Noise Floor," routing
     needed no key. Takeaway: hearing, relaying and reading are three separate things.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text.

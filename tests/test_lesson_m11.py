@@ -178,8 +178,9 @@ def test_m11_frame_shows_dechirping_and_sets_up_receive_only():
     assert getattr(lesson, "visuals", {}) == {"frame": "lora-dechirp"}
     frame = lesson.stages["frame"]
     for part in ("Cardputer with its LoRa cap", "The console only listens.",
-                 "region, Long Turbo preset and chat channel must match", "See LEGAL-NOTICE.md."):
+                 "region, Long Turbo preset and chat channel must match"):
         assert part in frame
+    assert "LEGAL-NOTICE" not in frame
 
 
 def test_m11_try_names_the_bench_send_step_after_antenna_and_before_repetition():

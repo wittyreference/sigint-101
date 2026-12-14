@@ -31,7 +31,7 @@ def _load_pack():
 def test_m51_save_steps_find_c16_and_txt_with_center_and_rate():
     lesson = _load_pack()
     check_pack(
-        PACK, lesson, identity=(51, "portapack-capture", "Save a signal", "intro"),
+        PACK, lesson, identity=(51, "portapack-capture", "Save a Signal", "intro"),
         hardware=["rtl-sdr", "portapack"], panels=[], fit=((58, 3),),
         choices=[("kit-card", "The microSD card"), ("console-disk", "The Recon's disk"),
                  ("usb-disk", "A computer's disk")],

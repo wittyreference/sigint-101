@@ -2153,10 +2153,10 @@
       "show": {
         "kind": "worked_picture",
         "locator": {
-          "anchor": "wide smears across a sweep",
+          "anchor": "false ones and wide smears",
           "field": "text",
           "lesson": 61,
-          "stage": "frame"
+          "stage": "explain"
         },
         "parts": []
       }

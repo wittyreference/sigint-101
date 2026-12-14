@@ -496,7 +496,7 @@ def test_intro_has_no_radio_panel():
 
     assert lesson.id == 73
     assert lesson.slug == "meet-handheld-detector"
-    assert lesson.title == "Meet the handheld"
+    assert lesson.title == "Meet the Handheld"
     assert lesson.type == "intro"
     assert lesson.stage_order == REQUIRED_STAGES["intro"]
     assert lesson.hardware == []

@@ -138,7 +138,6 @@ def _check_m43_tx_enable_guidance(text: str) -> list[str]:
     needs("maker's maximum output rating",
           rf"\b(?:cap|add-on|maker)\b[^.!?]*"
           rf"(?:\b(?:rated up to|rates?|maximum)\b[^.!?]*{rating}|{rating}\s+rating\b)")
-    needs("legal notice pointer", r"\bLEGAL-NOTICE\.md\b")
     if LOCKOUT.search(text):
         issues.append("lockout wording")
     if re.search(r"\bkit[ -]+card\b", text, re.I):
@@ -210,7 +209,6 @@ def test_manual_transmit_template():
             "Use the full US 902–928 MHz band, outside the add-on's 868–923 MHz range."
         ),
         "maker's maximum output rating": "The add-on is rated up to +20 dBm.",
-        "legal notice pointer": "See the appendix.",
     }.items():
         assert claim in _check_m43_tx_enable_guidance(good.replace(clauses[claim], defect)), claim
     usb_order = "manual USB power, enable, save and readback in order"
@@ -240,7 +238,8 @@ def test_manual_transmit_template():
                     "course never keys the radio or changes radio settings",
                     "LoRa cap's own antenna", "Cardputer before power or USB",
                     "902–923 MHz overlap",
-                    f"{LAUNCHER_OPEN_PHRASE} if shown", "LEGAL-NOTICE.md")
+                    f"{LAUNCHER_OPEN_PHRASE} if shown")
+    assert "LEGAL-NOTICE" not in frame
     _assert_ordered("L43 Demo", demo,
                     "Optional, if you have a computer: a USB client is a separate program",
                     "PORT is the Cardputer serial port", USB_SET_POWER, f"then {USB_ENABLE}",
