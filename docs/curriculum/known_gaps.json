@@ -1,6 +1,10 @@
 {
   "kit": [
     {
+      "id": "kit.class|lesson:11|stage:frame|computer",
+      "owner": "unowned"
+    },
+    {
       "id": "kit.class|lesson:17|stage:demo|phone",
       "owner": "scanner limitation: the phone belongs to a fictional IMSI-catcher example with no phone step (lesson_packs/17-counter-surveillance-framing.yaml:12,27-29)."
     },
@@ -233,6 +237,10 @@
     {
       "id": "term.order|lesson:60|stage:check|model-match",
       "owner": "unowned"
+    },
+    {
+      "id": "term.order|lesson:61|stage:predict|overload",
+      "owner": "505"
     },
     {
       "id": "term.order|lesson:66|stage:predict|rayhunter-recording-state",

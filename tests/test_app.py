@@ -2217,7 +2217,7 @@ def test_the_rail_reports_each_stage_state_without_jump_targets(tmp_path):
         _stage(client, 1, "demo")                 # stepped back: try was still reached
         html = client.get("/lesson/1").text
     assert 'data-nav="goto"' not in html
-    expected = {"frame": "done", "demo": "active", "try": "done",
+    expected = {"frame": "done", "demo": "active", "try": "reached",
                 "predict": "ahead", "observe": "ahead", "explain": "ahead"}
     for stage, state in expected.items():
         pip = _pip(html, stage)
@@ -2277,7 +2277,7 @@ def test_decode_reports_503_and_a_reason_when_no_radio(tmp_path):
     assert body["decodes"] == []         # never a fabricated read
     assert body["reason"] == "no RTL-SDR on the USB bus — SIGINT 101 will not fake a decode"
     assert body["cause"] == "no_radio"
-    assert body["message"] == "No RTL-SDR on the USB bus."
+    assert body["message"] == "No RTL-\u2060SDR on the USB bus."
 
 
 def test_decode_reports_503_when_rtl_433_is_missing(tmp_path):
@@ -3592,6 +3592,28 @@ def _assert_planned_sweep_axis(predict_html: str, expected_hz: tuple[int, int, i
     assert re.fullmatch(r"\d+(?:\.\d+)? MHz", texts[2]), f"right edge missing MHz: {texts[2]!r}"
 
 
+def _assert_target_sweep_axis(
+    predict_html: str, low_hz: int, center_hz: int, high_hz: int
+) -> None:
+    axis_match = re.search(r'<div class="waterfall__axis"[^>]*>(.*?)</div>', predict_html, re.S)
+    assert axis_match, "expected .waterfall__axis inside frozen Predict frame"
+    parts = re.findall(r"<(span|b)\b[^>]*>(.*?)</\1>", axis_match.group(1), re.S)
+    assert [tag for tag, _ in parts] == ["span", "b", "span"], (
+        f"unexpected frozen axis markup: {parts!r}"
+    )
+    texts = tuple(" ".join(unescape(body).split()) for _, body in parts)
+    expected_low = f"{low_hz / 1_000_000:.1f} MHz"
+    expected_mid = f"Target {center_hz / 1_000_000:.3f} MHz"
+    expected_high = f"{high_hz / 1_000_000:.1f} MHz"
+    assert re.fullmatch(r"\d+\.\d MHz", texts[0]) and texts[0] == expected_low, (
+        f"left edge {texts[0]!r} != {expected_low!r}"
+    )
+    assert texts[1] == expected_mid, f"middle tick {texts[1]!r} != {expected_mid!r}"
+    assert re.fullmatch(r"\d+\.\d MHz", texts[2]) and texts[2] == expected_high, (
+        f"right edge {texts[2]!r} != {expected_high!r}"
+    )
+
+
 def _write_planned_sweep_fixture(tmp_path: Path, tune: dict) -> Path:
     pack_dir = tmp_path / "packs"
     pack_dir.mkdir(exist_ok=True)
@@ -3687,16 +3709,25 @@ def test_frozen_predict_axis_matches_shipped_sweep_plan(tmp_path, lesson_id):
         for panel in lesson.panels:
             assert _OVERLAY_MARKERS[panel] in observe
 
-        _assert_planned_sweep_axis(predict, SHIPPED_FROZEN_WATERFALL_PLANS[lesson_id])
+        def _assert_shipped_axis(section_html: str) -> None:
+            if lesson_id in (2, 3, 4, 6):
+                assert "waterfall__axis" not in section_html, (
+                    f"lesson {lesson_id} must omit .waterfall__axis"
+                )
+            elif lesson_id in (8, 9):
+                low_hz, _, high_hz = SHIPPED_FROZEN_WATERFALL_PLANS[lesson_id]
+                _assert_target_sweep_axis(section_html, low_hz, lesson.tune["center_hz"], high_hz)
+            else:
+                _assert_planned_sweep_axis(section_html, SHIPPED_FROZEN_WATERFALL_PLANS[lesson_id])
+
+        _assert_shipped_axis(predict)
 
         # Stepping to Predict keeps the exact same planned frame.
         step = client.post(f"/api/stage?lesson_id={lesson_id}", data={"stage": "predict"})
         assert step.status_code == 200
         after = client.get(f"/lesson/{lesson_id}")
         assert after.status_code == 200
-        _assert_planned_sweep_axis(
-            _section(after.text, "predict"), SHIPPED_FROZEN_WATERFALL_PLANS[lesson_id]
-        )
+        _assert_shipped_axis(_section(after.text, "predict"))
 
 
 @pytest.mark.parametrize(
@@ -3756,7 +3787,7 @@ def test_frozen_predict_axis_tracks_valid_nondefault_span(
         assert f'data-tune-high="{lesson.tune["high_hz"]}"' in operate
         assert center_hz != expected_ticks[1]
 
-        _assert_planned_sweep_axis(predict, expected_ticks)
+        _assert_target_sweep_axis(predict, expected_ticks[0], center_hz, expected_ticks[2])
 
         # Matches the exact pure helper used by the live restore route.
         normalised_width = lesson.tune["high_hz"] - lesson.tune["low_hz"]
@@ -3771,7 +3802,9 @@ def test_frozen_predict_axis_tracks_valid_nondefault_span(
         assert client.post("/api/stage?lesson_id=1", data={"stage": "predict"}).status_code == 200
         after = client.get("/lesson/1")
         assert after.status_code == 200
-        _assert_planned_sweep_axis(_section(after.text, "predict"), expected_ticks)
+        _assert_target_sweep_axis(
+            _section(after.text, "predict"), expected_ticks[0], center_hz, expected_ticks[2]
+        )
 
 
 def test_frozen_predict_axis_omits_rejected_plan_and_leaves_lesson_readable(tmp_path):

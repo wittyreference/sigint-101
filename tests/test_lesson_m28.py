@@ -203,10 +203,10 @@ M28_CHOICES = (
 M28_FRAME = (
     'After the LoRa chirp in "Below the Noise Floor" comes the mesh, comrade. Meshtastic nodes '
     "join channels and relay short encrypted messages beyond direct range. The box ships with "
-    "transmit off and the course never turns it on. Bench provisioning keeps the Recon on US "
-    "Long Turbo, 500 kHz in the 902–928 MHz band, with an 8 dBm ceiling. To reach Terminal, "
-    "exit SIGINT 101 from Home and open Terminal from the desktop menu; reopen SIGINT 101 from "
-    "the desktop when done. Fit the LoRa antenna "
+    "transmit off; the course never turns it on for you; you switch it on yourself, here. Bench "
+    "provisioning keeps the Recon on US Long Turbo, 500 kHz in the 902–928 MHz band, with an "
+    "8 dBm ceiling. To reach Terminal, exit SIGINT 101 from Home and open Terminal from the "
+    "desktop menu; reopen SIGINT 101 from the desktop when done. Fit the LoRa antenna "
     f"first, then run this in Terminal — {TX_ENABLE_CMD}"
 )
 M28_TRY = (
@@ -219,6 +219,7 @@ def test_m28_loaded_copy_teaches_zero_hops_without_changing_the_send_instruction
     lesson = load_lesson_file(PACK)
     assert lesson.id == 28 and lesson.hardware == ["lora"]
     assert lesson.requires_tx and lesson.panels == ["lora"]
+    assert "never turns it on. Bench" not in lesson.stages["frame"]
     assert_stage_copy(lesson, {
         "frame": M28_FRAME,
         "try": f"{M28_TRY} Next works without a peer.",
@@ -240,7 +241,7 @@ def test_m28_loaded_copy_teaches_zero_hops_without_changing_the_send_instruction
             "by default) lets each relay knock it down by one until zero bounds the flood. A "
             "modem preset such as Long Turbo sets the radio waveform; a channel key decides "
             'who can read the text. A row reading "(encrypted — not on our channel)" means a '
-            'node heard a packet it cannot read; back in "Below the Noise Floor", routing '
+            'node heard a packet it cannot read; back in "Below the Noise Floor," routing '
             "needed no key. Takeaway: hearing, relaying and reading are three separate things."
         ),
     })
@@ -264,7 +265,7 @@ def test_m28_loaded_copy_teaches_zero_hops_without_changing_the_send_instruction
         "Only B: B hears the direct send, and with zero repeats left nothing carries it on to C."
     )
     assert_pack_remainder(
-        PACK, "51260c94c5fdc114f0a1843a4656d9cdd7c37a6484acb5aedecba5cfa092f787",
+        PACK, "a5e137ec0bf11eb2c6c515f6c74438ad670024aa5d5224494257d1638280d815",
         stages={"demo", "try", "predict", "observe", "explain"},
         fields={"concept", "choices", "answer", "verdict"},
     )

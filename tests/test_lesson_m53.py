@@ -50,7 +50,7 @@ def _back(html, label=None):
 def test_m53_uses_runtime_dial_and_only_framing_in_course_evidence():
     lesson = _load_pack()
     check_pack(
-        PACK, lesson, identity=(53, "portapack-pocsag", "Two views of a page", "consolidation"),
+        PACK, lesson, identity=(53, "portapack-pocsag", "Two Views of a Page", "consolidation"),
         hardware=[], panels=[],
         choices=[("sweep", "The Recon's waterfall"), ("kit", "Kit message view"),
                  ("framing", "The Recon's page log")],
@@ -62,7 +62,7 @@ def test_m53_uses_runtime_dial_and_only_framing_in_course_evidence():
                    for text in (lesson.concept, *stages.values(), lesson.verdict))
     assert_in_order(stages["operate"], "No kit? Tap Next step or read the rack",
                     BENCH_POCSAG_APP_LABEL, "Read its dial", "With kit off",
-                    "fit a 700–2700 MHz antenna or the telescopic for lower UHF", "Switch on",
+                    "fit a 700–2700 MHz antenna or the telescopic whip for lower UHF", "Switch on",
                     f"Open Receive, then {BENCH_POCSAG_APP_LABEL}", "Match the dial")
     assert "This step shows only the lesson text." in stages["observe"]
     assert_in_order(stages["explain"], "The Recon shows framing", "page type",

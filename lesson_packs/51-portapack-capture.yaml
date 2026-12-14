@@ -1,9 +1,9 @@
-# ABOUTME: Lesson pack M51 "Save a signal" — Unit 13 I/Q capture on the PortaPack:
+# ABOUTME: Lesson pack M51 "Save a Signal" — Unit 13 I/Q capture on the PortaPack:
 # ABOUTME: recording C16 and TXT file pairs on the microSD card beside the Recon's live FM sweep.
 
 id: 51
 slug: portapack-capture
-title: "Save a signal"
+title: "Save a Signal"
 type: intro
 concept: >-
   A waterfall shows the band now. Capture saves samples for later.

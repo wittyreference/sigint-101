@@ -141,9 +141,9 @@ def test_real_packs_frequencies_separate_rows_sorting_and_tools():
     assert all(row.center_hz != 137_900_000 for row in band_map.dial_rows)
     assert all(tick.hz != 137_900_000 for tick in band_map.ticks)
 
-    # M24 is replay-only and says no APT recording ships on this kit yet; no other row has a status.
+    # M24 is replay-only and names the shipped APT recording; no other row has a status.
     assert by_id[24].status == "replay-only"
-    assert by_id[24].note == "Recorded NOAA-19 APT image, 18 Jun 2021"
+    assert by_id[24].note == "Recorded NOAA-19 APT image, Jun 18, 2021"
     for row in (*band_map.dial_rows, *band_map.off_dial):
         if row.lesson_id != 24:
             assert row.status is None
@@ -366,7 +366,9 @@ def test_overview_dial_positions_and_replay_tick():
     assert band_map.fm_bar.x_end == pytest.approx(285.3, abs=0.1)
 
     ticks_by_hz = {tick.hz: tick for tick in band_map.ticks}
-    assert ticks_by_hz[137_500_000].replay_only is True
+    assert 137_100_000 in ticks_by_hz, "the dial needs a tick at the recorded APT frequency"
+    assert ticks_by_hz[137_100_000].replay_only is True
+    assert 137_500_000 not in ticks_by_hz
     for hz, tick in ticks_by_hz.items():
-        if hz != 137_500_000:
+        if hz != 137_100_000:
             assert tick.replay_only is False

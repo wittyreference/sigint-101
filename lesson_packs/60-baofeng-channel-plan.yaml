@@ -26,9 +26,9 @@ stages:
     destination shows Low before uploading. No app or cable? Tap Next step.
   observe: >-
     Download again and check names, frequencies, Low power, duplex and tones. In Channel (MR) mode,
-    spot-check one handheld. A second is optional. R means receive and T means transmit. CTCS uses
-    a tone and DCS uses a code. No read-back? Compare the worked example and starter list in
-    Explain.
+    spot-check one handheld. A second is optional. R means receive and T means transmit. CTCSS uses
+    a tone and DCS a code; the radio's menus say R-CTCS and T-CTCS. No read-back? Compare the
+    worked example and starter list in Explain.
   explain: >-
     Only radio B. Worked example: Radio A expects an R-CTCS tone of 100 Hz. Radio B sends T-CTCS
     100 Hz, so A opens its speaker. C sends 123 Hz and D sends no tone, so A mutes for both: the

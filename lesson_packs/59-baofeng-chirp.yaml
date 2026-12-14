@@ -59,13 +59,13 @@ verdict: >-
   channels and settings.
 
 check:
-  prompt: "You have a UV-5R image. How do you start a backup on a UV-5RM or Plus?"
+  prompt: "You have a UV-⁠5R image. How do you start a backup on a UV-⁠5RM or Plus?"
   choices:
     - key: "same-img"
-      label: "Upload UV-5R .img"
+      label: "Upload UV-⁠5R .img"
       why: "Another model stores settings differently. Its image can fail."
     - key: "uv5r-model"
-      label: "Pick model UV-5R"
+      label: "Pick model UV-⁠5R"
       why: "The 5RM and Plus have their own model choices."
     - key: "own-model"
       label: "Download exact model"

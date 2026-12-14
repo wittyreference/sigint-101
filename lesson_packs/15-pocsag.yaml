@@ -25,15 +25,16 @@ stages:
     of text or digits. On the waterfall it is a half-second buzz. Tonight you read its envelope, and
     learn what keeps the letter inside out of your hands. POCSAG has no encryption: the words are
     withheld by this console, which drops them at parse time, by design. A text row shows its
-    character count, as in “text withheld · 8 chars”. A tone-only row says “(tone only)”.
+    character count, as in “text withheld · 8 chars.” A tone-only row says “(tone only).”
   demo: >-
     Watch — hands off. Pages decoded here are POCSAG. A decoder program called multimon-ng
     reads each one: cap code, kind, length, speed — words withheld.
   try: >-
     Pages come in bursts. Read cap code, kind and speed. Look for “text withheld · 8 chars” or
-    “(tone only)”. Empty? Quiet channel, or a US carrier on FLEX (not decoded here).
+    “(tone only).” Empty? Quiet channel, or a US carrier on FLEX (not decoded here).
   predict: >-
-    Two pages reach the console. One shows “(tone only)”, the other “text withheld · 24 chars”.
+    Two pages reach the console. One shows “(tone only),” the other “text withheld · 24 chars.”
+    The tone-only page is the shorter one; the other is the longer one.
     Which one had words for the console to drop? Lock it in.
   observe: >-
     Find a “text withheld” row on the page log, or use the predict's 24-character page if the log

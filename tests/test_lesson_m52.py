@@ -32,7 +32,7 @@ def _load_pack():
 def test_m52_uses_adsb_fixed_tune_and_in_band_antenna():
     lesson = _load_pack()
     check_pack(
-        PACK, lesson, identity=(52, "portapack-adsb", "Two views of the sky", "consolidation"),
+        PACK, lesson, identity=(52, "portapack-adsb", "Two Views of the Sky", "consolidation"),
         hardware=["rtl-sdr", "portapack"], panels=["adsb"], fit=((58, 3), (35, 7)),
         choices=[("kit-list", "Kit aircraft list"), ("scope", "The Recon's ring plot"),
                  ("sweep", "The Recon's waterfall")],

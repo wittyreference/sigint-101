@@ -99,9 +99,9 @@ def test_m1_explain_and_verdict_answer_first_on_the_three_axes():
     assert _collapse(lesson.stages["explain"]) == (
         "Higher: frequency runs low to high, left to right across the waterfall's bins. Down is "
         "time, newest at top, with a new row about once a second. Brightness is power: each "
-        "pixel is energy in one bin, so a brighter stripe is a stronger station, not a wider "
-        "one. Worked waterfall, top to bottom: [stripe] [no stripe] [stripe]. The middle rows "
-        "show no detectable station at that frequency."
+        "pixel is energy in one bin, so a brighter stripe is a stronger signal at your antenna, "
+        "not a wider one. Worked waterfall, top to bottom: [stripe] [no stripe] [stripe]. "
+        "The middle rows show no detectable station at that frequency."
     )
     assert _collapse(lesson.verdict) == "Higher: frequency runs low to high, left to right."
 
@@ -111,8 +111,8 @@ def test_m1_check_asks_about_the_time_axis():
     check = lesson.check
     assert check is not None
     assert _collapse(check["prompt"]) == (
-        "A bright stripe on the waterfall has a horizontal dark band across it, then returns "
-        "at the same frequency. What did the waterfall show during that break?"
+        "A bright stripe on the waterfall goes dark for a few rows, then returns at the same "
+        "frequency. What did the waterfall show during that break?"
     )
     assert [(choice["key"], _collapse(choice["label"])) for choice in check["choices"]] == [
         ("gap", "No signal stood out"),
@@ -121,7 +121,7 @@ def test_m1_check_asks_about_the_time_axis():
     ]
     assert check["answer"] == "gap"
     whys = {
-        "gap": "No signal stood out at that frequency. The waterfall alone cannot say why.",
+        "gap": "Those rows show only noise. The waterfall alone cannot say why.",
         "moved": "A detectable move to another frequency would put a stripe beside the old column.",
         "weaker": ("A weaker signal can fade into noise. This picture shows no detectable stripe "
                    "in those rows."),
