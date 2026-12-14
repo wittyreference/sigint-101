@@ -763,6 +763,9 @@ body {
   content: "\25bc";
   bottom: 0;
 }
+.exam__choices:has(.exam-chips--reviewed)[data-more-below]::after {
+  right: 0;
+}
 .scroll-frame.rack__chooser[data-more-above]::before {
   content: "\25b2";
   top: 0;
@@ -1295,6 +1298,10 @@ form.predict--committed .predict-chip--answer {
   height: 76px;
   min-height: 76px;
   padding: 2px 6px;
+}
+.stage-panel[data-stage="check"] .predict--committed:has(.predict-chip--answer)
+  .predict-chip:has(input:checked):not(.predict-chip--answer) {
+  padding-right: 20px;
 }
 .stage-panel[data-stage="check"] .predict-chip__key {
   width: 30px;
