@@ -79,8 +79,8 @@
                     <b class="gain-meter__value" data-gain-value>&mdash;</b>
                     {% if interactive %}
                     <div class="gain-meter__buttons">
-                      <button class="tune-btn gain-meter__btn" type="button" data-gain-step="-1" aria-label="Gain down">&minus;</button>
-                      <button class="tune-btn gain-meter__btn" type="button" data-gain-step="1" aria-label="Gain up">+</button>
+                      <button class="tune-btn gain-meter__btn" type="button" data-gain-step="-1" aria-label="Gain down">&minus;<span class="rack__adjust-label">Gain</span></button>
+                      <button class="tune-btn gain-meter__btn" type="button" data-gain-step="1" aria-label="Gain up">+<span class="rack__adjust-label">Gain</span></button>
                     </div>
                     {% endif %}
                   </div>
@@ -303,10 +303,11 @@
                     <span class="radar__compass radar__compass--w">W</span>
                     <div class="radar__labels">
                       <span class="radar__plane-label radar__plane-label--left" style="left:65%;top:35%">A</span>
-                      <span class="radar__plane-label" style="left:26%;top:70%">B 12,345 ft</span>
-                      <span class="radar__plane-label" style="left:23%;top:23%">C</span>
+                      <span class="radar__plane-label worked-adsb__label--wrap" style="left:26%;top:62%">B 12,345 ft</span>
+                      <span class="radar__plane-label" style="left:23%;top:26%">C</span>
                     </div>
                   </div>
+                  <div class="radar__ring-label">rings 10 &middot; 20 &middot; 30 nm</div>
                 </div>
                 <div class="worked-adsb__legend" data-adsb-legend>
                   <span>KEY: unlocks scrambled data</span>
