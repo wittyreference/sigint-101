@@ -9,6 +9,7 @@ from sigint101 import lessons
 from sigint101.app import PACK_DIR, create_app
 from sigint101.challenges import CHALLENGES, challenge_for
 from sigint101.exam import build_exam
+from sigint101.hardware import RadioProbe
 from sigint101.progress import Progress
 from sigint101.retrieval import DAY_S
 from sigint101.solos import find_leaked_words
@@ -188,6 +189,49 @@ def test_started_live_find_warns_when_no_radio_is_attached(tmp_path):
         if started.json().get("notice") is not None:
             failures.append(f"unit 4 with a radio: {started.json()['notice']!r}")
     assert not failures, "; ".join(failures)
+
+
+def test_an_unknown_probe_is_not_an_absent_radio(tmp_path):
+    probes = (
+        ("present", _present(), None),
+        ("absent", RadioProbe(False, "lsusb", "no RTL2832U on USB bus"), SOLO_NOTICE),
+        ("unknown", RadioProbe(False, "lsusb", "probe failed: test", known=False), None),
+    )
+    meteor_path = "/api/meteor"
+    offenders = []
+    plain_idle = None
+    for label, probe, expected_notice in probes:
+        with _shipped_client(tmp_path / label, probe=lambda: probe, sweeper_factory=Sweep,
+                             list_devices=lambda: ()) as client:
+            response = client.get(meteor_path)
+            assert response.status_code == 200, (label, response.text)
+            meteor = response.json()
+            cause = meteor.get("cause")
+            if label == "present":
+                plain_idle = meteor
+                status = (meteor["available"], meteor["state"], meteor["reason"], cause)
+                if status != (True, "idle", "Ready to listen", None):
+                    offenders.append(f"{label} GET {meteor_path}: {status!r}")
+            elif label == "absent" and cause != "no_radio":
+                offenders.append(f"{label} GET {meteor_path}: cause {cause!r}, expected 'no_radio'")
+            elif label == "unknown" and meteor != plain_idle:
+                offenders.append(f"{label} GET {meteor_path}: expected plain idle, cause {cause!r}")
+
+            for path in ("/api/solos/u5-solo", "/api/challenges/5"):
+                for method, url, state, notice in (
+                    ("GET", path, "idle", None),
+                    ("POST", f"{path}/start", "active", expected_notice),
+                    ("GET", path, "active", expected_notice),
+                ):
+                    response = client.request(method, url)
+                    assert response.status_code == 200, (label, method, url, response.text)
+                    body = response.json()
+                    assert body["state"] == state, (label, method, url, body)
+                    actual = body.get("notice")
+                    if actual != notice:
+                        offenders.append(f"{label} {method} {url} ({state}): notice {actual!r}, "
+                                         f"expected {notice!r}")
+    assert not offenders, "; ".join(offenders)
 
 
 def test_live_find_prompt_names_pocsag(tmp_path):

@@ -10,6 +10,7 @@ import threading
 import time
 from contextlib import closing
 from itertools import combinations
+from urllib.parse import urlencode
 
 import pytest
 import uvicorn
@@ -1146,6 +1147,86 @@ def test_lesson_tune_keys_fit_with_freq_labels(console_browser, theme):
             label = key["label"]
             if not label or label["text"] != "Freq" or not _part_fits(label, SCREEN, box):
                 offenders.append(f"{path} {stage} {key['step']}: Freq label missing or clipped")
+    assert not offenders, "; ".join(offenders)
+
+
+def test_observe_heading_follows_a_tapped_unlocked_answer(console_browser, tmp_path):
+    app, browser, fenced = console_browser
+    lesson = next((item for item in app.state.lessons.values()
+                   if not item.needs_hardware and not item.panels and item.choices
+                   and "predict" in item.stage_order and "observe" in item.sealed_stages), None)
+    assert lesson is not None, "expected a no-hardware lesson with Predict and Observe"
+    path = f"/lesson/{lesson.id}"
+    choice = lesson.choices[0]
+
+    def tap(selector):
+        target = _measure(browser, f"""
+          const stage = $('section.stage-panel:not([hidden])');
+          return control($({json.dumps(selector)}, stage));
+        """)
+        _check_controls([target])
+        left, top, right, bottom = target["box"]
+        browser.call("Input.dispatchTouchEvent", {
+            "type": "touchStart", "touchPoints": [{"x": (left + right) / 2,
+                                                   "y": (top + bottom) / 2}],
+        })
+        browser.call("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+    offenders = []
+    previous, store_id = app.state.progress, app.state.store_id
+    try:
+        for case in ("no call", "tapped unlocked answer", "server-selected answer"):
+            preselected = case == "server-selected answer"
+            with closing(Progress(tmp_path / f"{case}.db")) as progress:
+                app.state.progress = progress
+                app.state.store_id = progress.ensure_store_id()
+                start = "observe" if preselected else "predict"
+                progress.record_stage(lesson.id, start, lesson.stage_order.index(start))
+                url = f"{path}?{urlencode({'unlocked': choice['key']})}" if preselected else path
+                _load(browser, f"{fenced}{url}", "dark")
+
+                if not preselected:
+                    # The fence blocks API writes. Acknowledge stage saves so navigation takes its
+                    # normal success path while the real lesson script still handles every tap.
+                    _eval(browser, f"""(() => {{
+                      const fetch = window.fetch;
+                      window.fetch = (url, options) =>
+                        url === '/api/stage?lesson_id={lesson.id}' && options?.method === 'POST'
+                          ? Promise.resolve({{ok: true}}) : fetch(url, options);
+                    }})()""")
+                    selected = "document.querySelector('input[name=prediction]:checked')?.value"
+                    start_panel = "document.querySelector('.stage-panel:not([hidden])')"
+                    assert _eval(browser, selected) is None, case
+                    if case == "tapped unlocked answer":
+                        tap("label.predict-chip")
+                        assert _eval(browser, selected) == choice["key"]
+                    for stage in lesson.sealed_stages:
+                        tap('[data-nav="next"]')
+                        deadline = time.monotonic() + 5
+                        while _eval(browser, f"{start_panel}.dataset.stage") != stage:
+                            assert time.monotonic() < deadline, f"{path} did not reach {stage}"
+                            time.sleep(0.02)
+                        if stage == "observe":
+                            break
+
+                snap = _measure(browser, """
+                  const panel = $('section.stage-panel[data-stage="observe"]:not([hidden])');
+                  const heading = panel && $('.stage-panel__title', panel);
+                  const note = panel && $('[data-unlocked-call]', panel);
+                  return {...page(), heading: heading && visible(heading) ? words(heading) : null,
+                          note: note && visible(note) ? words(note) : null};
+                """)
+                _assert_page(snap, url, "dark")
+                expected = ("Observe", None) if case == "no call" else (
+                    "Check your call", f"Not locked in: {choice['label']}",
+                )
+                actual = snap["heading"], snap["note"]
+                if actual != expected:
+                    offenders.append(f"{path} ({case}): heading and note {actual!r}, "
+                                     f"expected {expected!r}")
+    finally:
+        app.state.progress, app.state.store_id = previous, store_id
+
     assert not offenders, "; ".join(offenders)
 
 
