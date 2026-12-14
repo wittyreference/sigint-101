@@ -35,7 +35,8 @@ stages:
     In two recordings, Rayhunter's status line turns solid red just after the Orbic reconnects. Do
     the two alerts prove a cell-site simulator was nearby?
   observe: >-
-    Look at the recorded tags again. They tell you the severity of a finding, not whether a tower
+    Look at the recorded tags again (no recording? they read low, medium or high). They tell you
+    the severity of a finding, not whether a tower
     is genuine.
   explain: >-
     No. Look closer. Rayhunter's warnings describe what happened, not why. Rayhunter's IMSI-request

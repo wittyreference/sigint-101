@@ -222,8 +222,9 @@ ITEMS = {
         pack=39,
         teaching=(
             (39, "frame", "Each entry is an access point's own announcement of itself: its band, "
-             "channel, name and security. A network is open when it needs no password to join. "
-             "The panel lists only these announcements, never what devices send."),
+             "channel, name and security. An access point counts as open when it announces no "
+             "security at all. The panel lists only these announcements, never what devices "
+             "send."),
         ),
         stem=(
             "One network on the list is open, one is locked with a password. Which one's traffic "
