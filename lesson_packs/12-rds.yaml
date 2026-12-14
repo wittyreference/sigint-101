@@ -33,7 +33,7 @@ stages:
     Watch — hands off. redsea reads the 57 kHz subcarrier for the station name (the PS, eight
     characters), program type and RadioText; a waterfall plots energy, never phase.
   try: >-
-    Tap Sweep FM for the FM block; the same button then reads Decode RDS. Tap it for program type
+    Tap Sweep FM for the FM block; that button then reads Decode RDS. Tap it for program type
     and RadioText. No signal or decoder? Use the worked picture in Frame.
   predict: >-
     Does the FM block change when the RadioText changes? Lock it in.
