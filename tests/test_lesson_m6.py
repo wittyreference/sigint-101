@@ -155,7 +155,7 @@ M7_PACK = PACK.parent / "07-build-and-aim.yaml"
 
 M6_CONCEPT = "Wavelength in meters = 300 ÷ MHz. A quarter wave is one fourth of that distance."
 M6_FRAME = (
-    "You set the gain and checked the clock; now the antenna in front of them. "
+    "You set the gain and checked the clock; now the part that comes before both: the antenna. "
     "Tonight, comrade, meet wavelength, the distance a radio wave travels in one cycle. The "
     "Recon's ANT500 telescopes from 20 to 88 cm and is rated 75 MHz to 1 GHz. Beside it, the "
     "fitted 915 MHz LoRa whip is about 17 cm and stays on its jack. It serves one higher band. "
@@ -244,6 +244,7 @@ def test_m6_and_m7_name_no_part_off_the_kit():
 
 def test_m6_frame_names_the_ant500_and_the_fitted_whip():
     frame = load_lesson_file(PACK).stages["frame"]
+    assert "in front of them" not in frame
     assert _as_shown(frame) == _as_shown(M6_FRAME), (
         f"M6's frame must name the ANT500 and the fitted whip: {frame!r}"
     )

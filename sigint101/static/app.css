@@ -1776,6 +1776,9 @@ body {
   border-block: var(--refusal-gutter, 10px) solid transparent;
   max-height: calc(4lh + 20px);
 }
+.stage-panel--instrument .radar:has(> .decoder__head > :is(.decoder__status--empty, .decoder__status--stopped)) > .decoder__empty {
+  max-height: calc(3lh + 20px);
+}
 .refusal-command {
   font: inherit;
   white-space: nowrap;
