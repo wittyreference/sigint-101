@@ -96,6 +96,9 @@
     if (body.reason === "clock_moved") {
       return "The clock changed. Start again.";
     }
+    if (body.notice) {
+      return String(body.notice);
+    }
     if (body.latest_pass) {
       return "Found before: " + passParts(body.latest_pass);
     }
@@ -189,6 +192,7 @@
       }
       if (startBtn) {
         startBtn.textContent = startLabel(currentState);
+        startBtn.className = "btn " + (currentState === "active" ? "btn--secondary" : "btn--primary") + " find-screen__start";
         startBtn.disabled = currentState === "unreadable";
       }
       if (evidenceEl) {

@@ -42,12 +42,13 @@ function measureRecall(expectedTheme, expectedActionLabel) {
   const panel = document.querySelector('.stage-panel[data-stage="recall"]');
   const title = panel?.querySelector('.stage-panel__title');
   const skip = panel?.querySelector('.recall__skip');
+  const expectSkip = expectedActionLabel !== 'Start lesson';
   const primary = panel?.querySelector('.predict__actions .btn--primary');
   const status = panel?.querySelector('[data-choice-status]');
   const whys = [...(panel?.querySelectorAll('.verdict__why') || [])];
   const tag = panel?.querySelector('.verdict__tag');
   const chips = [...(panel?.querySelectorAll('.predict-chip') || [])];
-  if (!app || !back || !panel || !title || !skip || !primary || !chips.length) return null;
+  if (!app || !back || !panel || !title || !primary || !chips.length) return null;
 
   function inViewport(r) {
     return r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 &&
@@ -78,7 +79,7 @@ function measureRecall(expectedTheme, expectedActionLabel) {
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
     panelScrolls: panel.scrollHeight > panel.clientHeight + 1,
     back: inViewport(back.getBoundingClientRect()) && back.getBoundingClientRect().height >= 72,
-    skipFits: fitsTarget(skip),
+    skipFits: expectSkip ? Boolean(skip && fitsTarget(skip)) : !skip,
     primaryFits: fitsTarget(primary) && primary.textContent.trim() === expectedActionLabel,
     chipsFit: chips.every(unclipped),
     whysFit: whys.every(unclipped),

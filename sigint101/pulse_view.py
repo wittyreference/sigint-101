@@ -11,6 +11,14 @@ from .replay import RecordingNotFound, RecordingRefused
 
 PULSE_BINS = 160
 _UNAVAILABLE_REASON = "No recording on this kit yet"
+STEM_LABELS: dict[str, str] = {
+    "u4-ism-bench": "bench sensor, 433.92 MHz",
+}
+
+
+def display_stem(stem: str) -> str:
+    """Return the learner-facing display name for a shipped recording stem."""
+    return STEM_LABELS.get(stem, stem)
 
 
 def _unavailable(stem: str) -> dict:
