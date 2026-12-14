@@ -50,6 +50,7 @@
   --fg: #2ee66a;
   --fg-dim: #24b558;
   --fg-mute: #1d9449;
+  --fg-disabled: #1a7e3f;
   --accent: #2ee66a;
   --accent-dim: #1a7e3f;
   --accent-ink: #03140a;
@@ -88,6 +89,7 @@
   --fg: #0b3d1f;
   --fg-dim: #30503a;
   --fg-mute: #4a6350;
+  --fg-disabled: #6b8270;
   --accent: #0b3d1f;
   --accent-dim: #0b3d1f;
   --accent-ink: #eef3e6;
@@ -122,10 +124,11 @@
   --surface-3: #160303;
   --border: #8f2a2a;
   --border-strong: #ff4b4b;
-  --fg: #ff4b4b;
-  /* Every red-night text tier reads at 4.5:1 or better on every red-night surface. */
-  --fg-dim: #e84545;
-  --fg-mute: #de4242;
+  --fg: #ff7070;
+  /* Every red-night text tier reads at 6:1 or better on every red-night surface. */
+  --fg-dim: #f85e5e;
+  --fg-mute: #f45a5a;
+  --fg-disabled: #b03434;
   --accent: #ff4b4b;
   --accent-dim: #8f2a2a;
   --accent-ink: #0a0303;
@@ -276,8 +279,18 @@ body {
 }
 
 .btn:disabled {
-  opacity: 0.45;
+  opacity: 1;
+  background: var(--surface-2);
+  color: var(--fg-disabled);
+  border-style: dashed;
+  border-color: var(--fg-disabled);
+  text-shadow: none;
   cursor: default;
+}
+
+.btn--primary:disabled::after {
+  animation: none;
+  visibility: hidden;
 }
 
 :focus-visible {
@@ -664,6 +677,7 @@ body {
 /* Hammer-and-sickle on every section label (MC's call). */
 .stage-panel__eyebrow::before {
   content: "\262D ";
+  margin-right: 0.35em;
   color: var(--accent);
 }
 
@@ -1177,8 +1191,9 @@ form.predict--committed .predict-chip--answer {
 .app .btn-commit:disabled {
   opacity: 1;
   background: var(--surface-2);
-  color: var(--fg-dim);
+  color: var(--fg-disabled);
   border-style: dashed;
+  border-color: var(--fg-disabled);
   text-shadow: none;
 }
 .btn-commit:disabled::after {
@@ -2128,6 +2143,9 @@ form.predict--committed .predict-chip--answer {
 .gain-meter .gain-meter__btn {
   width: 72px;
   height: 72px;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1;
 }
 .gain-meter__track {
   position: relative;
@@ -2789,7 +2807,11 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   transform: translateY(1px);
 }
 .stage-page-key:disabled {
-  opacity: 0.45;
+  opacity: 1;
+  background: var(--surface-2);
+  color: var(--fg-disabled);
+  border: 2px dashed var(--fg-disabled);
+  text-shadow: none;
   cursor: default;
 }
 .stage-page-key[hidden] {
@@ -2845,10 +2867,18 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   z-index: 1;
 }
 
-/* Unit grids keep the same row heights with the taller header. */
+/* Unit grids keep two whole rows in view at load without shrinking tiles below 124px. */
 .content > .tiles:last-child {
   padding-top: 5px;
   padding-bottom: 11px;
+  gap: 8px;
+}
+.content > .tiles:last-child .tile {
+  padding: 8px 12px;
+  gap: 4px;
+}
+.content > .tiles:last-child .tile__need {
+  line-height: 1.2;
 }
 
 /* Home has no per-lesson hardware tags, so tighter tiles keep three full rows (U1-U9, including
@@ -3693,7 +3723,14 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   line-height: 1.15;
   white-space: normal;
 }
-.tune-btn--replay:disabled { cursor: default; }
+.tune-btn--replay:disabled {
+  opacity: 1;
+  background: var(--surface-2);
+  color: var(--fg-disabled);
+  border: 2px dashed var(--fg-disabled);
+  text-shadow: none;
+  cursor: default;
+}
 .tune:not(.tune--replay) .tune__dial--replay,
 .tune--replay > :is(.tune__dial:not(.tune__dial--replay), [data-tune-step], [data-step-cycle]) {
   display: none;
@@ -4558,7 +4595,11 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   border-color: var(--accent);
 }
 .capture__clip-btn:disabled {
-  opacity: 0.45;
+  opacity: 1;
+  background: var(--surface-2);
+  color: var(--fg-disabled);
+  border: 2px dashed var(--fg-disabled);
+  text-shadow: none;
   cursor: default;
 }
 
@@ -4666,8 +4707,8 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
 .app .meteor__listen:disabled {
   opacity: 1;
   background: var(--surface-2);
-  color: var(--fg-dim);
-  border: 2px dashed var(--border-strong);
+  color: var(--fg-disabled);
+  border: 2px dashed var(--fg-disabled);
   text-shadow: none;
 }
 .meteor__status {
@@ -5233,6 +5274,40 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
 /* ===== Worked example decode panels (M13, M25, M27, M28) ================= */
 .instrument--decode:has(> .worked-adsb) {
   grid-template-columns: 356px minmax(0, 1fr);
+}
+.instrument--decode:has(> .worked-adsb) > .worked-adsb {
+  grid-row: 1 / -1;
+}
+.instrument--decode:has(> .worked-adsb) > .tune {
+  grid-column: 2;
+}
+.worked-adsb .radar__scope {
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 4px 8px;
+}
+.worked-adsb .radar__plot {
+  flex: none;
+  padding: 14px;
+}
+.worked-adsb .radar__labels {
+  inset: 14px;
+}
+.worked-adsb .radar__grid circle,
+.worked-adsb .radar__grid line {
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.worked-adsb__label--wrap {
+  white-space: normal;
+  max-width: 8.5ch;
+  line-height: 1.05;
+}
+.worked-adsb .radar__ring-label {
+  position: static;
+  align-self: flex-end;
+  padding-bottom: 4px;
+  line-height: 1.25;
 }
 .worked-adsb .decoder__head {
   gap: 4px;
