@@ -537,7 +537,7 @@ test("QA10a lesson ArrowDown, PageDown and End follow the picked region; rack st
   press("ArrowDown");
   assert.deepEqual(h.moves.at(-1), ["narration", 72]);
   h.panel.hidden = true;
-  const outside = ["exam__body", "tiles", "rack__picker", "bandmap__entries",
+  const outside = ["exam__body", "exam__scroll", "tiles", "rack__picker", "bandmap__entries",
     "field__entries", "solo-result__reading"];
   for (const cls of outside) {
     const region = h.addOutside(cls);

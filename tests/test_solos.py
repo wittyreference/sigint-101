@@ -280,9 +280,21 @@ def test_solo_catalog_validates_one_instrument_per_leg_disjointness_caps_audit_a
 
     # Derived forbidden words include keys, slash-split labels, tools, rack_label, and Meshtastic.
     words = {w.lower() for w in forbidden_leak_words()}
-    for expected in ("ism", "rtl_433", "pocsag", "pager framing", "dmr", "p25", "meshtastic",
+    for expected in ("ism", "rtl_433", "pocsag", "dmr", "p25", "meshtastic",
                      "satdump", "rtl_power", "sstv", "tcpdump"):
         assert expected in words
+
+    # The rack labels feed the derivation: every instrument's label and rack label is a forbidden
+    # word, so a rename of a rack label (the pager's is now POCSAG) moves the word with it and
+    # the old label no longer lingers in the list.
+    from sigint101 import operate as operate_mod
+    from sigint101.challenges import rack_label
+
+    for inst in operate_mod.INSTRUMENTS:
+        assert inst.label.lower() in words, inst.key
+        assert rack_label(inst.key).lower() in words, inst.key
+    assert operate_mod.instrument("pager").label.lower() in words
+    assert "pager framing" not in words
 
     base_solo = solos[0]
     base_leg = base_solo.legs[0]

@@ -5,9 +5,6 @@
 
 {% block title %}Operator mode{% endblock %}
 {% block status_actions %}
-{% if inst.api == 'spectrum' %}
-<a class="rack__log-link capture-link" href="/capture">Capture</a>
-{% endif %}
 <a class="rack__log-link" href="/logbook" aria-label="Open reception logbook">LOG</a>
 <a class="rack__log-link rack__field-link" href="/field" aria-label="Open command field card">FIELD</a>
 {% endblock %}
@@ -20,7 +17,7 @@
   'ais': ('162.0', 'MHz', 'Marine AIS · 161.975 + 162.025 · rtl_ais'),
   'apt': (none, 'MHz', 'NOAA APT · retired Aug 2025'),
   'meteor': (none, 'MHz', 'Meteor-M LRPT · satdump'),
-  'flock': ('2.4', 'GHz', 'WiFi · monitor mode, receive-only'),
+  'flock': ('2.4', 'GHz', 'Wi-Fi · monitor mode, receive-only'),
   'rayhunter': ('ORBIC', '·4G', 'Rayhunter · control plane, read-only'),
   'flipper': ('USB', '·CLI', 'Flipper Zero · serial'),
 } %}
@@ -47,7 +44,7 @@
       'Aircraft and ships': {'adsb': 'Air traffic', 'acars': 'Air reports', 'ais': 'Ship tracks'},
       'Pagers and packets': {'ism': 'Sensor data', 'aprs': 'Ham packets', 'pager': 'Page frames',
                             'dmr': 'Radio voice', 'sstv': 'Radio image', 'lora': 'Mesh radio'},
-      'Counter-surveillance': {'flock': 'Camera cues', 'rayhunter': 'Tower clues'},
+      'Surveillance cues': {'flock': 'Camera cues', 'rayhunter': 'Tower clues'},
       'Devices': {'flipper': 'Device info', 'clock': 'PPM check', 'health': 'Sweep setup'},
     } %}
     <nav class="rack__picker" aria-label="Instruments">
@@ -55,6 +52,13 @@
       {% set heading_id = 'rack-group-' ~ loop.index %}
       <section class="rack__group" aria-labelledby="{{ heading_id }}">
         <h2 class="rack__group-title" id="{{ heading_id }}">{{ heading }}</h2>
+        {% if heading == 'Spectrum' %}
+        <a class="rack__pick" href="/capture">
+          <span class="rack__pick-label">Capture</span>
+          <span class="rack__pick-tool">rtl_sdr</span>
+          <span class="rack__pick-detail">IQ clips</span>
+        </a>
+        {% endif %}
         {% for key, detail in entries.items() %}
         {% set i = instruments|selectattr('key', 'equalto', key)|first %}
         <a class="rack__pick{% if i.key == inst.key %} rack__pick--on{% endif %}" href="/operate/{{ i.key }}{{ back_query }}"{% if i.key == inst.key %} aria-current="page"{% endif %} data-rack-pick="{{ i.key }}">

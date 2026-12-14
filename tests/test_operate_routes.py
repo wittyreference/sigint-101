@@ -195,7 +195,7 @@ def test_rack_picker_groups_every_instrument_with_a_short_description(tmp_path):
         "Spectrum": {"waterfall", "rds", "meteor", "apt"},
         "Aircraft and ships": {"adsb", "acars", "ais"},
         "Pagers and packets": {"ism", "aprs", "pager", "dmr", "sstv", "lora"},
-        "Counter-surveillance": {"flock", "rayhunter"},
+        "Surveillance cues": {"flock", "rayhunter"},
         "Devices": {"flipper", "clock", "health"},
     }
     assert [name for name, _ in groups] == list(expected)

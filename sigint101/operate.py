@@ -61,7 +61,7 @@ INSTRUMENTS = (
     Instrument("aprs", "APRS", "multimon-ng", "aprs", "aprs", "rtl-sdr",
                band=Band(144_000_000, 148_000_000, "the 2 m band"),
                steps=(5_000, 25_000, 100_000, 1_000_000, 10_000_000, 100_000_000)),
-    Instrument("pager", "Pager framing", "multimon-ng", "pocsag", "pocsag", "rtl-sdr",
+    Instrument("pager", "POCSAG", "multimon-ng", "pocsag", "pocsag", "rtl-sdr",
                band=Band(138_000_000, 932_000_000, "the VHF, UHF and 900 MHz paging bands"),
                steps=(12_500, 25_000, 100_000, 1_000_000, 10_000_000, 100_000_000)),
     Instrument("acars", "ACARS", "acarsdec", "acars", "acars", "rtl-sdr",
