@@ -66,7 +66,7 @@ def assert_fm_chrome(client, html):
 def test_m50_reads_a_station_without_retuning_the_sweep():
     lesson = _load_pack()
     check_pack(
-        PACK, lesson, identity=(50, "portapack-find-hear", "Find it, then hear it", "intro"),
+        PACK, lesson, identity=(50, "portapack-find-hear", "Find It, Then Hear It", "intro"),
         hardware=["rtl-sdr", "portapack"], panels=[], fit=((58, 3),),
         choices=[("mixed", "Both mixed together"), ("silence", "Silence, stripes equal"),
                  ("one", "Just the 96.3 one")],

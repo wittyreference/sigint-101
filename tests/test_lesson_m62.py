@@ -56,7 +56,8 @@ _UV5RM_VER_LINE_RE = re.compile(
     re.I,
 )
 _UV5R_CONDITIONAL_3_RE = re.compile(
-    r"\bsome\s+(?:classic\s+)?UV-5R\w*\b[^.?!]*\bhold\s+" + re.escape(UV5R_HINT_BOOT_KEY)
+    r"\bsome\s+(?:classic\s+)?UV-" "\u2060" r"?5R\w*\b[^.?!]*\bhold\s+"
+    + re.escape(UV5R_HINT_BOOT_KEY)
     + r"\b[^.?!]*\bhint\b"
     r"|\bhold\s+" + re.escape(UV5R_HINT_BOOT_KEY) + r"\b[^.?!]*\bhint\b[^.?!]*\bsome\b",
     re.I,

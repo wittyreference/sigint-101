@@ -25,7 +25,8 @@ stages:
     where they were. Tonight they tell you what they are saying. ACARS is the airlines' own
     text-message system, sent over VHF around 131 megahertz: short typed bursts between an aircraft
     and its company — a position report, a weather readback, an engine reading, a note to the crew
-    about a gate change. On the waterfall it is a quarter-second buzz. Decoded, it is the airplane
+    about a gate change. On the waterfall it is often about a quarter-second buzz. Decoded, it is
+    the airplane
     talking, in words.
   demo: >-
     Watch — hands off. A decoder program called acarsdec listens on 131.550: tail registration,
@@ -34,9 +35,10 @@ stages:
     Give it time: bursts arrive as aircraft pass. Read a row — which tail number, and
     what it said, from terse codes to readable airline text. Quiet? Tap Next step.
   predict: >-
-    An ACARS burst is a quarter-second buzz on the waterfall. Decoded, what do most bursts hold? Lock it in.
+    An ACARS burst is often about a quarter-second buzz on the waterfall. Decoded, what do most
+    bursts hold? Lock it in.
   observe: >-
-    Look at a message. The radar said "this aircraft is here"; this log, "this aircraft said
+    Look at a message. The ADS-B scope said "this aircraft is here"; this log, "this aircraft said
     this." What changed — the radio, or what you knew to do with what it heard?
   explain: >-
     Readable, mostly, because nothing hid it. ACARS, Aircraft Communications Addressing and

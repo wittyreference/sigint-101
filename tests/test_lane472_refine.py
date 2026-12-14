@@ -26,11 +26,10 @@ TEACHING = {
     ),
     (15, "frame"): (
         "POCSAG has no encryption: the words are withheld by this console, which drops them at "
-        "parse time, by design. A text row shows its character count, as in “text withheld · 8 "
-        "chars”. A tone-only row says “(tone only)”."
+        "parse time, by design. A text row shows its character count,"
     ),
     (15, "try"): (
-        "Read cap code, kind and speed. Look for “text withheld · 8 chars” or “(tone only)”."
+        "Read cap code, kind and speed. Look for “text withheld · 8 chars” or"
     ),
     (26, "frame"): (
         "The position and name reports this console decodes carry their sender's MMSI, a "
@@ -51,7 +50,7 @@ TEACHING = {
 PREDICTIONS = {
     3: (
         "Both setups paint the same plain FM noise floor. Your known station is unchanged. "
-        "On the left it still reads at baseline. On the right it sank into the noise. "
+        "Left: [REF −50 dB | base −50 dB]. Right: [REF: no peak, merges with noise | base −50 dB]. "
         "Which setup stopped hearing it?",
         [("left", "The left one"), ("right", "The right one"), ("unknown", "Can't tell")],
         "right",
@@ -64,8 +63,9 @@ PREDICTIONS = {
         "ptt",
     ),
     15: (
-        "Two pages reach the console. One shows “(tone only)”, the other “text withheld · 24 "
-        "chars”. Which one had words for the console to drop? Lock it in.",
+        "Two pages reach the console. One shows “(tone only),” the other “text withheld · 24 "
+        "chars.” The tone-only page is the shorter one; the other is the longer one. "
+        "Which one had words for the console to drop? Lock it in.",
         [("shorter", "The shorter one"), ("longer", "The longer one"), ("both", "Both of them")],
         "longer",
     ),

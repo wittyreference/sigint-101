@@ -19,7 +19,7 @@ stages:
     radio settings. Fit the LoRa cap's own antenna on the Cardputer before power or USB. Keep the
     other radio's antenna fitted. Use the shared bench slot in the 902–923 MHz overlap. The US band
     is 902–928 MHz and the cap is rated for 868–923 MHz. Open Meshtastic from the launcher if
-    shown. See LEGAL-NOTICE.md.
+    shown.
   demo: >-
     Optional, if you have a computer: a USB client is a separate program for settings over a data
     cable. PORT is the Cardputer serial port. At the bench run
@@ -41,9 +41,9 @@ stages:
   explain: >-
     A fresh reply appears in Recent Messages. A draft or sent line only tells you about your
     Cardputer. An old node entry is not a receipt. Worked exchange: [Cardputer sends Check] →
-    [LoRa on the Recon: Check] → [Cardputer Recent Messages: Reply]. The cap's +22 dBm rating is
-    separate from the bench setting. At the bench use positive power of 8 dBm or less. Worked
-    settings: [bench power 8 dBm] → [transmit enabled]. The bench already sets the band and slot.
+    [LoRa on the Recon: Check] → [Cardputer Recent Messages: Reply]. The cap's +22 dBm rating is
+    separate from the bench setting. Bench power: up to 8 dBm; 0 means full default power. Worked
+    settings: [bench power 8 dBm] → [transmit enabled]. The bench already sets the band and slot.
     A preset bundles range and speed settings. LoRa Info shows the preset in use. No receipt? Check
     both batteries, the shared chat channel and distance. Takeaway: check for the fresh phrase on
     the radio that receives it.

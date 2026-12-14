@@ -71,7 +71,6 @@ _TX_FRAME_ITEMS = {
         r"\b(?:sending|transmitting|TX)\s+antenna\b[^.!?]*\b(?:close|near)\b[^.!?]*"
         r"\bRecon\b[^.!?]*\boverload\b[^.!?]*\breceiver\b"
     ),
-    "one LEGAL-NOTICE.md pointer": r"(?<![\w-])LEGAL-NOTICE\.md\b",
     "read along and advance without kit": (
         r"(?:\bNo kit(?: today)?\?|\bWithout (?:the )?kit,|\bIf the kit is (?:absent|missing),)"
         r"\s*(?:read along|follow the text)\s+and\s+(?:tap|press)\s+Next step\b"
@@ -89,8 +88,6 @@ _POWER_TABLE_RE = re.compile(
 def _check_m54_tx_frame(text) -> list[str]:
     issues = [name for name, pattern in _TX_FRAME_ITEMS.items()
               if not re.search(pattern, text, re.I)]
-    if len(re.findall(_TX_FRAME_ITEMS["one LEGAL-NOTICE.md pointer"], text, re.I)) > 1:
-        issues.append("repeated LEGAL-NOTICE.md pointer")
     if _LOCKOUT_RE.search(text):
         issues.append("lockout wording")
     if RETIRED_LAW.search(text) or _COMPLIANCE_RE.search(text):
@@ -110,7 +107,6 @@ def test_m54_frame_teaches_transmit_as_lesson_28_does():
         "The HackRF covers 1 MHz–6 GHz.",
         "Output tops out at roughly 15 dBm under 2.7 GHz, and drops above that.",
         "A transmitting antenna near the Recon can overload its receiver. Keep the antennas apart.",
-        "See LEGAL-NOTICE.md.",
         "Without the kit, follow the text and press Next step.",
     )
     good = " ".join(fair)
@@ -130,7 +126,6 @@ def test_m54_frame_teaches_transmit_as_lesson_28_does():
         "The HackRF covers a wide range.",
         "The power stays level across the tuning range.",
         "The transmitting antenna can sit next to the Recon.",
-        "See the help page.",
         "Without the kit, come back later.",
     )
     for position, (item, defect) in enumerate(zip(_TX_FRAME_ITEMS, defects, strict=True)):
@@ -150,6 +145,7 @@ def test_m54_frame_teaches_transmit_as_lesson_28_does():
     frame = lesson.stages["frame"]
     assert len(frame.split()) <= 141
     assert _check_m54_tx_frame(frame) == []
+    assert "LEGAL-NOTICE" not in frame
     assert_in_order(frame, BENCH_TX_LIMIT_PATH[0], BENCH_TX_LIMIT_PATH[1],
                     f"clear {BENCH_TX_LIMIT_PATH[2]}")
 
@@ -157,7 +153,7 @@ def test_m54_frame_teaches_transmit_as_lesson_28_does():
 def test_m54_reads_installed_version_without_live_release_lookup(tmp_path):
     lesson = _load_pack()
     check_pack(
-        PACK, lesson, identity=(54, "portapack-host-and-updates", "A computer or the kit", "intro"),
+        PACK, lesson, identity=(54, "portapack-host-and-updates", "A Computer or the Kit", "intro"),
         hardware=[], panels=[],
         choices=[("unchanged", "The same one"), ("updated", "A newer one"),
                  ("blank", "None shown")],

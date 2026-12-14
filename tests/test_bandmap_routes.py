@@ -219,7 +219,7 @@ def test_bands_page_markup_honest_wording_and_replay_mark(tmp_path):
     m24_html = m24_match.group(1)
     assert "logbook-mark--replay" in m24_html
     assert "REPLAY ONLY" in m24_html
-    assert "Recorded NOAA-19 APT image, 18 Jun 2021" in m24_html
+    assert "Recorded NOAA-19 APT image, Jun 18, 2021" in m24_html
 
     # F2: M26's pin line says the course tunes 162.0 MHz between the two AIS channels.
     m26_text = dict(parser.rows)["/lesson/26"]
@@ -258,6 +258,7 @@ def test_bands_headings_name_the_plain_service(tmp_path):
         "137-138 MHz": "Weather and other satellites",
         "144-148 MHz": "Amateur (ham) radio",
         "AIS 1 (161.9625-161.9875 MHz) and AIS 2 (162.0125-162.0375 MHz)": "Ship tracking",
+        "162.400-162.550 MHz": "Weather radio",
         "420-450 MHz": "Radar and ham radio (also used by short-range devices)",
         "450-454 MHz": "Two-way radio",
         "929-930 MHz": "Paging",
@@ -277,7 +278,7 @@ def test_bands_headings_name_the_plain_service(tmp_path):
     assert {allocation.heading for allocation in allocations} == names.keys()
     expected = [f"{a.heading} · {names[a.heading]} · {a.service}" for a in allocations]
     assert sorted(map(unescape, headings)) == sorted(
-        expected + ["162.475 MHz", "300 MHz", "Not on this dial"]
+        expected + ["300 MHz", "Not on this dial"]
     )
     assert {a.heading: getattr(a, "plain_name", None) for a in allocations} == names
     [fallback] = [group.allocation for group in app.state.band_map.groups

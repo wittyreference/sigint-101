@@ -18,13 +18,13 @@ stages:
     The Orbic screen shows one status line. Join its Wi-Fi in your phone's Wi-Fi settings with the
     network name and password on the Orbic screen. Find the gateway in that Wi-Fi's network details
     and open it in your browser over HTTP on port 8080. Using the Recon instead? In optional bench
-    setup, exit from Home (Exit SIGINT 101, then Tap again), join that Wi-Fi on the desktop, open
-    the desktop browser, then reopen SIGINT 101 and tap this lesson tile to resume. Your browser
-    may show Not Secure because the page sends data without scrambling it. The analysis log lists
+    setup, exit from Home (“Exit SIGINT 101,” then “Tap again to exit”), join that Wi-Fi on the
+    desktop, open the desktop browser, then reopen SIGINT 101 and tap this lesson tile to resume.
+    Your browser may show Not Secure because the page sends data without scrambling it. The analysis log lists
     what Rayhunter found. QMDL holds raw modem data. PCAP opens in network analysis programs. ZIP
     bundles files together. No live connection? Tap Next step.
   demo: >-
-    Watch the panel. It checks every few seconds and shows if the Orbic is recording. It cannot
+    Watch the panel. It checks every few seconds and shows whether the Orbic records. It cannot
     start or stop one. It never uses the Recon's SDR.
   try: >-
     Open the web page. Find the analysis log, QMDL, PCAP, ZIP, and finished-row delete. Leave Stop
@@ -33,10 +33,10 @@ stages:
     You stop a recording on the web page. What state should the monitor show before you start
     another? Lock it in.
   observe: >-
-    If recording, tap Stop. Read Not recording, then Start. If stopped, tap Start. The panel may
-    show waiting for analysis. No Orbic? Tap Next step.
+    If recording, tap Stop on the web page. Read Not recording, then Start. If stopped, tap Start.
+    The panel may show waiting for analysis. No Orbic? Tap Next step.
   explain: >-
-    Paused now is the state between stopping and starting a recording. Rayhunter's web page shows
+    Not recording is the state between stopping and starting a recording. Rayhunter's web page shows
     one action button for the current state (Stop while recording, Start while stopped). When
     stopped, the Orbic line turns white (if enabled) and a connected panel shows Not recording on
     the next successful refresh. After Start, it may show waiting for analysis until rows are read.
@@ -46,12 +46,11 @@ stages:
     exports.
 choices:
   - {key: still-recording, label: "Still recording"}
-  - {key: waiting-report, label: "Waiting for report"}
-  - {key: paused-now, label: "Paused now"}
+  - {key: waiting-report, label: "Waiting for analysis"}
+  - {key: paused-now, label: "Not recording"}
 answer: [paused-now]
 verdict: >-
-  Paused now: a connected panel shows Not recording after Stop, and the Orbic line turns white if
-  enabled.
+  Not recording: a connected panel shows it after Stop, and the Orbic line turns white if enabled.
 sources:
   - title: EFF using Rayhunter
     url: https://efforg.github.io/rayhunter/using-rayhunter.html
