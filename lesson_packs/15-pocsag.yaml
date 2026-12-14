@@ -34,6 +34,7 @@ stages:
     “(tone only).” Empty? Quiet channel, or a US carrier on FLEX (not decoded here).
   predict: >-
     Two pages reach the console. One shows “(tone only),” the other “text withheld · 24 chars.”
+    The tone-only page is the shorter one; the other is the longer one.
     Which one had words for the console to drop? Lock it in.
   observe: >-
     Find a “text withheld” row on the page log, or use the predict's 24-character page if the log

@@ -85,7 +85,7 @@ ITEMS = {
     "L58": Item(
         pack=58,
         teaching=(
-            (57, "frame", "Broadcast FM takes a 200 kHz block of the band. Voice FM, the kind "
+            (57, "frame", "Broadcast FM takes a 200\u00a0kHz block of the band. Voice FM, the kind "
              "your handheld talks on, is thinner: a small slice of that block."),
         ),
         stem=(

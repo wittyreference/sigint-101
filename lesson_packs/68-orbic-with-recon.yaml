@@ -7,7 +7,7 @@ title: Side by Side With the Recon
 type: consolidation
 concept: >-
   Joining the Recon's Wi-Fi to the Orbic's network mirrors Rayhunter's reported state in words
-  and newest-first warnings at 800x480 while leaving the built-in RTL-SDR free for other bands.
+  and newest-first warnings on this screen while leaving the built-in RTL-SDR free for other bands.
 requires_tx: false
 hardware: [orbic-rayhunter]
 panels: [rayhunter]
@@ -17,8 +17,8 @@ stages:
     The APRS decoder is holding the Recon's SDR. You open the Rayhunter panel and let it poll. What
     happens to the decoder? Lock it in.
   operate: >-
-    Not paired? Tap Next step. To pair on battery, tap Unit 15, Home, Exit SIGINT 101, Tap again
-    to exit, join Wi-Fi, reopen SIGINT 101 and this lesson.
+    Not paired? Tap Next step. To pair on battery, tap Unit 15, Home, “Exit SIGINT 101,” then
+    “Tap again to exit,” join Wi-Fi, reopen SIGINT 101 and this lesson.
   observe: >-
     If paired, compare both screens. In Operator mode, check Band sweep while the Orbic records.
     A quiet band is fine.
