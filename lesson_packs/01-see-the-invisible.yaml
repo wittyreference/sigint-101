@@ -58,12 +58,12 @@ verdict: >-
 # Each chip's `why` explains what that choice would look like on the waterfall.
 check:
   prompt: >-
-    A bright stripe on the waterfall has a horizontal dark band across it, then returns at the
-    same frequency. What did the waterfall show during that break?
+    A bright stripe on the waterfall goes dark for a few rows, then returns at the same frequency.
+    What did the waterfall show during that break?
   choices:
     - key: gap
       label: No signal stood out
-      why: No signal stood out at that frequency. The waterfall alone cannot say why.
+      why: Those rows show only noise. The waterfall alone cannot say why.
     - key: moved
       label: It changed frequency
       why: A detectable move to another frequency would put a stripe beside the old column.

@@ -8,12 +8,14 @@
 
 {# Headings per stage, by lesson type: hardware lessons put the learner in front of a live
    instrument, while no-hardware lessons (17, 20-23, 40) walk through ideas and scenarios in text. #}
+{% set kit_only = lesson.needs_hardware and not lesson.field_instrument and 'rtl-sdr' not in lesson.hardware %}
 {% set HEADINGS = {
   'frame': 'The setup',
   'demo': 'Watch it happen' if lesson.needs_hardware else 'The idea',
   'try': 'Your turn' if lesson.needs_hardware else 'Think it through',
   'predict': 'Predict first',
-  'operate': 'Operate the radio' if lesson.needs_hardware or lesson.field_instrument else 'Try it in hand',
+  'operate': ('Operate the kit' if kit_only else
+              'Operate the radio' if lesson.needs_hardware or lesson.field_instrument else 'Try it in hand'),
   'observe': 'Observe' if lesson.needs_hardware else 'Check your call',
   'explain': 'What happened' if lesson.needs_hardware else 'Why it holds',
 } %}
@@ -61,7 +63,7 @@
       {% for stage in lesson.stage_order %}
         {% set state = 'active' if stage == cur
             else (('skipped' if (stage == 'predict' and not prediction_committed) else 'done')
-                  if loop.index0 <= reached_at else 'ahead') %}
+                  if loop.index0 < reached_at else ('reached' if loop.index0 == reached_at else 'ahead')) %}
         <li class="rail-pip rail-pip--{{ state }}" data-stage="{{ stage }}"{% if state == 'active' %} aria-current="step"{% endif %}>{{ stage }}</li>
       {% endfor %}
     </ol>
@@ -240,7 +242,7 @@
                   <span>&mdash; DEVICES HIDDEN &mdash;</span>
                   <small>Predict first</small>
                 </div>
-                <div class="decoder__axis" aria-hidden="true">{{ flock_tool }} &middot; monitor mode &middot; 2.4 GHz WiFi</div>
+                <div class="decoder__axis" aria-hidden="true">{{ flock_tool }} &middot; monitor mode &middot; 2.4 GHz Wi-Fi</div>
               </div>
             </div>
             {% elif lesson.uses_rayhunter %}
@@ -288,7 +290,7 @@
                 {% if planned_sweep|default(none) %}
                 <div class="waterfall__axis" aria-hidden="true">
                   <span>{{ planned_sweep.low }}</span>
-                  <b>Planned sweep &middot; {{ planned_sweep.mid }}</b>
+                  <b>{{ planned_sweep.mid }}</b>
                   <span>{{ planned_sweep.high }}</span>
                 </div>
                 {% endif %}
@@ -477,7 +479,7 @@
                   <div class="waterfall__axis" aria-hidden="true">
                     {% if tune_band %}
                     <span>{{ "%.1f"|format(tune_band.low_hz / 1000000) }} MHz</span>
-                    <span>{{ "%.1f"|format(mhz) }} MHz</span>
+                    <span>Target {{ "%.1f"|format(mhz) }} MHz</span>
                     <span>{{ "%.1f"|format(tune_band.high_hz / 1000000) }} MHz</span>
                     {% endif %}
                   </div>
@@ -609,7 +611,7 @@
               <div class="tune tune--fixed">
                 <div class="tune__dial">
                   <div class="tune__freq">2.4<span>GHz</span></div>
-                  <div class="tune__caption">WiFi &middot; monitor mode, receive-only</div>
+                  <div class="tune__caption">Wi-Fi &middot; monitor mode, receive-only</div>
                 </div>
               </div>
               {{ scroll_text(lesson.stages[stage]) }}
@@ -707,8 +709,7 @@
                on the later lessons, so it rides inside the scrolling body after the explanation
                rather than ahead of it, where it would push the answer below the fold. #}
             {# The predict reveal: the explain opens on the learner's committed call beside the pack's
-               answer, named as what the radio does or, for a knowledge predict, as what is in fact
-               true (lesson.reveal_label), at the top of the scrolling body. The pack's one-line
+               answer (under lesson.reveal_label) at the top of the scrolling body. The pack's one-line
                verdict is not repeated here because the explain body carries the explanation. A
                predict is a guess made before the teaching, so it is never scored here: no
                RIGHT/MISSED and no hit/miss styling (the stored `correct` is item-analysis data, not
@@ -726,7 +727,7 @@
                     <div class="verdict__line">{{ call_prefix }} <b>{{ scored.said }}</b> &middot; {{ lesson.reveal_label }}: <b>{{ scored.answer|join(' or ') }}</b></div>
                   </div>
                   {% elif not prediction_committed %}
-                  <p class="explain-nudge" data-explain-nudge>{% if unlocked_choice_obj %}Selected ({{ unlocked_choice_obj.label }}), not locked in &mdash; tap Prev to lock it in.{% else %}No prediction logged &mdash; predicting first helps it stick.{% endif %}</p>
+                  <p class="explain-nudge" data-explain-nudge>{% if unlocked_choice_obj %}Not locked in ({{ unlocked_choice_obj.label }}): step back to Predict to lock it in.{% else %}No prediction logged &mdash; predicting first helps it stick.{% endif %}</p>
                   {% endif %}
                   <p class="exposure-notice" role="status" data-exposure-notice{% if not progress_notice %} hidden{% endif %}>{{ progress_notice or '' }}</p>
                   <p>{{ lesson.stages[stage] }}</p>
@@ -772,7 +773,7 @@
                   {% if call_choice %}
                   <div class="observe-call observe-call--text">{{ call_prefix }} <b>{{ call_choice.label }}</b></div>
                   {% elif not prediction_committed %}
-                  <div class="observe-call observe-call--text" data-unlocked-call{% if not unlocked_choice_obj %} hidden{% endif %}>Selected (not locked in): <b data-unlocked-call-label>{{ unlocked_choice_obj.label if unlocked_choice_obj else '' }}</b></div>
+                  <div class="observe-call observe-call--text" data-unlocked-call{% if not unlocked_choice_obj %} hidden{% endif %}>Not locked in: <b data-unlocked-call-label>{{ unlocked_choice_obj.label if unlocked_choice_obj else '' }}</b></div>
                   {% endif %}
                   <p>{{ lesson.stages[stage] }}</p>
                 </div>

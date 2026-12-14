@@ -175,7 +175,7 @@
     function render(body) {
       if (!body || typeof body !== "object") return;
       currentState = body.state || "idle";
-      remaining = Math.max(0, Number(body.remaining_s) || 0);
+      remaining = Math.max(0, Number(currentState === "idle" ? body.window_s : body.remaining_s) || 0);
       var mark = markFor(currentState);
       if (markEl) {
         markEl.textContent = mark.word;

@@ -220,7 +220,7 @@ def test_saved_record_key_matches_explain():
 
     assert lesson.id == 76
     assert lesson.slug == "keep-handheld-reading"
-    assert lesson.title == "Keep a reading"
+    assert lesson.title == "Keep a Reading"
     assert lesson.type == "consolidation"
     assert lesson.stage_order == REQUIRED_STAGES["consolidation"]
     _check_teaching_order(73, 76)

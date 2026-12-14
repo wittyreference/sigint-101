@@ -54,12 +54,11 @@ SORT_ANSWERS = ("legal", "illegal", "depends")
 # (verdict, answer label, why and its own cite) against the 800x480 viewport.
 SORT_WHY_MAX_CHARS = 78
 
-# What a predict asks about, which sets how the explain names its answer. An instrument predict
-# asks what the radio will show or do, so the reveal reads "What the radio does"; a knowledge
-# predict asks what is true (the law, what a detection proves, what you need), so it reads "In
-# fact". A lesson that needs a radio is an instrument predict unless its pack says
-# `predict_kind: knowledge`; a lesson with no radio is a knowledge predict.
-REVEAL_LABELS = {"instrument": "What the radio does", "knowledge": "In fact"}
+# An instrument predict asks what the radio will show or do. A knowledge predict asks what
+# is true. Both reveal the answer under "In fact". A lesson that needs a radio is an instrument
+# predict unless its pack says `predict_kind: knowledge`; a lesson with no radio is a knowledge
+# predict.
+REVEAL_LABELS = {"instrument": "In fact", "knowledge": "In fact"}
 
 # Panels the console can actually render. The waterfall and tune panel are the baseline
 # every lesson gets; a pack turns extras on by name. Anything else refuses to load,

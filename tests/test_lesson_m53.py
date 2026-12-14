@@ -50,7 +50,7 @@ def _back(html, label=None):
 def test_m53_uses_runtime_dial_and_only_framing_in_course_evidence():
     lesson = _load_pack()
     check_pack(
-        PACK, lesson, identity=(53, "portapack-pocsag", "Two views of a page", "consolidation"),
+        PACK, lesson, identity=(53, "portapack-pocsag", "Two Views of a Page", "consolidation"),
         hardware=[], panels=[],
         choices=[("sweep", "The Recon's waterfall"), ("kit", "Kit message view"),
                  ("framing", "The Recon's page log")],

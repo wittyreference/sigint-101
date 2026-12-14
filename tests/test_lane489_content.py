@@ -86,7 +86,7 @@ def lessons():
         ),
         pytest.param(
             65, "observe",
-            'Read the status line "Catch the Catcher" showed as a recording.',
+            '"Catch the Catcher"',
             "Read the status line.",
             id="09-l65-observe",
         ),

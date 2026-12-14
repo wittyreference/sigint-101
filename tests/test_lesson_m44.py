@@ -1,6 +1,7 @@
 # ABOUTME: Pins the read-only LoRa comparison lesson and its example when a match is not observed.
 # ABOUTME: Exercises the dial markup and existing LoRa routes without a radio or a shipped fixture.
 
+import logging
 import re
 from unittest.mock import Mock
 
@@ -201,13 +202,19 @@ def _check_legacy_panels(client, label):
         assert _panel_label(strip) == label
 
 
-def _check_unavailable(result):
+def _check_unavailable(result, caplog):
     assert result.status_code == 503
     assert result.headers["content-type"].startswith("application/json")
     body = result.json()
     assert body["available"] is False and body["cause"] == "unavailable"
     assert body["packets"] == [] and body["radio"]["settings_read"] is False
-    assert "fixture receiver missing" in body["reason"] and body["reason"] != UNAVAILABLE
+    assert "(Connection refused)" in body["reason"] and body["reason"] != UNAVAILABLE
+    assert any(
+        rec.name == "sigint101.lora"
+        and rec.levelno == logging.WARNING
+        and "fixture receiver missing" in rec.getMessage()
+        for rec in caplog.records
+    )
 
 
 def _fixture_radio(channel_num=0, *, use_preset=True):
@@ -215,7 +222,7 @@ def _fixture_radio(channel_num=0, *, use_preset=True):
                             use_preset=use_preset, channel_num=channel_num))
 
 
-def test_read_only_panel_clears_on_failure(tmp_path):
+def test_read_only_panel_clears_on_failure(tmp_path, caplog):
     radio = _fixture_radio()
     connect = Mock(return_value=radio)
     listener = LoRaListener(connect=connect)
@@ -264,10 +271,12 @@ def test_read_only_panel_clears_on_failure(tmp_path):
         # The paired VM controls pin the shared sender, SNR, summary and floor row fields.
         listener.stop()
         connect.side_effect = ConnectionRefusedError("fixture receiver missing")
-        _check_unavailable(client.get("/api/lora"))
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="sigint101.lora"):
+            _check_unavailable(client.get("/api/lora"), caplog)
 
 
-def test_missing_or_unmatched_still_completes(tmp_path):
+def test_missing_or_unmatched_still_completes(tmp_path, caplog):
     # The positive slot below is synthetic. The hand-over number belongs to acceptance only.
     for mode, options in (("offline", None), ("explicit", {"channel_num": 3}), ("auto", {}),
                           ("custom", {"use_preset": False}), ("unreadable", None)):
@@ -281,9 +290,11 @@ def test_missing_or_unmatched_still_completes(tmp_path):
             with _client(data_dir, lora_factory=lambda: listener) as client:
                 html = _page(client, "/lesson/44")
                 before = radio.localNode.localConfig.SerializeToString()
-                result = client.get("/api/lora")
+                caplog.clear()
+                with caplog.at_level(logging.WARNING, logger="sigint101.lora"):
+                    result = client.get("/api/lora")
                 if mode == "offline":
-                    _check_unavailable(result)
+                    _check_unavailable(result, caplog)
                 else:
                     assert result.status_code == 200 and result.json()["available"] is True
                     assert result.json()["packets"] == []

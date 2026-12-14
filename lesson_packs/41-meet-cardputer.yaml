@@ -24,7 +24,7 @@ stages:
     checks. Worked bench path: [radio → matched load]. No Cardputer? Picture how the parts fit.
   try: >-
     Find the side power switch. Use the Cardputer's own battery in the field. For charging, fit the
-    antenna and use a separate USB charger with the switch on. dBm measures radio power from 1
+    antenna and use a separate USB charger with the switch on. dBm measures radio power relative to 1
     milliwatt: [0 dBm = 1 mW]. Recent Messages lists received texts. Worked screen:
     [Recent Messages | Reply].
   predict: >-

@@ -19,7 +19,7 @@ stages:
     radio settings. Fit the LoRa cap's own antenna on the Cardputer before power or USB. Keep the
     other radio's antenna fitted. Use the shared bench slot in the 902–923 MHz overlap. The US band
     is 902–928 MHz and the cap is rated for 868–923 MHz. Open Meshtastic from the launcher if
-    shown. See LEGAL-NOTICE.md.
+    shown.
   demo: >-
     Optional, if you have a computer: a USB client is a separate program for settings over a data
     cable. PORT is the Cardputer serial port. At the bench run
