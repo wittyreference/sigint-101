@@ -62,13 +62,13 @@ regenerate these tables and update the registered references in learner text.
 | 43 | Send a Handheld Text | L43 | L32 |
 | 44 | Match the Two Radios | L44 | L33 |
 | 49 | Meet the PortaPack | L49 | L34 |
-| 50 | Find it, then hear it | L50 | L35 |
-| 51 | Save a signal | L51 | L36 |
-| 52 | Two views of the sky | L52 | L37 |
-| 53 | Two views of a page | L53 | L38 |
-| 54 | A computer or the kit | L54 | L39 |
+| 50 | Find It, Then Hear It | L50 | L35 |
+| 51 | Save a Signal | L51 | L36 |
+| 52 | Two Views of the Sky | L52 | L37 |
+| 53 | Two Views of a Page | L53 | L38 |
+| 54 | A Computer or the Kit | L54 | L39 |
 | 57 | Meet the Baofeng Handhelds | L57 | L40 |
-| 58 | Listening: Weather and Calling | L58 | L41 |
+| 58 | Listening: Weather and Calling | L58 | L41 |
 | 59 | Programming With CHIRP | L59 | L42 |
 | 60 | One Shared Channel Plan | L60 | L43 |
 | 61 | Handheld Beside the Recon | L61 | L44 |
@@ -78,7 +78,7 @@ regenerate these tables and update the registered references in learner text.
 | 67 | Reading the Result | L67 | L48 |
 | 68 | Side by Side With the Recon | L68 | L49 |
 | 69 | Updating Rayhunter | L69 | L50 |
-| 73 | Meet the handheld | L73 | L51 |
-| 74 | Read the alert | L74 | L52 |
-| 75 | Compare two receivers | L75 | L53 |
-| 76 | Keep a reading | L76 | L54 |
+| 73 | Meet the Handheld | L73 | L51 |
+| 74 | Read the Alert | L74 | L52 |
+| 75 | Compare Two Receivers | L75 | L53 |
+| 76 | Keep a Reading | L76 | L54 |

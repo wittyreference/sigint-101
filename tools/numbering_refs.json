@@ -3,7 +3,7 @@
   "references": [
     {
       "file": "lesson_packs/11-lora.yaml",
-      "template": "Unit {unit:cardputer} introduces the Cardputer"
+      "template": "Unit {unit:cardputer} covers its setup in\n    full"
     },
     {
       "file": "lesson_packs/13-adsb.yaml",
@@ -23,7 +23,7 @@
     },
     {
       "file": "lesson_packs/68-orbic-with-recon.yaml",
-      "template": "tap Unit {unit:orbic-rayhunter}, Home, Exit SIGINT 101"
+      "template": "tap Unit {unit:orbic-rayhunter}, Home, “Exit SIGINT 101,”"
     },
     {
       "file": "sigint101/templates/_panels.html",
