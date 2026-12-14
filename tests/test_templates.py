@@ -37,7 +37,7 @@ def _consolidation_lesson():
             "title": "Gain and SNR",
             "concept": "the gap over the noise floor is the signal, not the peak",
             "panels": ["ppm", "gain"],
-            "hardware": ["rtlsdr"],
+            "hardware": ["rtl-sdr"],
             "stages": {
                 "predict": "Turn the gain up. What happens to the gap over the floor?",
                 "operate": "OPERATE_BODY_marker turn the gain and watch the gap",
