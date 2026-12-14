@@ -19,7 +19,12 @@
 <style>
   .solo-view--hunt.solo-view--multi .solo-hunt__row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 200px 190px;
+    grid-template-columns: minmax(0, 1fr) repeat(2, 180px);
+    column-gap: 8px;
+  }
+  .solo-view--hunt.solo-view--multi .solo-hunt__start {
+    min-width: 0;
+    padding-inline: 8px;
   }
   .solo-view--hunt.solo-view--multi .solo-hunt__status {
     flex-direction: column;
@@ -30,10 +35,6 @@
     align-self: flex-start;
   }
   .solo-view--hunt.solo-view--multi .solo-hunt__evidence {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-height: 1.2;
     white-space: normal;
   }
   .solo-view--hunt .solo-hunt__footer {
