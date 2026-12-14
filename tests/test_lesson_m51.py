@@ -1,5 +1,5 @@
 # ABOUTME: Pins the PortaPack capture steps, file pairing and honest save outcomes.
-# ABOUTME: Checks the default FM Predict axis and completion with no radio or recording.
+# ABOUTME: Checks the sealed Predict frame, FM chrome and completion with no radio or recording.
 
 from sigint101.lessons import load_lesson_file
 from tests.test_lesson_m49 import (
@@ -11,7 +11,7 @@ from tests.test_lesson_m49 import (
     offline_client,
     page_html,
 )
-from tests.test_lesson_m50 import PLANNED_FM_HZ, assert_fm_chrome, planned_axis_hz
+from tests.test_lesson_m50 import assert_fm_chrome
 from tests.test_templates import _section
 
 PACK = PACK_DIR / "51-portapack-capture.yaml"
@@ -31,7 +31,7 @@ def _load_pack():
 def test_m51_save_steps_find_c16_and_txt_with_center_and_rate():
     lesson = _load_pack()
     check_pack(
-        PACK, lesson, identity=(51, "portapack-capture", "Save a signal", "intro"),
+        PACK, lesson, identity=(51, "portapack-capture", "Save a Signal", "intro"),
         hardware=["rtl-sdr", "portapack"], panels=[], fit=((58, 3),),
         choices=[("kit-card", "The microSD card"), ("console-disk", "The Recon's disk"),
                  ("usb-disk", "A computer's disk")],
@@ -64,12 +64,14 @@ def test_m51_failed_or_partial_save_never_claims_reception():
     assert "The Recon reads neither file." in explain
 
 
-def test_m51_frozen_predict_axis_uses_planned_88_to_108_mhz_span(tmp_path):
+def test_m51_frozen_predict_keeps_the_sealed_frame_without_a_strip(tmp_path):
     lesson = _load_pack()
     assert lesson.tune is None
     with offline_client(tmp_path) as client:
         assert_unit_tile(page_html(client, "/unit/13"), lesson.id)
         html = page_html(client, "/lesson/51")
-        assert planned_axis_hz(_section(html, "predict")) == (list(PLANNED_FM_HZ), True)
+        predict = _section(html, "predict")
+        assert "waterfall__sealed" in predict
+        assert "waterfall__axis" not in predict
         assert_fm_chrome(client, html)
         finish_without_reception(client, lesson, html)

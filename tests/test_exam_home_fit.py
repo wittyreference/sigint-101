@@ -336,7 +336,12 @@ def test_practice_exam_long_choices_fit_at_load(console_browser, theme, qid, sta
     position, answered, skipped, can_skip = EXAM_STATES[state]
     assert snap["form"] == [f"/api/exam/sim/answer?question_id={qid}", "post"]
     assert snap["prompt"]["text"] == question.question
-    assert snap["eyebrow"]["text"] == f"PRACTICE EXAM · Question {position} of 35"
+    expected_eyebrow = (
+        f"Question {position} of 35 · skipped earlier"
+        if state == "last-deferred"
+        else f"PRACTICE EXAM · Question {position} of 35"
+    )
+    assert snap["eyebrow"]["text"] == expected_eyebrow
     score = f"{answered} right of {answered} answered · pass 26"
     assert snap["score"]["text"] == score + (f" · {skipped} skipped" if skipped else "")
     assert [(c["radio"], c["key"]["text"], c["label"]["text"]) for c in snap["choices"]] == [
@@ -347,6 +352,57 @@ def test_practice_exam_long_choices_fit_at_load(console_browser, theme, qid, sta
     _assert_exam_controls(snap, question, can_skip)
     _assert_exam_geometry(snap)
     _assert_tap_enables_commit(browser, app, snap["choices"][0])
+
+
+EXAM_HEAD_MEASURE = r"""
+const body = $('.exam__body'), head = $('.exam-sim__head');
+return {...page(), body: client(body), head: client(head),
+        eyebrow: part($('.stage-panel__eyebrow', head)),
+        score: part($('.exam-sim__score', head))};
+"""
+
+
+def _check_skipped_eyebrow_fit(snap, expected_eyebrow, label):
+    eyebrow, score = snap["eyebrow"], snap["score"]
+    errs = []
+    if eyebrow["text"] != expected_eyebrow:
+        errs.append(f"{label}: eyebrow {eyebrow['text']!r} != {expected_eyebrow!r}")
+    for name, item in (("eyebrow", eyebrow), ("score", score)):
+        if len(item["lines"]) != 1 or not _part_fits(item, snap["head"], snap["body"]):
+            errs.append(f"{label}: {name} does not fit on one line ({item!r})")
+    if eyebrow["box"][2] > score["box"][0] + EPS:
+        errs.append(f"{label}: eyebrow {eyebrow['box']} crosses score {score['box']}")
+    if eyebrow["lines"] and score["lines"]:
+        _, eye_top, _, eye_bottom = eyebrow["lines"][0]
+        _, score_top, _, score_bottom = score["lines"][0]
+        if max(eye_top, score_top) >= min(eye_bottom, score_bottom):
+            errs.append(f"{label}: eyebrow and score not on same line ({eyebrow}, {score})")
+    return errs
+
+
+def test_practice_exam_skipped_earlier_cue_fits(console_browser):
+    app, browser, fenced = console_browser
+    question = _seed_exam(app, "T7B06", "last-deferred")
+    expected_eyebrow = "Question 1 of 35 · skipped earlier"
+    failures = []
+
+    for theme in THEMES:
+        _load(browser, f"{fenced}/exam/sim", theme)
+        snap = _measure(browser, EXAM_HEAD_MEASURE)
+        _assert_page(snap, "/exam/sim", theme)
+        failures.extend(_check_skipped_eyebrow_fit(snap, expected_eyebrow, f"/exam/sim [{theme}]"))
+
+    assert app.state.exam_store.record_sim_answer("T7B06", question.answer)
+    review_path = "/exam/sim/review/T7B06"
+    for theme in THEMES:
+        _load(browser, f"{fenced}{review_path}", theme)
+        snap = _measure(browser, EXAM_HEAD_MEASURE)
+        _assert_page(snap, review_path, theme)
+        failures.extend(
+            _check_skipped_eyebrow_fit(snap, expected_eyebrow, f"{review_path} [{theme}]")
+        )
+
+    assert not failures, "\n".join(failures)
 
 
 HOME_MEASURE = r"""
@@ -566,6 +622,46 @@ def _solo_fit(browser, url, back, theme, *, payload=None, result=False):
     return snap
 
 
+SOLO_RACK_HINT = "No hint: pick the instrument. Back returns here; the clock runs."
+SOLO_FIT_CASES = (
+    ("u4-solo", "/unit/4/solo", "/unit/4"),
+    ("u5-solo", "/unit/5/solo", "/unit/5"),
+    ("u8-solo", "/unit/8/solo", "/unit/8"),
+    ("u9-solo", "/unit/9/solo", "/unit/9"),
+    ("capstone-4-9", "/capstone", "/"),
+)
+
+
+def test_solo_rack_hint_fits_at_load(console_browser):
+    _app, browser, fenced = console_browser
+    failures = []
+    for _solo_id, path, back in SOLO_FIT_CASES:
+        url = f"{fenced}{path}"
+        for theme in THEMES:
+            snap = _solo_fit(browser, url, back, theme)
+            hint = _measure(browser, """
+              const el = $('[data-solo-view="hunt"] [data-solo-rack-hint]');
+              return el ? part(el) : null;
+            """)
+            if not hint:
+                failures.append(f"{path} [{theme}]: missing [data-solo-rack-hint]")
+                continue
+            if hint["text"] != SOLO_RACK_HINT:
+                failures.append(
+                    f"{path} [{theme}]: hint text {hint['text']!r} != {SOLO_RACK_HINT!r}"
+                )
+            if not _part_fits(hint, SCREEN):
+                failures.append(f"{path} [{theme}]: hint outside screen ({hint!r})")
+            controls = [snap["backControl"], *snap["actions"]]
+            for line in hint["lines"]:
+                for ctrl in controls:
+                    if _overlap(line, ctrl["box"]):
+                        failures.append(
+                            f"{path} [{theme}]: hint line {line} overlaps control {ctrl['box']}"
+                        )
+    assert not failures, "\n".join(failures)
+
+
 @pytest.mark.parametrize("solo_id,path,back", [
     ("u4-solo", "/unit/4/solo", "/unit/4"),
     ("u5-solo", "/unit/5/solo", "/unit/5"),
@@ -647,3 +743,177 @@ def test_b_solo_fit_from_hunt_to_live_reception_result(console_browser, solo_id,
                     assert result["back"] == snap["backControl"], "Back moved with the result"
     finally:
         client.close()
+
+
+SOLO_UNREADABLE_CAUSES = (
+    (sqlite3.OperationalError, "scratch store read failed"),
+    (sqlite3.DatabaseError, "database disk image is malformed"),
+)
+
+SOLO_UNREADABLE_MEASURE = CONTROLS + r"""
+const pane = $('[data-solo-view="hunt"]');
+const ev = pane && $('[data-solo-evidence]', pane);
+const hint = pane && $('[data-solo-rack-hint]', pane);
+const start = pane && $('[data-solo-start]', pane);
+const back = $('.btn-back');
+let evInfo = null;
+if (ev) {
+  const range = document.createRange();
+  range.selectNodeContents(ev);
+  const lines = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+  const clipAncestors = [];
+  for (let node = ev.parentElement; node; node = node.parentElement) {
+    const {overflowX, overflowY, display} = getComputedStyle(node);
+    if (display === 'inline' || (overflowX === 'visible' && overflowY === 'visible')) continue;
+    const box = client(node);
+    const [left, top, right, bottom] = box;
+    const clippedX = overflowX !== 'visible' && lines.some(
+      r => r.left < left - 0.5 || r.right > right + 0.5,
+    );
+    const clippedY = overflowY !== 'visible' && lines.some(
+      r => r.top < top - 0.5 || r.bottom > bottom + 0.5,
+    );
+    if (clippedX || clippedY) {
+      clipAncestors.push({tag: node.tagName.toLowerCase(), cls: node.className, client: box});
+    }
+  }
+  evInfo = {
+    ...part(ev),
+    clientWidth: ev.clientWidth,
+    clientHeight: ev.clientHeight,
+    scrollWidth: ev.scrollWidth,
+    scrollHeight: ev.scrollHeight,
+    unclipped: unclipped(ev, lines),
+    clipAncestors,
+  };
+}
+const huntBottom = pane
+  ? Math.max(...[pane, ...$$('*', pane).filter(visible)].map(el => rect(el).bottom))
+  : null;
+return {
+  ev: evInfo,
+  hint: hint ? part(hint) : null,
+  start: position(start),
+  back: position(back),
+  huntBottom,
+};
+"""
+
+
+def _collect_solo_evidence_offenders(path, cause, theme, expected_error, snap):
+    offenders = []
+    ev = snap["ev"]
+    if not ev or not ev["visible"]:
+        offenders.append((path, cause, theme, "evidence-hidden", 0))
+    else:
+        if ev["text"] != expected_error:
+            offenders.append((path, cause, theme, f"evidence-text:{ev['text']!r}", 0))
+        if ev["scrollHeight"] - ev["clientHeight"] > 1:
+            offenders.append((
+                path, cause, theme, "evidence-vertical-clip",
+                f"{ev['clientHeight']} of {ev['scrollHeight']} px",
+            ))
+        if ev["scrollWidth"] - ev["clientWidth"] > 1:
+            offenders.append((
+                path, cause, theme, "evidence-horizontal-clip",
+                f"{ev['clientWidth']} of {ev['scrollWidth']} px",
+            ))
+        outside = [line for line in ev["lines"] if not _inside(line, ev["box"])]
+        if not ev["lines"]:
+            offenders.append((path, cause, theme, "evidence-no-lines", 0))
+        elif outside:
+            overhang = round(
+                max(
+                    max(
+                        0.0,
+                        line[3] - ev["box"][3],
+                        line[2] - ev["box"][2],
+                        ev["box"][0] - line[0],
+                        ev["box"][1] - line[1],
+                    )
+                    for line in outside
+                ),
+                1,
+            )
+            offenders.append((path, cause, theme, "evidence-line-outside-box", overhang))
+        if ev["clipAncestors"]:
+            anc_overhang = round(
+                max(
+                    max(
+                        0.0,
+                        line[3] - anc["client"][3],
+                        line[2] - anc["client"][2],
+                        anc["client"][0] - line[0],
+                        anc["client"][1] - line[1],
+                    )
+                    for anc in ev["clipAncestors"]
+                    for line in ev["lines"]
+                ),
+                1,
+            )
+            offenders.append((path, cause, theme, "evidence-clipping-ancestor", anc_overhang))
+        if not ev["unclipped"] and not ev["clipAncestors"] and not outside:
+            offenders.append((
+                path, cause, theme, "evidence-clipped",
+                ev["scrollHeight"] - ev["clientHeight"],
+            ))
+        if not _inside(ev["box"], SCREEN):
+            offenders.append((
+                path, cause, theme, "evidence-outside-screen", round(ev["box"][3], 1),
+            ))
+        if ev["unclipped"] and not ev["inkHit"]:
+            offenders.append((path, cause, theme, "evidence-covered", round(ev["box"][3], 1)))
+
+    hint = snap["hint"]
+    if (
+        not hint
+        or not hint["visible"]
+        or hint["text"] != SOLO_RACK_HINT
+        or not _part_fits(hint, SCREEN)
+    ):
+        offenders.append((path, cause, theme, "rack-hint", round(hint["box"][3], 1) if hint else 0))
+
+    if snap["huntBottom"] is None or snap["huntBottom"] > VIEW[1] + EPS:
+        offenders.append((path, cause, theme, "hunt-bottom", round(snap["huntBottom"] or 0, 1)))
+
+    for name in ("back", "start"):
+        ctrl = snap[name]
+        if not ctrl or not ctrl["visible"] or not ctrl["hit"] or not _inside(ctrl["box"], SCREEN):
+            offenders.append((
+                path, cause, theme, f"{name}-hit",
+                round(ctrl["box"][3], 1) if ctrl else 0,
+            ))
+    return offenders
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_b_solo_evidence_reads_whole_when_store_unreadable(console_browser, theme, monkeypatch):
+    from tests.test_gallery_qa_nav import SOLO_ROUTES
+
+    app, browser, fenced = console_browser
+    progress = app.state.progress
+    back_by_path = {path: back for _solo_id, path, back in SOLO_FIT_CASES}
+    assert set(SOLO_ROUTES) <= back_by_path.keys()
+
+    offenders = []
+    for exc_cls, message in SOLO_UNREADABLE_CAUSES:
+        cause = f"{exc_cls.__name__}: {message}"
+        expected_error = f"the solo state could not be read: {message}"
+
+        def unreadable(*_args, _exc_cls=exc_cls, _message=message, **_kwargs):
+            raise _exc_cls(_message)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(progress, "attempt", unreadable)
+            for path in SOLO_ROUTES:
+                url = f"{fenced}{path}"
+                _solo_fit(browser, url, back_by_path[path], theme)
+                snap = _measure(browser, SOLO_UNREADABLE_MEASURE)
+                offenders.extend(
+                    _collect_solo_evidence_offenders(path, cause, theme, expected_error, snap)
+                )
+
+    assert not offenders, (
+        "unreadable solo evidence clipping/layout offenders (route, cause, theme, kind, px): "
+        + "; ".join(repr(item) for item in offenders)
+    )

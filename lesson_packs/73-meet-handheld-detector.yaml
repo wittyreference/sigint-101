@@ -1,9 +1,9 @@
-# ABOUTME: Lesson M73 "Meet the handheld" (Unit 16) — standalone Flock-You handheld orientation:
+# ABOUTME: Lesson M73 "Meet the Handheld" (Unit 16) — standalone Flock-You handheld orientation:
 # ABOUTME: power and reset buttons, touch zones, charging, side power light, and independent battery.
 
 id: 73
 slug: meet-handheld-detector
-title: "Meet the handheld"
+title: "Meet the Handheld"
 type: intro
 concept: >-
   The handheld runs the detector on its own. The Recon shows the lesson, not a copy of the handheld

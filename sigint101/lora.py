@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import threading
@@ -257,9 +258,15 @@ class LoRaListener:
         try:
             iface = self._connect(self.hostname, self.port)
         except Exception as exc:  # connection refused, timeout, or the lib missing
-            raise LoRaUnavailable(
-                f"no LoRa radio — meshtasticd is not reachable at {self.hostname}:{self.port} "
-                f"({exc})") from exc
+            logging.getLogger(__name__).warning("LoRa connection failed: %s", exc)
+            reason = f"no LoRa radio — meshtasticd is not reachable at {self.hostname}:{self.port}"
+            if isinstance(exc, ImportError):
+                reason += " (LoRa library missing)"
+            elif isinstance(exc, ConnectionRefusedError):
+                reason += " (Connection refused)"
+            elif isinstance(exc, TimeoutError):
+                reason += " (No answer)"
+            raise LoRaUnavailable(reason) from exc
         from pubsub import pub
         pub.subscribe(self._on_receive, "meshtastic.receive")
         pub.subscribe(self._on_lost, "meshtastic.connection.lost")

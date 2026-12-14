@@ -31,11 +31,11 @@ def test_worked_adsb_scope_is_marked_as_a_worked_picture(tmp_path, monkeypatch):
 
 def test_l61_frame_shows_the_overload_picture(tmp_path, monkeypatch):
     lesson = load_lesson_file(ROOT / "lesson_packs/61-baofeng-with-recon.yaml")
-    assert lesson.visuals == {"frame": "overload-smear"}
+    assert lesson.visuals == {"explain": "overload-smear"}
     assert "overload-smear" in KNOWN_VISUALS
     with _unit46_client(tmp_path, monkeypatch) as client:
-        html = _lesson_page(client, 61, "frame")
-    _picture(html, "frame", "overload-smear", "Gain in the middle", "Gain turned up to maximum",
+        html = _lesson_page(client, 61, "explain")
+    _picture(html, "explain", "overload-smear", "Gain in the middle", "Gain turned up to maximum",
              "strong FM station", "one thin trace", "wide smear", "false copies")
 
 
@@ -46,8 +46,8 @@ def test_l61_frame_picture_is_not_the_predict_case(tmp_path, monkeypatch):
 
     with _unit46_client(tmp_path, monkeypatch) as client:
         page = _get(client, "/lesson/61")
-    frame = page.one(tag="section", attr="data-stage", value="frame")
-    figure = frame.one(tag="figure", attr="data-visual", value="overload-smear")
+    explain = page.one(tag="section", attr="data-stage", value="explain")
+    figure = explain.one(tag="figure", attr="data-visual", value="overload-smear")
     svg = figure.one(tag="svg")
     text = (
         *(label.words() for label in svg.nodes(tag="text") if "hidden" not in label.attrs),
@@ -73,10 +73,10 @@ def test_overload_show_is_the_l61_picture():
     assert terms["overload"]["show"] == {
         "kind": "worked_picture",
         "locator": {
-            "anchor": "wide smears across a sweep",
+            "anchor": "false ones and wide smears",
             "field": "text",
             "lesson": 61,
-            "stage": "frame",
+            "stage": "explain",
         },
         "parts": [],
     }

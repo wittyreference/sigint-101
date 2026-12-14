@@ -36,7 +36,7 @@ stages:
   predict: >-
     An ACARS burst is a quarter-second buzz on the waterfall. Decoded, what do most bursts hold? Lock it in.
   observe: >-
-    Look at a message. The radar said "this aircraft is here"; this log, "this aircraft said
+    Look at a message. The ADS-B scope said "this aircraft is here"; this log, "this aircraft said
     this." What changed — the radio, or what you knew to do with what it heard?
   explain: >-
     Readable, mostly, because nothing hid it. ACARS, Aircraft Communications Addressing and
