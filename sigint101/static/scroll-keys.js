@@ -127,6 +127,50 @@
     return !!(cs && (cs.overflowY === "auto" || cs.overflowY === "scroll"));
   }
 
+  function copyLines(copy) {
+    var lines = [];
+    if (!copy || !document.createTreeWalker || !document.createRange) return lines;
+    var walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+    var range = document.createRange(), node;
+    while ((node = walker.nextNode())) {
+      if (typeof node.textContent === "string" && !node.textContent.trim()) continue;
+      if (node.parentElement && node.parentElement.closest &&
+          node.parentElement.closest("[hidden]")) continue;
+      range.selectNodeContents(node);
+      var rects = range.getClientRects();
+      for (var i = 0; i < rects.length; i++) {
+        var r = rects[i];
+        if ((r.width !== undefined && r.width <= 0) ||
+            (r.height !== undefined && r.height <= 0) ||
+            r.bottom <= r.top) continue;
+        lines.push(r);
+      }
+    }
+    return lines;
+  }
+
+  function contentScrollHeight(el) {
+    var raw = el.scrollHeight || 0;
+    if (!el.querySelector || !el.getBoundingClientRect) return raw;
+    var copy = el.querySelector(".scroll-copy");
+    if (!copy) return raw;
+    var lines = copyLines(copy);
+    if (!lines.length) return raw;
+    var bandRect = el.getBoundingClientRect();
+    var topEdge = bandRect.top + (el.clientTop || 0);
+    var bottomEdge = topEdge + (el.clientHeight || 0);
+    var maxBottom = -Infinity;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].bottom > maxBottom) maxBottom = lines[i].bottom;
+    }
+    var scrollTop = el.scrollTop || 0;
+    var textHeight = maxBottom - topEdge + scrollTop;
+    if (maxBottom > bottomEdge + 0.5) {
+      return Math.min(raw, Math.max(textHeight, scrollTop + (el.clientHeight || 0) + 2.5));
+    }
+    return Math.min(raw, textHeight);
+  }
+
   function panelRegions(panel) {
     if (!panel || typeof panel.querySelectorAll !== "function") return [];
     var nodes = [panel].concat(Array.prototype.slice.call(panel.querySelectorAll("*")));
@@ -134,14 +178,15 @@
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
       if (!isScrollableOverflow(el)) continue;
+      var visible = isVisible(el);
       entries.push({
         el: el,
         state: {
           scrollTop: el.scrollTop || 0,
           clientHeight: el.clientHeight || 0,
-          scrollHeight: el.scrollHeight || 0,
+          scrollHeight: visible ? contentScrollHeight(el) : (el.scrollHeight || 0),
           lineHeight: bandLineHeight(el),
-          visible: isVisible(el)
+          visible: visible
         }
       });
     }
@@ -154,23 +199,32 @@
     el.toggleAttribute(attr, !!on);
   }
 
-  // Clip at the start of a line that crosses the bottom edge. The inner copy keeps its layout
-  // and scroll range, so the whole line can come into view on the next scroll.
+  // Clip at the boundary of any line that crosses the top or bottom edge. The inner copy keeps its
+  // layout and scroll range, so every visible line reads whole across every page tap.
   function trimPartialLine(band, copy) {
     var clip = "";
     if (band.clientHeight > 0 && document.createTreeWalker && document.createRange) {
-      var edge = band.getBoundingClientRect().top + band.clientTop + band.clientHeight;
-      var cutoff = edge;
-      var walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
-      var range = document.createRange(), node;
-      while ((node = walker.nextNode())) {
-        range.selectNodeContents(node);
-        for (var line of range.getClientRects()) {
-          if (line.top < edge && line.bottom > edge) cutoff = Math.min(cutoff, line.top);
+      var bandRect = band.getBoundingClientRect();
+      var topEdge = bandRect.top + (band.clientTop || 0);
+      var bottomEdge = topEdge + band.clientHeight;
+      var topCutoff = topEdge;
+      var bottomCutoff = bottomEdge;
+      var lines = copyLines(copy);
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i];
+        if (line.top < topEdge - 0.5 && line.bottom > topEdge) {
+          topCutoff = Math.max(topCutoff, line.bottom);
+        }
+        if (line.top < bottomEdge && line.bottom > bottomEdge + 0.5) {
+          bottomCutoff = Math.min(bottomCutoff, line.top);
         }
       }
-      if (cutoff < edge) {
-        clip = "inset(0 0 " + (copy.getBoundingClientRect().bottom - cutoff) + "px 0)";
+      if (topCutoff > topEdge || bottomCutoff < bottomEdge) {
+        var copyRect = copy.getBoundingClientRect();
+        var clipTop = topCutoff > topEdge ? Math.max(0, topCutoff - copyRect.top) : 0;
+        var clipBottom = bottomCutoff < bottomEdge ? Math.max(0, copyRect.bottom - bottomCutoff) : 0;
+        clip = "inset(" + (clipTop > 0 ? clipTop + "px" : "0") + " 0 " +
+          (clipBottom > 0 ? clipBottom + "px" : "0") + " 0)";
       }
     }
     if (copy.style && copy.style.clipPath !== clip) copy.style.clipPath = clip;
@@ -268,6 +322,8 @@
       if (!step) return;
       var target = entries[step.index].el;
       if (target && target.scrollBy) target.scrollBy(0, step.dy);
+      var copy = target && target.querySelector ? target.querySelector(".scroll-copy") : null;
+      if (copy) trimPartialLine(target, copy);
       refreshKeys();
     }
 

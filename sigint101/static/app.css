@@ -764,6 +764,9 @@ body {
 .scroll-copy > p {
   margin: 0 0 14px;
 }
+.scroll-copy > p:last-child {
+  margin-bottom: 0;
+}
 /* The lesson's takeaway, closing the reveal: set off by a rule and a label, at body size. */
 .stage-panel__concept {
   color: var(--fg);
@@ -810,6 +813,32 @@ body {
 .stage-panel--instrument .instrument > .scroll-frame {
   flex: 1 1 0;
   min-height: 30px;
+}
+.stage-panel--instrument .instrument:not(.instrument--lora-send) .stage-panel__body {
+  line-height: 1.25;
+}
+.stage-panel--instrument .instrument:not(.instrument--decode) > .instrument__row {
+  height: 92px;
+}
+.stage-panel--instrument .instrument:not(.instrument--decode) .waterfall-wrap {
+  min-height: 92px;
+}
+.stage-panel--instrument .instrument:not(.instrument--decode) .gain-meter {
+  padding: 3px 8px;
+}
+.stage-panel--instrument .instrument:not(.instrument--decode) .gain-meter__scale {
+  gap: 2px;
+}
+.stage-panel--instrument .instrument:not(.instrument--decode) .gain-meter__title {
+  line-height: 1.1;
+}
+.stage-panel--instrument .instrument:not(.instrument--decode) .gain-meter__control {
+  flex-direction: row;
+  align-items: center;
+}
+.stage-panel--instrument .instrument:not(.instrument--decode) .prov-panel {
+  padding: 2px 6px;
+  row-gap: 1px;
 }
 .stage-panel--instrument > .stage-foot {
   grid-row: 3;
@@ -1292,16 +1321,17 @@ body {
 }
 
 /* Why the band is empty, as page text over the canvas — never drawn into it, where the stretched
-   bitmap squashed it to ~7 px. Clear of the badge above and the axis below; a long reason scrolls
-   (the auto margin centres it without clipping its first line when it overflows). */
+   bitmap squashed it to ~7 px. Sits beside the badge and above the axis so a two-line reason
+   shows whole on the 92 px lesson row; a long reason scrolls (auto margin centres without
+   clipping its first line when it overflows). */
 .waterfall__reason {
   position: absolute;
-  inset: 34px 10px 26px;
+  inset: 8px 10px 26px 124px;
   display: flex;
   overflow-y: auto;
   font-family: var(--font-mono);
   font-size: 18px;
-  line-height: 1.3;
+  line-height: 1.25;
   text-align: center;
   color: var(--wf-ink);
 }
@@ -2441,9 +2471,9 @@ body {
   font-size: 18px;
   line-height: 1.2;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
   text-align: center;
   color: var(--fg-dim);
   letter-spacing: 0.02em;
@@ -2453,9 +2483,9 @@ body {
   font-size: 18px;
   line-height: 1.2;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
   text-align: center;
   font-family: var(--font-mono);
   color: var(--accent);
@@ -3380,6 +3410,9 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
 .rack__row:has(.prov-panel, .ppm-panel) .waterfall__restart {
   top: 48px;
 }
+.rack__row:has(.prov-panel, .ppm-panel) .waterfall__reason {
+  inset: 44px 10px 26px;
+}
 .rack__row .ppm-panel {
   grid-template-rows: none;
   align-content: center;
@@ -3398,11 +3431,12 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
 .rack__tune {
   gap: 8px;
 }
-/* Put the receiver and radio report above Try's instructions and Send controls. */
+/* Put the receiver and radio report above Try's instructions and Send controls so a two-line
+   refusal, three lines of narration and every send readout fit without scrolling. */
 .instrument--lora-send {
   display: grid;
-  grid-template-columns: 180px 76px 160px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) 86px 76px;
+  grid-template-columns: 180px 76px 206px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 70px 72px;
   gap: 4px 6px;
   overflow: hidden;
 }
@@ -5164,9 +5198,9 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
 .worked-sstv__pixel--light {
   background: var(--fg);
 }
-/* Place the full-size static dial beside narration on SSTV, DMR and non-settings LoRa decode
-   stages so both the 76 px dial and full-text narration fit above the fixed footer. */
-.stage-panel--instrument .instrument--decode:has(> [data-sstv-worked-example], > [data-sstv-panel], > [data-dmr-worked-example], > [data-dmr-panel], > [data-lora-panel]):not(.instrument--lora-send):not(.instrument--mesh-demo):not(:has(.tune__dial--lora-settings)) {
+/* Place the static dial beside narration on decoder stages so the 76 px dial and at least three
+   whole lines of narration fit above the fixed footer. */
+.stage-panel--instrument .instrument--decode:has(> [data-decode-panel], > [data-aprs-panel], > [data-pocsag-panel], > [data-acars-panel], > [data-ais-panel], > [data-sstv-worked-example], > [data-sstv-panel], > [data-dmr-worked-example], > [data-dmr-panel], > [data-lora-panel], > [data-flock-panel], > [data-survey-panel]):where(:not(.instrument--lora-send):not(.instrument--mesh-demo)) {
   display: grid;
   grid-template-columns: 270px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
@@ -5174,27 +5208,88 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   row-gap: 4px;
   align-items: stretch;
 }
-.stage-panel--instrument .instrument--decode:has(> [data-sstv-worked-example], > [data-sstv-panel], > [data-dmr-worked-example], > [data-dmr-panel], > [data-lora-panel]):not(.instrument--lora-send):not(.instrument--mesh-demo):not(:has(.tune__dial--lora-settings)) > .decoder {
+.stage-panel--instrument .instrument--decode:has(> [data-decode-panel], > [data-aprs-panel], > [data-pocsag-panel], > [data-acars-panel], > [data-ais-panel], > [data-sstv-worked-example], > [data-sstv-panel], > [data-dmr-worked-example], > [data-dmr-panel], > [data-lora-panel], > [data-flock-panel], > [data-survey-panel]):where(:not(.instrument--lora-send):not(.instrument--mesh-demo)) > .decoder {
   grid-row: 1;
   grid-column: 1 / -1;
 }
-.stage-panel--instrument .instrument--decode:has(> [data-sstv-worked-example], > [data-sstv-panel], > [data-dmr-worked-example], > [data-dmr-panel], > [data-lora-panel]):not(.instrument--lora-send):not(.instrument--mesh-demo):not(:has(.tune__dial--lora-settings)) > .tune {
+.stage-panel--instrument .instrument--decode:has(> [data-decode-panel], > [data-aprs-panel], > [data-pocsag-panel], > [data-acars-panel], > [data-ais-panel], > [data-sstv-worked-example], > [data-sstv-panel], > [data-dmr-worked-example], > [data-dmr-panel], > [data-lora-panel], > [data-flock-panel], > [data-survey-panel]):where(:not(.instrument--lora-send):not(.instrument--mesh-demo)) > .tune {
   grid-row: 2;
   grid-column: 1;
   align-self: center;
 }
-.stage-panel--instrument .instrument--decode:has(> [data-sstv-worked-example], > [data-sstv-panel], > [data-dmr-worked-example], > [data-dmr-panel], > [data-lora-panel]):not(.instrument--lora-send):not(.instrument--mesh-demo):not(:has(.tune__dial--lora-settings)) > .scroll-frame {
+.stage-panel--instrument .instrument--decode:has(> [data-decode-panel], > [data-aprs-panel], > [data-pocsag-panel], > [data-acars-panel], > [data-ais-panel], > [data-sstv-worked-example], > [data-sstv-panel], > [data-dmr-worked-example], > [data-dmr-panel], > [data-lora-panel], > [data-flock-panel], > [data-survey-panel]):where(:not(.instrument--lora-send):not(.instrument--mesh-demo)) > .scroll-frame {
   grid-row: 2;
   grid-column: 2;
 }
-.stage-panel--instrument .instrument--decode:has(> [data-sstv-worked-example], > [data-sstv-panel], > [data-dmr-worked-example], > [data-dmr-panel], > [data-lora-panel]):not(.instrument--lora-send):not(.instrument--mesh-demo):not(:has(.tune__dial--lora-settings)) .stage-panel__body {
+.stage-panel--instrument .instrument--decode:has(> [data-decode-panel], > [data-aprs-panel], > [data-pocsag-panel], > [data-acars-panel], > [data-ais-panel], > [data-sstv-worked-example], > [data-sstv-panel], > [data-dmr-worked-example], > [data-dmr-panel], > [data-lora-panel], > [data-flock-panel], > [data-survey-panel]):where(:not(.instrument--lora-send):not(.instrument--mesh-demo)) .tune__dial {
+  padding: 2px 6px;
+}
+.stage-panel--instrument .instrument--decode:has(> [data-decode-panel], > [data-aprs-panel], > [data-pocsag-panel], > [data-acars-panel], > [data-ais-panel], > [data-sstv-worked-example], > [data-sstv-panel], > [data-dmr-worked-example], > [data-dmr-panel], > [data-lora-panel], > [data-flock-panel], > [data-survey-panel]):where(:not(.instrument--lora-send):not(.instrument--mesh-demo)) .tune__caption {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.15;
+}
+/* Lesson LoRa panels grow to fit a refusal inside the split without altering the rack panel, and
+   every split refusal caps at three lines so row 2 never drops under the 76 px dial. */
+.stage-panel--instrument .instrument--decode:where(:not(.instrument--lora-send):not(.instrument--mesh-demo)) > [data-lora-panel]:has(> .decoder__head > :is(.decoder__status--empty, .decoder__status--stopped)) {
+  height: auto;
+  min-height: 124px;
+}
+.stage-panel--instrument .instrument--decode:has(> [data-decode-panel], > [data-aprs-panel], > [data-pocsag-panel], > [data-acars-panel], > [data-ais-panel], > [data-sstv-worked-example], > [data-sstv-panel], > [data-dmr-worked-example], > [data-dmr-panel], > [data-lora-panel], > [data-flock-panel], > [data-survey-panel]):where(:not(.instrument--lora-send):not(.instrument--mesh-demo)) > .decoder:has(> .decoder__head > :is(.decoder__status--empty, .decoder__status--stopped)) > .decoder__empty {
+  max-height: calc(3lh + 20px);
+  overflow-y: auto;
+}
+.stage-panel--instrument .instrument--decode:where(:not(.instrument--lora-send):not(.instrument--mesh-demo)) > [data-lora-panel]:has(> .safety-notice):has(> .decoder__head > :is(.decoder__status--empty, .decoder__status--stopped)) > .decoder__empty {
+  padding: 6px 10px;
   line-height: 1.25;
+  max-height: calc(3lh + 12px);
+}
+/* Lesson 10 (rtl_433): the dial shares row 2 column 1 with the 144 px Replay key. */
+.stage-panel--instrument .instrument--decode:has(> [data-decode-panel]) {
+  grid-template-columns: 330px minmax(0, 1fr);
+}
+.stage-panel--instrument .instrument--decode:has(> [data-decode-panel]) > .tune {
+  gap: 8px;
+}
+/* Lesson 12 (RDS): paired FM waterfall + RDS row stays in row 1; dial and Sweep FM share the
+   330 px left column of row 2 beside narration. */
+.stage-panel--instrument .instrument--decode:has(> .instrument__row--rds) {
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 4px;
+  align-items: stretch;
+}
+.stage-panel--instrument .instrument--decode:has(> .instrument__row--rds) > .instrument__row--rds {
+  grid-row: 1;
+  grid-column: 1 / -1;
+}
+.stage-panel--instrument .instrument--decode:has(> .instrument__row--rds) > .tune {
+  grid-row: 2;
+  grid-column: 1;
+  align-self: center;
+  gap: 8px;
+}
+.stage-panel--instrument .instrument--decode:has(> .instrument__row--rds) > .scroll-frame {
+  grid-row: 2;
+  grid-column: 2;
+}
+.stage-panel--instrument .instrument--decode:has(> .instrument__row--rds) .tune__dial {
+  padding: 2px 6px;
+}
+.stage-panel--instrument .instrument--decode:has(> .instrument__row--rds) .tune__caption {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.15;
 }
 .instrument--mesh-demo {
   display: grid;
   grid-template-columns: 264px 51px minmax(0, 1fr);
-  grid-template-rows: 136px minmax(0, 1fr);
-  gap: 6px 10px;
+  grid-template-rows: 148px minmax(0, 1fr);
+  gap: 4px 10px;
 }
 .instrument--mesh-demo > [data-lora-panel] {
   grid-row: 1;
@@ -5203,10 +5298,14 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   min-height: 0;
 }
 .instrument--mesh-demo > [data-lora-panel] > .decoder__head {
-  padding: 4px 8px;
+  padding: 2px 8px;
+}
+.instrument--mesh-demo > [data-lora-panel] > .safety-notice {
+  padding: 2px 6px;
+  line-height: 1.15;
 }
 .instrument--mesh-demo > [data-lora-panel] > .decoder__empty {
-  padding: 4px 8px;
+  padding: 2px 8px;
   font-size: 14px;
   line-height: 1.2;
 }
@@ -5220,6 +5319,12 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   grid-row: 2;
   grid-column: 1;
   align-self: center;
+}
+.instrument--mesh-demo .tune__caption {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.15;
 }
 .instrument--mesh-demo > .scroll-frame {
   grid-row: 2;
@@ -5262,30 +5367,4 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   font-size: 13px;
   line-height: 1.2;
   color: var(--fg-dim);
-}
-/* Lesson 14 APRS live stages (try, observe): place the static dial beside narration so both the
-   76 px dial and narration fit above the fixed footer without scrolling. */
-.stage-panel--instrument .instrument--decode:has(> [data-aprs-panel]) {
-  display: grid;
-  grid-template-columns: 270px minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  column-gap: 8px;
-  row-gap: 4px;
-  align-items: stretch;
-}
-.stage-panel--instrument .instrument--decode:has(> [data-aprs-panel]) > .decoder {
-  grid-row: 1;
-  grid-column: 1 / -1;
-}
-.stage-panel--instrument .instrument--decode:has(> [data-aprs-panel]) > .tune {
-  grid-row: 2;
-  grid-column: 1;
-  align-self: center;
-}
-.stage-panel--instrument .instrument--decode:has(> [data-aprs-panel]) > .scroll-frame {
-  grid-row: 2;
-  grid-column: 2;
-}
-.stage-panel--instrument .instrument--decode:has(> [data-aprs-panel]) .stage-panel__body {
-  line-height: 1.25;
 }
