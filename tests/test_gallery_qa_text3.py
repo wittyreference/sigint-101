@@ -380,7 +380,7 @@ def test_l27_observe_cites_the_predict_case_new29(lessons):
     )
     if observe != expected_observe:
         failures.append(f"pack 27 observe: got {observe!r}, expected {expected_observe!r}")
-    if "A talkgroup ID names the group a call goes to." not in frame:
+    if "A talkgroup ID names the set of radios a call goes to." not in frame:
         failures.append(f"pack 27 frame missing updated talkgroup definition: {frame!r}")
     if "names a conversation" in frame:
         failures.append(f"pack 27 frame keeps old talkgroup wording: {frame!r}")
@@ -540,7 +540,7 @@ def test_steps_point_only_at_examples_that_exist_new35(lessons):
 
     expected_p44_demo = (
         "A frequency slot is a place in the band. Read region, preset and slot below the LoRa "
-        "list. Worked: Recon Slot N and LoRa Info (N) mean one slot."
+        "list. Worked: the Recon's Slot N and LoRa Info (N) mean one slot."
     )
     if _plain(p44_demo_raw) != expected_p44_demo:
         failures.append(
@@ -734,7 +734,7 @@ def test_term_registry_anchors_follow_the_new_wording():
         (
             "terms.talkgroup.define.anchor",
             registry["terms"]["talkgroup"]["define"]["anchor"],
-            "names the group a call goes to",
+            "names the set of radios a call goes to",
         ),
         (
             "terms.wifi-open.introduce.anchor",

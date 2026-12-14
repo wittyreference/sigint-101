@@ -75,8 +75,8 @@ def test_m27_loaded_copy_teaches_the_two_encrypted_calls_case():
     assert lesson.predict_kind == "knowledge"
     assert_stage_copy(lesson, {
         "frame": (
-            f"{M27_FRAME} A talkgroup ID names the group a call goes to. A source ID names the "
-            "radio that sent it. An encryption key unlocks scrambled voice."
+            f"{M27_FRAME} A talkgroup ID names the set of radios a call goes to. A source ID "
+            "names the radio that sent it. An encryption key unlocks scrambled voice."
         ),
         "demo": (
             "Watch — hands off. The decoder program DSD-FME reads IDs; a vocoder, or speech "

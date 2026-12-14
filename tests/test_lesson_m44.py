@@ -63,7 +63,7 @@ def test_comparison_before_prediction():
                     "[Primary: default group] [Extra: another group]")
     _assert_ordered("L44 Demo", demo, "frequency slot is a place in the band",
                     "Read region, preset and slot below the LoRa list",
-                    "Worked: Recon Slot N and LoRa Info (N) mean one slot")
+                    "Worked: the Recon's Slot N and LoRa Info (N) mean one slot")
     _assert_ordered("L44 Try", attempt, "Auto picks a slot from the primary chat name",
                     "Compare the numbered slot in LoRa Info and on the Recon",
                     "Auto shows no number; note it and go on")
@@ -78,7 +78,7 @@ def test_comparison_before_prediction():
              primary=r"\bprimary chat channel\b[^.]*\bdefault group\b")
     _matches(demo, slot=r"\bfrequency slot\b[^.]*\b(?:place|position)\b[^.]*\bband\b",
              readback=r"\b(?:read|check) region, preset and slot\b[^.]*\bLoRa list\b",
-             worked_readback=r"\bWorked:\s*Recon Slot N and LoRa Info \(N\) mean one slot\b")
+             worked_readback=r"\bWorked:\s*the Recon's Slot N and LoRa Info \(N\) mean one slot\b")
     _matches(attempt,
              auto=r"\bAuto\b[^.]*\b(?:picks?|selects?|chooses?)\b[^.]*\bslot\b[^.]*\bprimary\b[^.]*\bname\b",
              explicit_comparison=rf"\bcompare\b[^.]*\b(?:numbered|explicit) slot\b[^.]*"
