@@ -52,15 +52,15 @@ REFERENCE_LENGTHS = {
     1_090_000_000: 6.9,
 }
 
-OWNED_ROWS = (
-    "| Your own Flipper Zero (not shipped; use a **data** USB cable) | L30 meets it. "
+OWNED_ROWS_RENUMBERED = (
+    "| Your own Flipper Zero (not shipped; use a **data** USB cable) | L29 meets it. "
     "The shipped Marauder Wi-Fi board fits it |",
-    "| Marauder Wi-Fi board (shipped; it fits your own Flipper Zero) | L25 Flock detector "
-    "and L75 compare two receivers use it as the Wi-Fi monitor |",
-    "| Orbic hotspot running Rayhunter (SIM card seated) | L26 and Unit 15's live panels "
-    "(L65 to L69). Power it from its own battery, or from a charger if you have one. "
+    "| Marauder Wi-Fi board (shipped; it fits your own Flipper Zero) | L24 Flock detector "
+    "and L53 compare two receivers use it as the Wi-Fi monitor |",
+    "| Orbic hotspot running Rayhunter (SIM card seated) | L25 and Unit 14's live panels "
+    "(L46 to L50). Power it from its own battery, or from a charger if you have one. "
     "Join the Orbic's Wi-Fi to read its reports. You can finish the lessons without pairing. |",
-    "| A second Meshtastic node | L11 LoRa and L29 Meshtastic need someone to hear. "
+    "| A second Meshtastic node | L10 LoRa and L28 Meshtastic need someone to hear. "
     "Attach the antenna before powering it and leave it on. Match the box's region, "
     "Long Turbo preset and default primary channel |",
 )
@@ -1638,15 +1638,16 @@ def test_quickstart_kit_table_rows():
     table = list(_kit_table(_text(QUICKSTART)))
     rows = [raw for _, raw, _, _ in table]
     problems = [
-        f"expected exactly one byte-exact row: {row}" for row in OWNED_ROWS if rows.count(row) != 1
+        f"expected exactly one byte-exact row: {row}"
+        for row in OWNED_ROWS_RENUMBERED if rows.count(row) != 1
     ]
     problems.extend(
         f"{QUICKSTART}:{i}: retired equipment row still listed: {part}"
         for i, _, part, _ in table
         if part.startswith(RETIRED_CELLS)
     )
-    if all(rows.count(row) == 1 for row in OWNED_ROWS):
-        order = [rows.index(row) for row in OWNED_ROWS]
+    if all(rows.count(row) == 1 for row in OWNED_ROWS_RENUMBERED):
+        order = [rows.index(row) for row in OWNED_ROWS_RENUMBERED]
         if order != sorted(order):
             problems.append("the four owned rows are not in their documented order")
     problems.extend(

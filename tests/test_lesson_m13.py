@@ -151,7 +151,12 @@ def test_m13_loaded_copy_teaches_from_the_worked_scope():
     )
     assert "a radar scope" not in lesson.concept
     assert lesson.concept == M13_CONCEPT
-    assert_stage_copy(lesson, M13_STAGES)
+    expected_stages = {
+        **M13_STAGES,
+        "frame": M13_STAGES["frame"].replace("All of Unit 4", "All of Unit 3"),
+        "explain": M13_STAGES["explain"].replace("in Unit 4", "in Unit 3"),
+    }
+    assert_stage_copy(lesson, expected_stages)
 
 
 def _adsb_copy_defects(field, text):

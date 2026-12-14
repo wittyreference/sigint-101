@@ -17,7 +17,7 @@ stages:
     The APRS decoder is holding the Recon's SDR. You open the Rayhunter panel and let it poll. What
     happens to the decoder? Lock it in.
   operate: >-
-    Not paired? Tap Next step. To pair on battery, tap Unit 15, Home, “Exit SIGINT 101,” then
+    Not paired? Tap Next step. To pair on battery, tap Unit 14, Home, “Exit SIGINT 101,” then
     “Tap again to exit,” join Wi-Fi, reopen SIGINT 101 and this lesson.
   observe: >-
     If paired, compare both screens. In Operator mode, check Band sweep while the Orbic records.

@@ -1024,7 +1024,7 @@ def test_l7_failed_startup_archive_complete_ignores_retired_answers_and_defers_r
                 later_l8 = client.get("/lesson/8")
                 assert later_l8.status_code == 200
                 later_has_l7_recall = (
-                    'data-stage="recall"' in later_l8.text and "FROM LESSON 7" in later_l8.text
+                    'data-stage="recall"' in later_l8.text and "FROM LESSON 6" in later_l8.text
                 )
                 return {
                     "completed_events": completed_events,

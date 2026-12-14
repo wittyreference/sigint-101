@@ -52,7 +52,7 @@
         {% for bp in bench_passes|default([]) %}
         <li class="logbook__entry logbook__entry--bench" data-logbook-bench="{{ bp.unit_id }}">
           <div class="logbook__heading">
-            <strong>Unit {{ bp.unit_id }} · Bench (replay)</strong>
+            <strong>Unit {{ unit_number(bp.unit_id) }} · Bench (replay)</strong>
             <span class="logbook__marks">{{ panels.practice_mark() }}</span>
           </div>
           <p>

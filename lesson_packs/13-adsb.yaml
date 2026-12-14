@@ -23,7 +23,7 @@ tune:
 
 stages:
   frame: >-
-    A new unit, comrade, and a new kind of listening. All of Unit 4 you spent naming shapes — on,
+    A new unit, comrade, and a new kind of listening. All of Unit 3 you spent naming shapes — on,
     off, a pitch, a chirp, a phase. Tonight you stop naming and start reading. Above you, airliners
     send short Mode S radio reports on 1090 MHz, several times a second, and a report can carry a
     plane's identity, its height and its position. 1090 MHz is above the ANT500's rated range of
@@ -48,7 +48,7 @@ stages:
     published international standard defines: a 24-bit aircraft address, callsign, barometric
     altitude, latitude and longitude; the console turns each position into range and bearing. This
     scope is a labeled worked example with made-up planes, not a reception: 1090 MHz is above the
-    ANT500's rated 75 MHz to 1 GHz. Takeaway: in Unit 4 a signal's value was its shape; from here
+    ANT500's rated 75 MHz to 1 GHz. Takeaway: in Unit 3 a signal's value was its shape; from here
     it is its content, read by a decoder.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans

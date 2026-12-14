@@ -192,7 +192,7 @@ from .spectrum import (
 from .sstv import SstvDecoder, SstvUnavailable
 from .stamps import STAMP_INSTRUMENTS, mint
 from .survey import SurveyUnavailable, WifiSurvey
-from .units import UNITS, get_unit, teaching_position, unit_for_lesson
+from .units import UNIT_NUMBERS, UNITS, get_unit, teaching_position, unit_for_lesson
 
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
@@ -560,7 +560,7 @@ def _unit_tiles(lessons: dict, progress: Progress) -> list:
             status = ""
         tiles.append({
             "id": unit.id,
-            "code": f"U{unit.id}",
+            "code": f"U{unit.number}",
             "name": unit.title,
             "glyph": unit.glyph,
             "status": status,
@@ -1102,6 +1102,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     templates = Jinja2Templates(directory=str(BASE_DIR / "templates"),
                                 context_processors=[status_bar, flock_tool, power_notice_context])
     templates.env.globals["teaching_position"] = teaching_position
+    templates.env.globals["unit_number"] = UNIT_NUMBERS.get
 
     receiver_factories, radio_census = build_receiver_factories(
         data_dir=data_dir,
@@ -1702,7 +1703,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             return None
 
         back_href = f"/unit/{unit.id}" if unit else "/"
-        back_label = f"Unit {unit.id}" if unit else "Home"
+        back_label = f"Unit {unit.number}" if unit else "Home"
         skip_url = f"/lesson/{lesson.id}?recall=skip"
         rows = app.state.progress.get_retrieval(sources)
 
@@ -1898,7 +1899,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         context = {
             "title": lesson.title,
             "back_href": f"/unit/{unit.id}" if unit else "/",
-            "back_label": f"Unit {unit.id}" if unit else "Home",
+            "back_label": f"Unit {unit.number}" if unit else "Home",
             "lesson": lesson,
             "current_stage": current,
             "reached": reached,
@@ -2236,7 +2237,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 position = teaching_position(int(back.rsplit("/", 1)[-1]))
                 return back, f"Lesson {position}" if position is not None else "Lesson"
             if re.fullmatch(r"/unit/\d+", back):
-                return back, f"Unit {back.rsplit('/', 1)[-1]}"
+                unit = get_unit(int(back.rsplit("/", 1)[-1]))
+                return back, f"Unit {unit.number}" if unit else "Unit"
             if re.fullmatch(r"/unit/\d+/challenge", back):
                 return back, "Live find"
             if re.fullmatch(r"/unit/\d+/solo", back):
@@ -5503,9 +5505,9 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             name="challenge.html",
             status_code=503 if bench_payload["state"] == "unreadable" else 200,
             context={
-                "title": f"Unit {unit.id} · Bench (replay)",
+                "title": f"Unit {unit.number} · Bench (replay)",
                 "back_href": f"/unit/{unit.id}",
-                "back_label": f"Unit {unit.id}",
+                "back_label": f"Unit {unit.number}",
                 "unit": unit,
                 "mode": "bench",
                 "bench": bench_payload,
@@ -5552,9 +5554,9 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             name="challenge.html",
             status_code=503 if payload["state"] == "unreadable" else 200,
             context={
-                "title": f"Unit {unit.id} · Live find",
+                "title": f"Unit {unit.number} · Live find",
                 "back_href": f"/unit/{unit.id}",
-                "back_label": f"Unit {unit.id}",
+                "back_label": f"Unit {unit.number}",
                 "unit": unit,
                 "challenge": payload,
                 "evidence_text": format_evidence(payload),
@@ -5617,9 +5619,9 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             name="solo.html",
             status_code=503 if payload["state"] == "unreadable" else 200,
             context={
-                "title": f"Unit {unit.id} · Solo",
+                "title": f"Unit {unit.number} · Solo",
                 "back_href": f"/unit/{unit.id}",
-                "back_label": f"Unit {unit.id}",
+                "back_label": f"Unit {unit.number}",
                 "solo": payload,
                 "back_self": f"/unit/{unit.id}/solo",
             },

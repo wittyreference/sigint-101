@@ -66,7 +66,7 @@ def test_b_curriculum_leaves_l5_unused_without_renumbering_live_lessons():
     assert get_unit(2) is None and unit_for_lesson(5) is None
     assert teaching_position(5) is None
     assert {lid: teaching_position(lid) for lid in (4, 6, 13, 15, 26, 39, 28, 40)} == {
-        4: 4, 6: 6, 13: 13, 15: 15, 26: 17, 39: 19, 28: 29, 40: 40,
+        4: 4, 6: 5, 13: 12, 15: 14, 26: 16, 39: 18, 28: 28, 40: 30,
     }
 
 

@@ -1,0 +1,74 @@
+{
+  "about": "Numbered pointers in learner text, with targets identified by pack ID or unit slug.",
+  "references": [
+    {
+      "file": "lesson_packs/11-lora.yaml",
+      "template": "Unit {unit:cardputer} covers its setup in\n    full"
+    },
+    {
+      "file": "lesson_packs/13-adsb.yaml",
+      "template": "All of Unit {unit:modulation} you spent naming shapes"
+    },
+    {
+      "file": "lesson_packs/13-adsb.yaml",
+      "template": "in Unit {unit:modulation} a signal's value was its shape"
+    },
+    {
+      "file": "lesson_packs/19-catch-the-catcher.yaml",
+      "template": "in Unit {unit:orbic-rayhunter}. Rayhunter reads"
+    },
+    {
+      "file": "lesson_packs/53-portapack-pocsag.yaml",
+      "template": "Tap Unit {unit:portapack-hackrf}, Home, Operator mode"
+    },
+    {
+      "file": "lesson_packs/68-orbic-with-recon.yaml",
+      "template": "tap Unit {unit:orbic-rayhunter}, Home, “Exit SIGINT 101,”"
+    },
+    {
+      "file": "sigint101/templates/_panels.html",
+      "template": "Use L{lesson:24} for recorded APT imagery"
+    },
+    {
+      "file": "sigint101/templates/_panels.html",
+      "template": "href=\"/lesson/24\">Open L{lesson:24}<"
+    },
+    {
+      "file": "docs/quickstart.md",
+      "template": "Lessons {lesson:1}–{lesson:12} and {lesson:57}–{lesson:62}"
+    },
+    {
+      "file": "docs/quickstart.md",
+      "template": "L{lesson:29} meets it"
+    },
+    {
+      "file": "docs/quickstart.md",
+      "template": "L{lesson:18} Flock detector and L{lesson:75} compare two receivers"
+    },
+    {
+      "file": "docs/quickstart.md",
+      "template": "| L{lesson:19} and Unit {unit:orbic-rayhunter}'s live panels (L{lesson:65} to L{lesson:69})"
+    },
+    {
+      "file": "docs/quickstart.md",
+      "template": "L{lesson:11} LoRa and L{lesson:28} Meshtastic"
+    },
+    {
+      "file": "docs/quickstart.md",
+      "template": "| L{lesson:75} and the Operate Flock panel (L{lesson:18} plays a recording)"
+    },
+    {
+      "file": "docs/quickstart.md",
+      "template": "Open Lesson {lesson:1} and look at the FM band"
+    },
+    {
+      "file": "docs/quickstart.md",
+      "template": "lesson {lesson:28}, \"A Message That Hops\""
+    },
+    {
+      "file": "docs/quickstart.md",
+      "template": "lesson {lesson:24} ships a\nrecorded NOAA-19 APT image"
+    }
+  ],
+  "ignore": []
+}

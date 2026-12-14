@@ -537,7 +537,7 @@ def test_unit16_only_loaded_lessons_have_tiles(tmp_path):
         u16_match = re.search(r'<a class="tile[^"]*" href="/unit/16">.*?</a>', home_html, re.S)
         assert u16_match, "Unit 16 tile missing from GET /"
         u16_tile = u16_match.group(0)
-        assert "U16" in u16_tile
+        assert "U15" in u16_tile
         assert "Flock-You Handheld" in u16_tile
         assert '<svg class="tile__glyph"' in u16_tile
         assert '<circle cx="12" cy="12" r="8"/>' not in u16_tile
@@ -556,10 +556,10 @@ def test_unit16_only_loaded_lessons_have_tiles(tmp_path):
             badges_by_href[href] = re.findall(r'class="tile__need">\s*([^<]+?)\s*<', body)
 
         assert pairs == [
-            ("/lesson/73", "L73"),
-            ("/lesson/74", "L74"),
-            ("/lesson/75", "L75"),
-            ("/lesson/76", "L76"),
+            ("/lesson/73", "L51"),
+            ("/lesson/74", "L52"),
+            ("/lesson/75", "L53"),
+            ("/lesson/76", "L54"),
         ]
         assert badges_by_href == {
             "/lesson/73": [],
