@@ -548,3 +548,181 @@ test("QA10a lesson ArrowDown, PageDown and End follow the picked region; rack st
   }
   assert.equal(prevented, 4 + outside.length);
 });
+
+function narrationKeys({ height, padTop, line, count, padBottom }) {
+  class El {
+    constructor(className, attrs = {}, styles = {}, clientHeight = 76) {
+      this.classList = { contains: name => className.split(" ").includes(name) };
+      this.attrs = new Map(Object.entries(attrs));
+      this.styles = { overflowY: "visible", lineHeight: line + "px", visibility: "visible",
+        paddingTop: "0px", paddingBottom: "0px", ...styles };
+      this.style = {};
+      this.clientHeight = clientHeight;
+      this.clientWidth = 300;
+      this.clientTop = 0;
+      this.children = [];
+      this.listeners = new Map();
+    }
+    get firstElementChild() { return this.children[0] || null; }
+    hasAttribute(name) { return this.attrs.has(name); }
+    toggleAttribute(name, on) {
+      if (on) this.attrs.set(name, "");
+      else this.attrs.delete(name);
+    }
+    get hidden() { return this.hasAttribute("hidden"); }
+    set hidden(on) { this.toggleAttribute("hidden", on); }
+    get disabled() { return this.hasAttribute("disabled"); }
+    set disabled(on) { this.toggleAttribute("disabled", on); }
+    matches(selector) {
+      if (selector === "*") return true;
+      if (selector === "[hidden]") return this.hidden;
+      const key = /^\[data-page-key="(up|down)"\]$/.exec(selector);
+      if (key) return this.attrs.get("data-page-key") === key[1];
+      return selector.startsWith(".") && this.classList.contains(selector.slice(1));
+    }
+    closest(selector) {
+      return this.matches(selector) ? this : this.parentElement?.closest(selector) || null;
+    }
+    querySelectorAll(selector) {
+      return this.children.flatMap(child => [
+        ...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector),
+      ]);
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    append(child) { child.parentElement = this; this.children.push(child); return child; }
+    addEventListener(type, callback) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(callback);
+    }
+    dispatch(type) {
+      for (const listener of this.listeners.get(type) || []) listener({ type, target: this });
+    }
+    getBoundingClientRect() { return verticalRect(0, this.clientHeight); }
+    getClientRects() { return this.hidden ? [] : [this.getBoundingClientRect()]; }
+  }
+
+  const verticalRect = (top, bottom) => ({ top, bottom, height: bottom - top,
+    left: 0, right: 300, width: 300 });
+  const document = new El("");
+  const panel = document.append(new El("stage-panel stage-panel--instrument"));
+  const frame = panel.append(new El("scroll-frame"));
+  const band = frame.append(new El("stage-panel__body", {}, { overflowY: "auto" }, height));
+  const copy = band.append(new El("scroll-copy", {}, { paddingTop: `${padTop}px` }));
+  const footer = panel.append(new El("stage-foot"));
+  footer.append(new El("stage-page-key", { "data-page-key": "up", hidden: "" }));
+  const down = footer.append(new El("stage-page-key", { "data-page-key": "down", hidden: "" }));
+  const padding = () => padBottom + (parseFloat(copy.style.paddingBottom) || 0);
+  const total = () => padTop + count * line + padding();
+  let scrollTop = 0;
+  Object.defineProperties(band, {
+    scrollHeight: { get: total },
+    scrollTop: {
+      get: () => scrollTop,
+      set: value => {
+        const next = Math.max(0, Math.min(total() - band.clientHeight, value));
+        if (next === scrollTop) return;
+        scrollTop = next;
+        band.dispatch("scroll");
+      },
+    },
+  });
+  band.scrollTo = (x, y) => { band.scrollTop = typeof x === "object" ? x.top : y; };
+  band.scrollBy = (x, y) => { band.scrollTop += typeof x === "object" ? x.top : y; };
+  copy.getBoundingClientRect = () => verticalRect(-scrollTop, total() - scrollTop);
+
+  const nodes = Array.from({ length: count }, (_, i) => ({ i, textContent: `Line ${i + 1}`,
+    parentElement: copy, nodeType: 3 }));
+  copy.childNodes = nodes;
+  copy.textContent = nodes.map(node => node.textContent).join("\n");
+  function lineRect(i) {
+    return verticalRect(padTop + i * line - scrollTop, padTop + (i + 1) * line - scrollTop);
+  }
+  document.createTreeWalker = root => {
+    let i = 0;
+    return { nextNode: () => root === copy ? nodes[i++] || null : null };
+  };
+  document.createRange = () => {
+    let selected;
+    return {
+      selectNodeContents: node => { selected = node; },
+      getClientRects: () => selected === copy ? nodes.map(node => lineRect(node.i))
+        : [lineRect(selected.i)],
+    };
+  };
+  const frames = [];
+  const context = {
+    document, NodeFilter: { SHOW_TEXT: 4 }, requestAnimationFrame: fn => frames.push(fn),
+    getComputedStyle: el => ({ ...el.styles, ...el.style,
+      display: el.hidden ? "none" : "block",
+      ...(el === copy ? { paddingBottom: `${padding()}px` } : {}) }),
+  };
+  context.window = context;
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/scroll-keys.js"), "utf8"),
+    context);
+
+  function displayedLines() {
+    const inset = /^inset\(([^)]+)\)$/.exec(copy.style.clipPath || "");
+    const [top, , bottom = top] = inset ? inset[1].trim().split(/\s+/) : ["0", "0", "0"];
+    const edge = copy.getBoundingClientRect();
+    const length = value => parseFloat(value) * (value.endsWith("%") ? edge.height / 100 : 1);
+    const whole = [], partial = [];
+    for (let i = 0; i < count; i++) {
+      const r = lineRect(i);
+      const clipTop = edge.top + length(top), clipBottom = edge.bottom - length(bottom);
+      const shownTop = Math.max(0, clipTop, r.top);
+      const shownBottom = Math.min(height, clipBottom, r.bottom);
+      if (shownBottom - shownTop <= 0.5) continue;
+      if (r.top < -0.5 || r.bottom > height + 0.5) {
+        partial.push(`line ${i + 1} at ${r.top.toFixed(2)}–${r.bottom.toFixed(2)}px`);
+      }
+      if (r.top >= shownTop - 0.5 && r.bottom <= shownBottom + 0.5) whole.push(i + 1);
+    }
+    return { whole, partial };
+  }
+
+  const off = () => down.hidden || down.disabled;
+  function settle() {
+    for (let i = 0; i < 2; i++) for (const fn of frames.splice(0)) fn();
+  }
+  settle();
+  return { band, displayedLines, off, tap: () => { down.dispatch("click"); settle(); } };
+}
+
+test("A1 page taps leave no part line, the last page included", () => {
+  const offenders = [];
+  for (const sample of [
+    { height: 150, padTop: 4, line: 24, count: 16, padBottom: 4 },
+    { height: 40, padTop: 0, line: 26.1, count: 3, padBottom: 0 },
+  ]) {
+    const h = narrationKeys(sample);
+    const label = `${sample.height}px band, ${sample.line}px lines`;
+    const limit = 2 + Math.ceil((h.band.scrollHeight - h.band.clientHeight) / 10);
+    let shown = h.displayedLines();
+    for (let i = 1; !h.off() && i <= limit; i++) {
+      const before = shown.whole;
+      h.tap();
+      shown = h.displayedLines();
+      const position = `${label}, tap ${i} at ${h.band.scrollTop.toFixed(2)}px`;
+      if (shown.partial.length) offenders.push(`${position}: part ${shown.partial.join(", ")}`);
+      if (!shown.whole.some(line => !before.includes(line))) offenders.push(`${position}: empty tap`);
+    }
+    if (!h.off()) offenders.push(`${label}: down key still on after ${limit} taps`);
+    if (!shown.whole.includes(sample.count)) offenders.push(`${label}: last line not whole`);
+  }
+  assert.equal(offenders.length, 0, offenders.join("\n"));
+});
+
+test("A1 the down key stays off when only padding lies below the text", () => {
+  const offenders = [];
+  for (const count of [6, 7]) {
+    const h = narrationKeys({ height: 150, padTop: 4, line: 24, count, padBottom: 6 });
+    const room = h.band.scrollHeight - h.band.clientHeight;
+    const whole = h.displayedLines().whole.length;
+    if (count === 6 && whole !== count)
+      offenders.push(`150px band, 6 × 24px lines, ${room}px room: ${whole} lines whole`);
+    if (h.off() !== (count === 6))
+      offenders.push(`150px band, ${count} × 24px lines, ${room}px room: ` +
+        `down key ${h.off() ? "off" : "enabled"}`);
+  }
+  assert.equal(offenders.length, 0, offenders.join("\n"));
+});
