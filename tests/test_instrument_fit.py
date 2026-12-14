@@ -130,7 +130,7 @@ FIDELITY_PINS = [
       r"white means paused"], [r"yellow–red"]),
     ("L19-demo-report-tags", 19, "demo", [r"tags them low, medium or high"], []),
     ("L19-explain-orbic-own-wifi", 19, "explain",
-     [r"only reads Rayhunter's report over the Orbic's own Wi-Fi"],
+     [r"only reads Rayhunter's report over the Orbic's own Wi-" "\u2060" r"?Fi"],
      [r"receive[ -]only", r"never means no"]),
     ("L24-demo-tone-on-fm-carrier", 24, "demo",
      [r"137 megahertz", r"2400-hertz tone on an FM carrier"], [r"2400 Hz FM tone"]),

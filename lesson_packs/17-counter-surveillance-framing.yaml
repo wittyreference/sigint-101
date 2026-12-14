@@ -17,7 +17,8 @@ stages:
     Until now, comrade, you mostly turned the radio outward to hear what the world broadcasts.
     Tonight you turn it around and ask the harder question: who is listening to you? Two machines
     work your street. One reads every license plate that rolls past and files where your car has
-    been. The other pretends to be a phone tower so your phone will step up and say its name. You
+    been. The other pretends to be a phone tower and can make your phone say its name, especially
+    on older networks. You
     can learn to feel both of them in the air.
   demo: >-
     Start with the camera. An automated license-plate reader — Flock is the common brand —
@@ -25,9 +26,10 @@ stages:
     went where. Wire dozens together and the map covers everyone, not just the wanted. It sends
     plates home over cellular, but it also carries a Wi-Fi radio that chatters in the clear: a
     fingerprint you can recognize without ever touching the camera. The second machine is the
-    cell-site simulator — a Stingray, an IMSI-catcher. It stands up a fake tower stronger than the real ones; your phone trusts it, hands
-    over its permanent ID, and can be shoved down to flimsy old 2G where it is easy to track. You
-    never agreed; it just happened. The counter-move for both is the move you already know: listen.
+    cell-site simulator — a Stingray, an IMSI-catcher. It stands up a fake tower stronger than
+    the real ones; it can make many phones hand over their permanent ID, especially on older
+    networks, and can push a phone down to flimsy old 2G where it is easy to track. You never
+    agreed to any of it. The counter-move for both is the move you already know: listen.
     Recognize the signature, do not transmit, do not interfere. But hold one hard truth close —
     detection is a guess, never a guarantee.
   try: >-

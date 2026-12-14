@@ -73,6 +73,101 @@ function cueState(frame, pseudo) {
 }
 """
 
+# Shared geometry helper for measuring a rendered ::after pseudo-element box.
+PSEUDO_BOX_JS = r"""
+function pseudoBox(host, pseudo) {
+  const cs = getComputedStyle(host, pseudo);
+  if (cs.position === 'absolute' || cs.position === 'fixed') {
+    const cw = parseFloat(cs.width);
+    const ch = parseFloat(cs.height);
+    if (!Number.isFinite(cw) || !Number.isFinite(ch)) return null;
+    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const bdrX = (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0);
+    const bdrY = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+    const bw = cs.boxSizing === 'border-box' ? cw : cw + padX + bdrX;
+    const bh = cs.boxSizing === 'border-box' ? ch : ch + padY + bdrY;
+    let cb = view;
+    if (cs.position === 'absolute') {
+      let anc = host;
+      while (anc && getComputedStyle(anc).position === 'static') {
+        anc = anc.parentElement;
+      }
+      cb = anc ? clientBox(anc) : view;
+    }
+    const topV = parseFloat(cs.top);
+    const bottomV = parseFloat(cs.bottom);
+    const leftV = parseFloat(cs.left);
+    const rightV = parseFloat(cs.right);
+    const mt = parseFloat(cs.marginTop) || 0;
+    const mb = parseFloat(cs.marginBottom) || 0;
+    const ml = parseFloat(cs.marginLeft) || 0;
+    const mr = parseFloat(cs.marginRight) || 0;
+    let x;
+    let y;
+    if (Number.isFinite(rightV) && !Number.isFinite(leftV)) {
+      x = cb[2] - rightV - mr - bw;
+    } else if (Number.isFinite(leftV)) {
+      x = cb[0] + leftV + ml;
+    } else {
+      return null;
+    }
+    if (Number.isFinite(bottomV) && !Number.isFinite(topV)) {
+      y = cb[3] - bottomV - mb - bh;
+    } else if (Number.isFinite(topV)) {
+      y = cb[1] + topV + mt;
+    } else {
+      return null;
+    }
+    let box = [x, y, x + bw, y + bh];
+    if (cs.transform && cs.transform !== 'none') {
+      const m = new DOMMatrix(cs.transform);
+      const parts = cs.transformOrigin.split(' ');
+      const ox = x + (parseFloat(parts[0]) || 0);
+      const oy = y + (parseFloat(parts[1]) || 0);
+      const pts = [
+        [box[0], box[1]], [box[2], box[1]], [box[0], box[3]], [box[2], box[3]],
+      ].map(([px, py]) => {
+        const pt = m.transformPoint(new DOMPoint(px - ox, py - oy));
+        return [pt.x + ox, pt.y + oy];
+      });
+      box = [
+        Math.min(...pts.map(pt => pt[0])),
+        Math.min(...pts.map(pt => pt[1])),
+        Math.max(...pts.map(pt => pt[0])),
+        Math.max(...pts.map(pt => pt[1])),
+      ];
+    }
+    return box;
+  }
+  const hide = document.createElement('style');
+  hide.textContent = '[data-probe-hide-after]::after { content: none !important; }';
+  document.head.appendChild(hide);
+  const probe = document.createElement('span');
+  const raw = cs.content;
+  probe.textContent = (raw.startsWith('"') && raw.endsWith('"')) ? JSON.parse(raw) : raw;
+  for (const prop of [
+    'display', 'position', 'top', 'right', 'bottom', 'left',
+    'flexGrow', 'flexShrink', 'flexBasis', 'alignSelf', 'order',
+    'width', 'height', 'minWidth', 'minHeight', 'boxSizing',
+    'marginTop', 'marginRight', 'marginBottom', 'marginLeft',
+    'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+    'borderTop', 'borderRight', 'borderBottom', 'borderLeft',
+    'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight',
+    'letterSpacing', 'textTransform', 'whiteSpace', 'transform', 'transformOrigin',
+  ]) {
+    probe.style[prop] = cs[prop];
+  }
+  host.setAttribute('data-probe-hide-after', '');
+  host.appendChild(probe);
+  const box = rect(probe);
+  probe.remove();
+  host.removeAttribute('data-probe-hide-after');
+  hide.remove();
+  return box;
+}
+"""
+
 # Shared hanging-indent helper (used by Test 1(e) guard and Test 10 practice-exam check).
 HANGING_INDENT_JS = r"""
 function wrappedLineLefts(label) {
@@ -421,6 +516,88 @@ def test_a2_every_review_card_keeps_question_and_cue(site_pages, browser):
         f"checked {checked} review cards; {len(offending_ids)} cards failed "
         f"({len(offenders)} checks):\n" + "\n".join(offenders)
     )
+
+
+@pytest.mark.slow
+def test_a2_review_scroll_cue_clears_note_text(site_pages, browser):
+    route = "/exam/review/T2A10?choice=A"
+    html = site_pages.get(route)
+    offenders = []
+    for theme in THEMES:
+        _open(browser, html, theme, mode="normal")
+        issues = _probe(
+            browser,
+            CUE_JS + PSEUDO_BOX_JS + r"""
+            await frame();
+            await frame();
+            const out = [];
+            const scroller = $('.exam__scroll');
+            const frameEl = scroller && scroller.parentElement &&
+              scroller.parentElement.matches('.scroll-frame')
+              ? scroller.parentElement : null;
+            if (!scroller || !frameEl) {
+              return ['missing-exam-scroll-or-frame (0px)'];
+            }
+            if (scroller.scrollTop > 0.5) {
+              out.push(`initial-scrollTop (${scroller.scrollTop.toFixed(1)}px)`);
+            }
+            const note = $('.exam-note', scroller);
+            if (!note) {
+              out.push('missing-exam-note (0px)');
+            }
+            const overflow = scroller.scrollHeight - scroller.clientHeight;
+            const hasMore = frameEl.hasAttribute('data-more-below');
+            const cue = cueState(frameEl, '::after');
+            if (overflow > 2) {
+              if (!hasMore) {
+                out.push(`missing-data-more-below (overflow=${overflow.toFixed(1)}px)`);
+              }
+              if (!cue.drawn) {
+                out.push(
+                  `missing-more-below-cue (overflow=${overflow.toFixed(1)}px ${cue.detail})`
+                );
+              }
+            }
+            if (hasMore && cue.drawn) {
+              const cueBox = pseudoBox(frameEl, '::after');
+              if (!cueBox) {
+                out.push(`unmeasurable-more-below-cue (${cue.detail})`);
+                return out;
+              }
+              const sBox = clientBox(scroller);
+              const targets = [];
+              const chips = $$('.exam-chip', scroller);
+              chips.forEach((el, idx) => targets.push([`exam-chip[${idx}]`, el]));
+              if (note) targets.push(['exam-note', note]);
+              for (const [kind, el] of targets) {
+                const lines = lineRects(el);
+                for (let i = 0; i < lines.length; i++) {
+                  const b = lines[i].box;
+                  const clipped = [
+                    Math.max(b[0], sBox[0]),
+                    Math.max(b[1], sBox[1]),
+                    Math.min(b[2], sBox[2]),
+                    Math.min(b[3], sBox[3]),
+                  ];
+                  if (clipped[2] <= clipped[0] || clipped[3] <= clipped[1]) continue;
+                  const ox = Math.min(cueBox[2], clipped[2]) - Math.max(cueBox[0], clipped[0]);
+                  const oy = Math.min(cueBox[3], clipped[3]) - Math.max(cueBox[1], clipped[1]);
+                  if (ox > 1.0 && oy > 1.0) {
+                    out.push(
+                      `cue-overlaps-${kind}[${i}] ` +
+                      `(overlap=${ox.toFixed(1)}x${oy.toFixed(1)}px ` +
+                      `cue=[${cueBox.map(v => v.toFixed(1)).join(',')}] ` +
+                      `line=[${clipped.map(v => v.toFixed(1)).join(',')}])`
+                    );
+                  }
+                }
+              }
+            }
+            return out;
+            """,
+        )
+        offenders.extend(f"{route}:{theme}:{issue}" for issue in issues)
+    assert not offenders, f"{len(offenders)} offenders:\n" + "\n".join(offenders)
 
 
 # --- Item A2-2: observe call chip is never cut --------------------------------------------------
@@ -991,6 +1168,138 @@ def test_a2_missed_check_fills_the_answer_not_the_wrong_pick(site_pages, course,
         f"/lesson/{target_id}#recall(src={source_id}):{theme}:{issue}"
         for issue in recall_issues
     )
+    assert not offenders, f"{len(offenders)} offenders:\n" + "\n".join(offenders)
+
+
+def _render_missed_check_choices(tmp_path, lesson_ids):
+    packs = load_lessons(PACK_DIR)
+    now = time.time()
+    rendered = []
+    for lid in lesson_ids:
+        lesson = packs[lid]
+        assert lesson.check is not None, lid
+        wrong_choices = [
+            choice
+            for choice in lesson.check["choices"]
+            if choice["key"] != lesson.check["answer"]
+        ]
+        assert wrong_choices, lid
+        for choice in wrong_choices:
+            data = tmp_path / f"check-{lid}-{choice['key']}"
+            data.mkdir()
+            app = create_app(
+                pack_dir=PACK_DIR,
+                data_dir=data,
+                clock=lambda: now,
+                probe=lambda: RadioProbe(False, "lsusb", "gallery qa check cross"),
+                list_devices=lambda: (),
+                battery_gauge=NoGauge(),
+                power_notice_path=data / "power-notice",
+                recordings_dir=data / "recordings",
+            )
+            with TestClient(app) as client:
+                pred = client.post(
+                    f"/api/predict?lesson_id={lid}",
+                    data={"prediction": lesson.choices[0]["key"]},
+                    follow_redirects=False,
+                )
+                assert pred.status_code == 303, (lid, pred.status_code)
+                stg = client.post(
+                    f"/api/stage?lesson_id={lid}",
+                    data={"stage": "check"},
+                    follow_redirects=False,
+                )
+                assert stg.status_code == 200, (lid, stg.status_code)
+                chk = client.post(
+                    f"/api/check?lesson_id={lid}",
+                    data={"choice": choice["key"]},
+                    follow_redirects=False,
+                )
+                assert chk.status_code == 303, (lid, choice["key"], chk.status_code)
+                page = client.get(f"/lesson/{lid}")
+                assert page.status_code == 200, (lid, choice["key"], page.status_code)
+                assert "predict--committed" in page.text
+                assert "predict-chip--answer" in page.text
+                rendered.append((lid, choice["key"], choice["label"], page.text))
+    return rendered
+
+
+@pytest.mark.slow
+def test_a2_missed_check_cross_clears_the_label_text(tmp_path, browser):
+    cases = _render_missed_check_choices(tmp_path, (3, 62))
+    offenders = []
+    for theme in THEMES:
+        for lid, choice_key, choice_label, html in cases:
+            _open(browser, html, theme)
+            _seek(browser, "check")
+            issues = _probe(
+                browser,
+                PSEUDO_BOX_JS + r"""
+                const p = panel();
+                const chips = $$('.predict-chip', p);
+                const wrongChip = chips.find(
+                  c => c.querySelector('input:checked') &&
+                    !c.classList.contains('predict-chip--answer')
+                );
+                if (!wrongChip) {
+                  return ['missing-checked-wrong-chip (0px)'];
+                }
+                const out = [];
+                for (const chip of chips) {
+                  const chipH = h(rect(chip));
+                  if (Math.abs(chipH - 76) > 0.5) {
+                    const txt = $('.predict-chip__label', chip)?.textContent.trim() || '';
+                    out.push(`chip-height-changed[${txt}] (height=${chipH.toFixed(1)}px)`);
+                  }
+                }
+                const wAfter = getComputedStyle(wrongChip, '::after');
+                const hasCross = wAfter.content.includes('\u2717') &&
+                  wAfter.display !== 'none' &&
+                  wAfter.visibility === 'visible' &&
+                  parseFloat(wAfter.opacity) > 0;
+                if (!hasCross) {
+                  out.push(`wrong-chip-missing-cross (after=${wAfter.content})`);
+                  return out;
+                }
+                const crossBox = pseudoBox(wrongChip, '::after');
+                if (!crossBox) {
+                  out.push(`unmeasurable-wrong-chip-cross (after=${wAfter.content})`);
+                  return out;
+                }
+                const label = $('.predict-chip__label', wrongChip);
+                if (!label) {
+                  out.push('wrong-chip-missing-label (0px)');
+                  return out;
+                }
+                const range = document.createRange();
+                range.selectNodeContents(label);
+                const textRects = [...range.getClientRects()]
+                  .filter(r => r.width > 0 && r.height > 0)
+                  .map(edges);
+                if (!textRects.length) {
+                  out.push('wrong-chip-empty-label (0px)');
+                  return out;
+                }
+                for (let i = 0; i < textRects.length; i++) {
+                  const tBox = textRects[i];
+                  const ox = Math.min(crossBox[2], tBox[2]) - Math.max(crossBox[0], tBox[0]);
+                  const oy = Math.min(crossBox[3], tBox[3]) - Math.max(crossBox[1], tBox[1]);
+                  if (ox > 1.0 && oy > 1.0) {
+                    out.push(
+                      `cross-overlaps-label-line[${i}] ` +
+                      `(overlap=${ox.toFixed(1)}x${oy.toFixed(1)}px ` +
+                      `cross=[${crossBox.map(v => v.toFixed(1)).join(',')}] ` +
+                      `line=[${tBox.map(v => v.toFixed(1)).join(',')}])`
+                    );
+                  }
+                }
+                return out;
+                """,
+            )
+            offenders.extend(
+                f"/lesson/{lid}#check({choice_key}={choice_label!r}):{theme}:{issue}"
+                for issue in issues
+            )
     assert not offenders, f"{len(offenders)} offenders:\n" + "\n".join(offenders)
 
 

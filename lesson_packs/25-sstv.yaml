@@ -7,7 +7,8 @@ title: "A Picture in the Air"
 type: intro
 concept: >-
   APT painted a picture in loudness; SSTV paints one in pitch. Slow-scan television sends a still
-  image as a minute or two of warbling audio: the pitch of a tone is a pixel's brightness, its place
+  image as warbling audio, from about half a minute (Robot36) to two minutes or more, by mode:
+  the pitch of a tone is a pixel's brightness, its place
   in time is the pixel's place across the line, and a sync tone starts each new line. rtl_fm
   demodulates the FM audio and an SSTV decoder repaints the tones into an image, top to bottom. Hams
   swap pictures this way on HF and VHF, and during ARISS events the ISS beams them down — on
@@ -25,7 +26,8 @@ stages:
   frame: >-
     Last lesson a satellite painted a picture in loudness. Tonight the air paints one in
     pitch. Slow-scan television — SSTV — is how an operator sends a still image over a voice
-    channel, with nothing but sound. For a minute or two the radio warbles, a rising-and-falling
+    channel, with nothing but sound. For about half a minute (Robot36) to two minutes or more, by
+    mode, the radio warbles, a rising-and-falling
     tone that means nothing to your ear, and when a decoder reads it a photograph paints itself down
     the screen. Hams, licensed amateur radio operators, trade them over the air, and the Space
     Station itself drops them to Earth during ARISS (Amateur Radio on the International Space

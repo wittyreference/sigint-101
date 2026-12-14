@@ -190,7 +190,7 @@ def test_m58_pack_is_a_valid_consolidation_lesson():
     lesson = _load_pack()
     assert lesson.id == 58
     assert lesson.slug == "baofeng-receive"
-    assert lesson.title == "Listening: Weather and Calling"
+    assert lesson.title == "Listening: Weather\u00a0and\u00a0Calling"
     assert lesson.type == "consolidation"
     assert lesson.stage_order == (*REQUIRED_STAGES["consolidation"], "check")
     assert lesson.hardware == ["rtl-sdr", "baofeng"]

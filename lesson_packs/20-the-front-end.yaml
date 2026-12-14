@@ -34,7 +34,9 @@ stages:
     matters most?
   explain: >-
     The quiet one first, at equal gain. Its hiss lands on the bare whisper and rides forever; a
-    noisy amp there poisons the well. That is why the first stage's noise figure sets sensitivity. But
+    noisy amp there poisons the well. Its gain lifts whisper and hiss together, so the next
+    stage's hiss is small beside them. That is why the first stage's noise figure sets
+    sensitivity. But
     too much gain overloads the front end on a strong signal, spraying false copies.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text, and

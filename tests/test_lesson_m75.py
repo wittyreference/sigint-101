@@ -368,7 +368,7 @@ def test_both_configured_sources_reuse_lesson_18_flock_render(tmp_path, monkeypa
             assert all(label in visible_text for label in spec["labels"]), stage
             assert MISSING_RECORDING in visible_text, stage
             assert not any(node.tag == "img" for node in figure.descendants()), stage
-        assert "Recording shown earlier" in _section(html, "predict")
+        assert MISSING_RECORDING in _section(html, "predict")
 
     # Body-only preflight load of real pack 75 (fails cleanly at red when missing).
     read_pack()

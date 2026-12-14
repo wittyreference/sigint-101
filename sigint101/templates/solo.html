@@ -14,7 +14,7 @@
 {% set rack_button %}<a class="btn solo-hunt__rack" href="/operate?back={{ back_self }}" data-solo-rack>Open the rack</a>{% endset %}
 {% set rack_hint %}<p class="solo-hunt__clue" data-solo-rack-hint>No hint: pick the instrument. Back returns here; the clock runs.</p>{% endset %}
 {% set hunt_clock %}<span class="solo-hunt__clock" data-solo-clock>{{ "%02d:%02d"|format(rem // 60, rem % 60) }}</span>{% endset %}
-{% set hunt_evidence %}<p class="solo-hunt__evidence" data-solo-evidence role="status">{% if solo.error %}{{ solo.error }}{% elif solo.reason == 'clock_moved' %}The clock changed. Start again.{% elif solo.passed_before_date %}Passed before &middot; {{ solo.passed_before_date }}{% endif %}</p>{% endset %}
+{% set hunt_evidence %}<p class="solo-hunt__evidence" data-solo-evidence role="status">{% if solo.error %}{{ solo.error }}{% elif solo.reason == 'clock_moved' %}The clock changed. Start again.{% elif solo.notice %}{{ solo.notice }}{% elif solo.passed_before_date %}Passed before &middot; {{ solo.passed_before_date }}{% endif %}</p>{% endset %}
 {% if multi %}
 <style>
   .solo-view--hunt.solo-view--multi .solo-hunt__row {
@@ -36,6 +36,7 @@
   }
   .solo-view--hunt.solo-view--multi .solo-hunt__evidence {
     white-space: normal;
+    line-height: 1.2;
   }
   .solo-view--hunt .solo-hunt__footer {
     display: flex;
@@ -50,6 +51,12 @@
     font-size: 24px;
   }
 </style>
+{% else %}
+<style>
+  .solo-view--hunt:not(.solo-view--multi) {
+    gap: 8px;
+  }
+</style>
 {% endif %}
 <section class="solo-screen" data-solo-screen data-solo-id="{{ solo.id }}" data-solo-back="{{ back_self }}">
   {# --- View 1: Hunt (idle / active / expired / unreadable) --- #}
@@ -61,6 +68,7 @@
       {% if first_leg.hardware_note %}
       <p class="solo-hunt__hw" data-solo-hw>{{ first_leg.hardware_note }}</p>
       {% endif %}
+      <p class="solo-hunt__clue" data-solo-goal>Goal: one live reception in this band before time runs out.</p>
       {% else %}
       <div class="solo-legs" data-solo-legs>
         {% for leg in solo.legs %}
@@ -82,7 +90,7 @@
         {% if multi %}{{ hunt_evidence }}{% else %}{{ hunt_clock }}{% endif %}
       </div>
       {% if multi %}{{ rack_button }}{% endif %}
-      <button class="btn btn--primary solo-hunt__start" type="button" data-solo-start>{{ START_LABELS.get(solo.state, 'Start') }}</button>
+      <button class="btn {{ 'btn--secondary' if solo.state == 'active' else 'btn--primary' }} solo-hunt__start" type="button" data-solo-start>{{ START_LABELS.get(solo.state, 'Start') }}</button>
     </div>
 
     {% if multi %}

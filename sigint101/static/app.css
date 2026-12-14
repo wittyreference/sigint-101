@@ -763,6 +763,9 @@ body {
   content: "\25bc";
   bottom: 0;
 }
+.exam__choices:has(.exam-chips--reviewed)[data-more-below]::after {
+  right: 0;
+}
 .scroll-frame.rack__chooser[data-more-above]::before {
   content: "\25b2";
   top: 0;
@@ -1296,6 +1299,10 @@ form.predict--committed .predict-chip--answer {
   min-height: 76px;
   padding: 2px 6px;
 }
+.stage-panel[data-stage="check"] .predict--committed:has(.predict-chip--answer)
+  .predict-chip:has(input:checked):not(.predict-chip--answer) {
+  padding-right: 20px;
+}
 .stage-panel[data-stage="check"] .predict-chip__key {
   width: 30px;
   height: 30px;
@@ -1825,6 +1832,9 @@ form.predict--committed .predict-chip--answer {
   padding-block: 0;
   border-block: var(--refusal-gutter, 10px) solid transparent;
   max-height: calc(4lh + 20px);
+}
+.stage-panel--instrument .radar:has(> .decoder__head > :is(.decoder__status--empty, .decoder__status--stopped)) > .decoder__empty {
+  max-height: calc(3lh + 20px);
 }
 .refusal-command {
   font: inherit;

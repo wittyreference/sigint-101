@@ -84,7 +84,7 @@ def test_catalog_has_exact_slice_1_units_and_instruments():
     assert u5.allowed == ("adsb", "aprs", "pager", "acars", "ais", "dmr")
     assert u5.window_s == 900
     assert u5.prompt == (
-        "Log a live ADS-B, APRS, pager, ACARS, AIS or DMR/P25 reception within 15 minutes."
+        "Log a live ADS-B, APRS, pager (POCSAG), ACARS, AIS or DMR/P25 reception within 15 minutes."
     )
 
     u9 = challenge_for(9)

@@ -521,7 +521,7 @@ def test_the_flock_labels_name_the_source_the_site_picked(tmp_path, monkeypatch,
     _labelled_figure(_section(lesson, "demo"), LANE464_RECORDINGS[18][2]["caption"])
     assert not FLOCK_TITLE.findall(lesson)
     predict = _section(lesson, "predict")
-    assert "Recording shown earlier" in predict
+    assert "No recording on this kit yet" in predict
     assert not any(picked.search(axis) or other_source.search(axis)
                    for axis in FLOCK_AXIS.findall(predict))
 

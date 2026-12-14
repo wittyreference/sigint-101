@@ -24,7 +24,7 @@ stages:
     with a saved heuristic report if you have one, or read on with no device on.
   demo: >-
     Three main warning rules are IMSI Requested (suspicious SIM or device ID requests, such as
-    a request followed by disconnect without authentication. Ordinary requests are diagnostic),
+    a request followed by a disconnect without authentication; ordinary requests are diagnostic),
     2G Downgrade (steering to older 2G), and Null Cipher (messages without scrambling). On analyzer
     v2, Incomplete SIB notes a short broadcast schedule in SIB1 as informational and leaves the
     status line unchanged.
