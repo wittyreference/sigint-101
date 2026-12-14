@@ -143,7 +143,7 @@ test("Next and Prev walk all stages and await stage save before unhiding post-pr
   function check(current, expected) {
     assert.equal(panels.findIndex(panel => !panel.hidden), current);
     pips.forEach((pip, i) => {
-      const visible = ["active", "done", "skipped", "ahead"]
+      const visible = ["active", "done", "reached", "skipped", "ahead"]
         .filter(state => pip.classList.contains("rail-pip--" + state));
       assert.deepEqual(visible, [expected[i]], stages[i]);
       assert.equal(pip.getAttribute("aria-current"), i === current ? "step" : undefined);
@@ -154,7 +154,7 @@ test("Next and Prev walk all stages and await stage save before unhiding post-pr
   assert.equal(prevented, 1, "Next click prevents native submit when JS is active");
   check(1, ["done", "active", "ahead", "ahead"]);
   move.prev();
-  check(0, ["active", "done", "ahead", "ahead"]);
+  check(0, ["active", "reached", "ahead", "ahead"]);
   move.next();
   move.next();
   check(2, ["done", "done", "active", "ahead"]);
