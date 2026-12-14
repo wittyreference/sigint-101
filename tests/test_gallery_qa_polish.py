@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sigint101.app import create_app
 from sigint101.hardware import RadioProbe
 from sigint101.units import UNITS
+from tests.test_app import _drive_sim
 from tests.test_platform_layout import (
     DOM,
     THEMES,
@@ -31,6 +32,7 @@ pytestmark = pytest.mark.slow
 
 REVIEW = "/exam/review/T7B06?choice=B"
 PRACTICE = "/exam/sim"
+PRACTICE_RESULTS = "/exam/sim/results"
 UNIT_SLUGS = ("baofeng", "orbic-rayhunter")
 
 
@@ -47,10 +49,14 @@ def other_pages(tmp_path_factory):
             assert reply.status_code == 200, (route, reply.status_code)
             return reply.text
 
-        pages = {route: page(route) for route in ("/exam", REVIEW, "/capture", "/operate/health")}
+        routes = ("/exam", REVIEW, "/capture", "/operate/health", "/operate/ism", "/operate/meteor")
+        pages = {route: page(route) for route in routes}
         practice = client.get(PRACTICE, follow_redirects=False)
         if practice.status_code == 200:
             pages[PRACTICE] = practice.text
+        results_route = _drive_sim(client)
+        assert results_route == PRACTICE_RESULTS, results_route
+        pages[PRACTICE_RESULTS] = page(PRACTICE_RESULTS)
 
         unit_pages = {}
         for slug in UNIT_SLUGS:
@@ -123,6 +129,9 @@ function coloursFor(el, style) {
 }
 
 await frame();
+// This is the disabled state meteor.js sets while listening.
+const listen = $('[data-meteor-listen]');
+if (listen) listen.disabled = true;
 const controls = [];
 for (const el of $$('button, a.btn').filter(visible)) {
   const box = rect(el);
@@ -137,6 +146,8 @@ for (const el of $$('button, a.btn').filter(visible)) {
     disabled: !!disabled,
     commit: el.matches('.btn-commit'),
     capture: el.matches('.prov__capture'),
+    replay: el.matches('[data-replay-toggle]'),
+    meteor: el.matches('[data-meteor-listen]'),
     border: style.borderTopStyle,
     bordered: [style.borderTopWidth, style.borderRightWidth,
                style.borderBottomWidth, style.borderLeftWidth].some(width => parseFloat(width) > 0),
@@ -157,14 +168,19 @@ def test_a3_disabled_controls_read_and_differ(course, browser, other_pages, them
     screens = [
         ("/lesson/1", "demo", lesson_pages[1]["walk"]),
         ("/lesson/1", "predict", lesson_pages[1]["walk"]),
+        ("/lesson/10", "demo", lesson_pages[10]["walk"]),
+        ("/lesson/10", "try", lesson_pages[10]["walk"]),
+        ("/lesson/10", "observe", lesson_pages[10]["walk"]),
         ("/exam", "question", pages["/exam"]),
         ("/capture", "load", pages["/capture"]),
         ("/operate/health", "load", pages["/operate/health"]),
+        ("/operate/ism", "load", pages["/operate/ism"]),
+        ("/operate/meteor", "load", pages["/operate/meteor"]),
     ]
     offenders, disabled_inks, enabled_inks = [], [], []
     for route, stage, html in screens:
         _open(browser, html, theme)
-        if route == "/lesson/1":
+        if route.startswith("/lesson/"):
             _seek(browser, stage)
         controls = _probe(browser, CONTROLS)
         disabled = [control for control in controls if control["disabled"]]
@@ -180,6 +196,10 @@ def test_a3_disabled_controls_read_and_differ(course, browser, other_pages, them
             offenders.append(f"{at}: fixture lacks a visible disabled button")
         if route == "/operate/health" and not any(control["capture"] for control in disabled):
             offenders.append(f"{at}: fixture lacks a visible disabled .prov__capture")
+        if route in ("/lesson/10", "/operate/ism") and not any(c["replay"] for c in disabled):
+            offenders.append(f"{at}: fixture lacks a visible disabled [data-replay-toggle]")
+        if route == "/operate/meteor" and not any(c["meteor"] for c in disabled):
+            offenders.append(f"{at}: fixture lacks a visible disabled [data-meteor-listen]")
 
         for control in disabled:
             ink = control["ink"]
@@ -550,6 +570,7 @@ def test_a3_eyebrow_glyph_clears_its_text(course, browser, other_pages):
     if practice_status == 200:
         screens.append((PRACTICE, "question 1", pages[PRACTICE]))
     screens.extend([
+        (PRACTICE_RESULTS, "results", pages[PRACTICE_RESULTS]),
         ("/lesson/<recall target>", "recall", recall_html),
         ("/lesson/1", "frame", lesson_pages[1]["walk"]),
         ("/lesson/13", "demo", lesson_pages[13]["walk"]),
