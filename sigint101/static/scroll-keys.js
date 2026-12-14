@@ -149,16 +149,48 @@
     return lines;
   }
 
+  function clipTarget(el) {
+    if (!el) return null;
+    if (el.querySelector) {
+      var copy = el.querySelector(".scroll-copy");
+      if (copy) return copy;
+    }
+    if (el.matches && el.matches(".waterfall__reason, .decoder__empty")) return el;
+    return null;
+  }
+
+  function visualRows(lines) {
+    var rows = [];
+    for (var i = 0; i < lines.length; i++) {
+      var r = lines[i], row = null;
+      for (var j = 0; j < rows.length; j++) {
+        if (Math.abs(rows[j].top - r.top) < 2) {
+          row = rows[j];
+          break;
+        }
+      }
+      if (!row) {
+        rows.push({ top: r.top, bottom: r.bottom });
+      } else {
+        if (r.top < row.top) row.top = r.top;
+        if (r.bottom > row.bottom) row.bottom = r.bottom;
+      }
+    }
+    rows.sort(function (a, b) { return a.top - b.top; });
+    return rows;
+  }
+
   function contentScrollHeight(el) {
     var raw = el.scrollHeight || 0;
-    if (!el.querySelector || !el.getBoundingClientRect) return raw;
-    var copy = el.querySelector(".scroll-copy");
+    if (!el.getBoundingClientRect) return raw;
+    var copy = clipTarget(el);
     if (!copy) return raw;
     var lines = copyLines(copy);
     if (!lines.length) return raw;
     var bandRect = el.getBoundingClientRect();
     var topEdge = bandRect.top + (el.clientTop || 0);
-    var bottomEdge = topEdge + (el.clientHeight || 0);
+    var view = el.clientHeight || 0;
+    var bottomEdge = topEdge + view;
     var maxBottom = -Infinity;
     for (var i = 0; i < lines.length; i++) {
       if (lines[i].bottom > maxBottom) maxBottom = lines[i].bottom;
@@ -166,7 +198,10 @@
     var scrollTop = el.scrollTop || 0;
     var textHeight = maxBottom - topEdge + scrollTop;
     if (maxBottom > bottomEdge + 0.5) {
-      return Math.min(raw, Math.max(textHeight, scrollTop + (el.clientHeight || 0) + 2.5));
+      return Math.min(raw, Math.max(textHeight, scrollTop + view + 2.5));
+    }
+    if (scrollTop >= 2.1 && raw - view > 2) {
+      return Math.min(raw, Math.max(textHeight, view + 2.1));
     }
     return Math.min(raw, textHeight);
   }
@@ -199,6 +234,8 @@
     el.toggleAttribute(attr, !!on);
   }
 
+  var lastClip = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+
   // Clip at the boundary of any line that crosses the top or bottom edge. The inner copy keeps its
   // layout and scroll range, so every visible line reads whole across every page tap.
   function trimPartialLine(band, copy) {
@@ -209,14 +246,14 @@
       var bottomEdge = topEdge + band.clientHeight;
       var topCutoff = topEdge;
       var bottomCutoff = bottomEdge;
-      var lines = copyLines(copy);
-      for (var i = 0; i < lines.length; i++) {
-        var line = lines[i];
-        if (line.top < topEdge - 0.5 && line.bottom > topEdge) {
-          topCutoff = Math.max(topCutoff, line.bottom);
+      var rows = visualRows(copyLines(copy));
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i];
+        if (row.top < topEdge - 0.5 && row.bottom > topEdge) {
+          topCutoff = Math.max(topCutoff, row.bottom);
         }
-        if (line.top < bottomEdge && line.bottom > bottomEdge + 0.5) {
-          bottomCutoff = Math.min(bottomCutoff, line.top);
+        if (row.top < bottomEdge && row.bottom > bottomEdge + 0.5) {
+          bottomCutoff = Math.min(bottomCutoff, row.top);
         }
       }
       if (topCutoff > topEdge || bottomCutoff < bottomEdge) {
@@ -227,7 +264,62 @@
           (clipBottom > 0 ? clipBottom + "px" : "0") + " 0)";
       }
     }
-    if (copy.style && copy.style.clipPath !== clip) copy.style.clipPath = clip;
+    if (!copy.style) return;
+    if (lastClip) {
+      if (lastClip.get(copy) === clip && (clip === "" ? !copy.style.clipPath : !!copy.style.clipPath)) {
+        return;
+      }
+      lastClip.set(copy, clip);
+    }
+    if (copy.style.clipPath !== clip) copy.style.clipPath = clip;
+  }
+
+  function trimRegion(el) {
+    var copy = clipTarget(el);
+    if (copy) trimPartialLine(el, copy);
+  }
+
+  function scrollByWholeLines(target, direction, dy, lineHeight) {
+    var copy = clipTarget(target);
+    if (!copy || copy !== target || !target.getBoundingClientRect) {
+      if (target && target.scrollBy) target.scrollBy(0, dy);
+      return;
+    }
+    var view = target.clientHeight || 0;
+    var maxScroll = Math.max(0, (target.scrollHeight || 0) - view);
+    var curTop = target.scrollTop || 0;
+    var bandRect = target.getBoundingClientRect();
+    var topEdge = bandRect.top + (target.clientTop || 0);
+    var rows = visualRows(copyLines(copy));
+    var firstWhole = -1;
+    for (var i = 0; i < rows.length; i++) {
+      var top = rows[i].top - topEdge + curTop;
+      var bottom = rows[i].bottom - topEdge + curTop;
+      rows[i] = { top: top, bottom: bottom };
+      if (firstWhole < 0 && top >= curTop - 0.5 && bottom <= curTop + view + 0.5) {
+        firstWhole = i;
+      }
+    }
+    if (firstWhole >= 0 && rows.length) {
+      var lh = lineHeight > 0 ? lineHeight : bandLineHeight(target);
+      var stepLines = Math.max(1, Math.floor(view / lh) - 1);
+      if (direction === "down") {
+        var nextIdx = Math.min(rows.length - 1, firstWhole + stepLines);
+        var nextTop = Math.min(maxScroll, Math.floor(rows[nextIdx].top));
+        if (nextTop > curTop + 0.5) {
+          target.scrollTop = nextTop;
+          return;
+        }
+      } else if (direction === "up") {
+        var prevIdx = Math.max(0, firstWhole - stepLines);
+        var prevTop = prevIdx === 0 ? 0 : Math.floor(rows[prevIdx].top);
+        if (prevTop < curTop - 0.5) {
+          target.scrollTop = prevTop;
+          return;
+        }
+      }
+    }
+    if (target.scrollBy) target.scrollBy(0, dy);
   }
 
   // A tile grid scrolls on its own; bring the current unit or lesson into view when the page opens.
@@ -303,16 +395,20 @@
       if (key.disabled !== disabled) key.disabled = disabled;
     }
 
+    var mutObserver = null;
+
     function refreshKeys() {
       var entries = panelRegions(panel);
       var states = [];
       for (var i = 0; i < entries.length; i++) {
         watchElement(entries[i].el);
+        if (entries[i].state.visible) trimRegion(entries[i].el);
         states.push(entries[i].state);
       }
       var state = panelScrollState(states);
       syncKey(upKey, !state.shown, state.upDisabled);
       syncKey(downKey, !state.shown, state.downDisabled);
+      if (mutObserver && mutObserver.takeRecords) mutObserver.takeRecords();
     }
 
     function page(direction) {
@@ -321,9 +417,8 @@
       var step = nextScrollStep(states, direction);
       if (!step) return;
       var target = entries[step.index].el;
-      if (target && target.scrollBy) target.scrollBy(0, step.dy);
-      var copy = target && target.querySelector ? target.querySelector(".scroll-copy") : null;
-      if (copy) trimPartialLine(target, copy);
+      scrollByWholeLines(target, direction, step.dy, entries[step.index].state.lineHeight);
+      trimRegion(target);
       refreshKeys();
     }
 
@@ -335,7 +430,7 @@
     }
     if (resizeObserver) resizeObserver.observe(panel);
     if (typeof MutationObserver !== "undefined") {
-      var mutObserver = new MutationObserver(function (records) {
+      mutObserver = new MutationObserver(function (records) {
         var relevant = false;
         for (var i = 0; i < records.length; i++) {
           var rec = records[i];
@@ -421,6 +516,7 @@
     if (act.to === "top") band.scrollTo(0, 0);
     else if (act.to === "bottom") band.scrollTo(0, band.scrollHeight);
     else band.scrollBy(0, act.dy);
+    trimRegion(band);
     ev.preventDefault();
   });
 })();
