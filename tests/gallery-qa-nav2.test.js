@@ -177,6 +177,18 @@ test("the solo evidence line shows the no-radio notice", () => {
   assert.equal(solo.huntEvidenceLine(active), SOLO_NOTICE);
 });
 
+test("the live find evidence line shows the no-radio notice", () => {
+  const active = { state: "active", notice: SOLO_NOTICE, latest_pass: { instrument: "ism" } };
+  assert.equal(find.evidenceLine({ ...active, error: "Unreadable state" }), "Unreadable state");
+  assert.equal(find.evidenceLine({ ...active, reason: "clock_moved" }),
+    "The clock changed. Start again.");
+  assert.equal(find.evidenceLine({ state: "active" }), "");
+  assert.equal(find.evidenceLine({ ...active, notice: null }), "Found before: ISM");
+  assert.equal(find.evidenceLine({ state: "active", notice: SOLO_NOTICE }), SOLO_NOTICE,
+    "the running Live find should show the no-radio notice");
+  assert.equal(find.evidenceLine(active), SOLO_NOTICE);
+});
+
 test("a running hunt's Restart is not primary", async () => {
   const failures = [];
   for (const { script, attr, id, keyClass } of [

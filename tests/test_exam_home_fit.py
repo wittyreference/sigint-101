@@ -1003,6 +1003,74 @@ def _solo_goal_offenders(snap, fit, *, capstone, active):
     return offenders
 
 
+def _apply_live_find_start(browser, api, body):
+    # Let find.js handle Start using the TestClient response while the browser stays fenced.
+    _eval(browser, f"""(async () => {{
+      const fetch = window.fetch;
+      const body = {json.dumps(body)};
+      try {{
+        window.fetch = (url, options) =>
+          url === {json.dumps(f'{api}/start')} && options?.method === 'POST'
+            ? Promise.resolve({{ok: true, status: 200, json: async () => body}})
+            : fetch(url, options);
+        document.querySelector('[data-find-start]')?.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }} finally {{
+        window.fetch = fetch;
+      }}
+    }})()""", await_promise=True)
+
+
+def _live_find_offenders(browser, path, theme, body):
+    snap = _measure(browser, """
+      const screen = $('[data-find-screen]');
+      const measure = selector => {
+        const el = $(selector, screen);
+        return el && {...part(el), overflow: el.scrollHeight - el.clientHeight};
+      };
+      const elements = [screen, ...$$('*', screen)].filter(visible);
+      return {...page(),
+        prompt: measure('[data-find-prompt]'), notice: measure('[data-find-evidence]'),
+        start: control($('[data-find-start]', screen)),
+        links: $$("a[href^='/operate/']", screen).map(control),
+        bottom: Math.max(...elements.map(el => rect(el).bottom)),
+      };
+    """)
+    _assert_page(snap, path, theme)
+    active = body["state"] == "active"
+    offenders = []
+    start, links = snap["start"], snap["links"]
+    if not start or start["disabled"] or start["text"] != ("Restart" if active else "Start"):
+        offenders.append(f"start control: {start!r}")
+    if len(links) != len(body["allowed"]):
+        offenders.append(f"rack link count: {len(links)}")
+    controls = [control for control in [start, *links] if control]
+    for control in controls:
+        if not control["visible"] or not control["hit"] or not _inside(control["box"], SCREEN):
+            offenders.append(f"unreachable control: {control!r}")
+
+    lines = {}
+    for name, text in (("prompt", body["prompt"]), ("notice", SOLO_NOTICE if active else "")):
+        item = snap[name]
+        actual = item["text"] if item else ""
+        if actual != text:
+            offenders.append(f"{name}: {actual!r} != {text!r}")
+        if not actual:
+            continue
+        lines[name] = item["lines"]
+        if (item["overflow"] > 1 or not _part_fits(item, SCREEN)
+                or any(not _inside(line, item["box"]) for line in lines[name])):
+            offenders.append(f"{name} clipped: {item!r}")
+        if any(_overlap(line, ctrl["box"]) for line in lines[name] for ctrl in controls):
+            offenders.append(f"{name} overlaps a control")
+    if any(_overlap(prompt, notice) for prompt in lines.get("prompt", ())
+           for notice in lines.get("notice", ())):
+        offenders.append("prompt overlaps notice")
+    if snap["bottom"] > VIEW[1] + EPS:
+        offenders.append(f"screen bottom {snap['bottom']:.1f}px")
+    return offenders
+
+
 @pytest.mark.parametrize("theme", THEMES)
 def test_solo_goal_title_and_notice_fit(console_browser, theme, tmp_path):
     app, browser, fenced = console_browser
@@ -1028,6 +1096,23 @@ def test_solo_goal_title_and_notice_fit(console_browser, theme, tmp_path):
                         snap, fit, capstone=path == "/capstone", active=state == "active",
                     ):
                         offenders.append(f"{path} ({state}): {problem}")
+
+            for unit in (4, 5):
+                api, path = f"/api/challenges/{unit}", f"/unit/{unit}/challenge"
+                response = client.get(api)
+                assert response.status_code == 200 and response.json()["state"] == "idle"
+                idle = response.json()
+                _load(browser, f"{fenced}{path}", theme)
+                offenders.extend(f"{path} (idle): {problem}" for problem in
+                                 _live_find_offenders(browser, path, theme, idle))
+
+                response = client.post(f"{api}/start")
+                assert response.status_code == 200
+                active = response.json()
+                assert active["state"] == "active" and active["remaining_s"] == 900
+                _apply_live_find_start(browser, api, active)
+                offenders.extend(f"{path} (active): {problem}" for problem in
+                                 _live_find_offenders(browser, path, theme, active))
         finally:
             app.state.progress = previous
     assert not offenders, "; ".join(offenders)

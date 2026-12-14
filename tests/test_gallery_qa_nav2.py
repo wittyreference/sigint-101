@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from sigint101 import lessons
 from sigint101.app import PACK_DIR, create_app
-from sigint101.challenges import challenge_for
+from sigint101.challenges import CHALLENGES, challenge_for
 from sigint101.exam import build_exam
 from sigint101.progress import Progress
 from sigint101.retrieval import DAY_S
@@ -146,9 +146,48 @@ def test_started_solo_warns_when_no_radio_is_attached(tmp_path):
             assert response.status_code == 200
             assert response.json()["state"] == "active" and response.json()["remaining_s"] > 0
 
+        lora_api = "/api/solos/u9-solo"
+        for response in (client.post(f"{lora_api}/start"), client.get(lora_api)):
+            assert response.status_code == 200
+            assert response.json()["state"] == "active" and response.json().get("notice") is None
+
     notices = (started.json().get("notice"), active.json().get("notice"), evidence)
     assert notices == (SOLO_NOTICE,) * 3, f"Start, poll, and Solo page notices: {notices!r}"
     assert find_leaked_words(notices[0]) == []
+
+
+def test_started_live_find_warns_when_no_radio_is_attached(tmp_path):
+    failures = []
+    with _shipped_client(tmp_path / "absent", probe=_absent, list_devices=lambda: ()) as client:
+        for challenge in CHALLENGES:
+            unit = challenge.unit_id
+            api, path = f"/api/challenges/{unit}", f"/unit/{unit}/challenge"
+            idle = client.get(api)
+            assert idle.status_code == 200 and idle.json()["state"] == "idle"
+            idle_evidence = _text(_only(_page(client, path), "data-find-evidence")) or None
+            idle_notices = (idle.json().get("notice"), idle_evidence)
+            if idle_notices != (None, None):
+                failures.append(f"unit {unit} idle poll and page notices: {idle_notices!r}")
+
+            started = client.post(f"{api}/start")
+            active = client.get(api)
+            for response in (started, active):
+                assert response.status_code == 200
+                assert response.json()["state"] == "active" and response.json()["remaining_s"] > 0
+            evidence = _text(_only(_page(client, path), "data-find-evidence")) or None
+            notices = (started.json().get("notice"), active.json().get("notice"), evidence)
+            expected = SOLO_NOTICE if unit in (4, 5) else None
+            if notices != (expected,) * 3:
+                failures.append(f"unit {unit} active Start, poll, and page notices: {notices!r}")
+            elif expected is not None and (leaked := find_leaked_words(notices[0])):
+                failures.append(f"unit {unit} notice leaks {leaked!r}")
+
+    with _shipped_client(tmp_path / "present", probe=_present, list_devices=lambda: ()) as client:
+        started = client.post("/api/challenges/4/start")
+        assert started.status_code == 200 and started.json()["state"] == "active"
+        if started.json().get("notice") is not None:
+            failures.append(f"unit 4 with a radio: {started.json()['notice']!r}")
+    assert not failures, "; ".join(failures)
 
 
 def test_live_find_prompt_names_pocsag(tmp_path):
