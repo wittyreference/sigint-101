@@ -37,8 +37,8 @@ stages:
     On matching Long Turbo radios, a packet arrives twelve dB below the noise floor. Can it still
     decode cleanly? Lock it in.
   observe: >-
-    Check a reception's SNR: above zero or below? If the signal is weaker than the noise, how can
-    the radio read it — what does the chirp do a steady carrier can't?
+    Check a reception's SNR: above zero or below? Below zero, what does the chirp do a steady
+    carrier can't? No packets or no radio? A packet at -12 dB SNR still decoded.
   explain: >-
     A clean decode is possible below zero. LoRa — Long Range — is chirp spread spectrum: each
     symbol a chirp sweeping across the band; the receiver multiplies it by a reference down-chirp.

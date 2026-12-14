@@ -23,7 +23,7 @@ stages:
     on one plot?
   operate: >-
     Switch the kit off. Fit a 700–2700 MHz antenna. Switch on. Open Receive, then ADS-B for
-    aircraft reports. No kit or app? Watch the Recon.
+    aircraft reports. No kit or app? Watch the Recon. Its scope may stay empty.
   observe: >-
     Compare the kit's aircraft list with the Recon's ring plot (scope). No dot? Read the scope's
     message. Tap Next step when ready.
