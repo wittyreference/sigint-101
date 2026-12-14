@@ -323,7 +323,7 @@ def test_allocation_edges_and_primary_citations():
     assert "AERONAUTICAL RADIONAVIGATION" in alloc_1090.service
     assert "AERONAUTICAL MOBILE (R)" in alloc_1090.service
 
-    # Lesson 58 tunes 162.475 MHz, outside every cited allocation, so it lands under its fallback.
+    # Lesson 58 tunes 162.475 MHz inside the cited 162.400-162.550 MHz Weather radio band.
     assert 58 in group_by_lesson, "lesson 58 (162.475 MHz) missing from band_map.groups"
 
     # Every row lies inside its heading's edges or between US52's AIS 1 and AIS 2 bands.
@@ -334,8 +334,9 @@ def test_allocation_edges_and_primary_citations():
                 assert alloc.between_hz == 162_000_000
                 assert row.center_hz == 162_000_000
             elif row.lesson_id == 58:
-                assert alloc.heading == "162.475 MHz"
-                assert not getattr(alloc, "plain_name", None)
+                assert alloc.heading == "162.400-162.550 MHz"
+                assert getattr(alloc, "plain_name", None) == "Weather radio"
+                assert alloc.contains_hz(row.center_hz), (row, alloc)
             elif row.kind == "tuned":
                 assert alloc.contains_hz(row.center_hz), (row, alloc)
             else:
