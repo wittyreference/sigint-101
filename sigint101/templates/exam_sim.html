@@ -13,7 +13,7 @@
       {# One eyebrow row: the question count on the left, the running score on the right, so the
          question and its choices get the height a separate score row cost. #}
       <div class="exam-sim__head">
-        <div class="stage-panel__eyebrow">PRACTICE EXAM &middot; Question {{ position }} of {{ total }}</div>
+        <div class="stage-panel__eyebrow">{% if not skipped_earlier %}PRACTICE EXAM &middot; {% endif %}Question {{ position }} of {{ total }}{% if skipped_earlier %} &middot; skipped earlier{% endif %}</div>
         <div class="exam-sim__score">
           {{ score }} right of {{ answered }} answered &middot; pass {{ pass_mark }}
           {%- if skipped %} &middot; {{ skipped }} skipped{% endif %}

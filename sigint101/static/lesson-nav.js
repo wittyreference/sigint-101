@@ -16,11 +16,12 @@
   // committed call). Every stage is reachable; none is locked.
   function pipState(i, current, furthest, skippedIndex) {
     if (i === current) return "active";
-    if (i <= furthest) {
+    if (i < furthest) {
       return (typeof skippedIndex === "number" && skippedIndex >= 0 && i === skippedIndex)
         ? "skipped"
         : "done";
     }
+    if (i === furthest) return "reached";
     return "ahead";
   }
 
@@ -112,7 +113,7 @@
     });
     document.querySelectorAll("[data-explain-nudge]").forEach(function (el) {
       el.textContent = label
-        ? "Selected (" + label + "), not locked in — tap Prev to lock it in."
+        ? "Not locked in (" + label + "): step back to Predict to lock it in."
         : "No prediction logged — predicting first helps it stick.";
     });
   }
@@ -200,6 +201,7 @@
       pip.classList.toggle("rail-pip--active", state === "active");
       pip.classList.toggle("rail-pip--done", state === "done");
       pip.classList.toggle("rail-pip--skipped", state === "skipped");
+      pip.classList.toggle("rail-pip--reached", state === "reached");
       pip.classList.toggle("rail-pip--ahead", state === "ahead");
       if (state === "active") pip.setAttribute("aria-current", "step");
       else pip.removeAttribute("aria-current");
