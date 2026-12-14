@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from sigint101.app import create_app
 from sigint101.hardware import RadioProbe
 from sigint101.lessons import load_lesson_file
+from sigint101.units import teaching_position
 from tests.test_instrument_fit import wrapped_lines
 from tests.test_item_lint import lint_pack
 from tests.test_legal_surfaces_retired import RETIRED_LAW
@@ -111,7 +112,7 @@ def assert_unit_tile(html, lesson_id):
     tiles = re.findall(r'<a class="tile\b[^"]*" href="/lesson/(\d+)">(.*?)</a>', html, re.S)
     assert [int(n) for n, _ in tiles] == list(_TILE_BADGES)
     tile = dict(tiles)[str(lesson_id)]
-    assert f'<span class="tile__code">L{lesson_id}</span>' in tile
+    assert f'<span class="tile__code">L{teaching_position(lesson_id)}</span>' in tile
     badges = re.findall(r'<span class="tile__need">([^<]+)</span>', tile)
     assert badges == _TILE_BADGES[lesson_id]
 

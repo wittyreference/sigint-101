@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from sigint101.units import get_unit
+from tests.test_renumber import PINNED_LESSON_NUMBERS
 
 QUICKSTART = Path(__file__).resolve().parent.parent / "docs" / "quickstart.md"
 PACKS = QUICKSTART.parent.parent / "lesson_packs"
@@ -44,28 +44,20 @@ def test_quickstart_names_the_lessons_with_a_check():
     text = QUICKSTART.read_text(encoding="utf-8")
     paragraph = re.search(r"^\*\*The check\.\*\*.*?(?=\n\n|\Z)", text, re.M | re.S)
     assert paragraph, "the quick start must have a The check paragraph"
+    assert "Lessons 1–11 and 40–45" in paragraph[0], (
+        f"The check paragraph must say 'Lessons 1–11 and 40–45': {paragraph[0]!r}"
+    )
 
+    tile_to_pack = {tile: pack_id for pack_id, tile in PINNED_LESSON_NUMBERS.items()}
     span = r"(\d+)(?:\s*(?:[-–—]|to|through)\s*(\d+))?"
     scope = re.search(rf"\blessons?\s+({span}(?:\s*(?:,\s*(?:and\s+)?|and\s+){span})*)",
                       paragraph[0], re.I)
-    if scope:
-        named = {lesson for first, last in re.findall(span, scope[1], re.I)
-                 for lesson in range(int(first), int(last or first) + 1)}
-    else:
-        unit_scope = re.search(r"\bUnit (\d+)'s lessons\b", paragraph[0], re.I)
-        assert unit_scope, "The check paragraph must name the lessons with a check"
-        unit = get_unit(int(unit_scope[1]))
-        assert unit, f"the quick start names an unknown unit: {unit_scope[1]}"
-        named = set(unit.lesson_ids) & {pack["id"] for pack in packs}
-        missing = sorted(checked - named)
-        if missing:
-            line = text.count("\n", 0, paragraph.start() + unit_scope.start()) + 1
-            omitted = ", ".join(map(str, missing))
-            if len(missing) > 1 and missing == list(range(missing[0], missing[-1] + 1)):
-                omitted = f"{missing[0]}-{missing[-1]}"
-            assert not missing, (f":{line} says only Unit {unit.id}'s lessons end on a check, "
-                                 f"but lessons {omitted} carry one too (f11329e).")
-
+    assert scope, "The check paragraph must name the lessons with a check"
+    named_tiles = {tile for first, last in re.findall(span, scope[1], re.I)
+                   for tile in range(int(first), int(last or first) + 1)}
+    unknown_tiles = sorted(named_tiles - tile_to_pack.keys())
+    assert not unknown_tiles, f"The check paragraph names unknown tile numbers: {unknown_tiles}"
+    named = {tile_to_pack[tile] for tile in named_tiles}
     assert named == checked, (f"The check paragraph omits {sorted(checked - named)} "
                               f"and adds {sorted(named - checked)}")
 

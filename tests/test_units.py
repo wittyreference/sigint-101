@@ -107,13 +107,13 @@ def test_teaching_order_walks_the_units_in_display_order():
 
 def test_teaching_position_is_where_the_lesson_falls_in_that_order():
     assert teaching_position(1) == 1
-    assert teaching_position(16) == 16
-    assert teaching_position(26) == 17        # AIS: id 26, the 17th lesson taught
-    assert teaching_position(39) == 19        # Wi-Fi survey closes Unit 5
-    assert teaching_position(17) == 24        # counter-surveillance framing
-    assert teaching_position(28) == 29
-    assert teaching_position(29) == 30        # Meet the Flipper opens U10, after the mesh
-    assert teaching_position(40) == 40        # Leave the Garden closes the course in U11
+    assert teaching_position(16) == 15
+    assert teaching_position(26) == 16        # AIS: id 26, the 16th lesson taught
+    assert teaching_position(39) == 18        # Wi-Fi survey closes Decode
+    assert teaching_position(17) == 23        # counter-surveillance framing
+    assert teaching_position(28) == 28
+    assert teaching_position(29) == 29        # Meet the Flipper opens Flipper, after the mesh
+    assert teaching_position(40) == 30        # Leave the Garden closes Field
     assert teaching_position(999) is None     # not in the curriculum map
 
 
@@ -176,17 +176,27 @@ def test_handover_units_own_lesson_ids_41_to_80():
 
 
 def test_handover_lessons_take_their_own_numbers_and_shipped_positions_hold():
-    for lesson_id in range(41, 81):
-        assert teaching_position(lesson_id) == lesson_id
+    built_handover = (
+        41, 43, 44,
+        49, 50, 51, 52, 53, 54,
+        57, 58, 59, 60, 61, 62,
+        65, 66, 67, 68, 69,
+        73, 74, 75, 76,
+    )
+    assert [teaching_position(lid) for lid in built_handover] == list(range(31, 55))
+    built_from_30 = {40, *built_handover}
+    for lesson_id in range(30, 81):
+        if lesson_id not in built_from_30:
+            assert teaching_position(lesson_id) is None, lesson_id
     assert teaching_position(5) is None
 
     shipped_positions = {
         **{lid: lid for lid in range(1, 5)},
-        **{lid: lid for lid in range(6, 17)},
-        26: 17, 27: 18, 39: 19,
-        **{lid: lid for lid in range(20, 24)},
-        17: 24, 18: 25, 19: 26, 24: 27, 25: 28, 28: 29,
-        **{lid: lid + 1 for lid in range(29, 39)},
-        40: 40,
+        **{lid: lid - 1 for lid in range(6, 17)},
+        26: 16, 27: 17, 39: 18,
+        **{lid: lid - 1 for lid in range(20, 24)},
+        17: 23, 18: 24, 19: 25, 24: 26, 25: 27, 28: 28,
+        29: 29,
+        40: 30,
     }
     assert {lid: teaching_position(lid) for lid in shipped_positions} == shipped_positions

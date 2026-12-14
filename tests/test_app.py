@@ -811,11 +811,11 @@ def _client_with_packs(tmp_path, *packs):
 
 
 def test_a_lesson_tile_shows_its_teaching_order_code_not_its_id(tmp_path):
-    """AIS is id 26 but the 17th lesson taught, so its tile reads L17; the id stays the URL."""
+    """AIS is id 26 but the 16th lesson taught, so its tile reads L16; the id stays the URL."""
     with _client_with_packs(tmp_path, (13, {}), (26, {})) as client:
         html = client.get("/unit/5").text
-    assert re.search(r'tile__code">\s*L13\s*<', html)
-    assert re.search(r'tile__code">\s*L17\s*<', html)
+    assert re.search(r'tile__code">\s*L12\s*<', html)
+    assert re.search(r'tile__code">\s*L16\s*<', html)
     assert "L26" not in html
     assert 'href="/lesson/26"' in html
 
@@ -878,7 +878,7 @@ def test_unit14_only_loaded_packs_show_with_their_expected_badges(tmp_path):
             if (m := re.search(r'\bhref="(/unit/\d+)"', tag))
         }
         assert "/unit/14" in home_tiles
-        assert _tile_words(home_tiles["/unit/14"], "code") == "U14"
+        assert _tile_words(home_tiles["/unit/14"], "code") == "U13"
         assert _tile_words(home_tiles["/unit/14"], "name") == "Baofeng Handhelds"
 
         unit_page = client.get("/unit/14")
@@ -5218,7 +5218,7 @@ def test_home_and_unit_routes_show_units_12_to_16_after_u11_and_preserve_shipped
         for unit_id, title in handover_titles.items():
             href = f"/unit/{unit_id}"
             tile = tiles_by_href[href]
-            assert _tile_words(tile, "code") == f"U{unit_id}"
+            assert _tile_words(tile, "code") == f"U{unit_id - 1}"
             assert _tile_words(tile, "name") == title
             assert _tile_words(tile, "meta") == "0/0"
             glyph = re.findall(r'<svg class="tile__glyph"[^>]*>(.*?)</svg>', tile, re.S)
@@ -5232,7 +5232,7 @@ def test_home_and_unit_routes_show_units_12_to_16_after_u11_and_preserve_shipped
             assert 'href="/lesson/' not in page.text
 
         assert client.get("/unit/17").status_code == 404
-        for unit_id, lesson_id, code in ((1, 1, "L1"), (10, 29, "L30"), (11, 40, "L40")):
+        for unit_id, lesson_id, code in ((1, 1, "L1"), (10, 29, "L29"), (11, 40, "L30")):
             page = client.get(f"/unit/{unit_id}")
             assert page.status_code == 200, unit_id
             assert [

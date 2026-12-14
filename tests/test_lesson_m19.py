@@ -300,7 +300,7 @@ def test_l26_orbic_terms_and_reconnect_predict(part):
     assert {c["key"]: c["label"] for c in lesson.choices}["look-closer"] == "No"
     if part == "kit-and-line":
         frame = lesson.stages["frame"]
-        assert "The Orbic hotspot is part of your hand-over kit in Unit 15." in frame
+        assert "The Orbic hotspot is part of your hand-over kit in Unit 14." in frame
         assert ("Its status line is the strip on the Orbic's screen that shows whether it is "
                 "recording or has a warning.") in frame
     elif part == "legend":

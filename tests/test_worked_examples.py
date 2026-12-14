@@ -220,7 +220,7 @@ def test_m13_uses_a_static_plotted_scope_instead_of_a_receiver(kiosk, name):
     assert _polls(client, rack, "adsb") == ["/api/adsb"]
     bands = _read_only_look(client, "/bands", events)
     row = bands.one(tag="a", attr="data-lesson-id", value="13")
-    assert row.one(cls="bandmap__line1").words() == "L13 · tunes 1090 MHz · The Sky Talks"
+    assert row.one(cls="bandmap__line1").words() == "L12 · tunes 1090 MHz · The Sky Talks"
     assert row.one(cls="bandmap__line2").words() == "dump1090 · ADS-B"
 
 

@@ -50,7 +50,7 @@ LESSON_STAGE_REPLACEMENTS = [
     pytest.param(
         "11-lora.yaml",
         "frame",
-        "Unit 12 introduces the Cardputer and its send steps. "
+        "Unit 11 introduces the Cardputer and its send steps. "
         "No Cardputer, or transmit still off? Follow the worked picture.",
         "must match. No Cardputer, or transmit still off? Follow the worked picture.",
         None,
@@ -351,9 +351,9 @@ def test_change_23_csv_defined_in_l60_not_l59_and_registered():
 
 def test_change_25_apt_replay_panel_uses_l27_and_keeps_lesson_24_href():
     source = PANELS_HTML.read_text(encoding="utf-8")
-    assert "Use L27 for recorded APT imagery" in source
+    assert "Use L26 for recorded APT imagery" in source
     assert "Use Lesson 24 for" not in source
-    assert 'href="/lesson/24">Open L27</a>' in source
+    assert 'href="/lesson/24">Open L26</a>' in source
     assert "Open Lesson 24" not in source
 
 
@@ -370,7 +370,7 @@ def test_change_27_quickstart_documents_flock_source_variable_and_dropin():
         "| SIGINT101_FLOCK_SOURCE | The Flock detector's Wi-Fi monitor. Set marauder for the "
         "kit's Marauder board on your Flipper (Flipper: GPIO → USB-UART Bridge, USB Channel 1) | "
         "not set (a USB Wi-Fi adapter on wlan1, not in this kit) | "
-        "L75 and the Operate Flock panel (L25 plays a recording) |"
+        "L53 and the Operate Flock panel (L24 plays a recording) |"
     )
     assert expected_row in text
     assert "Environment=SIGINT101_FLOCK_SOURCE=marauder" in text
@@ -401,7 +401,7 @@ def test_changed_routes_render_updated_copy(tmp_path):
         (2, "The ANT500 is the Recon's telescopic SDR antenna."),
         (8, "wide, wiggling band is broadcast FM; narrow FM is thin too."),
         (9, "a column blinking clean off in short, repeating bursts is likely OOK."),
-        (11, "Unit 12 introduces the Cardputer and its send steps."),
+        (11, "Unit 11 introduces the Cardputer and its send steps."),
         (12, "timed by the subcarrier itself; stereo stations lock it to the 19 kHz pilot."),
         (13, "Plane A is a made-up contact."),
         (14, "Quiet? Tap Next step."),
@@ -440,8 +440,8 @@ def test_changed_routes_render_updated_copy(tmp_path):
 
         apt = client.get("/operate/apt")
         assert apt.status_code == 200
-        assert "Use L27 for recorded APT imagery" in apt.text
-        assert 'href="/lesson/24">Open L27</a>' in apt.text
+        assert "Use L26 for recorded APT imagery" in apt.text
+        assert 'href="/lesson/24">Open L26</a>' in apt.text
         assert "Open Lesson 24" not in apt.text
 
         solo = client.get("/unit/4/solo")

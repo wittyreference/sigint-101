@@ -83,7 +83,7 @@ def test_m68_states_exact_exit_path_switch_back_and_rack_log_honesty():
     lesson = load_lesson_file(PACK)
     operate = lesson.stages["operate"]
     _assert_cues(operate, r"(?:Not paired|No (?:Orbic|hotspot|connection)).{0,30}Next step",
-                 r"Next step.*Unit 15.*\bHome\b.*Exit SIGINT 101.*Tap again"
+                 r"Next step.*Unit 14.*\bHome\b.*Exit SIGINT 101.*Tap again"
                  r".*Wi-?Fi.*reopen.*(?:lesson|tile)")
     explain = lesson.stages["explain"]
     _assert_cues(explain, r"\bthis Recon\b", r"(?:own|its) battery|separate (?:wall )?charger",

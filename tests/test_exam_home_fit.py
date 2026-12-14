@@ -383,9 +383,9 @@ def test_home_shows_three_whole_rows_then_scrolls_to_every_remaining_tile(consol
     _assert_page(snap, "/", theme)
     assert snap["scroll"] == [0, 0] and snap["overflowY"] in ("auto", "scroll")
     grid, tiles = snap["grid"], snap["tiles"]
-    expected = [(f"U{u.id}", f"/unit/{u.id}", u.title,
-                 f"0/{sum(i in app.state.lessons for i in u.lesson_ids)}") for u in UNITS
-                if u.id != 2]
+    expected = [(f"U{pos}", f"/unit/{u.id}", u.title,
+                 f"0/{sum(i in app.state.lessons for i in u.lesson_ids)}")
+                for pos, u in enumerate((u for u in UNITS if u.id != 2), start=1)]
     if any(solo.unit_id is None and solo_is_audited(solo, app.state.solo_audits)
            for solo in app.state.solos):
         expected.append(("CAPSTONE", "/capstone", "Solo capstone", "READY"))
