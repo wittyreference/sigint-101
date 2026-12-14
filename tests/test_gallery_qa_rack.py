@@ -155,7 +155,7 @@ function questionCheck(question, phase) {
   }
   return issues;
 }
-async function inspectReviewCard(checkAllFourFit, checkHanging) {
+async function inspectReviewCard(checkAllFourFit, checkHanging, checkScrollKeys = false) {
   const issues = [];
   const question = $('h1.exam__question');
   const chips = $$('.exam-chip');
@@ -217,6 +217,28 @@ async function inspectReviewCard(checkAllFourFit, checkHanging) {
   // (e) Guard: wrapped chip labels keep hanging indent.
   if (checkHanging) {
     issues.push(...hangingIndentOffenders(chips).issues);
+  }
+
+  if (checkScrollKeys) {
+    if (!scroller.matches('.exam__scroll') ||
+        !scroller.parentElement || !scroller.parentElement.matches('.scroll-frame')) {
+      issues.push('scroller-not-exam__scroll');
+    }
+    const body = $('.exam__body');
+    if (body && isScroll(body)) {
+      issues.push('exam__body-still-scrolls');
+    }
+    if (scroller.scrollHeight - scroller.clientHeight > 2) {
+      document.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'PageDown',
+        bubbles: true,
+        cancelable: true,
+      }));
+      await frame();
+      if (!(scroller.scrollTop > 0)) {
+        issues.push('pagedown-did-not-scroll');
+      }
+    }
   }
 
   // (d) Scroll scroller to its end: question stays visible; last chip and note inside scroller.
@@ -390,7 +412,7 @@ def test_a2_every_review_card_keeps_question_and_cue(site_pages, browser):
         _open(browser, site_pages.get(route), "dark", mode="normal")
         issues = _probe(
             browser,
-            REVIEW_CARD_JS + "return await inspectReviewCard(false, false);",
+            REVIEW_CARD_JS + "return await inspectReviewCard(false, false, true);",
         )
         if issues:
             offending_ids.append(question.id)
