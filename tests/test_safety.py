@@ -324,6 +324,30 @@ def test_transmit_verbs_appear_only_in_safety_module():
     )
 
 
+def _send_click_handler(js: str) -> str:
+    selector = r'\bquerySelector\("\[data-lora-send\]"\)'
+    click_start = r'\.addEventListener\("click", function \(\) \{'
+    handlers = list(re.finditer(selector + click_start, js))
+
+    binding_line = rf"^[ \t]*var[ \t]+([\w$]+)[ \t]*=[^;\n]*{selector}[^;\n]*;"
+    for binding in re.finditer(binding_line, js, re.MULTILINE):
+        name = re.escape(binding[1])
+        click_for_name = re.compile(rf"(?<![\w$.]){name}{click_start}")
+        handlers.extend(click_for_name.finditer(js, binding.end()))
+
+    assert len(handlers) == 1, f"expected one [data-lora-send] click handler, found {len(handlers)}"
+    body, closing, _ = js[handlers[0].end():].partition("\n    });")
+    assert closing, "missing closing line for [data-lora-send] click handler"
+    return body
+
+
+def _check_send_handler(js: str) -> None:
+    click = _send_click_handler(js)
+    assert 'fetch("/api/lora/send"' in click
+    assert re.findall(r'fetch\("([^"]+)"', click) == ["/api/lora/send"]
+    assert js.count("/api/lora/send") == 1
+
+
 def test_only_the_send_route_reaches_the_transmit_boundary():
     expected = {
         "sendText": [("safety.py", "send_lora_text")],
@@ -357,10 +381,7 @@ def test_only_the_send_route_reaches_the_transmit_boundary():
         CallSites(path).visit(ast.parse(path.read_text(encoding="utf-8")))
     assert actual == expected
     js = (STATIC_DIR / "lora.js").read_text(encoding="utf-8")
-    click = js.split('querySelector("[data-lora-send]").addEventListener("click"', 1)[1]
-    click = click.split("\n    });", 1)[0]
-    assert 'fetch("/api/lora/send"' in click
-    assert js.count("/api/lora/send") == 1
+    _check_send_handler(js)
     assert not any("/api/lora/send" in path.read_text(encoding="utf-8")
                    for path in STATIC_DIR.rglob("*.js") if path.name != "lora.js")
 
@@ -371,3 +392,27 @@ def test_only_the_send_route_reaches_the_transmit_boundary():
             if (count := path.read_text(encoding="utf-8").count("panels.lora_send("))} == {
                 "console.html": 1, "operate.html": 1,
             }
+
+
+def test_the_send_handler_check_fails_when_it_fetches_another_route():
+    js = (STATIC_DIR / "lora.js").read_text(encoding="utf-8")
+    click = _send_click_handler(js)
+
+    rerouted = click.replace('fetch("/api/lora/send"', 'fetch("/api/lora/other"', 1)
+    with pytest.raises(AssertionError):
+        _check_send_handler(js.replace(click, rerouted, 1))
+
+    extra_fetch = '\n      fetch("/api/meteor", {method: "POST"});'
+    with pytest.raises(AssertionError):
+        _check_send_handler(js.replace(click, click + extra_fetch, 1))
+
+    rebound = js.replace('querySelector("[data-lora-send]")',
+                         'querySelector("[data-lora-other]")', 1)
+    with pytest.raises(AssertionError, match=r"\[data-lora-send\] click handler, found 0"):
+        _check_send_handler(rebound)
+
+    _check_send_handler(
+        '    document.querySelector("[data-lora-send]").addEventListener("click", function () {\n'
+        '      fetch("/api/lora/send", {method: "POST"});\n'
+        '    });'
+    )

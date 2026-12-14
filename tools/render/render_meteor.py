@@ -89,9 +89,9 @@ async function measureMeteor(expectedTheme, sampleUri, longCmd) {
     }},
     { name: 'refusal', ok: false, body: {
       available: false, cause: 'no_radio',
-      reason: 'No RTL-SDR found on the USB bus.',
-      message: 'No RTL-SDR found on the USB bus.',
-      next_step: 'Plug in the dongle and tap Listen now.',
+      reason: 'no RTL-SDR on the USB bus — plug in the RTL-SDR',
+      message: 'No RTL-\\u2060SDR on the USB bus.',
+      next_step: 'Plug in the RTL-\\u2060SDR.',
       command: null, passes: [samplePass],
     }},
     { name: 'gallery', ok: true, body: {
