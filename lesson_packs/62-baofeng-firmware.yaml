@@ -15,10 +15,11 @@ predict_kind: knowledge
 
 stages:
   predict: >-
-    You edit one saved channel in CHIRP-next. What changes on the radio? Lock it in.
+    You edit one saved channel in CHIRP-next and upload it to the radio. What changes on the
+    radio? Lock it in.
   operate: >-
-    Read the version without a cable or a write. On a documented UV-5RM, hold 8 at power-on for the
-    read-only ID screen. On some classic UV-5Rs, hold 3 at power-on for a hint. CHIRP's Other
+    Read the version without a cable or a write. On a documented UV-⁠5RM, hold 8 at power-on for the
+    read-only ID screen. On some classic UV-⁠5Rs, hold 3 at power-on for a hint. CHIRP's Other
     Settings shows the firmware message pair. Note the version. No handheld? Tap Next step.
   observe: >-
     Compare these examples with your radio if you have it. Version hint: BFB297. Example 5RM

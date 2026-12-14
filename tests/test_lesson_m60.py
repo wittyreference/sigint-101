@@ -243,8 +243,10 @@ def test_m60_pack_is_a_valid_text_consolidation_lesson():
     assert lesson.reveal_label == "In fact"
 
     assert len(lesson.stages["explain"].split()) <= EXPLAIN_MAX_WORDS
-    for stage in ("operate", "observe"):
-        assert len(lesson.stages[stage].split()) <= NARRATION_MAX_WORDS, stage
+    assert len(lesson.stages["observe"].split()) <= NARRATION_MAX_WORDS, "observe"
+    operate = " ".join(lesson.stages["operate"].split())
+    assert len(operate.split()) <= 120, "operate"
+    assert "1 CALL2M 146.520" in operate and "10 WX550 162.550" in operate
 
     keys = [c["key"] for c in lesson.choices]
     assert keys == ["all-three", "only-b", "none"]

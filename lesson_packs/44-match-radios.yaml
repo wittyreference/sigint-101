@@ -19,21 +19,23 @@ stages:
     in Send a Handheld Text.
   demo: >-
     A frequency slot is a place in the band. Read region, preset and slot below the LoRa list.
-    Pick a phrase not in the list. No radio? Use the Predict example.
+    Worked: the Recon's Slot N and LoRa Info (N) mean one slot.
   try: >-
     Auto picks a slot from the primary chat name. Compare the numbered slot in LoRa Info and on
-    the Recon. Auto? See Explain for the chosen slot.
+    the Recon. Auto shows no number; note it and go on.
   predict: >-
     Two Auto radios share region, preset and primary chat name. Only an extra chat name differs.
     What happens to the slots?
   observe: >-
-    Set the Recon down and step away. If ready, send your phrase. Find it in a new row.
+    Set the Recon down and step away. If ready, send a phrase not in the list. Find it in a new
+    row.
     No match? No test text seen.
   explain: >-
     LoRa Info shows a numbered slot in parentheses. Compare it with the Recon readout. Adjust the
     handheld in the separate Meshtastic app's LoRa settings. Auto isn't a chosen slot. For each
     Auto radio read the one-based slot in its diagnostic output (channel_num in the slot-selection
-    line). Compare the two. Missing a normal readback or the app? Use the Predict example. Auto
+    line). Compare the two. Missing a normal readback or the app? Use the Demo's worked readback.
+    Auto
     uses the primary chat channel name, or the preset name if blank. Extra chat channels leave the
     slot unchanged. An unrelated or encrypted row isn't your text. Takeaway: a fresh matching
     row shows receipt, not the path.

@@ -43,7 +43,8 @@ stages:
   explain: >-
     Stays the same. A waterfall draws amplitude across frequency, moment to moment; it shows a
     PSK signal's energy, never which phase each bit took. Two clock hands half a turn apart hold
-    equal energy yet carry opposite bits. RDS's 57 kHz subcarrier sends 1187.5 bits a second,
+    equal energy. Each RDS bit is whether the phase flipped from the last symbol. RDS's 57 kHz
+    subcarrier sends 1187.5 bits a second,
     timed by the subcarrier itself; stereo stations lock it to the 19 kHz pilot. Reading phase takes a
     decoder that recovers the carrier's reference and measures the shift, as redsea did. Broadcast
     RDS is public, as ordinary as a car radio's display. Takeaway: eyes see amplitude and

@@ -33,8 +33,8 @@ stages:
     Read CLOCK · PPM if available. For the worked tone ten times higher, compare the radio's
     sampling clock error in Hz. The panel value stays in ppm.
   explain: >-
-    Bigger, ten times bigger. In the clock example, 3 Hz at 19 kHz becomes 30 Hz at 190 kHz. The
-    dial has a separate scale error. Say its own error is 4 kHz at 80 MHz:
+    Bigger, ten times bigger. In the predict's worked case, 3 Hz at 19 kHz becomes 30 Hz at 190 kHz.
+    The dial has a separate scale error. Say its own error is 4 kHz at 80 MHz:
     [80 MHz: 4 kHz off] [160 MHz: 8 kHz off]. Both errors scale with frequency, but the clock
     reading does not give the dial's error. Takeaway: your panel's number is the error of the
     clock that times the samples; the dial has its own, separate error. The course corrects

@@ -50,7 +50,7 @@ LESSON_STAGE_REPLACEMENTS = [
     pytest.param(
         "11-lora.yaml",
         "frame",
-        "Unit 12 introduces the Cardputer and its send steps. "
+        "The Cardputer is a pocket keyboard computer; Unit 12 covers its setup in full. "
         "No Cardputer, or transmit still off? Follow the worked picture.",
         "must match. No Cardputer, or transmit still off? Follow the worked picture.",
         None,
@@ -401,7 +401,8 @@ def test_changed_routes_render_updated_copy(tmp_path):
         (2, "The ANT500 is the Recon's telescopic SDR antenna."),
         (8, "wide, wiggling band is broadcast FM; narrow FM is thin too."),
         (9, "a column blinking clean off in short, repeating bursts is likely OOK."),
-        (11, "Unit 12 introduces the Cardputer and its send steps."),
+        (11, "The Cardputer is a pocket keyboard computer; Unit"),
+        (11, "covers its setup in full."),
         (12, "timed by the subcarrier itself; stereo stations lock it to the 19 kHz pilot."),
         (13, "Plane A is a made-up contact."),
         (14, "Quiet? Tap Next step."),

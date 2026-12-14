@@ -31,12 +31,13 @@ stages:
     elements in a probe. See a prefix-only flag beside a full match.
   try: >-
     Compare the flags in the recording. On the stronger hit, check that both clues belong to the
-    same device.
+    same device. No recording? Prefix-only sits beside a full match.
   predict: >-
     Two rows from different devices each match one clue. The first matches the MAC prefix. The
     second matches the IE fingerprint. Which earns a full match?
   observe: >-
-    Look back at the recorded strong hit. Both clues agree there. A clue from another device cannot
+    Look back at the recorded strong hit. No recording? Its two clues agree on one probe. A clue
+    from another device cannot
     fill in what's missing.
   explain: >-
     Neither row earns a full match. A shared maker prefix does not identify a camera, and the

@@ -18,7 +18,7 @@ stages:
     second. That rate is its frequency, counted in hertz (Hz). kHz means thousands and MHz means
     millions. The waterfall pictures the FM band. Across is frequency, sliced into narrow bins.
     Each pixel is energy in one bin. A new row goes at the top about once a second. If fewer than
-    three stripes show, use this worked dial: [left: 88 MHz | middle: 98 MHz | right: 108 MHz].
+    three stripes show, use this worked dial: [left: 88 MHz | middle: 98 MHz | right: 108 MHz].
     These are positions, not stations.
   demo: >-
     On the waterfall, each pixel is energy in one bin. Watch a new row at the top about once a
@@ -35,9 +35,9 @@ stages:
   explain: >-
     Higher: frequency runs low to high, left to right across the waterfall's bins. Down is time,
     newest at top, with a new row about once a second. Brightness is power: each pixel is energy
-    in one bin, so a brighter stripe is a stronger station, not a wider one. Worked waterfall, top
-    to bottom: [stripe] [no stripe] [stripe]. The middle rows show no detectable station at that
-    frequency.
+    in one bin, so a brighter stripe is a stronger signal at your antenna, not a wider one. Worked
+    waterfall, top to bottom: [stripe] [no stripe] [stripe]. The middle rows show no detectable
+    station at that frequency.
 
 # The predict chips ask which way frequency runs as the learner moves right on the waterfall.
 # Their labels stay neutral so they do not give away the explain.

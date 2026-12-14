@@ -105,7 +105,8 @@ M7_PLAIN_WORD_TEXTS = (
     (
         "frame",
         "Tonight you compare length and aim on the 88–108 MHz FM sweep. Aim here is the tilt of "
-        "the ANT500. A wave can be upright, flat or in between. On a clear path, an antenna "
+        "the ANT500. A wave's polarization is the direction its electric field swings: upright, "
+        "flat or in between. It is not the direction to the station. On a clear path, an antenna "
         "hears best when its tilt matches the wave. The ANT500's rotating shaft and elbow "
         "change the angle without changing its length.",
     ),
@@ -117,7 +118,7 @@ M7_PLAIN_WORD_TEXTS = (
     (
         "try",
         "On one FM stripe, move the ANT500 between stops, then tilt it at fixed length. Compare "
-        "both antenna angles. No antenna, stripe or change? Use the Demo picture.",
+        "both antenna angles. No antenna, stripe or change? Use the Demo's match rule.",
     ),
     (
         "predict",
@@ -126,8 +127,9 @@ M7_PLAIN_WORD_TEXTS = (
     ),
     (
         "observe",
-        "Hold ANT500 length and tilt fixed. Step gain with + and the minus button: AUTO, "
-        "lowest, higher. Compare the SNR gap. No reading or change? Move on.",
+        "At 108 MHz, slide the ANT500 to 70 cm; indoors the SNR gap may not change. Hold "
+        "ANT500 length and tilt fixed. Step gain: AUTO, lowest, higher. No reading or change? "
+        "Move on.",
     ),
     (
         "explain",
