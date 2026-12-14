@@ -1,6 +1,7 @@
 # ABOUTME: Pins the gallery QA checks for readable controls and whole figures and tiles.
 # ABOUTME: Measures the shipped CSS and in-process course screens at the 800x480 kiosk size.
 
+import json
 import re
 from html import unescape
 from itertools import product
@@ -67,7 +68,12 @@ def other_pages(tmp_path_factory):
                 if lesson_id in app.state.lessons:
                     app.state.progress.mark_completed(lesson_id)
             unit_pages[route, "completed"] = page(route)
-    return pages, unit_pages, practice.status_code
+
+        receipt = app.state.capture.store.save(b"test capture", b"{}")
+        capture_with_clip = page("/capture")
+        deletion = client.post("/api/capture/delete", json={"id": receipt["id"]})
+        assert deletion.status_code == 200 and deletion.json()["deleted"] == receipt["id"]
+    return pages, unit_pages, practice.status_code, (capture_with_clip, deletion.json())
 
 
 def _report(offenders):
@@ -89,7 +95,7 @@ def _red_only(ink):
     return red > max(green, blue) and abs(green - blue) <= 1
 
 
-CONTROLS = r"""
+CONTROL_COLOURS = r"""
 // Convert CSSOM colours to sRGB without rounding the alpha or the composited ink.
 const swatch = document.createElement('span');
 swatch.hidden = true;
@@ -127,7 +133,9 @@ function coloursFor(el, style) {
   const [r, g, b, alpha] = rgba(style.color);
   return {background, ink: composite([r, g, b, alpha * opacity], background)};
 }
+"""
 
+CONTROLS = CONTROL_COLOURS + r"""
 await frame();
 // This is the disabled state meteor.js sets while listening.
 const listen = $('[data-meteor-listen]');
@@ -164,7 +172,7 @@ return controls;
 @pytest.mark.parametrize("theme", THEMES)
 def test_a3_disabled_controls_read_and_differ(course, browser, other_pages, theme):
     _, lesson_pages, _ = course
-    pages, _, _ = other_pages
+    pages, _, _, _ = other_pages
     screens = [
         ("/lesson/1", "demo", lesson_pages[1]["walk"]),
         ("/lesson/1", "predict", lesson_pages[1]["walk"]),
@@ -270,6 +278,105 @@ const boxDistance = (a, b) => Math.hypot(Math.max(0, a[0] - b[2], b[0] - a[2]),
 const words = el => el.textContent.trim().replace(/\\s+/g, ' ');
 const quoted = el => JSON.stringify(words(el));
 """
+
+
+CAPTURE_DELETE_KEYS = BOXES + CONTROL_COLOURS + r"""
+const clip = $('.capture__clip-btn');
+if (!part(clip)?.hit || clip.disabled || words(clip) !== 'Delete') {
+  return {offenders: ['saved clip has no tappable Delete key'], keys: []};
+}
+clip.click();
+const selector = '.capture__clip--confirm .capture__clip-btn';
+const enabled = $$(selector);
+if (enabled.map(words).join('/') !== 'Delete/Keep' ||
+    enabled.some(key => key.disabled || !part(key)?.hit)) {
+  return {offenders: ['confirmation row lacks tappable Delete and Keep keys'], keys: []};
+}
+const enabledBoxes = enabled.map(rect);
+// Hold the browser's POST and release it with the response from the in-process route.
+const fetchFixture = window.fetch;
+let request, release;
+window.fetch = (input, opts) => {
+  if (input === '/api/capture/delete' && opts.method === 'POST') {
+    request = JSON.parse(opts.body);
+    return new Promise(resolve => { release = resolve; });
+  }
+  return fetchFixture(input, opts);
+};
+
+const offenders = [], keys = [];
+try {
+  enabled[0].click();
+  await frame();
+  const pending = $$(selector);
+  if (request?.id !== deletion.deleted || pending.map(words).join('/') !== 'Delete/Keep' ||
+      pending.some(key => !key.disabled)) {
+    offenders.push('confirmed POST did not leave both Delete and Keep disabled while pending');
+  } else {
+    const secondary = getComputedStyle(app).getPropertyValue('--fg-dim').trim();
+    const secondaryInk = rgba(secondary).slice(0, 3);
+    for (const [index, key] of pending.entries()) {
+      const box = rect(key), bounds = clientBox(key), before = enabledBoxes[index];
+      const label = `.capture__clip-btn ${quoted(key)} (${px(w(box))} by ${px(h(box))})`;
+      const lines = lineRects(key);
+      if (!lines.length) offenders.push(`${label}: no visible label text`);
+      for (const {box: line, el} of lines) {
+        const spill = overflow(line, bounds);
+        const [left, top, right, bottom] = line;
+        const clipped = !unclipped(el, line) || [left + .5, right - .5].some(x =>
+          [top + .5, bottom - .5].some(y => !key.contains(document.elementFromPoint(x, y))));
+        if (spill > .5 || clipped) {
+          offenders.push(`${label}: ${px(w(line))} by ${px(h(line))} label clipped ` +
+                         `(${px(spill)} outside key padding box)`);
+        }
+      }
+      if (w(box) < 71.5 || h(box) < 71.5 ||
+          Math.abs(w(box) - w(before)) > .5 || Math.abs(h(box) - h(before)) > .5) {
+        offenders.push(`${label}: expected enabled size ${px(w(before))} by ${px(h(before))} ` +
+                       'and at least 72px on each side');
+      }
+      const style = getComputedStyle(key);
+      if (Number(style.opacity) !== 1) {
+        offenders.push(`${label}: opacity ${style.opacity}, expected 1`);
+      }
+      if (style.borderTopStyle !== 'dashed' || style.borderTopWidth !== '2px') {
+        offenders.push(`${label}: ${style.borderTopWidth} ${style.borderTopStyle} border, ` +
+                       'expected 2px dashed');
+      }
+      keys.push({label, secondaryInk, ...coloursFor(key, style)});
+    }
+  }
+} finally {
+  window.fetch = fetchFixture;
+  if (release) {
+    release(new Response(JSON.stringify(deletion)));
+    await frame();
+  }
+  swatch.remove();
+}
+return {offenders, keys};
+"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a3_pending_clip_delete_keys_fit_and_read(browser, other_pages, theme):
+    _, _, _, (html, deletion) = other_pages
+    _open(browser, html, theme)
+    result = _probe(browser, f"const deletion = {json.dumps(deletion)};\n" + CAPTURE_DELETE_KEYS)
+    offenders = result["offenders"]
+    for key in result["keys"]:
+        label = key["label"]
+        ink = key["ink"]
+        ratio = _ink_contrast(ink, key["background"])
+        if ratio < 3:
+            offenders.append(f"{label}: label contrast {ratio:.2f}:1 < 3:1")
+        tier_ratio = _ink_contrast(ink, key["secondaryInk"])
+        if tier_ratio < 1.5:
+            offenders.append(f"{label}: disabled vs enabled ink {tier_ratio:.2f}:1 < 1.5:1")
+        if theme == "red-night" and not _red_only(ink):
+            rgb = ", ".join(f"{channel:.1f}" for channel in ink)
+            offenders.append(f"{label}: rgb({rgb}) is not red only")
+    _report([f"/capture:delete pending:{theme}: {issue}" for issue in offenders])
 
 
 WORKED_SCOPE = BOXES + r"""
@@ -444,13 +551,24 @@ def test_a3_phase_figure_labels_flips_not_bits(course):
 UNIT_TILES = BOXES + r"""
 const grid = $('.tiles'), tiles = grid ? $$('.tile', grid) : [];
 if (!tiles.length) return ['.tiles: no tiles rendered'];
-const gridBottom = clientBox(grid)[3];
+const gridBounds = clientBox(grid), gridBottom = gridBounds[3];
 const offenders = [];
+const gridOverflow = grid.scrollHeight - grid.clientHeight;
+if (gridOverflow > 1) {
+  offenders.push(`.tiles: ${px(gridOverflow)} vertical overflow ` +
+                 `(${grid.scrollHeight}px scroll / ${grid.clientHeight}px client)`);
+}
+if (grid.scrollTop || grid.scrollLeft) {
+  offenders.push(`.tiles: scrolled ${px(grid.scrollLeft)} x ${px(grid.scrollTop)} at load`);
+}
 for (const tile of tiles) {
   const name = $('.tile__name', tile)?.textContent.trim() || tile.getAttribute('href');
-  const [, top, , bottom] = rect(tile);
-  if (top < gridBottom && bottom > gridBottom + 0.5) {
+  const tileBox = rect(tile), bottom = tileBox[3];
+  const tileSpill = overflow(tileBox, gridBounds);
+  if (bottom - gridBottom > 0.5) {
     offenders.push(`.tile ${JSON.stringify(name)}: ${px(bottom - gridBottom)} below grid at load`);
+  } else if (tileSpill > 0.5) {
+    offenders.push(`.tile ${JSON.stringify(name)}: ${px(tileSpill)} outside grid at load`);
   }
   const bounds = clientBox(tile);
   for (const part of $$('.tile__name, .tile__needs, .tile__bar, .tile__meta', tile)) {
@@ -460,17 +578,24 @@ for (const tile of tiles) {
       offenders.push(`${element}: ${px(spill)} outside tile`);
     }
   }
+  for (const badge of $$('.tile__need', tile)) {
+    const badgeBounds = clientBox(badge), lines = lineRects(badge);
+    const label = `.tile ${JSON.stringify(name)} .tile__need ${quoted(badge)}`;
+    const spill = Math.max(0, ...lines.map(({box}) => overflow(box, badgeBounds)));
+    if (!lines.length) offenders.push(`${label}: no visible label text`);
+    if (spill > 0.5) offenders.push(`${label}: ${px(spill)} outside its badge`);
+  }
 }
 return offenders;
 """
 
 
 def test_a3_two_row_unit_pages_fit_at_load(browser, other_pages):
-    _, unit_pages, _ = other_pages
+    _, unit_pages, _, _ = other_pages
     offenders = []
-    for (route, state), html in unit_pages.items():
-        _open(browser, html, "dark")
-        offenders.extend(f"{route}:{state}:dark: {issue}"
+    for ((route, state), html), theme in product(unit_pages.items(), THEMES):
+        _open(browser, html, theme)
+        offenders.extend(f"{route}:{state}:{theme}: {issue}"
                          for issue in _probe(browser, UNIT_TILES))
     _report(offenders)
 
@@ -565,7 +690,7 @@ return {offenders, recall: $('.recall__skip')?.getAttribute('href').split('?')[0
 
 def test_a3_eyebrow_glyph_clears_its_text(course, browser, other_pages):
     _, lesson_pages, (_, recall_html) = course
-    pages, _, practice_status = other_pages
+    pages, _, practice_status, _ = other_pages
     screens = [("/exam", "question", pages["/exam"]), (REVIEW, "review", pages[REVIEW])]
     if practice_status == 200:
         screens.append((PRACTICE, "question 1", pages[PRACTICE]))
