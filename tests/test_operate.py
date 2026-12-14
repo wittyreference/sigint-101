@@ -25,7 +25,7 @@ from sigint101.spectrum import TUNER_MAX_HZ, TUNER_MIN_HZ, TuneError
 
 def test_the_rack_offers_the_instruments_the_spec_lists_in_its_order():
     assert [i.label for i in INSTRUMENTS] == [
-        "Waterfall", "ISM", "ADS-B", "APRS", "Pager framing", "ACARS", "AIS", "RDS", "DMR/P25",
+        "Waterfall", "ISM", "ADS-B", "APRS", "POCSAG", "ACARS", "AIS", "RDS", "DMR/P25",
         "APT", "SSTV", "Meteor", "LoRa", "Flock", "Rayhunter", "Flipper", "Clock", "Health"]
 
 
