@@ -19,8 +19,8 @@ stages:
     the page type and length but leaves out the words. Which view gives you that row?
   operate: >-
     No kit? Tap Next step or read the rack. Tap Unit 13, Home, Operator mode, then POCSAG. Read its
-    dial. With kit off, fit a 700–2700 MHz antenna or the telescopic for lower UHF. Switch on. Open
-    Receive, then POCSAG. Match the dial and compare activity. Return via Home, PortaPack, then Two
+    dial. With kit off, fit a 700–2700 MHz antenna or the telescopic whip for lower UHF. Switch on.
+    Open Receive, then POCSAG. Match the dial and compare activity. Return via Home, PortaPack, then Two
     Views of a Page.
   observe: >-
     Think back to the rack and the kit. Which showed a row without message words? If either stayed
