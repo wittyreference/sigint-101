@@ -41,7 +41,7 @@ stages:
     No. Look closer. Rayhunter's warnings describe what happened, not why. Rayhunter's IMSI-request
     rule misfires on landing aircraft, and a misconfigured base station can also give an incomplete
     broadcast. A clean line only says no rule fired while it recorded. The console only reads
-    Rayhunter's report over the Orbic's own Wi-Fi. Those reads never reach a tower. The Orbic
+    Rayhunter's report over the Orbic's own Wi-⁠Fi. Those reads never reach a tower. The Orbic
     itself talks to towers. Takeaway: no alert does not prove there is no catcher.
 
 # Keyboard-free predict chips: {key, label}. Keys quoted so a YAML-boolean word stays text.

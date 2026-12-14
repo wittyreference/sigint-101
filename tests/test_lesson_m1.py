@@ -99,9 +99,9 @@ def test_m1_explain_and_verdict_answer_first_on_the_three_axes():
     assert _collapse(lesson.stages["explain"]) == (
         "Higher: frequency runs low to high, left to right across the waterfall's bins. Down is "
         "time, newest at top, with a new row about once a second. Brightness is power: each "
-        "pixel is energy in one bin, so a brighter stripe is a stronger station, not a wider "
-        "one. Worked waterfall, top to bottom: [stripe] [no stripe] [stripe]. The middle rows "
-        "show no detectable station at that frequency."
+        "pixel is energy in one bin, so a brighter stripe is a stronger signal at your antenna, "
+        "not a wider one. Worked waterfall, top to bottom: [stripe] [no stripe] [stripe]. "
+        "The middle rows show no detectable station at that frequency."
     )
     assert _collapse(lesson.verdict) == "Higher: frequency runs low to high, left to right."
 
