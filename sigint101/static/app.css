@@ -824,8 +824,11 @@ body {
   min-height: 92px;
 }
 .stage-panel--instrument .instrument:not(.instrument--decode) .waterfall__reason {
-  inset: 8px 6px 26px 148px;
+  inset: 8px 6px auto 148px;
   line-height: 1.25;
+}
+.stage-panel--instrument .waterfall__reason {
+  height: 2lh;
 }
 .stage-panel--instrument .waterfall__reason > span {
   min-width: 0;
@@ -1764,6 +1767,14 @@ body {
   flex: 0 1 auto;
   margin-block: auto;
   overflow-y: auto;
+}
+/* Keep the vertical gutters outside the scrolling area so adjacent text can't peek through
+   the padding after a page tap. The height caps include these transparent borders. */
+.stage-panel--instrument .decoder:has(> .decoder__head > :is(.decoder__status--empty, .decoder__status--stopped)) > .decoder__empty {
+  flex-shrink: 0;
+  padding-block: 0;
+  border-block: var(--refusal-gutter, 10px) solid transparent;
+  max-height: calc(4lh + 20px);
 }
 .refusal-command {
   font: inherit;
@@ -3470,6 +3481,10 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   padding: 3px 8px;
   line-height: 1.2;
 }
+.instrument--lora-send > .decoder:has(> .decoder__head > .decoder__status--empty) > .decoder__empty {
+  --refusal-gutter: 3px;
+  max-height: calc(2lh + 6px);
+}
 .instrument--lora-send .decoder__title {
   flex: 1 1 auto;
   min-width: 0;
@@ -5098,13 +5113,16 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   height: 100%;
 }
 .stage-panel--instrument .instrument__row--rds .waterfall__reason {
-  inset: 42px 8px 26px 8px;
+  inset: 42px 8px auto;
   line-height: 1.25;
 }
 .instrument__row--rds > [data-rds-panel] {
   flex: 0 0 430px;
   min-width: 0;
   height: 100%;
+}
+.stage-panel--instrument .instrument__row--rds .decoder:has(> .decoder__head > :is(.decoder__status--empty, .decoder__status--stopped)) > .decoder__empty {
+  max-height: calc(2lh + 20px);
 }
 .instrument__row--rds .rds {
   padding: 4px 10px;
@@ -5263,7 +5281,7 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   overflow-y: auto;
 }
 .stage-panel--instrument .instrument--decode:where(:not(.instrument--lora-send):not(.instrument--mesh-demo)) > [data-lora-panel]:has(> .safety-notice):has(> .decoder__head > :is(.decoder__status--empty, .decoder__status--stopped)) > .decoder__empty {
-  padding: 6px 10px;
+  --refusal-gutter: 6px;
   line-height: 1.25;
   max-height: calc(3lh + 12px);
 }
@@ -5330,6 +5348,10 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   padding: 2px 8px;
   font-size: 14px;
   line-height: 1.2;
+}
+.instrument--mesh-demo > .decoder:has(> .decoder__head > .decoder__status--empty) > .decoder__empty {
+  --refusal-gutter: 2px;
+  max-height: calc(3lh + 4px);
 }
 .instrument--mesh-demo > .worked-mesh {
   grid-row: 1;

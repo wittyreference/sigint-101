@@ -149,14 +149,8 @@
     return lines;
   }
 
-  function clipTarget(el) {
-    if (!el) return null;
-    if (el.querySelector) {
-      var copy = el.querySelector(".scroll-copy");
-      if (copy) return copy;
-    }
-    if (el.matches && el.matches(".waterfall__reason, .decoder__empty")) return el;
-    return null;
+  function scrollCopy(el) {
+    return el && el.querySelector ? el.querySelector(".scroll-copy") : null;
   }
 
   function visualRows(lines) {
@@ -183,7 +177,7 @@
   function contentScrollHeight(el) {
     var raw = el.scrollHeight || 0;
     if (!el.getBoundingClientRect) return raw;
-    var copy = clipTarget(el);
+    var copy = scrollCopy(el);
     if (!copy) return raw;
     var lines = copyLines(copy);
     if (!lines.length) return raw;
@@ -275,51 +269,19 @@
   }
 
   function trimRegion(el) {
-    var copy = clipTarget(el);
+    var copy = scrollCopy(el);
     if (copy) trimPartialLine(el, copy);
   }
 
-  function scrollByWholeLines(target, direction, dy, lineHeight) {
-    var copy = clipTarget(target);
-    if (!copy || copy !== target || !target.getBoundingClientRect) {
-      if (target && target.scrollBy) target.scrollBy(0, dy);
-      return;
+  function scrollByLines(target, dy, lineHeight) {
+    if (target.matches && target.matches(".waterfall__reason, .decoder__empty")) {
+      // The refusal viewport fits whole lines. Rebase each move on a line boundary so
+      // the browser's rounding of subpixel offsets doesn't accumulate between pages.
+      var line = Math.round(target.scrollTop / lineHeight);
+      target.scrollTop = line * lineHeight + dy;
+    } else if (target.scrollBy) {
+      target.scrollBy(0, dy);
     }
-    var view = target.clientHeight || 0;
-    var maxScroll = Math.max(0, (target.scrollHeight || 0) - view);
-    var curTop = target.scrollTop || 0;
-    var bandRect = target.getBoundingClientRect();
-    var topEdge = bandRect.top + (target.clientTop || 0);
-    var rows = visualRows(copyLines(copy));
-    var firstWhole = -1;
-    for (var i = 0; i < rows.length; i++) {
-      var top = rows[i].top - topEdge + curTop;
-      var bottom = rows[i].bottom - topEdge + curTop;
-      rows[i] = { top: top, bottom: bottom };
-      if (firstWhole < 0 && top >= curTop - 0.5 && bottom <= curTop + view + 0.5) {
-        firstWhole = i;
-      }
-    }
-    if (firstWhole >= 0 && rows.length) {
-      var lh = lineHeight > 0 ? lineHeight : bandLineHeight(target);
-      var stepLines = Math.max(1, Math.floor(view / lh) - 1);
-      if (direction === "down") {
-        var nextIdx = Math.min(rows.length - 1, firstWhole + stepLines);
-        var nextTop = Math.min(maxScroll, Math.floor(rows[nextIdx].top));
-        if (nextTop > curTop + 0.5) {
-          target.scrollTop = nextTop;
-          return;
-        }
-      } else if (direction === "up") {
-        var prevIdx = Math.max(0, firstWhole - stepLines);
-        var prevTop = prevIdx === 0 ? 0 : Math.floor(rows[prevIdx].top);
-        if (prevTop < curTop - 0.5) {
-          target.scrollTop = prevTop;
-          return;
-        }
-      }
-    }
-    if (target.scrollBy) target.scrollBy(0, dy);
   }
 
   // A tile grid scrolls on its own; bring the current unit or lesson into view when the page opens.
@@ -417,7 +379,7 @@
       var step = nextScrollStep(states, direction);
       if (!step) return;
       var target = entries[step.index].el;
-      scrollByWholeLines(target, direction, step.dy, entries[step.index].state.lineHeight);
+      scrollByLines(target, step.dy, entries[step.index].state.lineHeight);
       trimRegion(target);
       refreshKeys();
     }
@@ -512,10 +474,11 @@
     if (!scrollAction(ev.key, ev.shiftKey, 0)) return;   // not one of our keys
     var band = region(keyDirection(ev.key, ev.shiftKey));
     if (!band) return;
-    var act = scrollAction(ev.key, ev.shiftKey, band.clientHeight, bandLineHeight(band));
+    var lineHeight = bandLineHeight(band);
+    var act = scrollAction(ev.key, ev.shiftKey, band.clientHeight, lineHeight);
     if (act.to === "top") band.scrollTo(0, 0);
     else if (act.to === "bottom") band.scrollTo(0, band.scrollHeight);
-    else band.scrollBy(0, act.dy);
+    else scrollByLines(band, act.dy, lineHeight);
     trimRegion(band);
     ev.preventDefault();
   });
