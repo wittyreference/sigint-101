@@ -177,7 +177,7 @@ def test_m25_loaded_copy_distinguishes_the_vis_header_from_line_sync():
         "picture is in."
     )
     assert_pack_remainder(
-        PACK, "4fe8afd35ab184de9d79e8dde8cd296c191da4f5f27da48eb90a3c63a2afefde",
+        PACK, "42c9c103d471b1e9c59445aab9e27424b5a5b784c9232c36f07c499df07575af",
         stages={"demo", "try", "predict", "observe", "explain"},
         fields={"choices", "answer", "verdict", "predict_kind"},
     )

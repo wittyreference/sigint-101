@@ -246,7 +246,7 @@ def test_m28_loaded_copy_teaches_zero_hops_without_changing_the_send_instruction
         ),
     })
     concept = (
-        'In "Below the Noise Floor" you read one LoRa packet off the air; Meshtastic is the '
+        'In "Below the Noise Floor" you met LoRa; Meshtastic is the '
         "network built on top of that radio. Nodes announce themselves, join named channels, "
         "and pass short encrypted text to each other — and a message hops node to node, each "
         "relay knocking down its hop limit, to reach a node far beyond your own range. "

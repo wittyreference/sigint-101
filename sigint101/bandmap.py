@@ -139,6 +139,14 @@ ALLOCATIONS: tuple[Allocation, ...] = (
         channel_bands=((161_962_500, 161_987_500), (162_012_500, 162_037_500)),
         between_hz=162_000_000,
     ),
+    Allocation(
+        low_hz=162_400_000,
+        high_hz=162_550_000,
+        heading="162.400-162.550 MHz",
+        plain_name="Weather radio",
+        service="FIXED, MOBILE (Federal, primary)",
+        cite="NTIA Table of Frequency Allocations, row 162.0375-173.2 MHz (read 2026-12-14)",
+    ),
     # 5.138 (433.05-434.79 MHz ISM) is Region 1 only and not printed in the US columns;
     # US269 governs non-Federal radiolocation, not the Federal primary allocation named here.
     Allocation(

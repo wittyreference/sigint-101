@@ -245,7 +245,7 @@ def test_manual_transmit_template():
                     "PORT is the Cardputer serial port", USB_SET_POWER, f"then {USB_ENABLE}",
                     "each command saves", USB_GET_STATE, "no computer? Use Explain")
     assert not _PHONE.search(prose), "the Cardputer lesson must not give phone instructions"
-    assert "bench use positive power of 8 dBm or less." in " ".join(explain.split())
+    assert "Bench power: up to 8 dBm; 0 means full default power." in " ".join(explain.split())
     assert _check_m43_tx_enable_guidance(" ".join((frame, demo, explain))) == []
     _matches(demo, missing_computer=_NO_COMPUTER)
 

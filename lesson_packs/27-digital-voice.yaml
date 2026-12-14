@@ -29,8 +29,8 @@ stages:
     in the modulation lessons an FM voice was easy — demodulate, and you simply hear it. Tonight the
     voice is harder, because the radios that carry it went digital. DMR runs business and amateur radio.
     P25 runs public safety. Both turn speech into a bitstream before it ever leaves the antenna. You
-    cannot just listen to it. You have to decode it. A talkgroup ID names a conversation. A source
-    ID names the radio that sent it. An encryption key unlocks scrambled voice.
+    cannot just listen to it. You have to decode it. A talkgroup ID names the set of radios a call
+    goes to. A source ID names the radio that sent it. An encryption key unlocks scrambled voice.
   demo: >-
     Watch — hands off. The decoder program DSD-FME reads IDs; a vocoder, or speech codec, packs
     speech. In the worked log both headers are readable, one voice is encrypted.
@@ -41,8 +41,8 @@ stages:
     Two P25 rows show the same talkgroup ID and different source IDs. Both voices are encrypted.
     What do the readable IDs tell you?
   observe: >-
-    One group, two radios: both IDs stayed readable while the voice did not. What does a readable
-    header leave unsaid?
+    In the predict's case, one group, two radios: both IDs stayed readable while the voice did
+    not. What does a readable header leave unsaid?
   explain: >-
     One group, two radios. Every call sends its talkgroup and source IDs where the network can read
     them, to connect the call. Voice is compressed by a vocoder (a speech codec); on an encrypted

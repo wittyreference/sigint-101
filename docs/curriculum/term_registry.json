@@ -237,7 +237,7 @@
           "stage": "predict"
         },
         "try": {
-          "anchor": "It gives the Cardputer a radio for mesh text",
+          "anchor": "It gives the Cardputer a LoRa radio for mesh text",
           "field": "text",
           "lesson": 41,
           "stage": "frame"
@@ -856,7 +856,7 @@
         "LoRa add-on"
       ],
       "define": {
-        "anchor": "It gives the Cardputer a radio for mesh text",
+        "anchor": "It gives the Cardputer a LoRa radio for mesh text",
         "field": "text",
         "lesson": 41,
         "stage": "frame"
@@ -2985,7 +2985,7 @@
         "talkgroup"
       ],
       "define": {
-        "anchor": "names a conversation",
+        "anchor": "names the set of radios a call goes to",
         "field": "text",
         "lesson": 27,
         "stage": "frame"
@@ -3227,13 +3227,13 @@
         "wifi open"
       ],
       "define": {
-        "anchor": "needs no password to join",
+        "anchor": "announces no security at all",
         "field": "text",
         "lesson": 39,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "A network is open",
+        "anchor": "An access point counts as open",
         "field": "text",
         "lesson": 39,
         "stage": "frame"

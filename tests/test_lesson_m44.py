@@ -63,11 +63,11 @@ def test_comparison_before_prediction():
                     "primary chat channel is the default group",
                     "[Primary: default group] [Extra: another group]")
     _assert_ordered("L44 Demo", demo, "frequency slot is a place in the band",
-                    "Read region, preset and slot below the LoRa list", "phrase not in the list",
-                    "No radio? Use the Predict example")
+                    "Read region, preset and slot below the LoRa list",
+                    "Worked: the Recon's Slot N and LoRa Info (N) mean one slot")
     _assert_ordered("L44 Try", attempt, "Auto picks a slot from the primary chat name",
                     "Compare the numbered slot in LoRa Info and on the Recon",
-                    "Auto? See Explain for the chosen slot")
+                    "Auto shows no number; note it and go on")
     prerequisite = _load_m43()
     _check_intro(prerequisite, 43)
     _matches(prerequisite.stages["observe"],
@@ -79,14 +79,12 @@ def test_comparison_before_prediction():
              primary=r"\bprimary chat channel\b[^.]*\bdefault group\b")
     _matches(demo, slot=r"\bfrequency slot\b[^.]*\b(?:place|position)\b[^.]*\bband\b",
              readback=r"\b(?:read|check) region, preset and slot\b[^.]*\bLoRa list\b",
-             absence=r"\bno (?:radio|Cardputer)\b.*\bPredict example\b",
-             avoid_earlier_row=r"\b(?:phrase|text)\b[^.]*\bnot in the list\b"
-             r"|\bnote the latest row\b")
+             worked_readback=r"\bWorked:\s*the Recon's Slot N and LoRa Info \(N\) mean one slot\b")
     _matches(attempt,
              auto=r"\bAuto\b[^.]*\b(?:picks?|selects?|chooses?)\b[^.]*\bslot\b[^.]*\bprimary\b[^.]*\bname\b",
              explicit_comparison=rf"\bcompare\b[^.]*\b(?:numbered|explicit) slot\b[^.]*"
              rf"\b{re.escape(LORA_INFO_SCREEN)}\b[^.]*\bthe Recon\b",
-             auto_signpost=r"\bAuto\b.*\bExplain\b[^.]*\bchosen slot\b")
+             auto_signpost=r"\bAuto\b[^.]*\bno number\b[^.]*\bnote it\b")
     _matches(explain,
              numbered_slot=rf"\b{re.escape(LORA_INFO_SCREEN)}\b[^.]*\bnumbered slot\b[^.]*"
              r"\bparentheses\b.*\bcompare\b[^.]*\bthe Recon readout\b",
@@ -102,7 +100,7 @@ def test_comparison_before_prediction():
              r"\bseparate (?:Meshtastic app|USB client)\b[^.]*\bLoRa settings\b",
              # Missing diagnostics fall under missing readbacks after the slot comparison.
              no_diagnostics_or_app=r"\bdiagnostic output\b.*\bmissing\b[^?]*\breadback\b"
-             r"[^?]*\b(?:app|USB client)\b.*\bPredict example\b",
+             r"[^?]*\b(?:app|USB client)\b.*\bDemo['’]s worked readback\b",
              primary_name=r"\bAuto\b[^.]*\bprimary chat channel name\b"
              r"[^.]*\bpreset name\b[^.]*\bblank\b",
              extras=r"\bextra chat channels\b[^.]*\b(?:unchanged|no effect)\b",
@@ -110,6 +108,8 @@ def test_comparison_before_prediction():
              r"\b(?:isn['’]t|is not)\b[^.]*\byour text\b",
              reception_not_path=r"\bfresh matching row\b[^.]*\breceipt\b[^.]*\bnot the path\b")
     _matches(observe, step_away=r"\bset the Recon down and step away\b",
+             avoid_earlier_row=r"\b(?:phrase|text)\b[^.]*\bnot in the list\b"
+             r"|\bnote the latest row\b",
              new_match=r"\b(?:send|look for)\b[^.]*\bphrase\b.*\bnew row\b",
              unmatched=r"\bNo test text seen\b")
     for stage in LIVE_STAGES:
