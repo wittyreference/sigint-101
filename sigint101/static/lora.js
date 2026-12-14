@@ -69,9 +69,16 @@
   var RETRY_MS = 5000;     // when meshtasticd is away, poll gently until it returns
   var stopped = false;
   var sendStrip = document.querySelector("[data-lora-send-permit]");
+  var sendBtn = sendStrip ? sendStrip.querySelector("[data-lora-send]") : null;
   var listedNodes = "";
   var sendNumber = 0;
   var currentSend = null;
+
+  function setSendStyle(available) {
+    if (sendBtn) {
+      sendBtn.className = available ? "tune-btn btn--primary" : "tune-btn btn--secondary";
+    }
+  }
 
   function showOutcome(send, previous) {
     var outcome = sendStrip.querySelector("[data-lora-outcome]");
@@ -104,8 +111,8 @@
     if (send) showOutcome(send, sendNumber === 0);
   }
 
-  if (sendStrip) {
-    sendStrip.querySelector("[data-lora-send]").addEventListener("click", function () {
+  if (sendStrip && sendBtn) {
+    sendBtn.addEventListener("click", function () {
       if (sendStrip.closest("[hidden]")) return;
       var tap = ++sendNumber;
       var destination = sendStrip.querySelector("[data-lora-destination]").value.trim() || "^all";
@@ -199,6 +206,7 @@
       .then(function (res) {
         if (res.body) showSendState(res.body);
         var waiting = !res.ok || !res.body || res.body.available === false;
+        setSendStyle(!waiting);
         if (waiting) {
           panels.forEach(function (p) { showEmpty(p, res.body, res.status); });
         } else {
@@ -208,6 +216,7 @@
       })
       .catch(function () {
         if (stopped) return;
+        setSendStyle(false);
         panels.forEach(function (p) { showEmpty(p); });
         setTimeout(tick, RETRY_MS);
       });

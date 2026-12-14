@@ -20,9 +20,13 @@
              reason: reason, message: body.message, nextStep: body.next_step };
   }
 
+  function trimStop(text) {
+    return typeof text === "string" && text.endsWith(".") ? text.slice(0, -1) : text;
+  }
+
   function refusalText(down) {
     var text = down.message || down.reason;
-    return down.nextStep ? text + " · " + down.nextStep : text;
+    return down.nextStep ? trimStop(text) + " · " + down.nextStep : text;
   }
 
   function renderRefusal(el, down) {
@@ -30,7 +34,7 @@
       el.textContent = refusalText(down);
       return;
     }
-    el.textContent = (down.message || down.reason) + " · Run ";
+    el.textContent = trimStop(down.message || down.reason) + " · Run ";
     var command = el.ownerDocument.createElement("code");
     command.className = "refusal-command";
     command.textContent = down.nextStep.slice(4);

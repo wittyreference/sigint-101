@@ -42,6 +42,7 @@
     if (!body || typeof body !== "object") return "";
     if (body.error) return String(body.error);
     if (body.reason === "clock_moved") return "The clock changed. Start again.";
+    if (body.notice) return String(body.notice);
     if (body.passed_before_date) return "Passed before \u00b7 " + String(body.passed_before_date);
     return "";
   }
@@ -158,7 +159,10 @@
         markEl.className = mark.cls;
       }
       if (clockEl) clockEl.textContent = clock(remaining);
-      if (startBtn) startBtn.textContent = startLabel(currentState);
+      if (startBtn) {
+        startBtn.textContent = startLabel(currentState);
+        startBtn.className = "btn " + (currentState === "active" ? "btn--secondary" : "btn--primary") + " solo-hunt__start";
+      }
       if (evidenceEl) evidenceEl.textContent = huntEvidenceLine(body);
 
       if (Array.isArray(body.legs)) {

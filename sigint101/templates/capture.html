@@ -4,11 +4,30 @@
 {% block title %}Capture{% endblock %}
 {% block page_title %}Capture{% endblock %}
 {% block content %}
+<style>
+  .capture {
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+  }
+  .capture__purpose {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    font-size: 18px;
+    color: var(--fg-dim);
+  }
+  .capture__status {
+    grid-row: 3;
+  }
+  .capture__actions,
+  .capture__clips {
+    grid-row: 4;
+  }
+</style>
 <section class="capture" data-capture>
     <div class="capture__head">
         <p data-capture-tune></p>
         <p data-capture-saved hidden></p>
     </div>
+    <p class="capture__purpose" data-capture-purpose>Records 9 s of the tuned band as a private SigMF clip on this kit. Receive only.</p>
     <p class="capture__status" role="status" data-capture-state>Checking capture…</p>
     <div class="capture__actions">
         <button class="btn" type="button" data-capture-start disabled>Record 9 s</button>

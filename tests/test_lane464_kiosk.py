@@ -120,7 +120,7 @@ def test_recorded_lesson_route_shows_honest_state_without_live_panel(tmp_path, l
             assert not NO_POLL.search(html)
             _stage(client, lesson_id, "predict")
             predict = _section(_get(client, path), "predict")
-            assert "Recording shown earlier" in predict and "<figure" not in predict
+            assert MISSING_RECORDING in predict and "<figure" not in predict
 
             if attempt == "submit":
                 _answer(client, lesson_id)

@@ -111,6 +111,9 @@
     document.querySelectorAll("[data-unlocked-call-label]").forEach(function (el) {
       el.textContent = label || "";
     });
+    document.querySelectorAll("[data-observe-heading]").forEach(function (el) {
+      el.textContent = label ? "Check your call" : "Observe";
+    });
     document.querySelectorAll("[data-explain-nudge]").forEach(function (el) {
       el.textContent = label
         ? "Not locked in (" + label + "): step back to Predict to lock it in."

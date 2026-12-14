@@ -34,7 +34,9 @@
     </div>
     {% endif %}
     <div class="predict__actions">
+      {% if not fb or card_num < card_total %}
       <a class="btn btn--secondary recall__skip" href="{{ skip_url }}">Skip</a>
+      {% endif %}
       {% if fb %}
         <a class="btn btn--primary" href="{{ next_url }}">{{ next_label }}</a>
       {% else %}
