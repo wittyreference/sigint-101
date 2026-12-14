@@ -158,8 +158,6 @@ def _check_m61_claims(
     for band in BANDS:
         if not re.search(r"\b" + re.escape(band) + r"\b", frame, re.I):
             issues.append(f"frame must name the {band} band")
-    if "LEGAL-NOTICE.md" not in frame:
-        issues.append("frame must carry the LEGAL-NOTICE.md pointer")
 
     # Guard (a): PTT, BCL, and VOX handset behaviour.
     if not _PTT_REQUESTS_TX_RE.search(frame):

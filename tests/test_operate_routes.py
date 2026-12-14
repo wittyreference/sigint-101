@@ -195,7 +195,7 @@ def test_rack_picker_groups_every_instrument_with_a_short_description(tmp_path):
         "Spectrum": {"waterfall", "rds", "meteor", "apt"},
         "Aircraft and ships": {"adsb", "acars", "ais"},
         "Pagers and packets": {"ism", "aprs", "pager", "dmr", "sstv", "lora"},
-        "Counter-surveillance": {"flock", "rayhunter"},
+        "Surveillance cues": {"flock", "rayhunter"},
         "Devices": {"flipper", "clock", "health"},
     }
     assert [name for name, _ in groups] == list(expected)
@@ -521,7 +521,7 @@ def test_the_flock_labels_name_the_source_the_site_picked(tmp_path, monkeypatch,
     _labelled_figure(_section(lesson, "demo"), LANE464_RECORDINGS[18][2]["caption"])
     assert not FLOCK_TITLE.findall(lesson)
     predict = _section(lesson, "predict")
-    assert "Recording shown earlier" in predict
+    assert "No recording on this kit yet" in predict
     assert not any(picked.search(axis) or other_source.search(axis)
                    for axis in FLOCK_AXIS.findall(predict))
 

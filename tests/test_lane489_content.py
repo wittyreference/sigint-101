@@ -79,14 +79,14 @@ def lessons():
         ),
         pytest.param(
             6, "frame",
-            "You set the gain and checked the clock; now the antenna in front of them. "
-            "Tonight, comrade, meet wavelength,",
+            "You set the gain and checked the clock; now the part that comes before both: "
+            "the antenna. Tonight, comrade, meet wavelength,",
             None,
             id="08-l06-frame",
         ),
         pytest.param(
             65, "observe",
-            'Read the status line "Catch the Catcher" showed as a recording.',
+            '"Catch the Catcher"',
             "Read the status line.",
             id="09-l65-observe",
         ),
@@ -99,8 +99,9 @@ def lessons():
         ),
         pytest.param(
             52, "explain",
-            "Each radio hears through its own antenna. The ANT500 is rated only to 1 GHz, below "
-            "ADS-B's 1090 MHz, so the Recon's scope can stay empty while the kit lists aircraft.",
+            "Each radio hears through its own antenna. The Recon's ANT500 is rated only to 1 GHz, "
+            "below ADS-B's 1090 MHz, so the Recon's scope can stay empty while the kit lists "
+            "aircraft.",
             None,
             id="11-l52-explain",
         ),

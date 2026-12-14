@@ -280,7 +280,7 @@ def test_m19_live_stages_keep_navigation_with_rayhunter_refusal_fit(tmp_path):
             assert "data-rayhunter-panel" not in section
             assert 'data-nav="prev"' in section and 'data-nav="next"' in section
         predict = _section(page.text, "predict")
-        assert "decoder--frozen" in predict and "Recording shown earlier" in predict
+        assert "decoder--frozen" in predict and "No recording on this kit yet" in predict
         assert "data-rayhunter-panel" not in predict
         poll = client.get("/api/rayhunter?limit=20")
         assert poll.status_code == 503

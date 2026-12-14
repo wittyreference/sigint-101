@@ -1,9 +1,9 @@
-# ABOUTME: Lesson pack M50 "Find it, then hear it" — Unit 13 FM band comparison using
+# ABOUTME: Lesson pack M50 "Find It, Then Hear It" — Unit 13 FM band comparison using
 # ABOUTME: Looking Glass and WFM audio on the PortaPack alongside the Recon's FM sweep.
 
 id: 50
 slug: portapack-find-hear
-title: "Find it, then hear it"
+title: "Find It, Then Hear It"
 type: intro
 concept: >-
   A waterfall shows power by frequency over time. A broadcast receiver can turn one signal into
@@ -17,8 +17,9 @@ stages:
   frame: >-
     Sweep the public FM band from 88 to 108 MHz. A spectrum shows signal strength by frequency. A
     waterfall adds a row for each sweep. The kit's FM listening app, WFM, turns the one station you
-    tune into sound. A waterfall only draws power. Extend the kit's telescopic whip fully. A short
-    whip can still pick up a strong station. No kit today? Watch the Recon or tap Next step.
+    tune into sound. A waterfall shows power; it plays no sound. Extend the kit's telescopic whip
+    fully. A short whip can still pick up a strong station. No kit today? Watch the Recon or tap
+    Next step.
   demo: >-
     On the kit's main menu, open Looking Glass. Set MIN to 88 MHz and MAX to 108 MHz. Pick SPECTR,
     the scrolling waterfall. Compare the two sweeps.

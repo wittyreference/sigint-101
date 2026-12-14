@@ -52,7 +52,7 @@ def test_l40_external_holder_predict_and_operate_text(part):
         reveal = lesson.stages["explain"]
         assert "ISM panel shows STOPPED when its decoder cannot open a dongle" in reveal
         assert "A quiet panel that is listening is different." in reveal
-        assert ("Tap Complete lesson whether you ran the command or worked through the example."
+        assert ("Tap Complete lesson whether or not you ran the command."
                 in reveal)
     else:
         for lesson_id in (14, 18, 19, 29, 40):

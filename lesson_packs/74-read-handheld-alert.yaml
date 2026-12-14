@@ -1,9 +1,9 @@
-# ABOUTME: Lesson M74 "Read the alert" (Unit 16) — reading the handheld search view and alert cues:
+# ABOUTME: Lesson M74 "Read the Alert" (Unit 16) — reading the handheld search view and alert cues:
 # ABOUTME: one match driving screen, sound and buzz, aggregation vs camera count, and conditional BLE.
 
 id: 74
 slug: read-handheld-alert
-title: "Read the alert"
+title: "Read the Alert"
 type: consolidation
 concept: >-
   A match is a clue the handheld flags. The alert tells you about the match. A match count is not a

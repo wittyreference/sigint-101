@@ -1506,3 +1506,1131 @@ def test_qa07_stopped_decoder_keeps_first_narration_line_in_view(course, browser
         {"start": snap["startNarration"], "end": snap["endNarration"]}, lessons[10], "try",
     ))
     _report_errors(errors)
+
+
+A1_LINES = r"""
+const px = value => Number(value.toFixed(2));
+const pixels = box => box.map(px).join(',');
+
+function copyClipBox(copy) {
+  const box = rect(copy);
+  const inset = /^inset\(([^)]+)\)$/.exec(getComputedStyle(copy).clipPath);
+  if (!inset) return [-Infinity, -Infinity, Infinity, Infinity];
+  const [top, right = top, bottom = top, left = right] = inset[1].split(/\s+round\s+/)[0]
+    .trim().split(/\s+/);
+  const length = (value, size) => parseFloat(value) * (value.endsWith('%') ? size / 100 : 1);
+  return [box[0] + length(left, w(box)), box[1] + length(top, h(box)),
+          box[2] - length(right, w(box)), box[3] - length(bottom, h(box))];
+}
+
+function narrationLines(band, copy) {
+  const box = clientBox(band), clip = copyClipBox(copy), lines = lineRects(copy);
+  const whole = [], partial = [];
+  lines.forEach(({box: line, el}, index) => {
+    const painted = [Math.max(clip[0], line[0]), Math.max(clip[1], line[1]),
+                     Math.min(clip[2], line[2]), Math.min(clip[3], line[3])];
+    if (w(painted) <= .5 || h(painted) <= .5 || !overlaps(painted, box)) return;
+    if (inside(line, box) && inside(line, clip) && unclipped(el, line)) whole.push(index);
+    if (line[1] < box[1] - .5) partial.push('top');
+    if (line[3] > box[3] + .5) partial.push('bottom');
+  });
+  const lineHeight = parseFloat(getComputedStyle(band).lineHeight);
+  return {whole, partial: [...new Set(partial)], count: lines.length,
+          size: `${band.clientHeight}px band, ${px(lineHeight)}px line`};
+}
+
+function narrationRest(snap) {
+  return snap.count > 0 && (snap.whole.length === snap.count ||
+                           (snap.whole.length >= 3 && !snap.partial.length));
+}
+
+function restOffender(snap) {
+  if (narrationRest(snap)) return null;
+  const partLines = snap.partial.length ? `, part at ${snap.partial.join('/')}` : '';
+  return `rest: ${snap.whole.length}/${snap.count} whole${partLines}; ${snap.size}`;
+}
+"""
+
+
+A1_NARRATION = r"""
+const p = panel();
+if (!p.matches('.stage-panel--instrument')) return null;
+const band = $('.instrument .stage-panel__body', p), copy = band && $('.scroll-copy', band);
+if (!visible(band) || !visible(copy)) return ['rest: missing narration band or copy'];
+
+const regions = [p, ...$$('*', p)].filter(el => visible(el) && isScroll(el));
+for (const el of regions) el.scrollTop = 0;
+await frame();
+await frame();
+let snap = narrationLines(band, copy);
+const errors = [restOffender(snap)].filter(Boolean);
+
+const dial = $('.tune', p), caption = dial && $('.tune__caption', dial);
+if (visible(dial) && rect(dial)[2] <= clientBox(band)[0] + .5 && caption &&
+    (!visible(caption) || !inside(rect(caption), rect(dial)) ||
+     caption.scrollWidth > caption.clientWidth + .5)) {
+  errors.push(`caption cut: ${caption.scrollWidth}/${caption.clientWidth}px; ${snap.size}`);
+}
+
+const last = snap.count - 1;
+let reachedLast = snap.whole.includes(last);
+const down = $('[data-page-key="down"]', p);
+const ready = () => visible(down) && !down.matches(':disabled');
+const limit = 2 + Math.ceil(regions.reduce((n, el) =>
+  n + Math.max(0, el.scrollHeight - el.clientHeight), 0) / 10);
+for (let tap = 1; tap <= limit && ready(); tap++) {
+  const before = snap.whole, top = band.scrollTop;
+  const positions = regions.map(el => el.scrollTop);
+  down.click();
+  await frame();
+  await frame();
+  snap = narrationLines(band, copy);
+  const move = `${px(top)}→${px(band.scrollTop)}px; ${snap.size}`;
+  if (snap.partial.length)
+    errors.push(`part line after tap ${tap} (${snap.partial.join('/')}): ${move}`);
+  reachedLast ||= snap.whole.includes(last);
+  const moved = regions.some((el, i) => Math.abs(el.scrollTop - positions[i]) > .5);
+  if (!moved || (Math.abs(band.scrollTop - top) > .5 &&
+                 !snap.whole.some(index => !before.includes(index)))) {
+    errors.push(`empty tap ${tap}: ${move}`);
+  }
+  if (!moved) break;
+}
+if (ready()) errors.push(`down key still enabled at paging limit; ${snap.size}`);
+if (!reachedLast) errors.push(`last line not reached; ${snap.size}`);
+if (copy.textContent.trim().split(/\s+/).slice(-expected.length).join(' ') !== expected.join(' '))
+  errors.push(`last words differ from the shipped stage text; ${snap.size}`);
+return errors;
+"""
+
+
+def _a1_line_controls(browser):
+    # A data document in the same tab keeps the console's navigation fence in place.
+    script = DOM + A1_LINES + r"""
+      function sample(height, lineHeight) {
+        const band = document.createElement('div'), copy = document.createElement('div');
+        Object.assign(band.style, {height: height + 'px', overflowY: 'auto',
+          font: `18px/${lineHeight}px monospace`, whiteSpace: 'pre'});
+        copy.textContent = 'First line\nSecond line\nThird line';
+        band.append(copy);
+        document.body.append(band);
+        return {band, copy};
+      }
+      const fit = sample(68, 22.5), short = sample(40, 26.1);
+      const measure = ({band, copy}) => narrationLines(band, copy);
+      const good = measure(fit), atRest = measure(short);
+      short.band.scrollTop = 13;
+      const scrolled = measure(short);
+      short.band.scrollTop = 0;
+      const first = lineRects(short.copy)[0].box;
+      short.copy.style.clipPath = `inset(0 0 ${rect(short.copy)[3] - first[3]}px 0)`;
+      parent.postMessage({good, atRest, scrolled, masked: measure(short),
+                          rest: [restOffender(good), restOffender(atRest)]}, '*');
+    """
+    html = f"<!doctype html><meta charset=utf-8><body><script>{script}</script>"
+    controls = _probe(browser, f"""
+      const fixture = document.createElement('iframe');
+      fixture.sandbox = 'allow-scripts';
+      fixture.src = 'data:text/html,' + encodeURIComponent({json.dumps(html)});
+      Object.assign(fixture.style, {{position: 'fixed', inset: '0', width: '800px',
+        height: '480px', border: '0', zIndex: '9999'}});
+      return await new Promise(resolve => {{
+        const timeout = setTimeout(() => finish({{error: 'data page did not reply'}}), 5000);
+        function finish(result) {{
+          clearTimeout(timeout);
+          window.removeEventListener('message', receive);
+          fixture.remove();
+          resolve(result);
+        }}
+        function receive(event) {{
+          if (event.source === fixture.contentWindow) finish(event.data);
+        }}
+        window.addEventListener('message', receive);
+        document.body.append(fixture);
+      }});
+    """)
+    assert "error" not in controls, controls
+    assert (controls["good"]["count"], controls["rest"][0]) == (3, None), (
+        f"68px control should fit three lines: {controls['good']}"
+    )
+    rest_error = controls["rest"][1] or ""
+    assert controls["atRest"]["count"] == 3 and rest_error.startswith("rest:"), (
+        f"40px control should report rest: {controls['atRest']}"
+    )
+    assert "top" in controls["scrolled"]["partial"], (
+        f"13px scroll control should report a part line at top: {controls['scrolled']}"
+    )
+    assert ("bottom" in controls["atRest"]["partial"] and
+            not controls["masked"]["partial"] and controls["masked"]["whole"] == [0]), (
+        f"inset control should hide just the part line: {controls['masked']}"
+    )
+
+
+def _a1_walk_errors(lesson, mode, theme, walked):
+    errors = [f"{lesson.id}:walk:{mode}:{theme}: {e}" for e in _check_walk(lesson, walked)]
+    for stage, offenders in zip(lesson.stage_order, walked["visits"]):
+        errors.extend(f"{lesson.id}:{stage}:{mode}:{theme}: {e}" for e in offenders or ())
+    return errors
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_instrument_narration_reads_whole_lines(course, browser, theme):
+    _a1_line_controls(browser)
+    lessons, pages, _ = course
+    errors = []
+    for lid, lesson in lessons.items():
+        words = {stage: copy.split() for stage, copy in lesson.stages.items()}
+        visit = (A1_LINES + f"const expected = {json.dumps(words)}[activeStage()];\n" +
+                 A1_NARRATION)
+        modes = ("normal", "unavailable", "tool") if lesson.needs_hardware else ("normal",)
+        for mode in modes:
+            _open(browser, pages[lid]["walk"], theme, mode)
+            errors.extend(_a1_walk_errors(lesson, mode, theme,
+                                          _walk(browser, lesson.stage_order, visit)))
+    assert not errors, "\n" + "\n".join(errors)
+
+
+A1_REFUSAL_TEXT = """
+async function wrapToLines(el, original, count) {
+  const words = 'check the receiver and try again'.split(' ');
+  el.textContent = original;
+  for (let i = 0; i < 256 && lineRects(el).length < count; i++)
+    el.textContent += ' ' + words[i % words.length];
+  await frame();
+  await frame();
+  return lineRects(el);
+}
+"""
+
+
+A1_DECODER_REFUSAL = """
+const p = panel();
+if (!p.matches('.stage-panel--instrument')) return null;
+const instrument = $('.instrument', p);
+const receiver = $('[data-lora-panel], [data-survey-panel]', p);
+const title = receiver && $('.decoder__title', receiver);
+const badge = receiver && $('.decoder__status', receiver);
+const empty = receiver && $('.decoder__empty', receiver);
+const band = $('.instrument .stage-panel__body', p), copy = band && $('.scroll-copy', band);
+for (let i = 0; i < 8 && !badge?.matches('.decoder__status--empty'); i++) await frame();
+if (!visible(badge) || !badge.matches('.decoder__status--empty') || !visible(empty))
+  return [`fixture: missing refusal, badge=${badge?.textContent.trim()}, ` +
+          `panel=${receiver?.clientHeight ?? 0}px`];
+if (!visible(band) || !visible(copy)) return ['rest: missing narration band or copy'];
+
+const dial = $('.tune', p), narrationFrame = band.closest('.scroll-frame');
+const send = instrument.matches('.instrument--lora-send');
+const split = !send && !instrument.matches('.instrument--mesh-demo');
+const obstacles = {dial, narration: narrationFrame};
+if (send) Object.assign(obstacles, {
+  destination: $('.lora-send__destination', p), Send: $('[data-lora-send]', p),
+  safety: $('[data-safety-notice]', p), readout: $('.lora-send__readout', p),
+});
+const errors = [], original = empty.textContent.trim();
+for (const count of split ? [3, 6] : [send ? 2 : 3]) {
+  const lines = await wrapToLines(empty, original, count);
+  const inner = clientBox(empty), outer = clientBox(receiver), panelBox = rect(receiver);
+  const style = getComputedStyle(empty), lineHeight = parseFloat(style.lineHeight);
+  const cap = 3 * lineHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  const size = `${count} lines, refusal ${empty.clientHeight}/${empty.scrollHeight}px ` +
+    `(client/scroll), ${px(lineHeight)}px line, panel ${h(outer)}px`;
+  const require = (ok, check) => { if (!ok) errors.push(`${check}; ${size}`); };
+  const fits = line => inside(line.box, inner) && inside(line.box, outer) &&
+    unclipped(line.el, line.box);
+
+  require(lines.length === count, `fixture: expected ${count} refusal lines, got ${lines.length}`);
+  if (count === 6) {
+    require(empty.clientHeight <= cap + .5 && isScroll(empty) &&
+            empty.scrollHeight > empty.clientHeight + .5, `long refusal cap ${px(cap)}px`);
+    require(lines.length > 0 && fits(lines[0]), 'first refusal line clipped');
+  } else {
+    require(lines.length > 0 && lines.every(fits) && empty.scrollHeight <= empty.clientHeight + .5,
+            'short refusal clipped or scrolls');
+    for (const [name, el] of Object.entries({title, badge}))
+      require(visible(el) && inside(rect(el), outer) && textFits(el), `${name} clipped`);
+    const dialPart = part(dial);
+    if (!send || dial) require(dialPart?.fits && dialPart.hit, 'dial clipped or covered');
+  }
+  for (const [name, el] of Object.entries(obstacles)) {
+    if (send && name === 'dial' && !el) continue;
+    require(visible(el), `missing ${name}`);
+    if (visible(el)) require(!overlaps(panelBox, rect(el)),
+                             `panel [${pixels(panelBox)}] overlaps ${name} [${pixels(rect(el))}]`);
+  }
+  const rest = restOffender(narrationLines(band, copy));
+  if (rest) require(false, rest);
+}
+empty.textContent = original;
+return errors;
+"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_refusals_fit_whole(course, browser, theme):
+    lessons, pages, _ = course
+    errors = []
+    for lid, mode in ((11, "unavailable"), (28, "unavailable"), (39, "tool"), (44, "unavailable")):
+        _open(browser, pages[lid]["walk"], theme, mode)
+        visit = A1_LINES + A1_REFUSAL_TEXT + A1_DECODER_REFUSAL
+        errors.extend(_a1_walk_errors(lessons[lid], mode, theme,
+                                      _walk(browser, lessons[lid].stage_order, visit)))
+    assert not errors, "\n" + "\n".join(errors)
+
+
+A1_NO_RADIO = """
+const p = panel();
+if (!p.matches('.stage-panel--instrument')) return null;
+const wraps = $$('.waterfall-wrap', p).filter(visible);
+if (!wraps.length) return ['fixture: missing waterfall (0px)'];
+
+// RDS starts in decode mode. Use its shipped control to see the FM sweep refusal.
+const rdsSweep = $('[data-rds-mode-toggle][data-mode="rds"]', p);
+if (rdsSweep) rdsSweep.click();
+const errors = [];
+for (const wrap of wraps) {
+  const badge = $('.badge', wrap), reason = $('[data-wf-reason]', wrap);
+  const noRadio = () => visible(badge) && badge.textContent.trim() === 'NO RADIO';
+  for (let i = 0; i < 8 && (!noRadio() || !visible(reason)); i++) await frame();
+  if (!noRadio() || !visible(reason) || !$('span', reason)) {
+    errors.push(`fixture: missing NO RADIO or visible reason; ` +
+                `badge=${badge?.textContent.trim()}, waterfall=${wrap.clientHeight}px`);
+    continue;
+  }
+  const span = $('span', reason), original = span.textContent.trim();
+  const badgeBox = rect(badge), reasonBox = clientBox(reason);
+  if (overlaps(reasonBox, badgeBox)) {
+    errors.push(`reason box overlaps badge: top ${px(reasonBox[1])}px, ` +
+                `badge bottom ${px(badgeBox[3])}px, ` +
+                `overlap ${px(Math.min(reasonBox[3], badgeBox[3]) -
+                              Math.max(reasonBox[1], badgeBox[1]))}px`);
+  }
+  const lines = await wrapToLines(span, original, 2);
+  const inner = clientBox(reason), outer = clientBox(wrap);
+  const labels = $$('.waterfall__axis span', wrap).filter(visible).map(rect);
+  const size = `reason ${reason.clientHeight}/${reason.scrollHeight}px (client/scroll), ` +
+               `waterfall ${h(outer)}px`;
+  if (lines.length !== 2) errors.push(`fixture: got ${lines.length} reason lines; ${size}`);
+  if (lines.some(({box}) => !inside(box, inner) || !inside(box, outer)) ||
+      reason.scrollHeight > reason.clientHeight + .5)
+    errors.push(`two-line reason clipped or scrolls; ${size}; ` +
+                `line boxes ${lines.map(({box}) => '[' + pixels(box) + ']').join(' ')}`);
+  if (lines.some(({box}) => [rect(badge), ...labels].some(label => overlaps(box, label))))
+    errors.push(`reason text overlaps badge or axis label; ${size}`);
+  span.textContent = original;
+}
+return errors;
+"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_no_radio_reason_clears_its_badge(course, browser, theme):
+    lessons, pages, _ = course
+    waterfall_packs = {1, 2, 3, 4, 6, 7, 8, 9, 12, 50, 51, 57, 58, 61}
+    errors = []
+    for lid, lesson in lessons.items():
+        if lid not in waterfall_packs:
+            continue
+        _open(browser, pages[lid]["walk"], theme, "unavailable")
+        visit = A1_LINES + A1_REFUSAL_TEXT + A1_NO_RADIO
+        errors.extend(_a1_walk_errors(lesson, "unavailable", theme,
+                                      _walk(browser, lesson.stage_order, visit)))
+    assert not errors, "\n" + "\n".join(errors)
+
+
+@pytest.fixture(scope="module")
+def a1_route_responses(tmp_path_factory):
+    """Let the routes build their payloads with only the hardware boundaries replaced."""
+    import errno
+    from os import strerror
+    from unittest.mock import PropertyMock
+
+    from sigint101.hardware import RtlSdrDevice
+
+    data = tmp_path_factory.mktemp("platform-responses")
+    app = create_app(
+        pack_dir=PACK_DIR, data_dir=data,
+        probe=lambda: RadioProbe(False, "lsusb", "layout test"),
+        list_devices=lambda: (), battery_gauge=NoGauge(),
+        power_notice_path=data / "power-notice",
+    )
+    with TestClient(app) as client:
+        sweeper = app.state.sweeper
+        with patch.object(sweeper, "_spawn", side_effect=AssertionError("unexpected spawn")):
+            unplugged = client.get("/api/spectrum")
+            rack = client.get("/operate/waterfall")
+        with (
+            patch.object(sweeper, "_radio_present", return_value=True),
+            patch.object(sweeper, "serial", None),
+            patch.object(sweeper, "_list_devices", return_value=(RtlSdrDevice(0, ""),)),
+            patch.object(sweeper, "_spawn", side_effect=FileNotFoundError(
+                errno.ENOENT, strerror(errno.ENOENT), "rtl_power")),
+        ):
+            missing = client.get("/api/spectrum")
+        # A process past its first-pass deadline produces the real stall state without a row.
+        with (
+            patch.object(type(sweeper), "running", new_callable=PropertyMock, return_value=True),
+            patch.object(sweeper, "_started_at", 0),
+            patch.object(sweeper, "_first_row_deadline", 0),
+        ):
+            stalled = client.get("/api/spectrum")
+        listener = app.state.lora
+        # Populate the readback as if there had been a previous send. Never call the send route.
+        with (
+            patch.object(listener, "_connect", side_effect=ConnectionRefusedError(
+                errno.ECONNREFUSED, strerror(errno.ECONNREFUSED))),
+            patch.object(listener, "_sends", [(None, {"status": "handed"})]),
+        ):
+            disconnected = client.get("/api/lora")
+    return unplugged, missing, stalled, disconnected, rack
+
+
+def _a1_use_route_response(browser, response):
+    _ev(browser, f"""
+      (() => {{
+        const fallback = window.fetch, path = {json.dumps(response.request.url.path)};
+        const data = {json.dumps(response.json())};
+        window.fetch = (input, opts) => {{
+          const requested = new URL(input.url || input, location.href).pathname;
+          const method = opts?.method || input.method || 'GET';
+          if (requested !== path || method !== 'GET') return fallback(input, opts);
+          layoutRequests.push([method, requested]);
+          return Promise.resolve(new Response(JSON.stringify(data), {{
+            status: {response.status_code}, headers: {{'Content-Type': 'application/json'}},
+          }}));
+        }};
+        window.layoutRefusal = () => DecoderPanel.refusalText(DecoderPanel.downState(data));
+      }})();
+    """)
+
+
+A1_MESSAGE_LINES = """
+function intersection(a, b) {
+  return [Math.max(a[0], b[0]), Math.max(a[1], b[1]),
+          Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+}
+function messageLines(box, copy = box) {
+  const aperture = clientBox(box), rows = [];
+  for (const {box: glyphs, el} of lineRects(copy)) {
+    let clip = intersection(aperture, view);
+    for (let a = el; a; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.display === 'inline' || cs.display === 'contents') continue;
+      clip = intersection(clip, copyClipBox(a));
+      if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+        const [l, t, r, b] = clientBox(a);
+        clip = intersection(clip, [
+          cs.overflowX === 'visible' ? -Infinity : l,
+          cs.overflowY === 'visible' ? -Infinity : t,
+          cs.overflowX === 'visible' ? Infinity : r,
+          cs.overflowY === 'visible' ? Infinity : b,
+        ]);
+      }
+    }
+    let row = rows.find(row => Math.abs(row.y - glyphs[1]) < .5);
+    if (!row) {
+      row = {y: glyphs[1], whole: true, seen: false, cut: []};
+      rows.push(row);
+    }
+    const whole = inside(glyphs, clip);
+    const painted = intersection(glyphs, clip);
+    row.whole &&= whole;
+    row.seen ||= w(painted) > .5 && h(painted) > .5;
+    if (!whole) row.cut.push(`glyphs [${pixels(glyphs)}], clip [${pixels(clip)}]px`);
+  }
+  rows.sort((a, b) => a.y - b.y);
+  return {whole: rows.flatMap((row, i) => row.whole ? [i] : []),
+          partial: rows.flatMap((row, i) => row.seen ? row.cut.map(c => `line ${i + 1} ${c}`) : []),
+          count: rows.length, size: `box [${pixels(aperture)}]px, ` +
+            `${box.clientHeight}/${box.scrollHeight}px (client/scroll)`};
+}
+
+function fixedNavigation() {
+  const p = panel(), footer = $('.stage-foot', p);
+  const back = part($('.btn-back'));
+  const next = part($('[data-nav="next"], [data-complete]', p));
+  const errors = [];
+  for (const [name, item] of Object.entries({Back: back, Next: next}))
+    if (!item?.fits || !item.hit || item.disabled)
+      errors.push(`${name} not usable at [${item ? pixels(item.box) : 'missing'}]px`);
+  const foot = visible(footer) && rect(footer);
+  if (!foot || !unclipped(footer, foot) || foot[3] < view[3] - 8 ||
+      Math.abs(h(foot) - 76) > 1 || (next && !inside(next.box, foot)))
+    errors.push(`footer out of its fixed row at [${foot ? pixels(foot) : 'missing'}]px`);
+  return errors;
+}
+
+async function checkMessagePages(box, check) {
+  const p = panel(), errors = new Set();
+  const fixed = () => fixedNavigation().forEach(error => errors.add(error));
+  let snap;
+  const measure = landing => {
+    snap = messageLines(box);
+    for (const line of snap.partial)
+      errors.add(`${landing}: cut ${line}; ${snap.size}`);
+    if (check) for (const error of check(snap, landing)) errors.add(error);
+    fixed();
+  };
+  measure('rest');
+  const regions = scrollables(p);
+  const limit = 2 + regions.reduce((n, el) =>
+    n + Math.ceil((el.scrollHeight - el.clientHeight) / 10), 0);
+  const lastWhole = () => snap.whole.includes(snap.count - 1);
+  const firstWhole = () => snap.whole.includes(0);
+  const startedWhole = firstWhole();
+  async function page(direction, reached) {
+    const key = $(`[data-page-key="${direction}"]`, p);
+    for (let i = 1; !reached() && i <= limit; i++) {
+      if (key?.disabled || !hasKey(part(key), 0)) break;
+      const before = regions.map(el => el.scrollTop);
+      key.click();
+      await frame();
+      await frame();
+      measure(`${direction} tap ${i}`);
+      if (regions.every((el, j) => Math.abs(el.scrollTop - before[j]) < .5)) break;
+    }
+  }
+  if (!startedWhole) errors.add(`first line not whole at rest; ${snap.size}`);
+  await page('down', lastWhole);
+  if (!lastWhole()) errors.add(`last line unreachable; ${snap.size}`);
+  else if (!firstWhole()) {
+    await page('up', firstWhole);
+    if (!firstWhole()) errors.add(`first line unreachable on return; ${snap.size}`);
+  }
+  return [...errors];
+}
+"""
+
+
+A1_WATERFALL_REFUSAL = """
+const p = panel(), errors = [];
+if (!p.matches('.stage-panel--instrument')) return null;
+const rdsSweep = $('[data-rds-mode-toggle][data-mode="rds"]', p);
+if (rdsSweep && useRdsSweep) rdsSweep.click();
+const wraps = $$('.waterfall-wrap', p).filter(visible);
+if (!wraps.length && (!rdsSweep || useRdsSweep))
+  return ['missing waterfall (0px)'];
+for (const wrap of wraps) {
+  const reason = $('[data-wf-reason]', wrap), badge = $('.badge', wrap);
+  const ready = () => visible(reason) && reason.textContent.trim() === layoutRefusal() &&
+    visible(badge) && badge.textContent.trim() === expectedBadge;
+  const deadline = performance.now() + 2000;
+  while (!ready() && performance.now() < deadline) await frame();
+  if (!ready()) {
+    errors.push(`production refusal missing: ${badge?.textContent.trim()}, ${h(rect(wrap))}px row`);
+    continue;
+  }
+  const check = () => overlaps(rect(reason), rect(badge)) ? [
+    `badge [${pixels(rect(badge))}]px overlaps reason [${pixels(rect(reason))}]px`,
+  ] : [];
+  errors.push(...await checkMessagePages(reason, check));
+}
+return errors;
+"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_real_waterfall_refusals_fit(course, browser, theme, a1_route_responses):
+    lessons, pages, _ = course
+    unplugged, missing, _, _, _ = a1_route_responses
+    errors = []
+    for mode, response, badge in (("unplugged", unplugged, "NO RADIO"),
+                                  ("missing-tool", missing, "TOOL MISSING")):
+        for lid, lesson in lessons.items():
+            html = pages[lid]["walk"]
+            rds = lid == 12
+            if "data-wf-restart" not in html and not rds:
+                continue
+            _open(browser, html, theme, "normal")
+            _a1_use_route_response(browser, response)
+            visit = (A1_LINES + SCROLL + A1_MESSAGE_LINES +
+                     f"const useRdsSweep = {json.dumps(rds)};\n"
+                     f"const expectedBadge = {json.dumps(badge)};\n" + A1_WATERFALL_REFUSAL)
+            errors.extend(_a1_walk_errors(lesson, mode, theme,
+                                          _walk(browser, lesson.stage_order, visit)))
+    assert not errors, "\n" + "\n".join(errors)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_real_lora_refusal_pages_whole_on_l28_try(course, browser, theme, a1_route_responses):
+    _, pages, _ = course
+    _, _, _, response, _ = a1_route_responses
+    _open(browser, pages[28]["walk"], theme, "normal")
+    _a1_use_route_response(browser, response)
+    _seek(browser, "try")
+    errors = _probe(browser, A1_LINES + SCROLL + A1_MESSAGE_LINES + """
+      const p = panel(), message = $('[data-lora-panel] .decoder__empty', p);
+      const outcome = $('[data-lora-outcome]', p);
+      const ready = () => visible(message) && message.textContent.trim() === layoutRefusal() &&
+        outcome?.dataset.state === 'handed';
+      const deadline = performance.now() + 3000;
+      while (!ready() && performance.now() < deadline) await frame();
+      if (!ready())
+        return [`production refusal or previous send missing (${message?.clientHeight}px)`];
+      const band = $('.instrument .stage-panel__body', p), copy = $('.scroll-copy', band);
+      const check = (snap, landing) => {
+        const errors = [];
+        if (!snap.whole.includes(snap.count - 1) && snap.whole.length !== 2)
+          errors.push(`${landing}: ${snap.whole.length} whole lines while paging; ${snap.size}`);
+        const send = part($('[data-lora-send]', p));
+        if (!send?.fits || !send.hit || send.disabled)
+          errors.push(`Send not usable at [${send ? pixels(send.box) : 'missing'}]px`);
+        const readout = part($('.lora-send__readout', p));
+        if (!readout?.fits || !textFits(outcome))
+          errors.push(`previous-send readout clipped at [${readout ?
+            pixels(readout.box) : 'missing'}]px`);
+        const narration = messageLines(band, copy);
+        if (narration.whole.length < 3 || narration.partial.length)
+          errors.push(`narration: ${narration.whole.length} whole lines, ` +
+                      `${narration.partial.join(', ')}; ${narration.size}`);
+        return errors;
+      };
+      return await checkMessagePages(message, check);
+    """)
+    assert not errors, "\n" + "\n".join(f"28:try:connection-refused:{theme}: {e}" for e in errors)
+
+
+A1_STALLED_WATERFALL = """
+const p = panel(), errors = [];
+if (!p.matches('.stage-panel--instrument')) return null;
+for (const wrap of $$('.waterfall-wrap', p).filter(visible)) {
+  if (wrap.matches('[data-rds-waterfall]')) continue;
+  const key = $('[data-wf-restart]', wrap);
+  const badge = $('.badge', wrap);
+  const ready = () => visible(key) && badge?.textContent.trim().toUpperCase() === 'STALLED';
+  const deadline = performance.now() + 2000;
+  while (!ready() && performance.now() < deadline) await frame();
+  const target = part(key);
+  if (!ready() || !target?.hit || !target.fits || target.disabled || target.width < 75.5 ||
+      Math.abs(target.height - 76) > .5) {
+    errors.push(`Restart sweep target [${target ? pixels(target.box) : 'missing'}]px ` +
+                `on ${h(rect(wrap))}px row; badge ${badge?.textContent.trim()}`);
+  }
+  const labels = $$('.waterfall__axis span', wrap).filter(visible);
+  if (labels.length !== 3 || labels.some(label => !label.textContent.trim()))
+    errors.push(`missing frequency labels on ${h(rect(wrap))}px row`);
+  for (const label of labels) {
+    const box = rect(label);
+    if (target && overlaps(box, target.box))
+      errors.push(`axis ${label.textContent.trim()} [${pixels(box)}]px intersects ` +
+                  `Restart sweep [${pixels(target.box)}]px`);
+  }
+}
+return errors;
+"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_stalled_sweep_keeps_axis_labels_clear(course, browser, theme, a1_route_responses):
+    lessons, pages, _ = course
+    _, _, stalled, _, _ = a1_route_responses
+    errors = []
+    for lid, lesson in lessons.items():
+        html = pages[lid]["walk"]
+        if "data-wf-reason" not in html:
+            continue
+        _open(browser, html, theme, "normal")
+        _a1_use_route_response(browser, stalled)
+        walked = _walk(browser, lesson.stage_order, A1_LINES + A1_STALLED_WATERFALL)
+        errors.extend(_a1_walk_errors(lesson, "stalled", theme, walked))
+    assert not errors, "\n" + "\n".join(errors)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_rack_no_radio_reason_unchanged(browser, theme, a1_route_responses):
+    unplugged, _, _, _, rack = a1_route_responses
+    _open(browser, rack.text, theme, "normal")
+    _a1_use_route_response(browser, unplugged)
+    snap = _probe(browser, """
+      const reason = $('.waterfall__reason'), badge = $('.waterfall-wrap .badge');
+      const ready = () => visible(reason) && reason.textContent.trim() === layoutRefusal() &&
+        visible(badge) && badge.textContent.trim() === 'NO RADIO';
+      const deadline = performance.now() + 2000;
+      while (!ready() && performance.now() < deadline) await frame();
+      if (!ready()) return {badge: badge?.textContent.trim(), width: reason?.clientWidth ?? 0};
+      return {reason: rect(reason), lineHeight: parseFloat(getComputedStyle(reason).lineHeight),
+              wrap: rect($('.waterfall-wrap')), waterfall: rect($('.waterfall')),
+              tune: rect($('.rack__tune'))};
+    """)
+    errors = []
+    if "reason" not in snap:
+        errors.append(f"production refusal missing: {snap.get('badge')}, {snap['width']}px box")
+    else:
+        for name, expected in (("reason", [197, 122, 769, 326.25]),
+                               ("wrap", [184, 85, 782, 355.25]),
+                               ("waterfall", [187, 88, 779, 352.25]),
+                               ("tune", [184, 363.25, 782, 435.25])):
+            if any(abs(a - b) > 1 for a, b in zip(snap[name], expected, strict=True)):
+                errors.append(f"{name} {snap[name]}px, expected {expected}px")
+        if abs(snap["lineHeight"] - 23.4) > 0.1:
+            errors.append(f"reason line height {snap['lineHeight']}px, expected 23.4px")
+    assert not errors, "\n" + "\n".join(
+        f"rack:waterfall:unplugged:{theme}: {e}" for e in errors
+    )
+
+
+@pytest.fixture(scope="module")
+def a1_lora_quiet_response(tmp_path_factory):
+    """Build the production /api/lora response for a reachable daemon with no packets yet."""
+    class ConnectedInterface:
+        def __init__(self):
+            self.isConnected = threading.Event()
+            self.isConnected.set()
+
+        def close(self):
+            self.isConnected.clear()
+
+    data = tmp_path_factory.mktemp("platform-lora-quiet")
+    app = create_app(
+        pack_dir=PACK_DIR, data_dir=data,
+        probe=lambda: RadioProbe(False, "lsusb", "layout test"),
+        list_devices=lambda: (), battery_gauge=NoGauge(),
+        power_notice_path=data / "power-notice",
+    )
+    with TestClient(app) as client:
+        listener = app.state.lora
+        with (
+            patch.object(listener, "_connect", side_effect=lambda *_: ConnectedInterface()),
+            patch.object(listener, "_sends", [(None, {"status": "handed"})]),
+        ):
+            quiet = client.get("/api/lora")
+    assert quiet.status_code == 200, (quiet.status_code, quiet.text)
+    body = quiet.json()
+    assert body.get("available") is True and body.get("packets") == [], body
+    return quiet
+
+
+A1_LORA_RECOVERY_REFUSAL = r"""
+const p = panel(), message = $('[data-lora-panel] .decoder__empty', p);
+const badge = $('[data-lora-panel] [data-lora-badge]', p);
+const outcome = $('[data-lora-outcome]', p);
+const ready = () => visible(message) && message.textContent.trim() === layoutRefusal() &&
+  badge?.matches('.decoder__status--empty') && outcome?.dataset.state === 'handed';
+const deadline = performance.now() + 3000;
+while (!ready() && performance.now() < deadline) await frame();
+if (!ready()) {
+  return {ok: false, kind: 'refusal-missing', px: 0,
+    detail: `badge=${badge?.textContent.trim()}, text=${message?.textContent.trim()}`};
+}
+await frame();
+await frame();
+if (pageDown) {
+  const down = $('[data-page-key="down"]', p);
+  if (!visible(down) || down.disabled) {
+    return {ok: false, kind: 'page-down-unavailable', px: 0,
+      detail: `hidden=${down?.hidden}, disabled=${down?.disabled}`};
+  }
+  const before = message.scrollTop;
+  down.click();
+  await frame();
+  await frame();
+  if (message.scrollTop <= before + 0.5) {
+    return {ok: false, kind: 'page-down-noop', px: 0,
+      detail: `scrollTop stayed ${px(before)}->${px(message.scrollTop)}px`};
+  }
+}
+return {ok: true, refusalText: message.textContent.trim(), scrollTop: px(message.scrollTop)};
+"""
+
+
+A1_LORA_RECOVERY_CHECK = r"""
+const expectedListening = DecoderPanel.quietText(quietBody, 'no packets yet');
+const p = panel(), message = $('[data-lora-panel] .decoder__empty', p);
+const badge = $('[data-lora-panel] [data-lora-badge]', p);
+const recovered = () => visible(message) && badge?.matches('.decoder__status--live') &&
+  badge.textContent.trim() === 'LIVE' && message.textContent.trim() === expectedListening;
+const deadline = performance.now() + 8000;
+while (!recovered() && performance.now() < deadline) await frame();
+if (!recovered()) {
+  return {
+    listeningText: message?.textContent.trim() ?? '',
+    offenders: [{kind: 'recovery-missing', px: 0,
+      detail: `badge=${badge?.textContent.trim()}, text=${message?.textContent.trim()}`}],
+  };
+}
+await frame();
+await frame();
+
+const offenders = [];
+const lines = messageLines(message);
+if (lines.count === 0) {
+  offenders.push({kind: 'listening-line-missing', px: 0, detail: lines.size});
+} else if (lines.whole.length !== lines.count || lines.partial.length) {
+  const aperture = clientBox(message);
+  let maxCut = 0;
+  const cuts = [];
+  for (const {box: glyphs, el} of lineRects(message)) {
+    let clip = intersection(aperture, view);
+    for (let a = el; a; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.display === 'inline' || cs.display === 'contents') continue;
+      clip = intersection(clip, copyClipBox(a));
+      if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+        const [l, t, r, b] = clientBox(a);
+        clip = intersection(clip, [
+          cs.overflowX === 'visible' ? -Infinity : l,
+          cs.overflowY === 'visible' ? -Infinity : t,
+          cs.overflowX === 'visible' ? Infinity : r,
+          cs.overflowY === 'visible' ? Infinity : b,
+        ]);
+      }
+    }
+    const cut = Math.max(0, clip[0] - glyphs[0], clip[1] - glyphs[1],
+                         glyphs[2] - clip[2], glyphs[3] - clip[3]);
+    if (cut > 0.5) {
+      maxCut = Math.max(maxCut, cut);
+      cuts.push(`glyphs [${pixels(glyphs)}] vs clip [${pixels(clip)}]px`);
+    }
+  }
+  offenders.push({
+    kind: 'listening-line-cut',
+    px: px(maxCut),
+    detail: `${lines.whole.length}/${lines.count} whole; ` +
+            `${cuts.join('; ') || lines.partial.join('; ')}; ${lines.size}`,
+  });
+}
+
+if (message.scrollHeight > message.clientHeight + 0.5) {
+  offenders.push({
+    kind: 'listening-message-overflows',
+    px: px(message.scrollHeight - message.clientHeight),
+    detail: `${message.clientHeight}/${message.scrollHeight}px`,
+  });
+}
+const up = $('[data-page-key="up"]', p), down = $('[data-page-key="down"]', p);
+const otherRegions = scrollables(p).filter(el => el !== message);
+let expectShown = false, expectUpDisabled = true, expectDownDisabled = true;
+for (const r of otherRegions) {
+  const room = r.scrollHeight - r.clientHeight;
+  if (r.clientHeight > 0 && room > 2) {
+    expectShown = true;
+    if (r.scrollTop > 0.5) expectUpDisabled = false;
+    if (room - r.scrollTop > 0.5) expectDownDisabled = false;
+  }
+}
+for (const [name, key, expectDisabled] of [
+  ['up', up, expectUpDisabled],
+  ['down', down, expectDownDisabled],
+]) {
+  if (!key) {
+    offenders.push({kind: `page-key-${name}-missing`, px: 0, detail: 'missing button'});
+    continue;
+  }
+  const shown = visible(key) && !key.hidden;
+  if (shown !== expectShown || key.hidden !== !expectShown || key.disabled !== expectDisabled) {
+    offenders.push({
+      kind: `page-key-${name}-state`,
+      px: shown ? px(h(rect(key))) : 0,
+      detail: `hidden=${key.hidden} visible=${visible(key)} disabled=${key.disabled}, ` +
+              `expected shown=${expectShown} disabled=${expectDisabled}`,
+    });
+  }
+}
+
+for (const el of $$('*')) {
+  const inlineClip = el.style.clipPath;
+  if (!inlineClip || inlineClip === 'none') continue;
+  const region = el.matches('.scroll-copy') ? el.parentElement : el;
+  const currentRegion = !!region && visible(region) && isScroll(region) &&
+    region.scrollHeight > region.clientHeight + 0.5;
+  if (!currentRegion) {
+    const r = rect(el), c = copyClipBox(el);
+    const boxCut = Math.max(0, c[0] - r[0], c[1] - r[1], r[2] - c[2], r[3] - c[3]);
+    const parsed = Math.max(0, ...[...inlineClip.matchAll(/(-?\d+(?:\.\d+)?)px/g)]
+      .map(m => Math.abs(parseFloat(m[1]))));
+    const maskPx = px(Number.isFinite(boxCut) && boxCut > 0 ? boxCut : parsed);
+    const cs = getComputedStyle(el);
+    offenders.push({
+      kind: 'stale-inline-clip-path',
+      px: maskPx,
+      detail: `${boxName(el)} clipPath=${JSON.stringify(inlineClip)} ` +
+              `overflowY=${cs.overflowY} ${el.clientHeight}/${el.scrollHeight}px`,
+    });
+  }
+}
+return {listeningText: message.textContent.trim(), offenders};
+"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_lora_recovery_leaves_no_stale_mask_on_l28_try(
+    course, browser, theme, a1_route_responses, a1_lora_quiet_response,
+):
+    _, pages, _ = course
+    _, _, _, refusal, _ = a1_route_responses
+    quiet_body = a1_lora_quiet_response.json()
+    offenders = []
+    for case, page_down in (("rest", False), ("after-page-down", True)):
+        _open(browser, pages[28]["walk"], theme, "normal")
+        _a1_use_route_response(browser, refusal)
+        _seek(browser, "try")
+        before = _probe(
+            browser,
+            A1_LINES + SCROLL + A1_MESSAGE_LINES +
+            f"const pageDown = {json.dumps(page_down)};\n" +
+            A1_LORA_RECOVERY_REFUSAL,
+        )
+        if not before["ok"]:
+            offenders.append((case, theme, before["kind"], before["px"], before["detail"]))
+            continue
+        _a1_use_route_response(browser, a1_lora_quiet_response)
+        after = _probe(
+            browser,
+            A1_LINES + SCROLL + A1_MESSAGE_LINES +
+            f"const quietBody = {json.dumps(quiet_body)};\n" +
+            A1_LORA_RECOVERY_CHECK,
+        )
+        for item in after["offenders"]:
+            offenders.append((case, theme, item["kind"], item["px"], item["detail"]))
+    assert not offenders, "\n" + "\n".join(
+        f"{case}:{theme}:{kind}:{cut_px}px ({detail})"
+        for case, theme, kind, cut_px, detail in offenders
+    )
+
+
+@pytest.fixture(scope="module")
+def a1_adsb_refusal_responses(tmp_path_factory):
+    """Build production /api/adsb refusals with only hardware and OS boundaries replaced."""
+    import errno
+    import io
+    from os import strerror
+
+    import sigint101.receiver_socket as receiver_socket
+    from sigint101.hardware import DUMP1090, RtlSdrDevice
+
+    class OccupiedSocket:
+        def setsockopt(self, *args):
+            pass
+
+        def bind(self, address):
+            raise OSError(errno.EADDRINUSE, strerror(errno.EADDRINUSE))
+
+        def close(self):
+            pass
+
+    class DeadDump1090:
+        def __init__(self, args, said):
+            self.args = list(args)
+            self.stdout = iter(())
+            self.stderr = io.StringIO(said)
+
+        def poll(self):
+            return 1
+
+        def wait(self, timeout=None):
+            return 1
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+    data = tmp_path_factory.mktemp("platform-adsb-refusals")
+    app = create_app(
+        pack_dir=PACK_DIR, data_dir=data,
+        probe=lambda: RadioProbe(False, "lsusb", "layout test"),
+        list_devices=lambda: (), battery_gauge=NoGauge(),
+        power_notice_path=data / "power-notice",
+    )
+    with TestClient(app) as client:
+        decoder = app.state.adsb
+        decoder.watch.clock = lambda: 1000.0
+        with (
+            patch.object(decoder, "_which", return_value=f"/usr/bin/{DUMP1090}"),
+            patch.object(decoder, "_radio_present", return_value=True),
+            patch.object(decoder, "serial", None),
+            patch.object(decoder, "_list_devices", return_value=(RtlSdrDevice(0, ""),)),
+            patch.object(receiver_socket.socket, "socket", return_value=OccupiedSocket()),
+        ):
+            port_occupied = client.get("/api/adsb")
+        with (
+            patch.object(decoder, "_which", return_value=f"/usr/bin/{DUMP1090}"),
+            patch.object(decoder, "_radio_present", return_value=True),
+            patch.object(decoder, "serial", None),
+            patch.object(decoder, "_list_devices", return_value=(RtlSdrDevice(0, ""),)),
+            patch.object(
+                decoder, "_spawn",
+                side_effect=lambda *_: DeadDump1090(
+                    [DUMP1090], "usb_claim_interface error -6\n",
+                ),
+            ),
+        ):
+            client.get("/api/adsb")
+            assert decoder._run is not None
+            assert decoder._run.complete.wait(3) and decoder._run.diagnosed.wait(3)
+            stopped = client.get("/api/adsb")
+    assert port_occupied.status_code == 503, (port_occupied.status_code, port_occupied.text)
+    port_body = port_occupied.json()
+    assert (
+        port_body.get("available") is False
+        and port_body.get("cause") == "unavailable"
+        and port_body.get("next_step") == "Free the port, then retry ADS-B."
+    ), port_body
+    assert stopped.status_code == 503, (stopped.status_code, stopped.text)
+    stopped_body = stopped.json()
+    assert (
+        stopped_body.get("available") is False
+        and stopped_body.get("cause") == "stopped"
+        and stopped_body.get("state") == "stopped"
+        and (stopped_body.get("retry_in") or 0) > 0
+    ), stopped_body
+    return port_occupied, stopped
+
+
+A1_ADSB_REFUSAL_PAGING = r"""
+const p = panel();
+const box = $('[data-adsb-panel] .decoder__empty', p);
+const badge = $('[data-adsb-panel] [data-adsb-badge]', p);
+const ready = () => visible(box) && box.textContent.trim() === layoutRefusal() &&
+  visible(badge) && badge.textContent.trim() === expectedBadge &&
+  badge.matches(expectedBadgeSelector);
+const deadline = performance.now() + 4000;
+while (!ready() && performance.now() < deadline) await frame();
+if (!ready()) {
+  return {
+    text: box?.textContent.trim() ?? '',
+    offenders: [{
+      kind: 'refusal-missing',
+      px: 0,
+      detail: `badge=${badge?.textContent.trim()}, text=${box?.textContent.trim()}`,
+    }],
+  };
+}
+await frame();
+await frame();
+
+function effectiveClip(el) {
+  let clip = intersection(clientBox(box), view);
+  for (let a = el; a; a = a.parentElement) {
+    const cs = getComputedStyle(a);
+    if (cs.display === 'inline' || cs.display === 'contents') continue;
+    clip = intersection(clip, copyClipBox(a));
+    if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+      const [l, t, r, b] = clientBox(a);
+      clip = intersection(clip, [
+        cs.overflowX === 'visible' ? -Infinity : l,
+        cs.overflowY === 'visible' ? -Infinity : t,
+        cs.overflowX === 'visible' ? Infinity : r,
+        cs.overflowY === 'visible' ? Infinity : b,
+      ]);
+    }
+  }
+  return clip;
+}
+
+function lineRows() {
+  const rows = [];
+  for (const {box: glyphs, el} of lineRects(box)) {
+    const clip = effectiveClip(el);
+    let row = rows.find(r => Math.abs(r.y - glyphs[1]) < 0.5);
+    if (!row) {
+      row = {y: glyphs[1], seen: false, maxCut: 0, cuts: []};
+      rows.push(row);
+    }
+    const painted = intersection(glyphs, clip);
+    row.seen ||= w(painted) > 0.5 && h(painted) > 0.5;
+    const cut = Math.max(0, clip[0] - glyphs[0], clip[1] - glyphs[1],
+                         glyphs[2] - clip[2], glyphs[3] - clip[3]);
+    if (cut > 0.5) {
+      row.maxCut = Math.max(row.maxCut, cut);
+      row.cuts.push(`glyphs [${pixels(glyphs)}] vs clip [${pixels(clip)}]px`);
+    }
+  }
+  rows.sort((a, b) => a.y - b.y);
+  return rows;
+}
+
+const offenders = [];
+let snap;
+function measure(landing) {
+  snap = messageLines(box);
+  if (!snap.partial.length) return;
+  const rows = lineRows();
+  let added = false;
+  rows.forEach((row, i) => {
+    if (row.seen && row.maxCut > 0.5) {
+      added = true;
+      offenders.push({
+        kind: `${landing}-line-${i + 1}-cut`,
+        px: px(row.maxCut),
+        detail: `${row.cuts.join('; ')}; ${snap.size}`,
+      });
+    }
+  });
+  if (!added) {
+    offenders.push({
+      kind: `${landing}-line-cut`,
+      px: 0,
+      detail: `${snap.partial.join('; ')}; ${snap.size}`,
+    });
+  }
+}
+
+measure('rest');
+if (snap.count === 0) {
+  offenders.push({kind: 'refusal-lines-missing', px: 0, detail: snap.size});
+} else {
+  if (!snap.whole.includes(0)) {
+    offenders.push({kind: 'rest-first-line-not-whole', px: 0, detail: snap.size});
+  }
+  const regions = scrollables(p);
+  const limit = 2 + regions.reduce((n, el) =>
+    n + Math.ceil((el.scrollHeight - el.clientHeight) / 10), 0);
+  const lastWhole = () => snap.whole.includes(snap.count - 1);
+  const down = $('[data-page-key="down"]', p);
+  for (let tap = 1; !lastWhole() && tap <= limit; tap++) {
+    if (!down || down.disabled || !hasKey(part(down), 0)) break;
+    const before = regions.map(el => el.scrollTop);
+    down.click();
+    await frame();
+    await frame();
+    measure(`down-tap-${tap}`);
+    if (regions.every((el, j) => Math.abs(el.scrollTop - before[j]) < 0.5)) break;
+  }
+  if (!lastWhole()) {
+    const lastRow = lineRows().at(-1);
+    const remaining = Math.max(0, box.scrollHeight - box.clientHeight - box.scrollTop);
+    const shortPx = lastRow && lastRow.maxCut > 0 ? lastRow.maxCut : remaining;
+    offenders.push({
+      kind: 'last-line-unreachable',
+      px: px(shortPx),
+      detail: `whole=${JSON.stringify(snap.whole)}/${snap.count}; ` +
+              `scrollTop=${px(box.scrollTop)}; ${snap.size}`,
+    });
+  }
+}
+return {text: box.textContent.trim(), offenders};
+"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_adsb_refusal_pages_whole_on_l52(
+    course, browser, theme, a1_adsb_refusal_responses,
+):
+    _, pages, _ = course
+    port_occupied, stopped = a1_adsb_refusal_responses
+    cases = (
+        ("port-occupied", port_occupied, "UNAVAILABLE", ".decoder__status--empty"),
+        ("stopped", stopped, "STOPPED", ".decoder__status--stopped"),
+    )
+    offenders = []
+    for case, response, badge, badge_selector in cases:
+        _open(browser, pages[52]["walk"], theme, "normal")
+        _a1_use_route_response(browser, response)
+        for mode in ("operate", "observe"):
+            _seek(browser, mode)
+            result = _probe(
+                browser,
+                A1_LINES + SCROLL + A1_MESSAGE_LINES +
+                f"const expectedBadge = {json.dumps(badge)};\n" +
+                f"const expectedBadgeSelector = {json.dumps(badge_selector)};\n" +
+                A1_ADSB_REFUSAL_PAGING,
+            )
+            for item in result["offenders"]:
+                offenders.append(
+                    (case, mode, theme, item["kind"], item["px"], item["detail"])
+                )
+    assert not offenders, "\n" + "\n".join(
+        f"{case}:{mode}:{theme}:{kind}:{cut_px}px ({detail})"
+        for case, mode, theme, kind, cut_px, detail in offenders
+    )

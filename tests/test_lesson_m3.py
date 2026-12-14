@@ -301,7 +301,7 @@ def test_m3_frame_defines_band_and_deaf():
         "[REF −65 dB | base −50 dB] shows weaker reception, not deafness. Worked antenna-off "
         "case: [station peak merges with noise | no distinct stripe]. An unchanged station "
         "disappearing into noise means the receiver is deaf to it in that setup. No reading? "
-        "Use this worked panel."
+        "Use the worked readings above."
     )
     for sentence in _sentences(original):
         assert sentence in frame
@@ -337,7 +337,7 @@ def test_m3_uses_ant500_not_corroded_cable_and_shows_ref_vs_base():
     )
     assert _collapse(lesson.stages["predict"]) == (
         "Both setups paint the same plain FM noise floor. Your known station is unchanged. "
-        "On the left it still reads at baseline. On the right it sank into the noise. "
+        "Left: [REF −50 dB | base −50 dB]. Right: [REF: no peak, merges with noise | base −50 dB]. "
         "Which setup stopped hearing it?"
     )
     assert _collapse(lesson.stages["explain"]) == (
@@ -347,7 +347,7 @@ def test_m3_uses_ant500_not_corroded_cable_and_shows_ref_vs_base():
         "setup still hears your known station. "
         "Collapsing the ANT500 may lower REF. "
         "If your known station holds its baseline, the radio hears strong signals "
-        "at that frequency, so a quiet band is likelier real. If REF drops, the receiver read "
+        "at that frequency, so a quiet band is probably real. If REF drops, the receiver read "
         "less power there; the change could be in the antenna, the receiver or the signal. "
         "Gain, temperature and power help explain a change. Takeaway: compare REF with a "
         "known-good baseline before trusting an empty waterfall."
@@ -365,8 +365,8 @@ def test_m3_predict_scores_the_setup_that_lost_the_unchanged_station():
                    for stage in lesson.stages.values())
     predict = lesson.stages["predict"]
     assert "known station is unchanged" in predict
-    assert "On the left it still reads at baseline" in predict
-    assert "On the right it sank into the noise" in predict
+    assert "Left: [REF −50 dB | base −50 dB]" in predict
+    assert "Right: [REF: no peak, merges with noise | base −50 dB]" in predict
     assert "Which setup stopped hearing it?" in predict
     assert lesson.answer == ("right",)
 

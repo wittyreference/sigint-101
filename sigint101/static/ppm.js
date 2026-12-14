@@ -24,10 +24,14 @@
   var panels = Array.prototype.slice.call(document.querySelectorAll("[data-ppm-panel]"));
   if (!panels.length) return;
 
+  var HARDWARE_MS = 5000;
+  var measureButtons = [];
+
   panels.forEach(function (panel) {
     var btn = panel.querySelector("[data-ppm-measure]");
     var result = panel.querySelector("[data-ppm-result]");
     var detail = panel.querySelector("[data-ppm-detail]");
+    measureButtons.push({ btn: btn, initialClass: btn.className });
 
     btn.addEventListener("click", function () {
       // Measure the station the learner has tuned to — a strong stereo one carries the pilot.
@@ -57,6 +61,24 @@
         .then(function () { btn.disabled = false; });
     });
   });
+
+  function pollHardware() {
+    fetch("/api/hardware", { cache: "no-store" })
+      .then(function (r) { return r && r.ok ? r.json() : null; })
+      .then(function (body) {
+        if (!body || typeof body !== "object") return;
+        var absent = body.state === "absent";
+        measureButtons.forEach(function (entry) {
+          entry.btn.className = absent ? "btn btn--secondary ppm__measure" : entry.initialClass;
+        });
+      })
+      .catch(function () {})
+      .then(function () {
+        if (typeof setTimeout === "function") setTimeout(pollHardware, HARDWARE_MS);
+      });
+  }
+
+  pollHardware();
 
   // How a measurement reads to the learner: the signed ppm with its resolution when the pilot was
   // found, or an honest "no clear pilot" with the reason when it was not — never a guessed figure.

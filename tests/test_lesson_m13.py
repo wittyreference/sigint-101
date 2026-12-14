@@ -89,7 +89,7 @@ M13_CONCEPT = (
     "carry who it is, how high it flies and where it sits, in an open published standard. This "
     "opens the decode unit: you stop naming a signal's shape and start turning it into meaning. "
     "dump1090 reads those reports and hands you callsign, altitude and position, and the console "
-    "places each aircraft on a radar scope by its range and bearing. 1090 MHz is above the "
+    "places each aircraft on a traffic scope by its range and bearing. 1090 MHz is above the "
     "ANT500's rated 75 MHz to 1 GHz, so this lesson draws a labeled worked example of the scope, "
     "not a live one. Nothing is cracked: the standard is simply decoded."
 )
@@ -100,7 +100,8 @@ M13_STAGES = {
         "you, airliners send short Mode S radio reports on 1090 MHz, several times a second, and "
         "a report can carry a plane's identity, its height and its position. 1090 MHz is above "
         "the ANT500's rated range of 75 MHz to 1 GHz, so tonight's scope is a labeled worked "
-        "example with made-up planes, drawn the way a real one draws. Tonight you build a radar."
+        "example with made-up planes, drawn the way a real one draws. Tonight you build a traffic "
+        "scope."
     ),
     "demo": (
         "Watch — hands off. The decoder program dump1090 draws a scope like this: you at center, "
@@ -148,6 +149,7 @@ def test_m13_loaded_copy_teaches_from_the_worked_scope():
         "Nothing extra: ADS-B is an open, published standard broadcast; "
         "decoding it needs no key or query."
     )
+    assert "a radar scope" not in lesson.concept
     assert lesson.concept == M13_CONCEPT
     expected_stages = {
         **M13_STAGES,

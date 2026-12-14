@@ -97,7 +97,7 @@
     const message = pending === "start" ? "Requesting capture…"
       : pending === "stop" ? "Requesting stop…"
       : pending === "delete" ? "Deleting clip…"
-      : refusal || status.reason || (!ready && !busy ? "Tune the Waterfall to 300–928 MHz."
+      : refusal || status.reason || (!ready && !busy ? "Tune the Waterfall to 300–928 MHz: Capture records the sensor bands rtl_433 decodes."
         : status.finishing ? "Finishing save…" : messages[status.state]);
     find("state").textContent = message;
     const saved = find("saved");

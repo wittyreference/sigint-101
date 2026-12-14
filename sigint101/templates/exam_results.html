@@ -12,10 +12,10 @@
   <div class="exam-results__score">{{ result.correct }} of {{ result.total }} correct &middot; {{ pct }}%</div>
   <div class="exam-results__passline">Pass mark: {{ pass_mark }} of {{ total }} ({{ pass_pct }}%)</div>
 
-  <div class="exam-results__breakdown-title">By topic</div>
+  <div class="exam-results__breakdown-title">By topic<span data-topic-name> &middot; tap a topic for its name</span></div>
   <ul class="exam-results__breakdown">
     {% for row in breakdown %}
-      <li class="exam-results__row{% if row.correct < row.total %} exam-results__row--weak{% endif %}">
+      <li class="exam-results__row{% if row.correct < row.total %} exam-results__row--weak{% endif %}" data-topic="{{ row.subelement }}" data-topic-title="{{ row.title }}">
         <span class="exam-results__sub">{{ row.subelement }}</span>
         <span class="exam-results__cell">{{ row.correct }}/{{ row.total }}</span>
       </li>
@@ -29,4 +29,23 @@
     <a class="btn" href="/">Back to units</a>
   </div>
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    var list = document.querySelector(".exam-results__breakdown");
+    var name = document.querySelector("[data-topic-name]");
+    if (!list || !name) return;
+    list.addEventListener("click", function (event) {
+      var chip = event.target && event.target.closest("[data-topic]");
+      if (!chip || !list.contains(chip)) return;
+      var code = chip.getAttribute("data-topic") || "";
+      var title = chip.getAttribute("data-topic-title") || "";
+      if (code && title) {
+        name.textContent = " \u00b7 " + code + " " + title;
+      }
+    });
+  })();
+</script>
 {% endblock %}
