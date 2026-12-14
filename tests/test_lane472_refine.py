@@ -50,7 +50,7 @@ TEACHING = {
 PREDICTIONS = {
     3: (
         "Both setups paint the same plain FM noise floor. Your known station is unchanged. "
-        "On the left it still reads at baseline. On the right it sank into the noise. "
+        "Left: [REF −50 dB | base −50 dB]. Right: [REF: no peak, merges with noise | base −50 dB]. "
         "Which setup stopped hearing it?",
         [("left", "The left one"), ("right", "The right one"), ("unknown", "Can't tell")],
         "right",
@@ -64,7 +64,8 @@ PREDICTIONS = {
     ),
     15: (
         "Two pages reach the console. One shows “(tone only),” the other “text withheld · 24 "
-        "chars.” Which one had words for the console to drop? Lock it in.",
+        "chars.” The tone-only page is the shorter one; the other is the longer one. "
+        "Which one had words for the console to drop? Lock it in.",
         [("shorter", "The shorter one"), ("longer", "The longer one"), ("both", "Both of them")],
         "longer",
     ),

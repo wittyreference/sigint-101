@@ -237,7 +237,7 @@
           "stage": "predict"
         },
         "try": {
-          "anchor": "It gives the Cardputer a radio for mesh text",
+          "anchor": "It gives the Cardputer a LoRa radio for mesh text",
           "field": "text",
           "lesson": 41,
           "stage": "frame"
@@ -856,7 +856,7 @@
         "LoRa add-on"
       ],
       "define": {
-        "anchor": "It gives the Cardputer a radio for mesh text",
+        "anchor": "It gives the Cardputer a LoRa radio for mesh text",
         "field": "text",
         "lesson": 41,
         "stage": "frame"
@@ -2574,13 +2574,13 @@
         "rayhunter recording state"
       ],
       "define": {
-        "anchor": "Paused now is the state between stopping and starting a recording",
+        "anchor": "Not recording is the state between stopping and starting a recording",
         "field": "text",
         "lesson": 66,
         "stage": "explain"
       },
       "introduce": {
-        "anchor": "shows if the Orbic is recording",
+        "anchor": "shows whether the Orbic records",
         "field": "text",
         "lesson": 66,
         "stage": "demo"
@@ -2588,7 +2588,7 @@
       "show": {
         "kind": "panel:rayhunter",
         "locator": {
-          "anchor": "shows if the Orbic is recording",
+          "anchor": "shows whether the Orbic records",
           "field": "text",
           "lesson": 66,
           "stage": "demo"
@@ -2638,7 +2638,7 @@
         "stage": "demo"
       },
       "introduce": {
-        "anchor": "over the Orbic's own Wi-Fi",
+        "anchor": "over the Orbic's own Wi-⁠Fi",
         "field": "text",
         "lesson": 19,
         "stage": "explain"
@@ -2985,7 +2985,7 @@
         "talkgroup"
       ],
       "define": {
-        "anchor": "names a conversation",
+        "anchor": "names the set of radios a call goes to",
         "field": "text",
         "lesson": 27,
         "stage": "frame"
@@ -3227,13 +3227,13 @@
         "wifi open"
       ],
       "define": {
-        "anchor": "needs no password to join",
+        "anchor": "announces no security at all",
         "field": "text",
         "lesson": 39,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "A network is open",
+        "anchor": "An access point counts as open",
         "field": "text",
         "lesson": 39,
         "stage": "frame"

@@ -1622,7 +1622,7 @@ def test_kit_accept_list_is_exactly_what_the_shipped_packs_need():
     assert "_load_accept" in globals()
     manifest, packs = _read_manifest(), _load_packs()
     known = {row["id"] for row in _json(KNOWN_GAPS, ("kit", "term"))["kit"]}
-    assert len(known) == 48
+    assert len(known) == 49
     assert known.isdisjoint(_ACCEPTED_KIT_RANGE_IDS)
     unlisted = _collect_kit(manifest, packs, accept={})
     assert unlisted.keys() - known == _ACCEPTED_KIT_RANGE_IDS, "\n".join(

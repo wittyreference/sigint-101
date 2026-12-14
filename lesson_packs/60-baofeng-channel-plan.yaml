@@ -21,7 +21,11 @@ stages:
     Radio A expects a 100 Hz receive tone. Radio B sends on A's frequency with a 100 Hz tone, C
     with a 123 Hz tone, D with none. Whose signal opens A's speaker? Lock it in.
   operate: >-
-    On a computer with CHIRP-next and a cable, use the starter list in Explain. Fill a CHIRP CSV,
+    On a computer with CHIRP-next and a cable, use these starter rows (slot, name, MHz): 1 CALL2M
+    146.520; 2 S2M550 146.550; 3 CALL70 446.000; 4 WX400 162.400; 5 WX425 162.425; 6 WX450
+    162.450; 7 WX475 162.475; 8 WX500 162.500; 9 WX525 162.525; 10 WX550 162.550. Every row is FM
+    (Wide), Low power, blank Tone; Duplex is blank for rows 1-3 and off for rows 4-10. Fill a
+    CHIRP CSV,
     a text table of channels, with those rows. Import it into a copy of each radio's own .img. Confirm the
     destination shows Low before uploading. No app or cable? Tap Next step.
   observe: >-
