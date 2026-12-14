@@ -3733,10 +3733,14 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             })
         return {"deleted": receipt["id"], "clips": state.capture.store.catalog()}
 
+    def _radio_absent() -> bool:
+        radio = probe()
+        return radio.known and not radio.present
+
     @app.get("/api/meteor")
     def meteor_status():
         snap = app.state.meteor.snapshot()
-        if snap.get("state") == "idle" and not probe().present:
+        if snap.get("state") == "idle" and _radio_absent():
             reason = "no RTL-SDR on the USB bus — plug in the RTL-SDR"
             return {
                 **snap,
@@ -4602,7 +4606,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         needs_rtl = any(leg.instrument != "lora" for leg in solo.legs)
         payload["notice"] = (
             _NO_RTL_HUNT_NOTICE
-            if payload["state"] == "active" and needs_rtl and not probe().present
+            if payload["state"] == "active" and needs_rtl and _radio_absent()
             else None
         )
         return payload
@@ -4686,7 +4690,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             ),
             "notice": (
                 _NO_RTL_HUNT_NOTICE
-                if st["state"] == "active" and needs_rtl and not probe().present
+                if st["state"] == "active" and needs_rtl and _radio_absent()
                 else None
             ),
         }

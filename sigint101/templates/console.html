@@ -708,7 +708,7 @@
 
           {% else %}
             {# ---- Text stage (frame, explain). ---- #}
-            <h1 class="stage-panel__title" tabindex="-1">{{ HEADINGS[stage] }}</h1>
+            <h1 class="stage-panel__title" tabindex="-1"{% if stage == 'observe' and not prediction_committed %} data-observe-heading{% endif %}>{{ HEADINGS[stage] }}</h1>
             {% if stage == 'explain' %}
             {# The reveal leads; the concept closes it as the lesson's takeaway. It runs 80-140 words
                on the later lessons, so it rides inside the scrolling body after the explanation
