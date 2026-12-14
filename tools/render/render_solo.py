@@ -162,7 +162,7 @@ function measureSoloHome(expectedTheme) {
   };
 
   // Snapshot initial load geometry before any state toggle or scroll: rows 1-3 (first 9 live
-  // units, U1 active, retired U2 omitted) must sit wholly inside the visible grid.
+  // units, U1 active) must sit wholly inside the visible grid.
   const firstNineIds = [1, 3, 4, 5, 6, 7, 8, 9, 10];
   const allTiles = [...tiles.querySelectorAll('.tile')];
   const loadGridBox = clientBox(tiles);
@@ -179,7 +179,7 @@ function measureSoloHome(expectedTheme) {
       const code = t.querySelector('.tile__code');
       const name = t.querySelector('.tile__name');
       const meta = t.querySelector('.tile__meta');
-      if (!code || code.textContent.trim() !== `U${uid}` ||
+      if (!code || code.textContent.trim() !== `U${i + 1}` ||
           t.getAttribute('href') !== `/unit/${uid}` ||
           !name || !name.textContent.trim() || !meta || !meta.textContent.trim() ||
           !tileVisibleIn(t, loadGridBox)) {

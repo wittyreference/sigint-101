@@ -18,7 +18,7 @@ stages:
     Both radios decode the same POCSAG page, a message sent to a pager. You want a row that lists
     the page type and length but leaves out the words. Which view gives you that row?
   operate: >-
-    No kit? Tap Next step or read the rack. Tap Unit 13, Home, Operator mode, then POCSAG. Read its
+    No kit? Tap Next step or read the rack. Tap Unit 12, Home, Operator mode, then POCSAG. Read its
     dial. With kit off, fit a 700–2700 MHz antenna or the telescopic for lower UHF. Switch on. Open
     Receive, then POCSAG. Match the dial and compare activity. Return via Home, PortaPack, then Two
     views of a page.

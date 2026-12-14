@@ -3,7 +3,7 @@
 {% extends "base.html" %}
 {% import "_panels.html" as panels %}
 
-{% block title %}Unit {{ unit.id }} &middot; {{ "Bench (replay)" if mode == "bench" else "Live find" }}{% endblock %}
+{% block title %}Unit {{ unit.number }} &middot; {{ "Bench (replay)" if mode == "bench" else "Live find" }}{% endblock %}
 
 {% block content %}
 {% if mode == "bench" %}
