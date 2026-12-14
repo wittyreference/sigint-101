@@ -2166,3 +2166,222 @@ def test_a1_rack_no_radio_reason_unchanged(browser, theme, a1_route_responses):
     assert not errors, "\n" + "\n".join(
         f"rack:waterfall:unplugged:{theme}: {e}" for e in errors
     )
+
+
+@pytest.fixture(scope="module")
+def a1_lora_quiet_response(tmp_path_factory):
+    """Build the production /api/lora response for a reachable daemon with no packets yet."""
+    class ConnectedInterface:
+        def __init__(self):
+            self.isConnected = threading.Event()
+            self.isConnected.set()
+
+        def close(self):
+            self.isConnected.clear()
+
+    data = tmp_path_factory.mktemp("platform-lora-quiet")
+    app = create_app(
+        pack_dir=PACK_DIR, data_dir=data,
+        probe=lambda: RadioProbe(False, "lsusb", "layout test"),
+        list_devices=lambda: (), battery_gauge=NoGauge(),
+        power_notice_path=data / "power-notice",
+    )
+    with TestClient(app) as client:
+        listener = app.state.lora
+        with (
+            patch.object(listener, "_connect", side_effect=lambda *_: ConnectedInterface()),
+            patch.object(listener, "_sends", [(None, {"status": "handed"})]),
+        ):
+            quiet = client.get("/api/lora")
+    assert quiet.status_code == 200, (quiet.status_code, quiet.text)
+    body = quiet.json()
+    assert body.get("available") is True and body.get("packets") == [], body
+    return quiet
+
+
+A1_LORA_RECOVERY_REFUSAL = r"""
+const p = panel(), message = $('[data-lora-panel] .decoder__empty', p);
+const badge = $('[data-lora-panel] [data-lora-badge]', p);
+const outcome = $('[data-lora-outcome]', p);
+const ready = () => visible(message) && message.textContent.trim() === layoutRefusal() &&
+  badge?.matches('.decoder__status--empty') && outcome?.dataset.state === 'handed';
+const deadline = performance.now() + 3000;
+while (!ready() && performance.now() < deadline) await frame();
+if (!ready()) {
+  return {ok: false, kind: 'refusal-missing', px: 0,
+    detail: `badge=${badge?.textContent.trim()}, text=${message?.textContent.trim()}`};
+}
+await frame();
+await frame();
+if (pageDown) {
+  const down = $('[data-page-key="down"]', p);
+  if (!visible(down) || down.disabled) {
+    return {ok: false, kind: 'page-down-unavailable', px: 0,
+      detail: `hidden=${down?.hidden}, disabled=${down?.disabled}`};
+  }
+  const before = message.scrollTop;
+  down.click();
+  await frame();
+  await frame();
+  if (message.scrollTop <= before + 0.5) {
+    return {ok: false, kind: 'page-down-noop', px: 0,
+      detail: `scrollTop stayed ${px(before)}->${px(message.scrollTop)}px`};
+  }
+}
+return {ok: true, refusalText: message.textContent.trim(), scrollTop: px(message.scrollTop)};
+"""
+
+
+A1_LORA_RECOVERY_CHECK = r"""
+const expectedListening = DecoderPanel.quietText(quietBody, 'no packets yet');
+const p = panel(), message = $('[data-lora-panel] .decoder__empty', p);
+const badge = $('[data-lora-panel] [data-lora-badge]', p);
+const recovered = () => visible(message) && badge?.matches('.decoder__status--live') &&
+  badge.textContent.trim() === 'LIVE' && message.textContent.trim() === expectedListening;
+const deadline = performance.now() + 8000;
+while (!recovered() && performance.now() < deadline) await frame();
+if (!recovered()) {
+  return {
+    listeningText: message?.textContent.trim() ?? '',
+    offenders: [{kind: 'recovery-missing', px: 0,
+      detail: `badge=${badge?.textContent.trim()}, text=${message?.textContent.trim()}`}],
+  };
+}
+await frame();
+await frame();
+
+const offenders = [];
+const lines = messageLines(message);
+if (lines.count === 0) {
+  offenders.push({kind: 'listening-line-missing', px: 0, detail: lines.size});
+} else if (lines.whole.length !== lines.count || lines.partial.length) {
+  const aperture = clientBox(message);
+  let maxCut = 0;
+  const cuts = [];
+  for (const {box: glyphs, el} of lineRects(message)) {
+    let clip = intersection(aperture, view);
+    for (let a = el; a; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.display === 'inline' || cs.display === 'contents') continue;
+      clip = intersection(clip, copyClipBox(a));
+      if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+        const [l, t, r, b] = clientBox(a);
+        clip = intersection(clip, [
+          cs.overflowX === 'visible' ? -Infinity : l,
+          cs.overflowY === 'visible' ? -Infinity : t,
+          cs.overflowX === 'visible' ? Infinity : r,
+          cs.overflowY === 'visible' ? Infinity : b,
+        ]);
+      }
+    }
+    const cut = Math.max(0, clip[0] - glyphs[0], clip[1] - glyphs[1],
+                         glyphs[2] - clip[2], glyphs[3] - clip[3]);
+    if (cut > 0.5) {
+      maxCut = Math.max(maxCut, cut);
+      cuts.push(`glyphs [${pixels(glyphs)}] vs clip [${pixels(clip)}]px`);
+    }
+  }
+  offenders.push({
+    kind: 'listening-line-cut',
+    px: px(maxCut),
+    detail: `${lines.whole.length}/${lines.count} whole; ` +
+            `${cuts.join('; ') || lines.partial.join('; ')}; ${lines.size}`,
+  });
+}
+
+if (message.scrollHeight > message.clientHeight + 0.5) {
+  offenders.push({
+    kind: 'listening-message-overflows',
+    px: px(message.scrollHeight - message.clientHeight),
+    detail: `${message.clientHeight}/${message.scrollHeight}px`,
+  });
+}
+const up = $('[data-page-key="up"]', p), down = $('[data-page-key="down"]', p);
+const otherRegions = scrollables(p).filter(el => el !== message);
+let expectShown = false, expectUpDisabled = true, expectDownDisabled = true;
+for (const r of otherRegions) {
+  const room = r.scrollHeight - r.clientHeight;
+  if (r.clientHeight > 0 && room > 2) {
+    expectShown = true;
+    if (r.scrollTop > 0.5) expectUpDisabled = false;
+    if (room - r.scrollTop > 0.5) expectDownDisabled = false;
+  }
+}
+for (const [name, key, expectDisabled] of [
+  ['up', up, expectUpDisabled],
+  ['down', down, expectDownDisabled],
+]) {
+  if (!key) {
+    offenders.push({kind: `page-key-${name}-missing`, px: 0, detail: 'missing button'});
+    continue;
+  }
+  const shown = visible(key) && !key.hidden;
+  if (shown !== expectShown || key.hidden !== !expectShown || key.disabled !== expectDisabled) {
+    offenders.push({
+      kind: `page-key-${name}-state`,
+      px: shown ? px(h(rect(key))) : 0,
+      detail: `hidden=${key.hidden} visible=${visible(key)} disabled=${key.disabled}, ` +
+              `expected shown=${expectShown} disabled=${expectDisabled}`,
+    });
+  }
+}
+
+for (const el of $$('*')) {
+  const inlineClip = el.style.clipPath;
+  if (!inlineClip || inlineClip === 'none') continue;
+  const region = el.matches('.scroll-copy') ? el.parentElement : el;
+  const currentRegion = !!region && visible(region) && isScroll(region) &&
+    region.scrollHeight > region.clientHeight + 0.5;
+  if (!currentRegion) {
+    const r = rect(el), c = copyClipBox(el);
+    const boxCut = Math.max(0, c[0] - r[0], c[1] - r[1], r[2] - c[2], r[3] - c[3]);
+    const parsed = Math.max(0, ...[...inlineClip.matchAll(/(-?\d+(?:\.\d+)?)px/g)]
+      .map(m => Math.abs(parseFloat(m[1]))));
+    const maskPx = px(Number.isFinite(boxCut) && boxCut > 0 ? boxCut : parsed);
+    const cs = getComputedStyle(el);
+    offenders.push({
+      kind: 'stale-inline-clip-path',
+      px: maskPx,
+      detail: `${boxName(el)} clipPath=${JSON.stringify(inlineClip)} ` +
+              `overflowY=${cs.overflowY} ${el.clientHeight}/${el.scrollHeight}px`,
+    });
+  }
+}
+return {listeningText: message.textContent.trim(), offenders};
+"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_lora_recovery_leaves_no_stale_mask_on_l28_try(
+    course, browser, theme, a1_route_responses, a1_lora_quiet_response,
+):
+    _, pages, _ = course
+    _, _, _, refusal, _ = a1_route_responses
+    quiet_body = a1_lora_quiet_response.json()
+    offenders = []
+    for case, page_down in (("rest", False), ("after-page-down", True)):
+        _open(browser, pages[28]["walk"], theme, "normal")
+        _a1_use_route_response(browser, refusal)
+        _seek(browser, "try")
+        before = _probe(
+            browser,
+            A1_LINES + SCROLL + A1_MESSAGE_LINES +
+            f"const pageDown = {json.dumps(page_down)};\n" +
+            A1_LORA_RECOVERY_REFUSAL,
+        )
+        if not before["ok"]:
+            offenders.append((case, theme, before["kind"], before["px"], before["detail"]))
+            continue
+        _a1_use_route_response(browser, a1_lora_quiet_response)
+        after = _probe(
+            browser,
+            A1_LINES + SCROLL + A1_MESSAGE_LINES +
+            f"const quietBody = {json.dumps(quiet_body)};\n" +
+            A1_LORA_RECOVERY_CHECK,
+        )
+        for item in after["offenders"]:
+            offenders.append((case, theme, item["kind"], item["px"], item["detail"]))
+    assert not offenders, "\n" + "\n".join(
+        f"{case}:{theme}:{kind}:{cut_px}px ({detail})"
+        for case, theme, kind, cut_px, detail in offenders
+    )
