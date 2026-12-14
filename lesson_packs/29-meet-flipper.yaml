@@ -30,14 +30,14 @@ stages:
     See the Flipper Zero handle a short-range signal and a wired connection. Beside it, the
     Marauder board listens for Wi-Fi probes. Both views are recorded.
   try: >-
-    Find the two tools in the recording. Which picture shows signals at arm's length and which
-    shows the board listening for probes?
+    Find the two tools in the recording. Which shows signals at arm's length, and which the board
+    listening for probes? No recording? The demo names both.
   predict: >-
     A bench key shares data only through its metal contact. You can bring just one tool. Which can
     read a compatible contact key on its own?
   observe: >-
     Compare the wired contact in the Flipper Zero view with the probe list in the Marauder view.
-    They show different jobs.
+    They show different jobs. No recording? One reads a contact; one lists probes.
   explain: >-
     The handheld can read a compatible contact key without the Marauder board. The Marauder board
     is the Wi-Fi monitor in this kit. It listens for probes, not for data on a key's contact.

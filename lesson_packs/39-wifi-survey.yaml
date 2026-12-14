@@ -6,7 +6,8 @@ slug: wifi-survey
 title: "Envelopes, Not Letters"
 type: intro
 concept: >-
-  A Wi-Fi survey counts networks from cached broadcast metadata alone — band, channel, SSID, BSSID,
+  A Wi-Fi survey counts access points from cached broadcast metadata alone — band, channel, SSID,
+  BSSID,
   signal and security — and stops before payload, never reading what devices send over those
   networks.
 requires_tx: false
@@ -19,7 +20,8 @@ stages:
     this lesson reads only the outside of the traffic.
     The device keeps a list of Wi-Fi access points it has seen. This panel counts the entries, one
     row per band and channel. Each entry is an access point's own announcement of itself: its band,
-    channel, name and security. A network is open when it needs no password to join. The panel lists
+    channel, name and security. An access point counts as open when it announces no security at
+    all. The panel lists
     only these announcements, never what devices send.
   demo: >-
     One cached row shows the band and channel, up to two names (SSIDs), any hidden and open counts,
@@ -31,15 +33,17 @@ stages:
     One network on the list is open, one is locked with a password. Which one's traffic does this
     panel show? Lock it in.
   observe: >-
-    Count the networks by band and channel: which bands and channels crowd, which hide an SSID,
+    Count the access points by band and channel: which bands and channels crowd, which hide an
+    SSID,
     which run open? Every row stays on the envelope — never payload.
   explain: >-
     Neither one: metadata only, never payload. This panel reads NetworkManager's cached Wi-Fi list
     (--rescan no): band, channel, SSID, BSSID, signal and security. It never triggers a fresh scan,
     never switches the adapter into monitor mode and never joins a network. The console groups
     those cached entries into one row per band and channel: up to two visible SSIDs, hidden and
-    open counts, the total access point count and the strongest signal. Running open means a
-    network has no password, not that this tool reads its traffic — the parser and API carry
+    open counts, the total access point count and the strongest signal. Running open means an
+    access point announces no security, not that this tool reads its traffic — the parser and API
+    carry
     envelope fields only, so what people send never appears. Takeaway: count the envelopes, keep
     the letters shut — this panel has no payload field by design.
 
