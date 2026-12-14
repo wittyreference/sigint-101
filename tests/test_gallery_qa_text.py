@@ -248,7 +248,8 @@ def test_commas_and_periods_sit_inside_closing_quotes_q14(lessons):
     assert 'Look for “text withheld · 8 chars” or “(tone only).”' in pocsag.stages["try"]
     assert pocsag.stages["predict"] == (
         "Two pages reach the console. One shows “(tone only),” the other “text withheld · 24 "
-        "chars.” Which one had words for the console to drop? Lock it in."
+        "chars.” The tone-only page is the shorter one; the other is the longer one. "
+        "Which one had words for the console to drop? Lock it in."
     )
     assert _choice_pairs(pocsag) == [
         ("shorter", "The shorter one"), ("longer", "The longer one"), ("both", "Both of them"),

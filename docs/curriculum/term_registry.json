@@ -2574,13 +2574,13 @@
         "rayhunter recording state"
       ],
       "define": {
-        "anchor": "Paused now is the state between stopping and starting a recording",
+        "anchor": "Not recording is the state between stopping and starting a recording",
         "field": "text",
         "lesson": 66,
         "stage": "explain"
       },
       "introduce": {
-        "anchor": "shows if the Orbic is recording",
+        "anchor": "shows whether the Orbic records",
         "field": "text",
         "lesson": 66,
         "stage": "demo"
@@ -2588,7 +2588,7 @@
       "show": {
         "kind": "panel:rayhunter",
         "locator": {
-          "anchor": "shows if the Orbic is recording",
+          "anchor": "shows whether the Orbic records",
           "field": "text",
           "lesson": 66,
           "stage": "demo"
@@ -2638,7 +2638,7 @@
         "stage": "demo"
       },
       "introduce": {
-        "anchor": "over the Orbic's own Wi-Fi",
+        "anchor": "over the Orbic's own Wi-⁠Fi",
         "field": "text",
         "lesson": 19,
         "stage": "explain"
