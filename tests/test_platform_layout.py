@@ -1835,3 +1835,334 @@ def test_a1_no_radio_reason_clears_its_badge(course, browser, theme):
         errors.extend(_a1_walk_errors(lesson, "unavailable", theme,
                                       _walk(browser, lesson.stage_order, visit)))
     assert not errors, "\n" + "\n".join(errors)
+
+
+@pytest.fixture(scope="module")
+def a1_route_responses(tmp_path_factory):
+    """Let the routes build their payloads with only the hardware boundaries replaced."""
+    import errno
+    from os import strerror
+    from unittest.mock import PropertyMock
+
+    from sigint101.hardware import RtlSdrDevice
+
+    data = tmp_path_factory.mktemp("platform-responses")
+    app = create_app(
+        pack_dir=PACK_DIR, data_dir=data,
+        probe=lambda: RadioProbe(False, "lsusb", "layout test"),
+        list_devices=lambda: (), battery_gauge=NoGauge(),
+        power_notice_path=data / "power-notice",
+    )
+    with TestClient(app) as client:
+        sweeper = app.state.sweeper
+        with patch.object(sweeper, "_spawn", side_effect=AssertionError("unexpected spawn")):
+            unplugged = client.get("/api/spectrum")
+            rack = client.get("/operate/waterfall")
+        with (
+            patch.object(sweeper, "_radio_present", return_value=True),
+            patch.object(sweeper, "serial", None),
+            patch.object(sweeper, "_list_devices", return_value=(RtlSdrDevice(0, ""),)),
+            patch.object(sweeper, "_spawn", side_effect=FileNotFoundError(
+                errno.ENOENT, strerror(errno.ENOENT), "rtl_power")),
+        ):
+            missing = client.get("/api/spectrum")
+        # A process past its first-pass deadline produces the real stall state without a row.
+        with (
+            patch.object(type(sweeper), "running", new_callable=PropertyMock, return_value=True),
+            patch.object(sweeper, "_started_at", 0),
+            patch.object(sweeper, "_first_row_deadline", 0),
+        ):
+            stalled = client.get("/api/spectrum")
+        listener = app.state.lora
+        # Populate the readback as if there had been a previous send. Never call the send route.
+        with (
+            patch.object(listener, "_connect", side_effect=ConnectionRefusedError(
+                errno.ECONNREFUSED, strerror(errno.ECONNREFUSED))),
+            patch.object(listener, "_sends", [(None, {"status": "handed"})]),
+        ):
+            disconnected = client.get("/api/lora")
+    return unplugged, missing, stalled, disconnected, rack
+
+
+def _a1_use_route_response(browser, response):
+    _ev(browser, f"""
+      (() => {{
+        const fallback = window.fetch, path = {json.dumps(response.request.url.path)};
+        const data = {json.dumps(response.json())};
+        window.fetch = (input, opts) => {{
+          const requested = new URL(input.url || input, location.href).pathname;
+          const method = opts?.method || input.method || 'GET';
+          if (requested !== path || method !== 'GET') return fallback(input, opts);
+          layoutRequests.push([method, requested]);
+          return Promise.resolve(new Response(JSON.stringify(data), {{
+            status: {response.status_code}, headers: {{'Content-Type': 'application/json'}},
+          }}));
+        }};
+        window.layoutRefusal = () => DecoderPanel.refusalText(DecoderPanel.downState(data));
+      }})();
+    """)
+
+
+A1_MESSAGE_LINES = """
+function intersection(a, b) {
+  return [Math.max(a[0], b[0]), Math.max(a[1], b[1]),
+          Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+}
+function messageLines(box, copy = box) {
+  const aperture = clientBox(box), rows = [];
+  for (const {box: glyphs, el} of lineRects(copy)) {
+    let clip = intersection(aperture, view);
+    for (let a = el; a; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.display === 'inline' || cs.display === 'contents') continue;
+      clip = intersection(clip, copyClipBox(a));
+      if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+        const [l, t, r, b] = clientBox(a);
+        clip = intersection(clip, [
+          cs.overflowX === 'visible' ? -Infinity : l,
+          cs.overflowY === 'visible' ? -Infinity : t,
+          cs.overflowX === 'visible' ? Infinity : r,
+          cs.overflowY === 'visible' ? Infinity : b,
+        ]);
+      }
+    }
+    let row = rows.find(row => Math.abs(row.y - glyphs[1]) < .5);
+    if (!row) {
+      row = {y: glyphs[1], whole: true, seen: false, cut: []};
+      rows.push(row);
+    }
+    const whole = inside(glyphs, clip);
+    const painted = intersection(glyphs, clip);
+    row.whole &&= whole;
+    row.seen ||= w(painted) > .5 && h(painted) > .5;
+    if (!whole) row.cut.push(`glyphs [${pixels(glyphs)}], clip [${pixels(clip)}]px`);
+  }
+  rows.sort((a, b) => a.y - b.y);
+  return {whole: rows.flatMap((row, i) => row.whole ? [i] : []),
+          partial: rows.flatMap((row, i) => row.seen ? row.cut.map(c => `line ${i + 1} ${c}`) : []),
+          count: rows.length, size: `box [${pixels(aperture)}]px, ` +
+            `${box.clientHeight}/${box.scrollHeight}px (client/scroll)`};
+}
+
+function fixedNavigation() {
+  const p = panel(), footer = $('.stage-foot', p);
+  const back = part($('.btn-back'));
+  const next = part($('[data-nav="next"], [data-complete]', p));
+  const errors = [];
+  for (const [name, item] of Object.entries({Back: back, Next: next}))
+    if (!item?.fits || !item.hit || item.disabled)
+      errors.push(`${name} not usable at [${item ? pixels(item.box) : 'missing'}]px`);
+  const foot = visible(footer) && rect(footer);
+  if (!foot || !unclipped(footer, foot) || foot[3] < view[3] - 8 ||
+      Math.abs(h(foot) - 76) > 1 || (next && !inside(next.box, foot)))
+    errors.push(`footer out of its fixed row at [${foot ? pixels(foot) : 'missing'}]px`);
+  return errors;
+}
+
+async function checkMessagePages(box, check) {
+  const p = panel(), errors = new Set();
+  const fixed = () => fixedNavigation().forEach(error => errors.add(error));
+  let snap;
+  const measure = landing => {
+    snap = messageLines(box);
+    for (const line of snap.partial)
+      errors.add(`${landing}: cut ${line}; ${snap.size}`);
+    if (check) for (const error of check(snap, landing)) errors.add(error);
+    fixed();
+  };
+  measure('rest');
+  const regions = scrollables(p);
+  const limit = 2 + regions.reduce((n, el) =>
+    n + Math.ceil((el.scrollHeight - el.clientHeight) / 10), 0);
+  const lastWhole = () => snap.whole.includes(snap.count - 1);
+  const firstWhole = () => snap.whole.includes(0);
+  const startedWhole = firstWhole();
+  async function page(direction, reached) {
+    const key = $(`[data-page-key="${direction}"]`, p);
+    for (let i = 1; !reached() && i <= limit; i++) {
+      if (key?.disabled || !hasKey(part(key), 0)) break;
+      const before = regions.map(el => el.scrollTop);
+      key.click();
+      await frame();
+      await frame();
+      measure(`${direction} tap ${i}`);
+      if (regions.every((el, j) => Math.abs(el.scrollTop - before[j]) < .5)) break;
+    }
+  }
+  if (!startedWhole) errors.add(`first line not whole at rest; ${snap.size}`);
+  await page('down', lastWhole);
+  if (!lastWhole()) errors.add(`last line unreachable; ${snap.size}`);
+  else if (!firstWhole()) {
+    await page('up', firstWhole);
+    if (!firstWhole()) errors.add(`first line unreachable on return; ${snap.size}`);
+  }
+  return [...errors];
+}
+"""
+
+
+A1_WATERFALL_REFUSAL = """
+const p = panel(), errors = [];
+if (!p.matches('.stage-panel--instrument')) return null;
+const rdsSweep = $('[data-rds-mode-toggle][data-mode="rds"]', p);
+if (rdsSweep && useRdsSweep) rdsSweep.click();
+const wraps = $$('.waterfall-wrap', p).filter(visible);
+if (!wraps.length && (!rdsSweep || useRdsSweep))
+  return ['missing waterfall (0px)'];
+for (const wrap of wraps) {
+  const reason = $('[data-wf-reason]', wrap), badge = $('.badge', wrap);
+  const ready = () => visible(reason) && reason.textContent.trim() === layoutRefusal() &&
+    visible(badge) && badge.textContent.trim() === expectedBadge;
+  const deadline = performance.now() + 2000;
+  while (!ready() && performance.now() < deadline) await frame();
+  if (!ready()) {
+    errors.push(`production refusal missing: ${badge?.textContent.trim()}, ${h(rect(wrap))}px row`);
+    continue;
+  }
+  const check = () => overlaps(rect(reason), rect(badge)) ? [
+    `badge [${pixels(rect(badge))}]px overlaps reason [${pixels(rect(reason))}]px`,
+  ] : [];
+  errors.push(...await checkMessagePages(reason, check));
+}
+return errors;
+"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_real_waterfall_refusals_fit(course, browser, theme, a1_route_responses):
+    lessons, pages, _ = course
+    unplugged, missing, _, _, _ = a1_route_responses
+    errors = []
+    for mode, response, badge in (("unplugged", unplugged, "NO RADIO"),
+                                  ("missing-tool", missing, "TOOL MISSING")):
+        for lid, lesson in lessons.items():
+            html = pages[lid]["walk"]
+            rds = lid == 12
+            if "data-wf-restart" not in html and not rds:
+                continue
+            _open(browser, html, theme, "normal")
+            _a1_use_route_response(browser, response)
+            visit = (A1_LINES + SCROLL + A1_MESSAGE_LINES +
+                     f"const useRdsSweep = {json.dumps(rds)};\n"
+                     f"const expectedBadge = {json.dumps(badge)};\n" + A1_WATERFALL_REFUSAL)
+            errors.extend(_a1_walk_errors(lesson, mode, theme,
+                                          _walk(browser, lesson.stage_order, visit)))
+    assert not errors, "\n" + "\n".join(errors)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_real_lora_refusal_pages_whole_on_l28_try(course, browser, theme, a1_route_responses):
+    _, pages, _ = course
+    _, _, _, response, _ = a1_route_responses
+    _open(browser, pages[28]["walk"], theme, "normal")
+    _a1_use_route_response(browser, response)
+    _seek(browser, "try")
+    errors = _probe(browser, A1_LINES + SCROLL + A1_MESSAGE_LINES + """
+      const p = panel(), message = $('[data-lora-panel] .decoder__empty', p);
+      const outcome = $('[data-lora-outcome]', p);
+      const ready = () => visible(message) && message.textContent.trim() === layoutRefusal() &&
+        outcome?.dataset.state === 'handed';
+      const deadline = performance.now() + 3000;
+      while (!ready() && performance.now() < deadline) await frame();
+      if (!ready())
+        return [`production refusal or previous send missing (${message?.clientHeight}px)`];
+      const band = $('.instrument .stage-panel__body', p), copy = $('.scroll-copy', band);
+      const check = (snap, landing) => {
+        const errors = [];
+        if (!snap.whole.includes(snap.count - 1) && snap.whole.length !== 2)
+          errors.push(`${landing}: ${snap.whole.length} whole lines while paging; ${snap.size}`);
+        const send = part($('[data-lora-send]', p));
+        if (!send?.fits || !send.hit || send.disabled)
+          errors.push(`Send not usable at [${send ? pixels(send.box) : 'missing'}]px`);
+        const readout = part($('.lora-send__readout', p));
+        if (!readout?.fits || !textFits(outcome))
+          errors.push(`previous-send readout clipped at [${readout ?
+            pixels(readout.box) : 'missing'}]px`);
+        const narration = messageLines(band, copy);
+        if (narration.whole.length < 3 || narration.partial.length)
+          errors.push(`narration: ${narration.whole.length} whole lines, ` +
+                      `${narration.partial.join(', ')}; ${narration.size}`);
+        return errors;
+      };
+      return await checkMessagePages(message, check);
+    """)
+    assert not errors, "\n" + "\n".join(f"28:try:connection-refused:{theme}: {e}" for e in errors)
+
+
+A1_STALLED_WATERFALL = """
+const p = panel(), errors = [];
+if (!p.matches('.stage-panel--instrument')) return null;
+for (const wrap of $$('.waterfall-wrap', p).filter(visible)) {
+  if (wrap.matches('[data-rds-waterfall]')) continue;
+  const key = $('[data-wf-restart]', wrap);
+  const badge = $('.badge', wrap);
+  const ready = () => visible(key) && badge?.textContent.trim().toUpperCase() === 'STALLED';
+  const deadline = performance.now() + 2000;
+  while (!ready() && performance.now() < deadline) await frame();
+  const target = part(key);
+  if (!ready() || !target?.hit || !target.fits || target.disabled || target.width < 75.5 ||
+      Math.abs(target.height - 76) > .5) {
+    errors.push(`Restart sweep target [${target ? pixels(target.box) : 'missing'}]px ` +
+                `on ${h(rect(wrap))}px row; badge ${badge?.textContent.trim()}`);
+  }
+  const labels = $$('.waterfall__axis span', wrap).filter(visible);
+  if (labels.length !== 3 || labels.some(label => !label.textContent.trim()))
+    errors.push(`missing frequency labels on ${h(rect(wrap))}px row`);
+  for (const label of labels) {
+    const box = rect(label);
+    if (target && overlaps(box, target.box))
+      errors.push(`axis ${label.textContent.trim()} [${pixels(box)}]px intersects ` +
+                  `Restart sweep [${pixels(target.box)}]px`);
+  }
+}
+return errors;
+"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_stalled_sweep_keeps_axis_labels_clear(course, browser, theme, a1_route_responses):
+    lessons, pages, _ = course
+    _, _, stalled, _, _ = a1_route_responses
+    errors = []
+    for lid, lesson in lessons.items():
+        html = pages[lid]["walk"]
+        if "data-wf-reason" not in html:
+            continue
+        _open(browser, html, theme, "normal")
+        _a1_use_route_response(browser, stalled)
+        walked = _walk(browser, lesson.stage_order, A1_LINES + A1_STALLED_WATERFALL)
+        errors.extend(_a1_walk_errors(lesson, "stalled", theme, walked))
+    assert not errors, "\n" + "\n".join(errors)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_rack_no_radio_reason_unchanged(browser, theme, a1_route_responses):
+    unplugged, _, _, _, rack = a1_route_responses
+    _open(browser, rack.text, theme, "normal")
+    _a1_use_route_response(browser, unplugged)
+    snap = _probe(browser, """
+      const reason = $('.waterfall__reason'), badge = $('.waterfall-wrap .badge');
+      const ready = () => visible(reason) && reason.textContent.trim() === layoutRefusal() &&
+        visible(badge) && badge.textContent.trim() === 'NO RADIO';
+      const deadline = performance.now() + 2000;
+      while (!ready() && performance.now() < deadline) await frame();
+      if (!ready()) return {badge: badge?.textContent.trim(), width: reason?.clientWidth ?? 0};
+      return {reason: rect(reason), lineHeight: parseFloat(getComputedStyle(reason).lineHeight),
+              wrap: rect($('.waterfall-wrap')), waterfall: rect($('.waterfall')),
+              tune: rect($('.rack__tune'))};
+    """)
+    errors = []
+    if "reason" not in snap:
+        errors.append(f"production refusal missing: {snap.get('badge')}, {snap['width']}px box")
+    else:
+        for name, expected in (("reason", [197, 122, 769, 326.25]),
+                               ("wrap", [184, 85, 782, 355.25]),
+                               ("waterfall", [187, 88, 779, 352.25]),
+                               ("tune", [184, 363.25, 782, 435.25])):
+            if any(abs(a - b) > 1 for a, b in zip(snap[name], expected, strict=True)):
+                errors.append(f"{name} {snap[name]}px, expected {expected}px")
+        if abs(snap["lineHeight"] - 23.4) > 0.1:
+            errors.append(f"reason line height {snap['lineHeight']}px, expected 23.4px")
+    assert not errors, "\n" + "\n".join(
+        f"rack:waterfall:unplugged:{theme}: {e}" for e in errors
+    )
