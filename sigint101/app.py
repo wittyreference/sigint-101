@@ -665,16 +665,27 @@ def _format_planned_mhz(hz: int) -> str:
     return f"{hz // 1_000_000}.{hz % 1_000_000:06d}".rstrip("0").rstrip(".")
 
 
+_PREDICT_SWEEP_LESSONS = frozenset({1, 7, 8, 9, 50, 58, 61})
+
+
 def _planned_sweep_context(lesson) -> dict[str, str] | None:
     """Read-only planned sweep bounds for the frozen Predict waterfall, or None if unavailable."""
+    if lesson.id not in _PREDICT_SWEEP_LESSONS:
+        return None
     try:
         low_hz, high_hz, _ = _planned_sweep_bounds(lesson)
     except TuneError:
         return None
+    if lesson.tune:
+        return {
+            "low": f"{low_hz / 1_000_000:.1f} MHz",
+            "mid": f"Target {lesson.tune['center_hz'] / 1_000_000:.3f} MHz",
+            "high": f"{high_hz / 1_000_000:.1f} MHz",
+        }
     mid_hz = (low_hz + high_hz) // 2
     return {
         "low": f"{_format_planned_mhz(low_hz)} MHz",
-        "mid": f"{_format_planned_mhz(mid_hz)} MHz",
+        "mid": f"Planned sweep · {_format_planned_mhz(mid_hz)} MHz",
         "high": f"{_format_planned_mhz(high_hz)} MHz",
     }
 
@@ -2504,7 +2515,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                      "question": app.state.exam_pool.get(current), "reviewed": False,
                      "position": pos, "total": len(sim["question_ids"]),
                      "score": correct, "answered": len(sim["answers"]), "pass_mark": PASS_MARK,
-                     "skipped": _sim_skipped(sim), "can_skip": waiting > 1},
+                     "skipped": _sim_skipped(sim), "skipped_earlier": current in sim["skipped"],
+                     "can_skip": waiting > 1},
         )
 
     @app.post("/api/exam/sim/answer")
@@ -2574,7 +2586,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                      "chosen": chosen, "correct": chosen == question.answer,
                      "position": ids.index(question_id) + 1, "total": len(ids),
                      "score": correct, "answered": len(sim["answers"]), "pass_mark": PASS_MARK,
-                     "skipped": _sim_skipped(sim),
+                     "skipped": _sim_skipped(sim), "skipped_earlier": question_id in sim["skipped"],
                      "next_href": "/exam/sim" if nxt is not None else "/exam/sim/results",
                      "last": nxt is None},
         )
@@ -2930,8 +2942,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         if reason == REPLAY_RUNNING:
             return {"cause": "replaying"}
         if reason.startswith("no RTL-SDR on the USB bus"):
-            return {"cause": "no_radio", "message": "No RTL-SDR on the USB bus.",
-                    "next_step": "Plug in the RTL-SDR."}
+            return {"cause": "no_radio", "message": "No RTL-\u2060SDR on the USB bus.",
+                    "next_step": "Plug in the RTL-\u2060SDR."}
         if isinstance(exc, PortOccupied):
             label = "ADS-B" if kind == "adsb" else "AIS"
             return {"cause": "unavailable", "next_step": f"Free the port, then retry {label}."}

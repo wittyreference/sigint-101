@@ -449,7 +449,11 @@ def main(_console=None):
                             score += f" · {skipped} skipped"
                         expected = {
                             "accent": THEME_ACCENTS[theme],
-                            "eyebrow": f"PRACTICE EXAM · Question {position} of 35",
+                            "eyebrow": (
+                                f"Question {position} of 35 · skipped earlier"
+                                if state == "last-deferred"
+                                else f"PRACTICE EXAM · Question {position} of 35"
+                            ),
                             "score": score,
                             "prompt": question.question,
                             "options": dict(question.options),
