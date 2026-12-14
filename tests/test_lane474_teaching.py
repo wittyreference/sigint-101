@@ -46,7 +46,7 @@ ITEMS = {
         pack=50,
         teaching=(
             (50, "frame", "The kit's FM listening app, WFM, turns the one station you tune into "
-             "sound. A waterfall only draws power."),
+             "sound. A waterfall shows power; it plays no sound."),
             (50, "try", "Then open Receive, Audio, WFM and listen."),
         ),
         stem=(

@@ -237,7 +237,7 @@ def test_m9_pulse_replay_or_honest_fallback_still_allows_completion(tmp_path, mo
         assert label in _text(worked)
     if capture:
         replay = _only(view, "data-pulse-replay")
-        for label in ("REPLAY · u4-ism-bench", "0 ms", "125 ms"):
+        for label in ("REPLAY · bench sensor, 433.92 MHz", "0 ms", "125 ms"):
             assert label in _text(replay)
         traces = [el for el in replay.descendants() if el.tag == "polyline"]
         assert len(traces) == 1 and len(traces[0].attrs.get("points", "").split()) >= 4

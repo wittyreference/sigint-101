@@ -560,7 +560,7 @@ def test_a_missing_flipper_reply_shows_how_to_connect_it(tmp_path):
     assert body["reason"] == "no Flipper on USB"
     assert body["available"] is False and body["device"] is None and body["command"] is None
     shown = _panel_shows(resp.status_code, resp.text)
-    assert shown["empty"] == "No Flipper on USB. · Connect the Flipper over USB.", shown
+    assert shown["empty"] == "No Flipper on USB · Connect the Flipper over USB.", shown
     assert shown["badge"] == "NO RADIO", shown
     assert shown["emptyHidden"] is False and shown["cardHidden"] is True, shown
     assert shown["nextPollMs"] == [RETRY_MS], shown

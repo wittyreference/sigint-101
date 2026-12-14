@@ -798,7 +798,7 @@ def test_predict_gate_uses_lock_verb_consistently():
     predict = _section(uncommitted, "predict")
     assert ">Lock it in</button>" in predict
     assert "Commit prediction" not in predict
-    assert 'data-ready-text="Not locked in — Next skips your call"' in predict
+    assert 'data-ready-text="Not locked in — Next step skips your call"' in predict
     assert 'data-nav="next"' in predict
 
     opened = _console(lesson=_scored_lesson(hardware=["rtl-sdr"]), prediction_committed=True,

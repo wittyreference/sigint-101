@@ -8,6 +8,7 @@ import socket
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from itertools import combinations
 
 import pytest
@@ -18,9 +19,17 @@ from sigint101.app import PACK_DIR, create_app
 from sigint101.exam import build_exam
 from sigint101.hardware import RadioProbe
 from sigint101.lora import LoRaListener
+from sigint101.progress import Progress
 from sigint101.safety import ANTENNA_NOTICE
 from sigint101.solos import SOLO_KIND, solo_is_audited
 from sigint101.units import UNITS
+from tests.test_gallery_qa_nav2 import (
+    CAPSTONE_TITLE,
+    SOLO_GOAL,
+    SOLO_NOTICE,
+    TOPIC_TITLES,
+    _finish_practice_exam,
+)
 from tools.render.render_check import connect, headless_chromium, leave_page, render_proxy
 
 pytestmark = pytest.mark.slow
@@ -917,3 +926,199 @@ def test_b_solo_evidence_reads_whole_when_store_unreadable(console_browser, them
         "unreadable solo evidence clipping/layout offenders (route, cause, theme, kind, px): "
         + "; ".join(repr(item) for item in offenders)
     )
+
+
+SOLO_GOAL_MEASURE = """
+const hunt = $('[data-solo-view="hunt"]');
+const measure = (selector, root) => {
+  const el = $(selector, root);
+  return el && {...part(el), overflow: el.scrollHeight - el.clientHeight};
+};
+const hint = $('[data-solo-rack-hint]', hunt), clock = $('[data-solo-clock]', hunt);
+return {
+  title: measure('.statusbar__title'), readouts: edges(rect($('.statusbar__readouts'))),
+  goal: measure('[data-solo-goal]', hunt), hint: measure('[data-solo-rack-hint]', hunt),
+  notice: measure('[data-solo-evidence]', hunt), clock: edges(rect(clock)),
+  sameFooter: Boolean(hint?.closest('.solo-hunt__footer')?.contains(clock)),
+  rack: edges(rect($('[data-solo-rack]', hunt))),
+  themeKey: edges(rect($('[data-theme-toggle]'))),
+  bottom: Math.max(...[hunt, ...$$('*', hunt).filter(visible)].map(el => rect(el).bottom)),
+  overflow: hunt.scrollHeight - hunt.clientHeight,
+};
+"""
+
+
+def _solo_goal_offenders(snap, fit, *, capstone, active):
+    offenders = []
+    expected = {"hint": (SOLO_RACK_HINT, 1)}
+    if capstone:
+        expected["title"] = (CAPSTONE_TITLE, 1)
+        if snap["goal"]:
+            offenders.append("single-band goal in the Capstone")
+    else:
+        expected["goal"] = (SOLO_GOAL, 1)
+    if active:
+        expected["notice"] = (SOLO_NOTICE, 2 if capstone else 1)
+    elif snap["notice"] and snap["notice"]["text"]:
+        offenders.append(f"idle evidence {snap['notice']['text']!r}")
+
+    controls = [item["box"] for item in [fit["backControl"], *fit["actions"]]]
+    controls += [snap["themeKey"]]
+    ink = []
+    for name, (text, max_lines) in expected.items():
+        item = snap[name]
+        if not item or item["text"] != text:
+            offenders.append(f"{name}: {item['text'] if item else 'missing'!r}")
+            continue
+        lines = item["lines"]
+        if not _part_fits(item, SCREEN) or not 1 <= len(lines) <= max_lines:
+            offenders.append(f"{name} clipped or wrapped: {item!r}")
+        if any(_overlap(line, button) for line in lines for button in controls):
+            offenders.append(f"{name} overlaps a control")
+        ink.extend((name, line) for line in lines)
+
+    for (name, first), (other, second) in combinations(ink, 2):
+        if name != other and _overlap(first, second):
+            offenders.append(f"{name} overlaps {other}")
+    if capstone:
+        if not snap["sameFooter"] or not snap["hint"] or any(
+            line[2] > snap["clock"][0] + EPS for line in snap["hint"]["lines"]
+        ):
+            offenders.append("hint is not beside the Capstone clock")
+        if snap["title"] and any(
+            line[2] > snap["readouts"][0] + EPS for line in snap["title"]["lines"]
+        ):
+            offenders.append("Capstone title overlaps the readouts")
+    if active and snap["notice"]:
+        notice = snap["notice"]
+        if notice["overflow"] > 1 or any(
+            not _inside(line, notice["box"]) or (capstone and line[2] > snap["rack"][0] + EPS)
+            for line in notice["lines"]
+        ):
+            offenders.append(f"notice overflows its slot: {notice!r}")
+    if snap["bottom"] > VIEW[1] + EPS or snap["overflow"] > 1:
+        offenders.append(
+            f"hunt bottom {snap['bottom']:.1f}px, scroll overflow {snap['overflow']}px"
+        )
+    return offenders
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_solo_goal_title_and_notice_fit(console_browser, theme, tmp_path):
+    app, browser, fenced = console_browser
+    offenders = []
+    # The other browser cases can leave completed attempts in the module's console.
+    previous = app.state.progress
+    with (
+        closing(Progress(tmp_path / "progress.db")) as progress,
+        closing(TestClient(app)) as client,
+    ):
+        app.state.progress = progress
+        try:
+            for solo_id, path, back in SOLO_FIT_CASES:
+                response = client.get(f"/api/solos/{solo_id}")
+                assert response.status_code == 200
+                idle = response.json()
+                assert idle["state"] == "idle"
+                active = dict(idle, state="active", remaining_s=900, notice=SOLO_NOTICE)
+                for state, payload in (("idle", None), ("active", active)):
+                    fit = _solo_fit(browser, f"{fenced}{path}", back, theme, payload=payload)
+                    snap = _measure(browser, SOLO_GOAL_MEASURE)
+                    for problem in _solo_goal_offenders(
+                        snap, fit, capstone=path == "/capstone", active=state == "active",
+                    ):
+                        offenders.append(f"{path} ({state}): {problem}")
+        finally:
+            app.state.progress = previous
+    assert not offenders, "; ".join(offenders)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_lesson_tune_keys_fit_with_freq_labels(console_browser, theme):
+    app, browser, fenced = console_browser
+    offenders = []
+    for lesson_id, stage in ((2, "try"), (7, "observe")):
+        path = f"/lesson/{lesson_id}"
+        index = app.state.lessons[lesson_id].stage_order.index(stage)
+        app.state.progress.record_stage(lesson_id, stage, index)
+        _load(browser, f"{fenced}{path}", theme)
+        snap = _measure(browser, """
+          const stage = $('section.stage-panel:not([hidden])');
+          return {...page(), stage: stage.dataset.stage,
+            keys: $$('button[data-tune-step]', stage).filter(visible).map(key => {
+              const label = $('.rack__adjust-label', key);
+              return {...control(key), step: key.dataset.tuneStep, label: label && part(label)};
+            })};
+        """)
+        _assert_page(snap, path, theme)
+        assert snap["stage"] == stage
+        assert [key["step"] for key in snap["keys"]] == ["-1", "1"]
+        for key in snap["keys"]:
+            box = key["box"]
+            if not (72 - EPS <= box[3] - box[1] <= 80 + EPS and key["hit"]
+                    and _part_fits(key, SCREEN, box)):
+                offenders.append(f"{path} {stage} {key['step']}: key clipped or outside 72–80px")
+            label = key["label"]
+            if not label or label["text"] != "Freq" or not _part_fits(label, SCREEN, box):
+                offenders.append(f"{path} {stage} {key['step']}: Freq label missing or clipped")
+    assert not offenders, "; ".join(offenders)
+
+
+EXAM_RESULTS_MEASURE = """
+const results = $('.exam-results');
+const heading = $('.exam-results__breakdown-title', results);
+return {...page(), scroll: results.scrollTop, overflow: results.scrollHeight - results.clientHeight,
+  heading: part(heading), name: $('[data-topic-name]', heading)?.textContent ?? null,
+  chips: $$('.exam-results__breakdown li', results).map(el => ({
+    ...part(el), code: el.dataset.topic ?? null, tap: middle(rect(el)),
+    hit: hit(el, middle(rect(el))), dashed: getComputedStyle(el).borderTopStyle === 'dashed',
+  })),
+  actions: $$('.exam-results__actions button, .exam-results__actions a', results).map(control)};
+"""
+
+
+def _text_fits_one_line(piece):
+    # Chrome returns separate text runs for the heading's text and span and for a chip's code
+    # and score. Runs sharing the same vertical band occupy one rendered line.
+    return (_part_fits(piece, SCREEN) and
+            max(line[1] for line in piece["lines"]) < min(line[3] for line in piece["lines"]))
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_practice_exam_results_fit_and_name_a_tapped_topic(console_browser, theme):
+    app, browser, fenced = console_browser
+    _finish_practice_exam(app, misses=3)
+    before = app.state.exam_store.sim()
+    path = "/exam/sim/results"
+    _load(browser, f"{fenced}{path}", theme)
+    loaded = _measure(browser, EXAM_RESULTS_MEASURE)
+    _assert_page(loaded, path, theme)
+    assert loaded["scroll"] == 0 and loaded["overflow"] <= 2
+    chips, actions = loaded["chips"], loaded["actions"]
+    assert len(chips) == 10 and any(chip["dashed"] for chip in chips)
+    assert len({round(chip["box"][1], 2) for chip in chips}) == 2
+    assert all(chip["hit"] and _text_fits_one_line(chip) for chip in chips), chips
+    assert [action["text"] for action in actions] == ["Retake", "Back to units"]
+    _check_controls(actions)
+    assert ([chip["code"] for chip in chips], loaded["name"]) == (
+        list(TOPIC_TITLES), " · tap a topic for its name",
+    ), "practice-exam results are missing tappable topic names"
+    assert loaded["heading"]["text"] == "By topic · tap a topic for its name"
+    assert _text_fits_one_line(loaded["heading"]), loaded["heading"]
+
+    for chip in chips:
+        x, y = chip["tap"]
+        browser.call("Input.dispatchTouchEvent", {
+            "type": "touchStart", "touchPoints": [{"x": x, "y": y}],
+        })
+        browser.call("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        tapped = _measure(browser, EXAM_RESULTS_MEASURE)
+        _assert_page(tapped, path, theme)
+        code = chip["code"]
+        heading = tapped["heading"]
+        assert heading["text"] == f"By topic · {code} {TOPIC_TITLES[code]}"
+        assert _text_fits_one_line(heading), heading
+        assert [item["box"] for item in tapped["chips"]] == [item["box"] for item in chips]
+        assert [item["box"] for item in tapped["actions"]] == [item["box"] for item in actions]
+        assert tapped["scroll"] == 0 and tapped["overflow"] <= 2
+        assert app.state.exam_store.sim() == before
