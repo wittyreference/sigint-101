@@ -1,6 +1,7 @@
 # ABOUTME: Exercises the rack Send route with a radio-interface double and real protobufs.
 # ABOUTME: Pins send admission, radio readback, local routing outcomes, and event ordering.
 
+import logging
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -316,20 +317,27 @@ def test_mid_send_socket_failure_returns_503_and_logs_lost(tmp_path):
 
 def test_send_starts_lazily_and_refuses_absent_daemon(tmp_path):
     def absent(*_):
-        raise OSError("connection refused")
+        raise ConnectionRefusedError("connection refused")
 
     with console(tmp_path, absent) as client:
         response = client.post(SEND, headers=rack_headers(client))
         assert response.status_code == 503
-        assert "connection refused" in response.json()["reason"]
+        assert "(Connection refused)" in response.json()["reason"]
     assert not events(tmp_path)
 
 
-def test_default_console_cannot_reach_a_radio_from_tests(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path)) as client:
-        response = client.post(SEND, headers=rack_headers(client))
-        assert response.status_code == 503
-        assert "unavailable in tests" in response.json()["reason"]
+def test_default_console_cannot_reach_a_radio_from_tests(tmp_path, caplog):
+    with caplog.at_level(logging.WARNING, logger="sigint101.lora"):
+        with TestClient(create_app(data_dir=tmp_path)) as client:
+            response = client.post(SEND, headers=rack_headers(client))
+            assert response.status_code == 503
+            assert "meshtasticd is not reachable at" in response.json()["reason"]
+    assert any(
+        rec.name == "sigint101.lora"
+        and rec.levelno == logging.WARNING
+        and "meshtasticd is unavailable in tests" in rec.getMessage()
+        for rec in caplog.records
+    )
 
 
 def test_stop_waits_for_send_to_leave_the_interface(tmp_path):
