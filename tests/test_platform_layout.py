@@ -2385,3 +2385,252 @@ def test_a1_lora_recovery_leaves_no_stale_mask_on_l28_try(
         f"{case}:{theme}:{kind}:{cut_px}px ({detail})"
         for case, theme, kind, cut_px, detail in offenders
     )
+
+
+@pytest.fixture(scope="module")
+def a1_adsb_refusal_responses(tmp_path_factory):
+    """Build production /api/adsb refusals with only hardware and OS boundaries replaced."""
+    import errno
+    import io
+    from os import strerror
+
+    import sigint101.receiver_socket as receiver_socket
+    from sigint101.hardware import DUMP1090, RtlSdrDevice
+
+    class OccupiedSocket:
+        def setsockopt(self, *args):
+            pass
+
+        def bind(self, address):
+            raise OSError(errno.EADDRINUSE, strerror(errno.EADDRINUSE))
+
+        def close(self):
+            pass
+
+    class DeadDump1090:
+        def __init__(self, args, said):
+            self.args = list(args)
+            self.stdout = iter(())
+            self.stderr = io.StringIO(said)
+
+        def poll(self):
+            return 1
+
+        def wait(self, timeout=None):
+            return 1
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+    data = tmp_path_factory.mktemp("platform-adsb-refusals")
+    app = create_app(
+        pack_dir=PACK_DIR, data_dir=data,
+        probe=lambda: RadioProbe(False, "lsusb", "layout test"),
+        list_devices=lambda: (), battery_gauge=NoGauge(),
+        power_notice_path=data / "power-notice",
+    )
+    with TestClient(app) as client:
+        decoder = app.state.adsb
+        decoder.watch.clock = lambda: 1000.0
+        with (
+            patch.object(decoder, "_which", return_value=f"/usr/bin/{DUMP1090}"),
+            patch.object(decoder, "_radio_present", return_value=True),
+            patch.object(decoder, "serial", None),
+            patch.object(decoder, "_list_devices", return_value=(RtlSdrDevice(0, ""),)),
+            patch.object(receiver_socket.socket, "socket", return_value=OccupiedSocket()),
+        ):
+            port_occupied = client.get("/api/adsb")
+        with (
+            patch.object(decoder, "_which", return_value=f"/usr/bin/{DUMP1090}"),
+            patch.object(decoder, "_radio_present", return_value=True),
+            patch.object(decoder, "serial", None),
+            patch.object(decoder, "_list_devices", return_value=(RtlSdrDevice(0, ""),)),
+            patch.object(
+                decoder, "_spawn",
+                side_effect=lambda *_: DeadDump1090(
+                    [DUMP1090], "usb_claim_interface error -6\n",
+                ),
+            ),
+        ):
+            client.get("/api/adsb")
+            assert decoder._run is not None
+            assert decoder._run.complete.wait(3) and decoder._run.diagnosed.wait(3)
+            stopped = client.get("/api/adsb")
+    assert port_occupied.status_code == 503, (port_occupied.status_code, port_occupied.text)
+    port_body = port_occupied.json()
+    assert (
+        port_body.get("available") is False
+        and port_body.get("cause") == "unavailable"
+        and port_body.get("next_step") == "Free the port, then retry ADS-B."
+    ), port_body
+    assert stopped.status_code == 503, (stopped.status_code, stopped.text)
+    stopped_body = stopped.json()
+    assert (
+        stopped_body.get("available") is False
+        and stopped_body.get("cause") == "stopped"
+        and stopped_body.get("state") == "stopped"
+        and (stopped_body.get("retry_in") or 0) > 0
+    ), stopped_body
+    return port_occupied, stopped
+
+
+A1_ADSB_REFUSAL_PAGING = r"""
+const p = panel();
+const box = $('[data-adsb-panel] .decoder__empty', p);
+const badge = $('[data-adsb-panel] [data-adsb-badge]', p);
+const ready = () => visible(box) && box.textContent.trim() === layoutRefusal() &&
+  visible(badge) && badge.textContent.trim() === expectedBadge &&
+  badge.matches(expectedBadgeSelector);
+const deadline = performance.now() + 4000;
+while (!ready() && performance.now() < deadline) await frame();
+if (!ready()) {
+  return {
+    text: box?.textContent.trim() ?? '',
+    offenders: [{
+      kind: 'refusal-missing',
+      px: 0,
+      detail: `badge=${badge?.textContent.trim()}, text=${box?.textContent.trim()}`,
+    }],
+  };
+}
+await frame();
+await frame();
+
+function effectiveClip(el) {
+  let clip = intersection(clientBox(box), view);
+  for (let a = el; a; a = a.parentElement) {
+    const cs = getComputedStyle(a);
+    if (cs.display === 'inline' || cs.display === 'contents') continue;
+    clip = intersection(clip, copyClipBox(a));
+    if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+      const [l, t, r, b] = clientBox(a);
+      clip = intersection(clip, [
+        cs.overflowX === 'visible' ? -Infinity : l,
+        cs.overflowY === 'visible' ? -Infinity : t,
+        cs.overflowX === 'visible' ? Infinity : r,
+        cs.overflowY === 'visible' ? Infinity : b,
+      ]);
+    }
+  }
+  return clip;
+}
+
+function lineRows() {
+  const rows = [];
+  for (const {box: glyphs, el} of lineRects(box)) {
+    const clip = effectiveClip(el);
+    let row = rows.find(r => Math.abs(r.y - glyphs[1]) < 0.5);
+    if (!row) {
+      row = {y: glyphs[1], seen: false, maxCut: 0, cuts: []};
+      rows.push(row);
+    }
+    const painted = intersection(glyphs, clip);
+    row.seen ||= w(painted) > 0.5 && h(painted) > 0.5;
+    const cut = Math.max(0, clip[0] - glyphs[0], clip[1] - glyphs[1],
+                         glyphs[2] - clip[2], glyphs[3] - clip[3]);
+    if (cut > 0.5) {
+      row.maxCut = Math.max(row.maxCut, cut);
+      row.cuts.push(`glyphs [${pixels(glyphs)}] vs clip [${pixels(clip)}]px`);
+    }
+  }
+  rows.sort((a, b) => a.y - b.y);
+  return rows;
+}
+
+const offenders = [];
+let snap;
+function measure(landing) {
+  snap = messageLines(box);
+  if (!snap.partial.length) return;
+  const rows = lineRows();
+  let added = false;
+  rows.forEach((row, i) => {
+    if (row.seen && row.maxCut > 0.5) {
+      added = true;
+      offenders.push({
+        kind: `${landing}-line-${i + 1}-cut`,
+        px: px(row.maxCut),
+        detail: `${row.cuts.join('; ')}; ${snap.size}`,
+      });
+    }
+  });
+  if (!added) {
+    offenders.push({
+      kind: `${landing}-line-cut`,
+      px: 0,
+      detail: `${snap.partial.join('; ')}; ${snap.size}`,
+    });
+  }
+}
+
+measure('rest');
+if (snap.count === 0) {
+  offenders.push({kind: 'refusal-lines-missing', px: 0, detail: snap.size});
+} else {
+  if (!snap.whole.includes(0)) {
+    offenders.push({kind: 'rest-first-line-not-whole', px: 0, detail: snap.size});
+  }
+  const regions = scrollables(p);
+  const limit = 2 + regions.reduce((n, el) =>
+    n + Math.ceil((el.scrollHeight - el.clientHeight) / 10), 0);
+  const lastWhole = () => snap.whole.includes(snap.count - 1);
+  const down = $('[data-page-key="down"]', p);
+  for (let tap = 1; !lastWhole() && tap <= limit; tap++) {
+    if (!down || down.disabled || !hasKey(part(down), 0)) break;
+    const before = regions.map(el => el.scrollTop);
+    down.click();
+    await frame();
+    await frame();
+    measure(`down-tap-${tap}`);
+    if (regions.every((el, j) => Math.abs(el.scrollTop - before[j]) < 0.5)) break;
+  }
+  if (!lastWhole()) {
+    const lastRow = lineRows().at(-1);
+    const remaining = Math.max(0, box.scrollHeight - box.clientHeight - box.scrollTop);
+    const shortPx = lastRow && lastRow.maxCut > 0 ? lastRow.maxCut : remaining;
+    offenders.push({
+      kind: 'last-line-unreachable',
+      px: px(shortPx),
+      detail: `whole=${JSON.stringify(snap.whole)}/${snap.count}; ` +
+              `scrollTop=${px(box.scrollTop)}; ${snap.size}`,
+    });
+  }
+}
+return {text: box.textContent.trim(), offenders};
+"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a1_adsb_refusal_pages_whole_on_l52(
+    course, browser, theme, a1_adsb_refusal_responses,
+):
+    _, pages, _ = course
+    port_occupied, stopped = a1_adsb_refusal_responses
+    cases = (
+        ("port-occupied", port_occupied, "UNAVAILABLE", ".decoder__status--empty"),
+        ("stopped", stopped, "STOPPED", ".decoder__status--stopped"),
+    )
+    offenders = []
+    for case, response, badge, badge_selector in cases:
+        _open(browser, pages[52]["walk"], theme, "normal")
+        _a1_use_route_response(browser, response)
+        for mode in ("operate", "observe"):
+            _seek(browser, mode)
+            result = _probe(
+                browser,
+                A1_LINES + SCROLL + A1_MESSAGE_LINES +
+                f"const expectedBadge = {json.dumps(badge)};\n" +
+                f"const expectedBadgeSelector = {json.dumps(badge_selector)};\n" +
+                A1_ADSB_REFUSAL_PAGING,
+            )
+            for item in result["offenders"]:
+                offenders.append(
+                    (case, mode, theme, item["kind"], item["px"], item["detail"])
+                )
+    assert not offenders, "\n" + "\n".join(
+        f"{case}:{mode}:{theme}:{kind}:{cut_px}px ({detail})"
+        for case, mode, theme, kind, cut_px, detail in offenders
+    )
