@@ -164,7 +164,7 @@ def test_portapack_and_handheld_titles_are_title_case_q24(lessons):
 
 def test_l12_try_says_the_same_button_reads_decode_rds_q28(lessons):
     assert lessons[12].stages["try"] == (
-        "Tap Sweep FM for the FM block; the same button then reads Decode RDS. Tap it for program "
+        "Tap Sweep FM for the FM block; that button then reads Decode RDS. Tap it for program "
         "type and RadioText. No signal or decoder? Use the worked picture in Frame."
     )
 
