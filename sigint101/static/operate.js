@@ -169,7 +169,15 @@
   // The picker scrolls on its own; keep the instrument on the bench in view when the page opens.
   var picker = document.querySelector(".rack__picker");
   var current = picker && picker.querySelector(".rack__pick--on");
-  if (current) current.scrollIntoView({ block: "center", inline: "nearest" });
+  if (current) current.scrollIntoView({ block: "nearest", inline: "nearest" });
+  var chooser = picker && picker.parentElement;
+  if (chooser) {
+    var updateAbove = function () {
+      chooser.toggleAttribute("data-more-above", picker.scrollTop > 0.5);
+    };
+    picker.addEventListener("scroll", updateAbove, { passive: true });
+    updateAbove();
+  }
 
   // ---- The rack's place: a pick, not a page view, is what /operate reopens on ----------------
   if (picker) {

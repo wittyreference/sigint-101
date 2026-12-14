@@ -54,6 +54,10 @@ def test_no_learner_text_names_a_lesson_by_number(lessons):
     assert references == []
 
 
+def _names_title(prose, title):
+    return any(f'"{title}{mark}"' in prose for mark in ("", ",", "."))
+
+
 @pytest.mark.parametrize("lesson_id, target_id, locations", [
     pytest.param(16, 13, ("concept", "frame"), id="16-13"),
     pytest.param(26, 13, ("concept", "frame"), id="26-13"),
@@ -62,10 +66,10 @@ def test_no_learner_text_names_a_lesson_by_number(lessons):
 ])
 def test_lessons_are_named_by_title(lessons, lesson_id, target_id, locations):
     lesson = lessons[lesson_id]
-    quoted_title = f'"{lessons[target_id].title}"'
+    title = lessons[target_id].title
     prose = {"concept": lesson.concept, **lesson.stages}
-    assert [location for location in locations if quoted_title not in prose[location]] == [], (
-        f"{lesson.slug} must name {quoted_title}"
+    assert [location for location in locations if not _names_title(prose[location], title)] == [], (
+        f'{lesson.slug} must name "{title}"'
     )
 
 

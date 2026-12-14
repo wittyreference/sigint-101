@@ -26,8 +26,7 @@ stages:
     packets — short bursts of data — sent from the Cardputer with its LoRa cap. The console only
     listens. For the Recon to hear it in the US LoRa band, region, Long Turbo preset and chat
     channel must match. Unit 12 introduces the Cardputer and its send steps. No Cardputer, or
-    transmit still off? Follow the worked picture. See
-    LEGAL-NOTICE.md.
+    transmit still off? Follow the worked picture.
   demo: >-
     Watch — hands off. The Recon's LoRa radio logs sender, message and SNR — often NEGATIVE,
     weaker than the noise, yet decoded whole where plain data is gone.
@@ -47,7 +46,7 @@ stages:
     lets packets decode at minus ten, even about minus seventeen dB SNR on Long Turbo (SF11,
     500 kHz), where a waterfall shows nothing. Bench provisioning caps transmit power at 8 dBm on
     this preset. You read these because the sender shares your channel's key; another channel lands
-    as "encrypted", its SNR just as real: received, not readable. Takeaway: hearing a signal and
+    as "encrypted," its SNR just as real: received, not readable. Takeaway: hearing a signal and
     reading it are two different things.
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans

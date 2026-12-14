@@ -37,7 +37,7 @@ def _consolidation_lesson():
             "title": "Gain and SNR",
             "concept": "the gap over the noise floor is the signal, not the peak",
             "panels": ["ppm", "gain"],
-            "hardware": ["rtlsdr"],
+            "hardware": ["rtl-sdr"],
             "stages": {
                 "predict": "Turn the gain up. What happens to the gap over the floor?",
                 "operate": "OPERATE_BODY_marker turn the gain and watch the gap",
@@ -534,8 +534,9 @@ def test_explain_header_sets_your_call_beside_what_the_radio_does():
                     current_stage="explain", committed_choice="a")
     block = _verdict_block(html)
     assert f"Your call: <b>{CHOICES[0]['label']}</b>" in block
-    assert (f"What the radio does: <b>{CHOICES[1]['label']} or {CHOICES[2]['label']}</b>"
+    assert (f"In fact: <b>{CHOICES[1]['label']} or {CHOICES[2]['label']}</b>"
             in block)
+    assert "What the radio does" not in block
     assert "VERDICT_marker" not in block
     assert "verdict__why" not in block
     # The header rides at the top of the explain's scrolling body, so a long eyebrow can never
@@ -743,21 +744,29 @@ def test_operate_headings_cover_text_instrument_and_field():
     for lesson_id, lesson in sorted(shipped.items()):
         if "operate" not in lesson.stage_order:
             continue
-        expected = (
-            "Operate the radio"
-            if (lesson.needs_hardware or lesson.field_instrument)
-            else "Try it in hand"
-        )
+        if (
+            lesson.needs_hardware
+            and not lesson.field_instrument
+            and "rtl-sdr" not in lesson.hardware
+        ):
+            expected = "Operate the kit"
+        elif lesson.needs_hardware or lesson.field_instrument:
+            expected = "Operate the radio"
+        else:
+            expected = "Try it in hand"
         cases.append((f"shipped:{lesson_id}:{lesson.slug}", lesson, {}, expected))
 
     mismatches = []
     text_checked = 0
     instrument_checked = 0
+    kit_checked = 0
     field_checked = 0
     for label, lesson, ctx, expected in cases:
         actual = _operate_h1(lesson, **ctx)
         if expected == "Try it in hand":
             text_checked += 1
+        elif expected == "Operate the kit":
+            kit_checked += 1
         elif lesson.field_instrument:
             field_checked += 1
         else:
@@ -765,7 +774,7 @@ def test_operate_headings_cover_text_instrument_and_field():
         if actual != expected:
             mismatches.append((label, lesson.title, actual, expected))
 
-    assert text_checked >= 1 and instrument_checked >= 1 and field_checked >= 2
+    assert text_checked >= 1 and instrument_checked >= 1 and kit_checked >= 2 and field_checked >= 2
     assert not mismatches, f"operate heading mismatches: {mismatches}"
 
 

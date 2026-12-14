@@ -1,9 +1,9 @@
-# ABOUTME: Lesson pack M52 "Two views of the sky" — Unit 13 ADS-B consolidation comparing
+# ABOUTME: Lesson pack M52 "Two Views of the Sky" — Unit 13 ADS-B consolidation comparing
 # ABOUTME: the PortaPack's 1090 MHz aircraft list with the Recon's live ADS-B ring plot.
 
 id: 52
 slug: portapack-adsb
-title: "Two views of the sky"
+title: "Two Views of the Sky"
 type: consolidation
 concept: >-
   Two receivers can hear the same aircraft broadcast and show different details.
