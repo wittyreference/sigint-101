@@ -7,7 +7,8 @@ title: "Two Shapes: AM vs FM"
 type: intro
 concept: >-
   Modulation is which property of a wave carries the message — its height (AM) or its pitch (FM) —
-  and the two draw different shapes on the waterfall, so you can tell them apart by sight, before
+  and airband AM and broadcast FM draw different shapes on the waterfall, so you can tell them
+  apart by sight, before
   you ever listen.
 requires_tx: false
 hardware: [rtl-sdr]
@@ -35,14 +36,14 @@ stages:
     Watch — hands off. Airband AM is under ten kHz, one thin line. Push-to-talk means holding the
     transmit key to send. One row draws each second. FM is a wide 200 kHz block.
   try: >-
-    Compare a keyed AM line with the worked picture, rows 1-3 lit, row 4 dark at release; then hold
-    it against FM: thin is AM, wide is FM. No live line? Use the picture.
+    Compare a keyed AM line with the worked picture, rows 1-3 lit, row 4 dark at release; then
+    hold it against FM: here thin is airband AM, wide is broadcast FM.
   predict: >-
     A different airband transmitter's AM line is lit for five rows, dark for two, then lit for four.
     Reception stays steady whenever it sends. What did the speaker do? Lock it in.
   observe: >-
-    Watch the AM line while a radio is keyed and after release. When does it go dark? No live line?
-    Compare the two rows in Frame.
+    Watch the AM line while a radio is keyed and after release. When does it go dark? No live
+    line? Compare the key-held rows and the release row in Frame.
   explain: >-
     Stopped sending, then resumed: in this example, the speaker released push-to-talk, then keyed
     up again. While the key is held, the AM line stays lit through every pause; only its brightness

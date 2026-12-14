@@ -41,9 +41,9 @@ stages:
   explain: >-
     A fresh reply appears in Recent Messages. A draft or sent line only tells you about your
     Cardputer. An old node entry is not a receipt. Worked exchange: [Cardputer sends Check] →
-    [LoRa on the Recon: Check] → [Cardputer Recent Messages: Reply]. The cap's +22 dBm rating is
-    separate from the bench setting. At the bench use positive power of 8 dBm or less. Worked
-    settings: [bench power 8 dBm] → [transmit enabled]. The bench already sets the band and slot.
+    [LoRa on the Recon: Check] → [Cardputer Recent Messages: Reply]. The cap's +22 dBm rating is
+    separate from the bench setting. Bench power: up to 8 dBm; 0 means full default power. Worked
+    settings: [bench power 8 dBm] → [transmit enabled]. The bench already sets the band and slot.
     A preset bundles range and speed settings. LoRa Info shows the preset in use. No receipt? Check
     both batteries, the shared chat channel and distance. Takeaway: check for the fresh phrase on
     the radio that receives it.

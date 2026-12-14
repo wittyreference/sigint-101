@@ -3,7 +3,7 @@
 
 id: 58
 slug: baofeng-receive
-title: "Listening: Weather and Calling"
+title: "Listening: Weather and Calling"
 type: consolidation
 concept: >-
   Both handhelds receive the seven US NOAA Weather Radio frequencies from 162.400 to 162.550 MHz,
@@ -36,7 +36,7 @@ stages:
     Only receivable signals appear, and a trace alone gives no station name. The UV-5RM manual
     lists ten weather presets, including seven US NOAA channels. Wx-01 is 162.550 MHz and Wx-02 is
     162.400 MHz. Monitor opens squelch in normal receive. For a direct radio-to-radio call, 146.520
-    MHz is on 2 m and 446.000 MHz is on 70 cm. Takeaway: compare traces in kHz.
+    MHz is on 2 m and 446.000 MHz is on 70 cm. Takeaway: compare traces in kHz.
 
 choices:
   - {key: "narrower", label: "Much narrower trace"}

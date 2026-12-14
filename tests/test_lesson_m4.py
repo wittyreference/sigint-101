@@ -167,7 +167,7 @@ def test_m4_predict_and_observe_target_sampling_clock_error():
 def test_m4_shows_dial_error_scaling_before_the_check():
     lesson = load_lesson_file(PACK)
     assert _collapse(lesson.stages["explain"]) == (
-        "Bigger, ten times bigger. In the clock example, 3 Hz at 19 kHz becomes 30 Hz at "
+        "Bigger, ten times bigger. In the predict's worked case, 3 Hz at 19 kHz becomes 30 Hz at "
         "190 kHz. The dial has a separate scale error. Say its own error is 4 kHz at 80 MHz: "
         "[80 MHz: 4 kHz off] [160 MHz: 8 kHz off]. Both errors scale with frequency, but the "
         "clock reading does not give the dial's error. Takeaway: your panel's number is the "

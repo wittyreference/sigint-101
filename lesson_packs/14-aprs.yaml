@@ -6,7 +6,8 @@ slug: aprs
 title: "The Return Address"
 type: intro
 concept: >-
-  On the waterfall a 2m APRS burst is a half-second blip — but inside it is a fully framed packet.
+  On the waterfall a 2m APRS burst is often about a half-second blip — but inside it is a fully
+  framed packet.
   APRS rides AX.25, the amateur packet protocol: every transmission carries the sender's callsign,
   the list of digipeaters that relayed it, and a payload that is often a position, a short message or
   a status, all in the clear. multimon-ng demodulates the AFSK1200 tones and unpacks the frame, and
@@ -37,16 +38,18 @@ stages:
     Give it a few minutes — stations beacon in bursts. Read a row: who sent it, its
     latitude and longitude, or who a message was for. Quiet? Tap Next step.
   predict: >-
-    A 2m APRS burst is a half-second blip on the waterfall. Decoded, what is inside it? Lock it in.
+    A 2m APRS burst is often about a half-second blip on the waterfall. Decoded, what is inside
+    it? Lock it in.
   observe: >-
     Station, digipeaters, place and words: how much was in the air all along, waiting for
-    something that knew the frame? Empty roster: failing decoder, or no one in range?
+    something that knew the frame? Empty? No radio, a failing decoder, or no one in range?
   explain: >-
     A structured packet. APRS speaks AX.25, amateur radio's packet link protocol; every frame has
     one skeleton: source callsign and SSID, destination, digipeater path and an information field
     whose first character says what follows: a position (often with a comment), a message, or a
-    status. The decoder program, multimon-ng, rebuilds each frame and checks it, so a corrupted
-    burst is dropped, never shown wrong. Open by design: APRS packets go out in the clear, so
+    status. The decoder program, multimon-ng, rebuilds each frame and checks it, so a burst that
+    fails its checksum is dropped rather than shown garbled. Open by design: APRS packets go out
+    in the clear, so
     any receiver can unpack them. Takeaway: a waterfall sees a signal exists; a decoder knowing
     the frame sees what it says. Next: a message sent as openly, but not meant for you.
 # The closing line sets up M15 (POCSAG pagers): sent in the clear, but not addressed to you.

@@ -15,16 +15,18 @@ visuals:
 
 stages:
   frame: >-
-    Last lesson the front end lifted the faint RF clear of the noise. But it is still a wave
+    Last lesson the front end lifted the faint RF above the hiss of the later stages; the noise
+    that came in with it came along too. But it is still a wave
     wobbling a hundred million times a second, and the chip can count only a few million. So tonight:
     before you measure the wave, slow it down.
   demo: >-
     The mixer multiplies the signal by a tone from the radio's own local oscillator (LO) to produce
-    the lower difference frequency the sampler can read (see the worked diagram above). To change
+    the lower difference frequency the sampler can read; it makes a sum too, which a filter drops
+    (see the worked diagram above). To change
     stations, move the LO: tuning is sliding the LO.
   try: >-
     The mixer is blunt: it keeps only the distance from the LO, with no plus or minus sign. In the
-    diagram above, an LO at 90.0 MHz slides a 90.2 MHz input down to 0.2 MHz. Find the other input
+    Demo diagram, an LO at 90.0 MHz slides a 90.2 MHz input down to 0.2 MHz. Find the other input
     in the picture that also lands at 0.2 MHz.
   predict: >-
     LO parked at 100.0 MHz. A station at 100.1 lands at 0.1. Is a SECOND frequency landing on that
