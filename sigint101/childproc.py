@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 import time
+import weakref
 from dataclasses import dataclass
 
 # How long stop() waits for a tool to exit after asking (SIGTERM), and again after insisting
@@ -515,6 +516,61 @@ def exit_reason(proc, *, finite=False, tail=None, tool="the decoder") -> str | N
     return describe_exits(ended, finite=finite, tail=tail, tool=tool)
 
 
+@dataclass(frozen=True)
+class _ExitCause:
+    """Structured primary cause of a child or pipeline exit: stage name and capped last words."""
+    stage: str
+    said: str
+
+
+class _ExitReason(str):
+    """Display text from describe_exits carrying its structured primary exit cause."""
+
+    cause: _ExitCause
+
+    def __new__(cls, text: str, cause: _ExitCause):
+        reason = super().__new__(cls, text)
+        reason.cause = cause
+        return reason
+
+
+# Weakly maps a stage object to recent (display text -> _ExitCause) pairs produced by
+# describe_exits, so ChildWatch can recover structured cause data even if a caller converts
+# the reason to a plain str, without ever parsing display text.
+_CAUSES_LOCK = threading.Lock()
+_STAGE_CAUSES: weakref.WeakKeyDictionary[object, dict[str, _ExitCause]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _record_stage_cause(stage, text: str, cause: _ExitCause) -> None:
+    with _CAUSES_LOCK:
+        try:
+            recorded = _STAGE_CAUSES.get(stage)
+            if recorded is None:
+                recorded = {}
+                _STAGE_CAUSES[stage] = recorded
+            elif len(recorded) >= 8 and text not in recorded:
+                recorded.pop(next(iter(recorded)))
+            recorded[text] = cause
+        except TypeError:
+            pass
+
+
+def _cause_for(proc, reason: str) -> _ExitCause | None:
+    if isinstance(reason, _ExitReason):
+        return reason.cause
+    with _CAUSES_LOCK:
+        for stage in _stages(proc):
+            try:
+                recorded = _STAGE_CAUSES.get(stage)
+            except TypeError:
+                continue
+            if recorded is not None and reason in recorded:
+                return recorded[reason]
+    return None
+
+
 def describe_exits(ended, *, finite=False, tail=None, tool="the decoder", read_tail=None):
     """Describe a snapshot without waiting on a child."""
     if not ended:
@@ -525,6 +581,7 @@ def describe_exits(ended, *, finite=False, tail=None, tool="the decoder", read_t
             return None
         causes = ended[:1]
     parts = []
+    primary = None
     for stage, code in causes:
         # A stage that is no process (Flock's serial link to the Marauder devboard) has no exit
         # status, so it ends in its own words rather than with an invented one.
@@ -540,8 +597,15 @@ def describe_exits(ended, *, finite=False, tail=None, tool="the decoder", read_t
             lines = list(tail) if tail is not None else (read_tail or stderr_tail)(stage)
         name = _name(stage, tool)
         said = _capped_tail(lines[-TAIL_LINES:])
+        if primary is None:
+            primary = (stage, _ExitCause(name, said))
         parts.append(f"{name} stopped ({_how(code)})" + (f": {said}" if said else ""))
-    return "; ".join(parts)
+    text = "; ".join(parts)
+    if primary is None:
+        return text
+    primary_stage, cause = primary
+    _record_stage_cause(primary_stage, text, cause)
+    return _ExitReason(text, cause)
 
 
 def command_line(proc) -> str | None:
@@ -619,8 +683,7 @@ class ChildWatch:
         self._deaths = 0
         self._retry_at = None
         self._death = None
-        self._stage = tool
-        self._said = ""
+        self._cause: _ExitCause | None = None
         self.reason = None
 
     def spawned(self, proc) -> None:
@@ -628,8 +691,7 @@ class ChildWatch:
             self._current = proc
             self._started_at = self.clock()
             self._death = None
-            self._stage = self.tool
-            self._said = ""
+            self._cause = None
             self.reason = None
 
     def stopping(self) -> None:
@@ -675,35 +737,25 @@ class ChildWatch:
             self._death = None
             if (self.reason is not None and self._deaths >= RETUNE_KEEPS_WAIT_FROM
                     and self._retry_at is not None and self._retry_at > self.clock()):
-                text = f"{self._stage} keeps dying; next try at {freq_hz / 1e6:.4f} MHz"
-                self.reason = f"{text}: {self._said}" if self._said else text
+                stage = self._cause.stage if self._cause is not None else self.tool
+                said = self._cause.said if self._cause is not None else ""
+                text = f"{stage} keeps dying; next try at {freq_hz / 1e6:.4f} MHz"
+                self.reason = f"{text}: {said}" if said else text
             else:
+                self._cause = None
                 self.reason = None
 
     def enrich(self, proc, reason: str) -> None:
         """Only the death that is still current can receive its late diagnostic."""
         with self._lock:
-            if proc is self._death:
-                self._remember_exit(proc, reason)
+            if proc is not self._death:
+                return
+            cause = _cause_for(proc, reason)
+            if cause is not None:
+                self._cause = cause
                 self.reason = reason
-
-    def _remember_exit(self, proc, reason: str) -> None:
-        # The supervisor passes describe_exits as plain text, first without stderr and
-        # later with it. Only a stage report can update the stored cause of this death.
-        names = "|".join(re.escape(_name(stage, self.tool)) for stage in _stages(proc))
-        report = re.compile(rf"(?:^|; )({names}) stopped \([^)]+\)")
-        first = report.search(reason)
-        if first is None:
-            return
-        stage = first.group(1)
-        if stage != self._stage:
-            self._stage = stage
-            self._said = ""
-        if reason.startswith(": ", first.end()):
-            following = report.search(reason, first.end())
-            said = reason[first.end() + 2:following.start() if following else None]
-            if said:
-                self._said = _capped_tail([said])
+            elif self.reason is not None and reason.startswith(f"{self.reason} ("):
+                self.reason = reason
 
     def _commit_end(self, proc, reason: str | None, observed_at=None) -> str | None:
         with self._lock:
@@ -715,7 +767,7 @@ class ChildWatch:
                 return None
             self._current = None
             self._death = proc
-            self._remember_exit(proc, reason)
+            self._cause = _cause_for(proc, reason)
             now = self.clock() if observed_at is None else observed_at
             lived = now - self._started_at if self._started_at is not None else 0.0
             self._deaths = 1 if lived >= STABLE_AFTER_S else self._deaths + 1
