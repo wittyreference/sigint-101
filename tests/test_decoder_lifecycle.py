@@ -1193,3 +1193,87 @@ def test_a_same_frequency_retune_does_not_drop_an_unlogged_death(
         assert deaths[0]["kind"] == "aprs_stopped"
         assert deaths[0]["payload"]["freq_hz"] == old_hz
     assert "killed by SIGKILL" in deaths[0]["payload"]["reason"]
+
+
+@pytest.mark.parametrize("first_logged_by", ["retune", "poll"])
+def test_two_separate_deaths_with_identical_reason_both_log_without_waiting_for_started(
+        tmp_path, first_logged_by):
+    # Review finding 2 (app.py:3055-3057): deduplicating a dropped death by comparing its reason
+    # text against last_refusal[api] suppresses a second, separate death that happens to carry the
+    # exact same reason text whenever last_refusal[api] has not yet been cleared by _started().
+    spawned = []
+    kw, factory = _c67_factory("aprs", spawned)
+    clock = _Clock()
+    dec = factory()
+    dec.watch.clock = clock
+    with _c67_client(tmp_path, **{kw: lambda: dec}) as client:
+        assert client.get("/api/aprs").status_code == 200
+        first_hz = dec.freq_hz
+        spawned[0].kill()
+        dec.drain()
+        if first_logged_by == "poll":
+            assert client.get("/api/aprs").status_code == 503
+        assert client.post("/api/aprs/tune", json={"freq_hz": 144_800_000}).status_code == 200
+
+        # A second poll starts child #2; before _started() runs (simulated at live_command()),
+        # child #2 dies with the identical SIGKILL reason and a retune drops it.
+        real_live_command = dec.live_command
+        triggered = []
+
+        def live_command_during_start():
+            if not triggered:
+                triggered.append(True)
+                spawned[1].kill()
+                dec.drain()
+                resp = client.post("/api/aprs/tune", json={"freq_hz": 145_010_000})
+                assert resp.status_code == 200
+            return real_live_command()
+
+        dec.live_command = live_command_during_start
+        assert client.get("/api/aprs").status_code == 200
+
+    deaths = _death_events(tmp_path, "aprs")
+    assert len(deaths) == 2
+    assert deaths[0]["payload"]["reason"] == deaths[1]["payload"]["reason"]
+    assert deaths[1]["kind"] == "aprs_stopped"
+    assert deaths[1]["payload"]["freq_hz"] == 144_800_000
+    if first_logged_by == "retune":
+        assert deaths[0]["kind"] == "aprs_stopped"
+        assert deaths[0]["payload"]["freq_hz"] == first_hz
+    else:
+        assert deaths[0]["kind"] == "aprs_blocked"
+
+
+@pytest.mark.parametrize("enriched", [False, True])
+def test_concurrent_poll_and_retune_after_death_logs_once(tmp_path, enriched):
+    # Review findings 2 & 3: if a poll reads a death reason and a retune drops that death before
+    # _refused() runs (including when late diagnostics enriched watch.reason in between), the
+    # single death must still be logged once and never twice.
+    spawned = []
+    kw, factory = _c67_factory("aprs", spawned)
+    dec = factory()
+    with _c67_client(tmp_path, **{kw: lambda: dec}) as client:
+        assert client.get("/api/aprs").status_code == 200
+        spawned[0].kill()
+        dec.drain()
+        real_prepare = dec.prepare_start
+        hooked = []
+
+        def prepare_then_retune(*args, **kwargs):
+            try:
+                return real_prepare(*args, **kwargs)
+            except aprs.AprsUnavailable as exc:
+                hooked.append(str(exc))
+                if enriched:
+                    dec.watch.enrich(spawned[0], f"{exc}: usb_claim_interface error -6")
+                resp = client.post("/api/aprs/tune", json={"freq_hz": 144_800_000})
+                assert resp.status_code == 200
+                raise
+
+        dec.prepare_start = prepare_then_retune
+        assert client.get("/api/aprs").status_code == 503
+
+    assert len(hooked) == 1
+    deaths = _death_events(tmp_path, "aprs")
+    assert len(deaths) == 1
+    assert deaths[0]["kind"] == "aprs_stopped"
