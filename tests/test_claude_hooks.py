@@ -48,7 +48,7 @@ def _init_repo(path: Path, config_overrides: dict | None = None) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     _git(path, "init", "-q", "-b", "main")
     _git(path, "config", "user.name", "wittyreference")
-    _git(path, "config", "user.email", "mc8805@outlook.com")
+    _git(path, "config", "user.email", "7786644+wittyreference@users.noreply.github.com")
     cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
     if config_overrides:
         cfg.update(config_overrides)

@@ -14,7 +14,7 @@ pytestmark = pytest.mark.slow
 REPO = Path(__file__).resolve().parent.parent
 HOOKS = REPO / "githooks"
 NAME = "wittyreference"
-EMAIL = "mc8805@outlook.com"
+EMAIL = "7786644+wittyreference@users.noreply.github.com"
 REQUIRED = f"{NAME} <{EMAIL}> | {NAME} <{EMAIL}>"
 # The wrong identity is invented: the repository is public, so no real person's name goes here.
 OTHER_NAME = "Some Person"
