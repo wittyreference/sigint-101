@@ -14,7 +14,7 @@ panels: []
 
 stages:
   frame: >-
-    Comrade, hold up the Cardputer, companion kit beside the Recon. Find its keyboard, screen and microSD storage card slot. The
+    Comrade, hold up the Cardputer. It is companion kit that works beside the Recon. Find its keyboard, screen and microSD storage card slot. The
     LoRa add-on is the small board with the antenna socket. It gives the Cardputer a LoRa radio
     for mesh text. An add-on rating is the maker's stated range for a part. Worked rating:
     [LoRa cap | 868 ━━━━━ 923 MHz].
