@@ -17,7 +17,7 @@ shopt -u nocasematch
 # is what a global user.name usually holds. The guard fails closed: an identity it cannot
 # read, or any other name or address, blocks the commit.
 REQUIRED_NAME="wittyreference"
-REQUIRED_EMAIL="mc8805@outlook.com"
+REQUIRED_EMAIL="7786644+wittyreference@users.noreply.github.com"
 
 # git runs this hook with no arguments; githooks/pre-merge-commit runs it with --merge.
 what="commit"

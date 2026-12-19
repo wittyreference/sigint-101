@@ -23,7 +23,7 @@ export GIT_NO_REPLACE_OBJECTS=1
 # has them as tagger. The repository is public, and only rewriting published history takes a
 # pushed identity back out. A refusal stops the whole push and never prints the wrong value.
 REQUIRED_NAME="wittyreference"
-REQUIRED_EMAIL="mc8805@outlook.com"
+REQUIRED_EMAIL="7786644+wittyreference@users.noreply.github.com"
 
 # What it cannot see, and what it takes on trust:
 # - A merge made on GitHub runs no local hook at all. A squash merge made there is authored by

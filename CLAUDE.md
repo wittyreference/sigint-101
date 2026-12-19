@@ -88,7 +88,7 @@ capable instrument, not a locked toy.
 ## Project facts
 
 - **Repo:** github.com/wittyreference/sigint-101 (public, MIT). Nothing personal to MC committed.
-- **Git identity:** wittyreference <mc8805@outlook.com>. Check `git config user.name` and
+- **Git identity:** wittyreference <7786644+wittyreference@users.noreply.github.com>. Check `git config user.name` and
   `git config user.email` before your first commit each session; if it differs, stop and say so.
 - **Plan:** the owner's private plan, kept outside this repository (authoritative detail).
 - **Living state:** `STATUS.md` (NEXT ACTION first, then done, blockers). Keep it true after every
