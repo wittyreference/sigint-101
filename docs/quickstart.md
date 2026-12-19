@@ -56,7 +56,11 @@ Technician question pool and a 35-question practice exam.
 | Your own Flipper Zero (not shipped; use a **data** USB cable) | L29 meets it. The shipped Marauder Wi-Fi board fits it |
 | Marauder Wi-Fi board (shipped; it fits your own Flipper Zero) | L24 Flock detector and L53 compare two receivers use it as the Wi-Fi monitor |
 | Orbic hotspot running Rayhunter (SIM card seated) | L25 and Unit 14's live panels (L46 to L50). Power it from its own battery, or from a charger if you have one. Join the Orbic's Wi-Fi to read its reports. You can finish the lessons without pairing. |
-| A second Meshtastic node | L10 LoRa and L28 Meshtastic need someone to hear. Attach the antenna before powering it and leave it on. Match the box's region, Long Turbo preset and default primary channel |
+| A second Meshtastic node | L10 LoRa and L28 Meshtastic need someone to hear. Attach the antenna before powering it and leave it on. Match the box's region, Long Turbo preset and default primary channel. The Cardputer with its LoRa cap, below, is that node |
+| PortaPack H4M handheld SDR (shipped, with its antennas and a fitted microSD card) | L34 to L39 use it |
+| Baofeng handheld radio (hand-over) | L40 to L45 use it |
+| M5Stack Cardputer pocket computer (hand-over) | L31 meets it. L32 and L33 use it too. With its LoRa cap it is also the second node for L10 and L28 |
+| Flock-You handheld detector (hand-over) | L51 to L54 use it |
 
 **Tower clues.** The Rayhunter panel only reads reports. Use Rayhunter's own web page to stop or
 start recordings or export files. In the panel, **CONNECTED** can mean waiting for analysis or
