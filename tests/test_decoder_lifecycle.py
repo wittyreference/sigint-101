@@ -6,8 +6,10 @@ import shlex
 import signal
 import subprocess
 import threading
+from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from sigint101 import (
     acars,
@@ -24,7 +26,10 @@ from sigint101 import (
     receiver_lifecycle,
     sstv,
 )
+from sigint101.app import create_app
 from sigint101.childproc import Pipeline, command_line, spawn
+from sigint101.events import read_events
+from sigint101.hardware import RadioProbe
 from tests.child_fakes import USB_BUSY, Child, LateProc
 
 
@@ -979,3 +984,172 @@ def test_adsb_launch_failure_stops_dump1090_and_says_so(monkeypatch, adsb_ports)
     assert seen[0].args[seen[0].args.index("--net-sbs-port") + 1] == str(adsb_ports)
     assert receiver._run.proc.procs == tuple(seen)
     assert receiver._run.complete.wait(3) and receiver._run.reaped
+
+
+# --- C67: a decoder death dropped by a retune is logged once, with the old frequency ----------
+
+
+_FIXTURE_PACKS = Path(__file__).resolve().parent / "fixtures" / "lesson_packs"
+
+
+def _present_radio():
+    return RadioProbe(True, "lsusb", "RTL2832U 0bda:2838 on USB bus")
+
+
+def _c67_client(tmp_path, **factories):
+    return TestClient(create_app(
+        pack_dir=_FIXTURE_PACKS, data_dir=tmp_path, probe=_present_radio, **factories,
+    ))
+
+
+def _c67_factory(api, spawned):
+    if api == "decode":
+        def spawn_rtl433(argv):
+            child = Child(argv)
+            spawned.append(child)
+            return child
+        return "decoder_factory", lambda: decode.Decoder(spawn=spawn_rtl433, **_common())
+    classes = {
+        "aprs": ("aprs_factory", aprs.AprsDecoder),
+        "pocsag": ("pocsag_factory", pocsag.PocsagDecoder),
+        "acars": ("acars_factory", acars.AcarsDecoder),
+        "rds": ("rds_factory", rds.RDSDecoder),
+        "dmr": ("dmr_factory", dmr.DmrDecoder),
+    }
+    kw, cls = classes[api]
+
+    def spawn_two(freq_hz, device):
+        child = Child(["rtl_fm", "-M", "fm", "-f", str(freq_hz), "-d", str(device)])
+        spawned.append(child)
+        return child
+
+    return kw, lambda: cls(spawn=spawn_two, **_common())
+
+
+def _death_events(tmp_path, api):
+    return [e for e in read_events(tmp_path / "events.jsonl")
+            if e["kind"] in (f"{api}_stopped", f"{api}_blocked")]
+
+
+@pytest.mark.parametrize("api,new_hz", [
+    ("aprs", 144_800_000),
+    ("decode", 315_000_000),
+])
+@pytest.mark.parametrize("seen_by_supervisor", [True, False])
+def test_a_death_dropped_by_a_retune_before_any_poll_is_logged_once_with_old_freq(
+        tmp_path, api, new_hz, seen_by_supervisor):
+    # C67: a fake child dies and a retune drops it before any poll sees the death.
+    # The events log must record the death exactly once, carrying the old frequency.
+    spawned = []
+    kw, factory = _c67_factory(api, spawned)
+    with _c67_client(tmp_path, **{kw: factory}) as client:
+        assert client.get(f"/api/{api}").status_code == 200
+        receiver = getattr(client.app.state, "decoder" if api == "decode" else api)
+        old_hz = receiver.freq_hz
+        assert old_hz != new_hz
+        if not seen_by_supervisor:
+            _unseen_by_the_supervisor(spawned[0], receiver._run)
+        spawned[0].kill()
+        if seen_by_supervisor:
+            receiver.drain()
+        assert client.post(f"/api/{api}/tune", json={"freq_hz": new_hz}).status_code == 200
+        # Polling afterwards starts the new run cleanly and never logs the old death again.
+        resp = client.get(f"/api/{api}")
+        assert resp.status_code == 200 and resp.json()["freq_hz"] == new_hz
+    deaths = _death_events(tmp_path, api)
+    assert len(deaths) == 1
+    assert deaths[0]["kind"] == f"{api}_stopped"
+    assert deaths[0]["payload"]["freq_hz"] == old_hz
+    assert "killed by SIGKILL" in deaths[0]["payload"]["reason"]
+
+
+def test_a_death_already_logged_by_a_poll_is_not_logged_again_by_a_retune(tmp_path):
+    # C67 ("and never twice"): if a poll already saw and logged the death, a later retune
+    # must not log a second death entry for the same dead child.
+    spawned = []
+    kw, factory = _c67_factory("aprs", spawned)
+    with _c67_client(tmp_path, **{kw: factory}) as client:
+        assert client.get("/api/aprs").status_code == 200
+        receiver = client.app.state.aprs
+        spawned[0].kill()
+        receiver.drain()
+        assert client.get("/api/aprs").status_code == 503
+        assert client.post("/api/aprs/tune", json={"freq_hz": 144_800_000}).status_code == 200
+        assert client.get("/api/aprs").status_code == 200
+    deaths = _death_events(tmp_path, "aprs")
+    assert len(deaths) == 1
+    assert deaths[0]["kind"] == "aprs_blocked"
+
+
+def test_a_second_retune_after_one_death_does_not_log_the_death_twice(tmp_path):
+    # C67 ("and never twice"): two retunes in a row after a single death log the death once,
+    # carrying the frequency on which the child actually died.
+    spawned = []
+    kw, factory = _c67_factory("aprs", spawned)
+    with _c67_client(tmp_path, **{kw: factory}) as client:
+        assert client.get("/api/aprs").status_code == 200
+        receiver = client.app.state.aprs
+        old_hz = receiver.freq_hz
+        spawned[0].kill()
+        receiver.drain()
+        assert client.post("/api/aprs/tune", json={"freq_hz": 144_800_000}).status_code == 200
+        assert client.post("/api/aprs/tune", json={"freq_hz": 145_010_000}).status_code == 200
+    deaths = _death_events(tmp_path, "aprs")
+    assert len(deaths) == 1
+    assert deaths[0]["kind"] == "aprs_stopped"
+    assert deaths[0]["payload"]["freq_hz"] == old_hz
+
+
+def test_a_death_dropped_by_a_lesson_restore_retune_is_logged_once_with_old_freq(tmp_path):
+    # C67 via lesson-boundary tuning restore: a decoder left off its home frequency whose
+    # child dies before a lesson restore retunes it back also logs the death once.
+    spawned = []
+    kw, factory = _c67_factory("aprs", spawned)
+    with _c67_client(tmp_path, **{kw: factory}) as client:
+        assert client.post("/api/aprs/tune", json={"freq_hz": 144_800_000}).status_code == 200
+        assert client.get("/api/aprs").status_code == 200
+        receiver = client.app.state.aprs
+        spawned[0].kill()
+        receiver.drain()
+        restore = client.post("/api/tuning?lesson_id=1")
+        assert restore.status_code == 200 and restore.json()["tuned"] is True
+        assert receiver.freq_hz == receiver.home_hz
+    deaths = _death_events(tmp_path, "aprs")
+    assert len(deaths) == 1
+    assert deaths[0]["kind"] == "aprs_stopped"
+    assert deaths[0]["payload"]["freq_hz"] == 144_800_000
+    assert "killed by SIGKILL" in deaths[0]["payload"]["reason"]
+
+
+def test_two_quick_deaths_across_retunes_each_log_once_with_their_own_old_freq(tmp_path):
+    # Each dropped death is logged once with the frequency it died on; a retune during the
+    # resulting grown back-off (with no new child) logs no extra death.
+    spawned = []
+    kw, factory = _c67_factory("aprs", spawned)
+    clock = _Clock()
+    dec = factory()
+    dec.watch.clock = clock
+    with _c67_client(tmp_path, **{kw: lambda: dec}) as client:
+        assert client.get("/api/aprs").status_code == 200
+        first_hz = dec.freq_hz
+        spawned[0].kill()
+        dec.drain()
+        assert client.post("/api/aprs/tune", json={"freq_hz": 144_800_000}).status_code == 200
+        assert client.get("/api/aprs").status_code == 200
+        spawned[1].kill()
+        dec.drain()
+        assert client.post("/api/aprs/tune", json={"freq_hz": 145_010_000}).status_code == 200
+        # A further retune during the grown back-off has no new dead child to log.
+        assert client.post("/api/aprs/tune", json={"freq_hz": 145_050_000}).status_code == 200
+    stopped = [e for e in read_events(tmp_path / "events.jsonl") if e["kind"] == "aprs_stopped"]
+    assert [e["payload"]["freq_hz"] for e in stopped] == [first_hz, 144_800_000]
+
+
+def test_a_retune_of_a_live_child_logs_no_death(tmp_path):
+    # Sanity check: a deliberate retune of a healthy child must not log a death entry.
+    spawned = []
+    kw, factory = _c67_factory("aprs", spawned)
+    with _c67_client(tmp_path, **{kw: factory}) as client:
+        assert client.get("/api/aprs").status_code == 200
+        assert client.post("/api/aprs/tune", json={"freq_hz": 144_800_000}).status_code == 200
+    assert _death_events(tmp_path, "aprs") == []
