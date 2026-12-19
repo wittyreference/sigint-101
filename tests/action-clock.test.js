@@ -148,3 +148,93 @@ test("a stamped body keeps its fields and adds the stamp; no clock leaves it as 
   assert.deepEqual(clock.stamped({ low: 1, high: 2 }, null), { low: 1, high: 2 });
   assert.deepEqual(clock.stamped({ low: 1 }, { stamp: () => null }), { low: 1 });
 });
+
+// TuningGate.stamp caps a same-epoch stamp at request arrival (radio_control.py).
+// Exercise two actions whose requests reach the console in reverse order.
+function assertArrivalFallback(render, received, lead) {
+  const storage = sharedStorage();
+  clock.makeClock({ epoch: "boot", ms: 0 }, () => 0, 0, storage);
+  let now = received;
+  const page = clock.makeClock({ epoch: "boot", ms: render }, () => now, received, storage);
+  const first = page.stamp();
+  now += 1;
+  const second = page.stamp();
+  assert.deepEqual(first, { epoch: "boot", at: render + lead });
+  assert.deepEqual(second, { epoch: "boot", at: render + lead + 1 });
+  const arrivals = [render + 5, render + 3];
+  assert.deepEqual([first, second].map((s, i) => Math.min(s.at, arrivals[i])), arrivals);
+}
+
+test("arrival-order fallback after a forward browser wall-clock step between loads", () => {
+  assertArrivalFallback(1000, 61000, 60000);
+});
+
+test("arrival-order fallback when slow drift leaves the largest stored offset too high", () => {
+  // The browser gained 36 ms in an hour. The new estimate of -36 cannot replace zero.
+  assertArrivalFallback(3600000, 3600036, 36);
+});
+
+test("arrival-order fallback on cached Back navigation ignores even a valid old meta", () => {
+  const source = require("node:fs").readFileSync(require.resolve("../sigint101/static/action-clock.js"), "utf8");
+  const page = {
+    document: { querySelector: () => ({ getAttribute: () => "boot 1000" }) },
+    performance: { timeOrigin: 2000, now: () => 10, getEntriesByType: () => [
+      { type: "back_forward", transferSize: 0, responseStart: 5 },
+    ] },
+  };
+  require("node:vm").runInNewContext(source, page);
+  assert.equal(page.ActionClock.navigationStamp(), null);
+  assert.equal(page.ActionClock.stamp(), null);
+});
+
+const prefix = "sigint101-clock-offset:";
+
+test("writing a new boot removes earlier clock keys and preserves unrelated storage", () => {
+  const storage = sharedStorage();
+  Object.defineProperty(storage, "length", { get: () => Object.keys(storage.stored).length });
+  storage.key = i => Object.keys(storage.stored)[i];
+  storage.removeItem = key => { delete storage.stored[key]; };
+  storage.setItem(prefix + "old", "12");
+  storage.setItem(prefix + "older", "34");
+  storage.setItem("other-" + prefix, "keep");
+  clock.makeClock({ epoch: "new", ms: 100 }, () => 120, 120, storage);
+  assert.deepEqual(storage.stored, { ["other-" + prefix]: "keep", [prefix + "new"]: "-20" });
+});
+
+test("a smaller racing write is detected after setItem and the larger offset restored", () => {
+  const storage = sharedStorage();
+  const write = storage.setItem;
+  storage.setItem = (key, value) => {
+    write(key, value);
+    storage.setItem = write;
+    write(key, "-50"); // Another tab finishes a write based on its stale read.
+  };
+  clock.makeClock({ epoch: "boot", ms: 100 }, () => 120, 120, storage);
+  assert.equal(storage.getItem(prefix + "boot"), "-20");
+});
+
+test("a larger racing write survives the post-write check", () => {
+  const storage = sharedStorage();
+  const write = storage.setItem;
+  storage.setItem = (key, value) => {
+    write(key, value);
+    storage.setItem = write;
+    write(key, "-5");
+  };
+  const page = clock.makeClock({ epoch: "boot", ms: 100 }, () => 120, 120, storage);
+  assert.equal(storage.getItem(prefix + "boot"), "-5");
+  assert.equal(page.stamp().at, 115);
+});
+
+test("a tighter estimate published during the initial read survives a stale writer", () => {
+  const storage = sharedStorage();
+  const read = storage.getItem;
+  storage.getItem = key => {
+    const stale = read(key);
+    storage.getItem = read;
+    storage.setItem(key, "-5");
+    return stale;
+  };
+  clock.makeClock({ epoch: "boot", ms: 100 }, () => 120, 120, storage);
+  assert.equal(storage.getItem(prefix + "boot"), "-5");
+});
