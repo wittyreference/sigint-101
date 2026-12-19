@@ -39,7 +39,7 @@
     },
     {
       "file": "docs/quickstart.md",
-      "template": "L{lesson:29} meets it"
+      "template": "USB cable) | L{lesson:29} meets it"
     },
     {
       "file": "docs/quickstart.md",
@@ -68,6 +68,26 @@
     {
       "file": "docs/quickstart.md",
       "template": "lesson {lesson:24} ships a\nrecorded NOAA-19 APT image"
+    },
+    {
+      "file": "docs/quickstart.md",
+      "template": "microSD card) | L{lesson:49} to L{lesson:54} use it"
+    },
+    {
+      "file": "docs/quickstart.md",
+      "template": "radio (hand-over) | L{lesson:57} to L{lesson:62} use it"
+    },
+    {
+      "file": "docs/quickstart.md",
+      "template": "| L{lesson:41} meets it. L{lesson:43} and L{lesson:44} use it too"
+    },
+    {
+      "file": "docs/quickstart.md",
+      "template": "second node for L{lesson:11} and L{lesson:28}"
+    },
+    {
+      "file": "docs/quickstart.md",
+      "template": "detector (hand-over) | L{lesson:73} to L{lesson:76} use it"
     }
   ],
   "ignore": []

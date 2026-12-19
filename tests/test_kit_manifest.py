@@ -62,7 +62,14 @@ OWNED_ROWS_RENUMBERED = (
     "Join the Orbic's Wi-Fi to read its reports. You can finish the lessons without pairing. |",
     "| A second Meshtastic node | L10 LoRa and L28 Meshtastic need someone to hear. "
     "Attach the antenna before powering it and leave it on. Match the box's region, "
-    "Long Turbo preset and default primary channel |",
+    "Long Turbo preset and default primary channel. "
+    "The Cardputer with its LoRa cap, below, is that node |",
+    "| PortaPack H4M handheld SDR (shipped, with its antennas and a fitted microSD card) "
+    "| L34 to L39 use it |",
+    "| Baofeng handheld radio (hand-over) | L40 to L45 use it |",
+    "| M5Stack Cardputer pocket computer (hand-over) | L31 meets it. L32 and L33 use it too. "
+    "With its LoRa cap it is also the second node for L10 and L28 |",
+    "| Flock-You handheld detector (hand-over) | L51 to L54 use it |",
 )
 RETIRED_CELLS = (
     "RTL-SDR Blog V3 (1 ppm clock)",
@@ -1649,7 +1656,7 @@ def test_quickstart_kit_table_rows():
     if all(rows.count(row) == 1 for row in OWNED_ROWS_RENUMBERED):
         order = [rows.index(row) for row in OWNED_ROWS_RENUMBERED]
         if order != sorted(order):
-            problems.append("the four owned rows are not in their documented order")
+            problems.append("the owned rows are not in their documented order")
     problems.extend(
         f"{QUICKSTART}:{i}: use 'the Recon' in the kit table"
         for i, row, _, _ in table
