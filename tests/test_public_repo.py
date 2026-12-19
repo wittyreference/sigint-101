@@ -786,6 +786,7 @@ def test_no_learner_text_carries_the_listed_device_name():
         ("sigint101/templates/*.html", _template_name_hits),
         ("sigint101/static/*.js", _script_name_hits),
         ("docs/quickstart.md", _doc_name_hits),
+        ("docs/curriculum/README.md", _doc_name_hits),
         ("LEGAL-NOTICE.md", _doc_name_hits),
     ):
         for path in sorted(REPO.glob(pattern)):
