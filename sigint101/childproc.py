@@ -617,6 +617,9 @@ class ChildWatch:
         self._deaths = 0
         self._retry_at = None
         self._death = None
+        self._initial_reason = None
+        self._death_logged = False
+        self._dropped_death = None
         self.reason = None
 
     def spawned(self, proc) -> None:
@@ -624,6 +627,9 @@ class ChildWatch:
             self._current = proc
             self._started_at = self.clock()
             self._death = None
+            self._initial_reason = None
+            self._death_logged = False
+            self._dropped_death = None
             self.reason = None
 
     def stopping(self) -> None:
@@ -656,7 +662,18 @@ class ChildWatch:
         """Record an already observed exit without waiting or reading the diagnostics."""
         return self._commit_end(proc, reason, observed_at)
 
-    def superseded(self, freq_hz: int) -> None:
+    def note_death_logged(self, reason: str) -> bool:
+        """Mark the current (or just-superseded) death as already logged by a poll refusal."""
+        with self._lock:
+            if self._death is not None and reason in (self.reason, self._initial_reason):
+                self._death_logged = True
+                return True
+            if self._dropped_death is not None and reason == self._dropped_death:
+                self._dropped_death = None
+                return True
+            return False
+
+    def superseded(self, freq_hz: int) -> str | None:
         """A retune moved on to `freq_hz`: the last death is the old run's, not the next one's.
 
         A single death's wait is lifted, so one kill and a retune start at once. From the second
@@ -664,14 +681,28 @@ class ChildWatch:
         and while it runs it stands: the tool keeps dying whatever the frequency, and the reason
         says so and where the next try is, not the old death. The count of quick deaths is kept.
         A late diagnostic of the old death finds no death to enrich.
+
+        Returns the dropped death's reason when an unlogged death was discarded, else None.
         """
         with self._lock:
+            dropped = (self.reason if self._death is not None and not self._death_logged
+                       else None)
             self._death = None
+            self._initial_reason = None
+            self._death_logged = False
+            self._dropped_death = dropped
             if (self.reason is not None and self._deaths >= RETUNE_KEEPS_WAIT_FROM
                     and self._retry_at is not None and self._retry_at > self.clock()):
                 self.reason = f"{self.tool} keeps dying; it tries again at {freq_hz / 1e6:.4f} MHz"
             else:
                 self.reason = None
+            return dropped
+
+    def take_dropped_death(self) -> str | None:
+        """Return and clear the unlogged death reason dropped by the last retune, if any."""
+        with self._lock:
+            dropped, self._dropped_death = self._dropped_death, None
+            return dropped
 
     def enrich(self, proc, reason: str) -> None:
         """Only the death that is still current can receive its late diagnostic."""
@@ -689,6 +720,9 @@ class ChildWatch:
                 return None
             self._current = None
             self._death = proc
+            self._initial_reason = reason
+            self._death_logged = False
+            self._dropped_death = None
             now = self.clock() if observed_at is None else observed_at
             lived = now - self._started_at if self._started_at is not None else 0.0
             self._deaths = 1 if lived >= STABLE_AFTER_S else self._deaths + 1
