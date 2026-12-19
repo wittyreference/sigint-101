@@ -58,20 +58,37 @@
     }
   }
 
+  function removeOldBoots(storage, currentKey) {
+    for (var i = storage.length - 1; i >= 0; i--) {
+      var key = storage.key(i);
+      if (key && key !== currentKey && key.indexOf(SHARED_KEY) === 0) {
+        storage.removeItem(key);
+      }
+    }
+  }
+
   function keepShared(storage, epoch, offset) {
     try {
       var shared = readShared(storage, epoch);
-      if (storage && (shared === null || offset > shared)) {
-        storage.setItem(SHARED_KEY + epoch, String(offset));
-      }
+      if (!storage || (shared !== null && shared >= offset)) return;
+
+      // localStorage has no atomic max. Check for a tighter estimate just before
+      // writing, then repair a stale write visible immediately afterward.
+      var key = SHARED_KEY + epoch;
+      var latest = readShared(storage, epoch);
+      if (latest !== null && latest >= offset) return;
+      storage.setItem(key, String(offset));
+      var written = readShared(storage, epoch);
+      if (written !== null && written < offset) storage.setItem(key, String(offset));
+      if (shared === null) removeOldBoots(storage, key);
     } catch (err) { /* this page keeps its own estimate */ }
   }
 
   // An action's stamp, on the console's clock: the browser time of the action plus the
   // conversion, the tightest one this browser has seen (read at each stamp, so a tab opened later
-  // with a tighter estimate tightens this one too: later stamps only ever move later). A page's
-  // own estimate is never later than the truth (its response arrived after the console rendered
-  // it), so neither is the shared one. Without a receive time, the script's own start stands in.
+  // with a tighter estimate tightens this one too). A forward clock step or accumulated drift
+  // can put the shared estimate ahead. The console caps future stamps at request arrival.
+  // Without a receive time, the script's own start stands in.
   // No anchor, no stamp: the console then orders the request by its arrival. `origin` is the
   // page's navigation start on the browser's timeline, for stamping the act of opening it.
   function makeClock(anchor, now, received, storage, origin) {
