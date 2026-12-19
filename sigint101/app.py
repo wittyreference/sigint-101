@@ -1453,14 +1453,14 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             decoder_hz=decoders,
         )
 
-    def _restore_decoder(receiver, want):
+    def _restore_decoder(inst, receiver, want):
         if want is None or receiver.freq_hz == want:
             return None
         # Leave an in-progress finite capture (SSTV) running so a lesson boundary never
         # silently discards a pass picture; the restore reports it and the next open restores.
         if getattr(getattr(receiver, "watch", None), "finite", False) and receiver.running:
             return CAPTURING
-        receiver.retune(want)
+        _retune_decoder(inst, receiver, want)
         return None
 
     def _apply_sweeper_target(sweeper, low, high, bin_size, target, gain):
@@ -1567,7 +1567,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 receiver = getattr(app.state, inst.receiver)
                 want = want_decoders.get(inst.api, getattr(receiver, "home_hz", None))
                 outcomes[inst.receiver] = gate.restore_step(
-                    inst.receiver, token, lambda r=receiver, w=want: _restore_decoder(r, w)
+                    inst.receiver, token,
+                    lambda i=inst, r=receiver, w=want: _restore_decoder(i, r, w),
                 )
         try:
             outcomes["sweeper"] = gate.restore_step("sweeper", token, sweep_reset)
@@ -2959,6 +2960,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     # every identical refusal is how events.jsonl grew by 42 lines a minute behind a dead Flock. A
     # refusal is logged when it changes, and again after the next successful start.
     last_refusal = {}
+    refusal_lock = threading.Lock()
     capture_refusal_lock = threading.Lock()
 
     def _receiver_cause(kind, exc, reason):
@@ -3017,11 +3019,17 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "available": False, "reason": reason, "command": None, **empty,
                 "cause": "capturing", "retry_in": retry_in,
             })
-        if last_refusal.get(kind) != reason:
-            last_refusal[kind] = reason
+        with refusal_lock:
+            death = watch.reason if watch is not None else None
+            claimed = (watch.claim_death_log(reason)
+                       if watch is not None and hasattr(watch, "claim_death_log")
+                       else None)
+            should_log = last_refusal.get(kind) != reason if claimed is None else claimed
+            if should_log:
+                last_refusal[kind] = reason
+        if should_log:
             log_event(app.state.events_path, f"{kind}_blocked", {"reason": reason})
         body = {"available": False, "reason": reason, "command": None, **empty}
-        death = watch.reason if watch is not None else None
         sweep_died = kind == "spectrum" and reason.startswith(
             ("the sweep stopped (", "the sweep was killed mid-pass (",
              "rtl_power closed its output but did not exit"))
@@ -3034,8 +3042,21 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         return JSONResponse(status_code=503, content=body)
 
     def _started(kind: str, payload: dict) -> None:
-        last_refusal.pop(kind, None)
+        with refusal_lock:
+            last_refusal.pop(kind, None)
         log_event(app.state.events_path, f"{kind}_start", payload)
+
+    def _retune_decoder(inst, receiver, hz: int) -> None:
+        old_hz = getattr(receiver, "freq_hz", None)
+        receiver.retune(hz)
+        watch = getattr(receiver, "watch", None)
+        if watch is None or not hasattr(watch, "take_dropped_death"):
+            return
+        with refusal_lock:
+            dropped = watch.take_dropped_death()
+        if dropped is not None:
+            log_event(app.state.events_path, f"{inst.api}_stopped",
+                      {"freq_hz": old_hz, "reason": dropped})
 
     def _live_state(watch) -> str:
         """"starting" until a fresh tool has held on a moment, then "running"."""
@@ -5740,7 +5761,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         stamp = gate.stamp(payload.get("epoch"), payload.get("at"), arrival_ms(request))
         try:
             gate.tune(inst.receiver, stamp,
-                      lambda: getattr(app.state, inst.receiver).retune(hz))
+                      lambda: _retune_decoder(inst, getattr(app.state, inst.receiver), hz))
         except (TuningBusy, Superseded) as exc:
             log_event(app.state.events_path, "decoder_tune_blocked",
                       {"instrument": inst.key, "reason": str(exc)})
