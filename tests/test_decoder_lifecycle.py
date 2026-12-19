@@ -979,3 +979,32 @@ def test_adsb_launch_failure_stops_dump1090_and_says_so(monkeypatch, adsb_ports)
     assert seen[0].args[seen[0].args.index("--net-sbs-port") + 1] == str(adsb_ports)
     assert receiver._run.proc.procs == tuple(seen)
     assert receiver._run.complete.wait(3) and receiver._run.reaped
+
+
+def test_retune_backoff_names_the_failed_consumer(tmp_path):
+    def make():
+        return Pipeline(Child(["rtl_fm"], code=-signal.SIGPIPE),
+                        Child(["multimon-ng"], code=1))
+
+    dec, _, _, _ = _build("aprs", tmp_path, make)
+    for hz in (RETUNABLE["aprs"], OTHER_HZ["aprs"]):
+        dec.start()
+        dec.drain()
+        dec.retune(hz)
+    reason = dec.watch.blocked()
+    assert "multimon-ng keeps dying" in reason
+    assert "rtl_fm" not in reason
+
+
+def test_retune_backoff_keeps_capped_last_stderr_line(tmp_path):
+    last = "x" * childproc.TAIL_CHARS + " usb_claim_interface error -6"
+    dec, _, _, _ = _build(
+        "aprs", tmp_path, lambda: Child(["rtl_fm"], code=1, said="starting\n" + last))
+    for hz in (RETUNABLE["aprs"], OTHER_HZ["aprs"]):
+        dec.start()
+        dec.drain()
+        dec.retune(hz)
+    dec.retune(RETUNABLE["aprs"])
+    reason = dec.watch.blocked()
+    assert reason.endswith("…" + last[-childproc.TAIL_CHARS:])
+    assert "x" * childproc.TAIL_CHARS not in reason
