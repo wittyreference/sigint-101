@@ -426,7 +426,7 @@ def test_quick_deaths_across_retunes_still_wait_and_say_where_the_next_try_is(la
     where = f"{OTHER_HZ[name] / 1e6:.4f} MHz"
     with pytest.raises(unavailable) as held:
         dec.start()
-    assert str(held.value) == f"{dec.watch.tool} keeps dying; it tries again at {where}"
+    assert str(held.value) == f"{procs[1].args[0]} keeps dying; next try at {where}"
     assert "SIGKILL" not in str(held.value)     # the old death is not told as this frequency's
     assert len(procs) == 2
     clock.now += dec.watch.retry_in()

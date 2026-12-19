@@ -483,7 +483,18 @@ def read_stderr_tail(proc) -> list:
     return lines[-TAIL_LINES:]
 
 
-def _describe(name: str, code: int, tail) -> str:
+class _ExitReason(str):
+    """Keep the primary stage and capped stderr with the display text across retunes."""
+
+    @classmethod
+    def create(cls, text, stage, said):
+        reason = cls(text)
+        reason.stage = stage
+        reason.said = said
+        return reason
+
+
+def _capped_tail(tail) -> str:
     said = " | ".join(tail)
     if len(said) > TAIL_CHARS:
         # Too long to keep whole, so the lines that say what went wrong go first. rtl_433's
@@ -494,7 +505,7 @@ def _describe(name: str, code: int, tail) -> str:
             said = " | ".join(errors)
     if len(said) > TAIL_CHARS:
         said = "…" + said[-TAIL_CHARS:]
-    return f"{name} stopped ({_how(code)})" + (f": {said}" if said else "")
+    return said
 
 
 def exit_reason(proc, *, finite=False, tail=None, tool="the decoder") -> str | None:
@@ -525,6 +536,7 @@ def describe_exits(ended, *, finite=False, tail=None, tool="the decoder", read_t
             return None
         causes = ended[:1]
     parts = []
+    primary = None
     for stage, code in causes:
         # A stage that is no process (Flock's serial link to the Marauder devboard) has no exit
         # status, so it ends in its own words rather than with an invented one.
@@ -538,8 +550,13 @@ def describe_exits(ended, *, finite=False, tail=None, tool="the decoder", read_t
             lines = []
         else:
             lines = list(tail) if tail is not None else (read_tail or stderr_tail)(stage)
-        parts.append(_describe(_name(stage, tool), code, lines[-TAIL_LINES:]))
-    return "; ".join(parts)
+        name = _name(stage, tool)
+        said = _capped_tail(lines[-TAIL_LINES:])
+        if primary is None:
+            primary = (name, said)
+        parts.append(f"{name} stopped ({_how(code)})" + (f": {said}" if said else ""))
+    text = "; ".join(parts)
+    return _ExitReason.create(text, *primary) if primary else text
 
 
 def command_line(proc) -> str | None:
@@ -662,14 +679,18 @@ class ChildWatch:
         A single death's wait is lifted, so one kill and a retune start at once. From the second
         quick death in a row the wait has grown (each further quick death doubles FIRST_RETRY_S),
         and while it runs it stands: the tool keeps dying whatever the frequency, and the reason
-        says so and where the next try is, not the old death. The count of quick deaths is kept.
+        names the failed stage, quotes its last words and says where the next try is.
         A late diagnostic of the old death finds no death to enrich.
         """
         with self._lock:
             self._death = None
             if (self.reason is not None and self._deaths >= RETUNE_KEEPS_WAIT_FROM
                     and self._retry_at is not None and self._retry_at > self.clock()):
-                self.reason = f"{self.tool} keeps dying; it tries again at {freq_hz / 1e6:.4f} MHz"
+                stage, said = self.tool, ""
+                if isinstance(self.reason, _ExitReason):
+                    stage, said = self.reason.stage, self.reason.said
+                text = f"{stage} keeps dying; next try at {freq_hz / 1e6:.4f} MHz"
+                self.reason = _ExitReason.create(f"{text}: {said}" if said else text, stage, said)
             else:
                 self.reason = None
 
