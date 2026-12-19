@@ -652,7 +652,7 @@ def test_a_tool_that_keeps_dying_across_retunes_reads_stopped_at_the_new_frequen
     body = held.json()
     assert body["state"] == body["cause"] == "stopped"
     assert body["retry_in"] == 2 * childproc.FIRST_RETRY_S
-    assert body["reason"] == "rtl_fm keeps dying; it tries again at 145.0100 MHz"
+    assert body["reason"] == "rtl_fm keeps dying; next try at 145.0100 MHz"
     assert back.status_code == 200 and back.json()["freq_hz"] == 145_010_000
     assert spawned == [144_390_000, 144_800_000, 145_010_000]
 

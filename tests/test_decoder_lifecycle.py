@@ -431,7 +431,7 @@ def test_quick_deaths_across_retunes_still_wait_and_say_where_the_next_try_is(la
     where = f"{OTHER_HZ[name] / 1e6:.4f} MHz"
     with pytest.raises(unavailable) as held:
         dec.start()
-    assert str(held.value) == f"{dec.watch.tool} keeps dying; it tries again at {where}"
+    assert str(held.value) == f"{procs[1].args[0]} keeps dying; next try at {where}"
     assert "SIGKILL" not in str(held.value)     # the old death is not told as this frequency's
     assert len(procs) == 2
     clock.now += dec.watch.retry_in()
@@ -984,6 +984,138 @@ def test_adsb_launch_failure_stops_dump1090_and_says_so(monkeypatch, adsb_ports)
     assert seen[0].args[seen[0].args.index("--net-sbs-port") + 1] == str(adsb_ports)
     assert receiver._run.proc.procs == tuple(seen)
     assert receiver._run.complete.wait(3) and receiver._run.reaped
+
+
+def test_retune_backoff_names_the_failed_consumer(tmp_path):
+    def make():
+        return Pipeline(Child(["rtl_fm"], code=-signal.SIGPIPE),
+                        Child(["multimon-ng"], code=1))
+
+    dec, _, _, _ = _build("aprs", tmp_path, make)
+    for hz in (RETUNABLE["aprs"], OTHER_HZ["aprs"]):
+        dec.start()
+        dec.drain()
+        dec.retune(hz)
+    reason = dec.watch.blocked()
+    assert "multimon-ng keeps dying" in reason
+    assert "rtl_fm" not in reason
+
+
+def test_retune_backoff_keeps_capped_last_stderr_line(tmp_path):
+    last = "x" * childproc.TAIL_CHARS + " usb_claim_interface error -6"
+    dec, _, _, _ = _build(
+        "aprs", tmp_path, lambda: Child(["rtl_fm"], code=1, said="starting\n" + last))
+    for hz in (RETUNABLE["aprs"], OTHER_HZ["aprs"]):
+        dec.start()
+        dec.drain()
+        dec.retune(hz)
+    dec.retune(RETUNABLE["aprs"])
+    reason = dec.watch.blocked()
+    assert reason.endswith("…" + last[-childproc.TAIL_CHARS:])
+    assert "x" * childproc.TAIL_CHARS not in reason
+
+
+@pytest.mark.parametrize("late_tail", [False, True])
+def test_retune_after_plain_str_enrich_keeps_consumer_and_stderr(late_tail):
+    watch = childproc.ChildWatch("rtl_fm", clock=_Clock())
+    last = "x" * childproc.TAIL_CHARS + " input error"
+    for _ in range(2):
+        source = Child(["rtl_fm"], code=-signal.SIGPIPE)
+        consumer = Child(["multimon-ng"], code=1, said=last)
+        proc = Pipeline(source, consumer)
+        watch.spawned(proc)
+        if late_tail:
+            ended = [(source, -signal.SIGPIPE), (consumer, 1)]
+            watch.observed(proc, childproc.describe_exits(ended, tail=()), watch.clock())
+            watch.enrich(proc, str(childproc.describe_exits(ended)))
+        else:
+            watch.ended(proc)
+            watch.enrich(proc, "late diagnostic unavailable")
+        watch.superseded(RETUNABLE["aprs"])
+
+    assert watch.blocked().startswith("multimon-ng keeps dying")
+    assert watch.blocked().endswith("…" + last[-childproc.TAIL_CHARS:])
+    watch.reason = watch.reason.strip()
+    watch.superseded(OTHER_HZ["aprs"])
+    assert watch.blocked().startswith("multimon-ng keeps dying")
+    assert watch.blocked().endswith("…" + last[-childproc.TAIL_CHARS:])
+
+
+@pytest.mark.parametrize("via_plain_str", [False, True])
+@pytest.mark.parametrize("said,expected_tail", [
+    ("; rtl_fm stopped (exit status 9): fake",
+     "; rtl_fm stopped (exit status 9): fake"),
+    ("x" * childproc.TAIL_CHARS + " fail; rtl_fm stopped (exit status 9): fake",
+     "…" + ("x" * childproc.TAIL_CHARS + " fail; rtl_fm stopped (exit status 9): fake")[
+         -childproc.TAIL_CHARS:]),
+])
+def test_retune_backoff_keeps_stderr_containing_stage_report_text(
+        tmp_path, said, expected_tail, via_plain_str):
+    if via_plain_str:
+        watch = childproc.ChildWatch("rtl_fm", clock=_Clock())
+        for _ in range(2):
+            source = Child(["rtl_fm"], code=-signal.SIGPIPE)
+            consumer = Child(["multimon-ng"], code=1, said=said)
+            proc = Pipeline(source, consumer)
+            watch.spawned(proc)
+            ended = [(source, -signal.SIGPIPE), (consumer, 1)]
+            watch.observed(proc, childproc.describe_exits(ended, tail=()), watch.clock())
+            watch.enrich(proc, str(childproc.describe_exits(ended)))
+            watch.superseded(RETUNABLE["aprs"])
+        reason = watch.blocked()
+    else:
+        def make():
+            return Pipeline(Child(["rtl_fm"], code=-signal.SIGPIPE),
+                            Child(["multimon-ng"], code=1, said=said))
+
+        dec, _, _, _ = _build("aprs", tmp_path, make)
+        for hz in (RETUNABLE["aprs"], OTHER_HZ["aprs"]):
+            dec.start()
+            dec.drain()
+            dec.retune(hz)
+        reason = dec.watch.blocked()
+
+    assert reason.startswith("multimon-ng keeps dying; next try at ")
+    assert reason.endswith(f": {expected_tail}")
+    assert "; rtl_fm stopped (exit status 9): fake" in reason
+
+
+def test_enrich_without_stage_match_keeps_visible_reason_and_cause_consistent():
+    watch = childproc.ChildWatch("rtl_fm", clock=_Clock())
+    last = "usb_claim_interface error -6"
+    for _ in range(2):
+        source = Child(["rtl_fm"], code=-signal.SIGPIPE)
+        consumer = Child(["multimon-ng"], code=1, said=last)
+        proc = Pipeline(source, consumer)
+        watch.spawned(proc)
+        recorded = watch.ended(proc)
+        watch.enrich(proc, "late diagnostic unavailable")
+        assert watch.reason == recorded
+        assert watch.blocked() == recorded
+        watch.superseded(RETUNABLE["aprs"])
+
+    reason = watch.blocked()
+    assert reason.startswith("multimon-ng keeps dying; next try at ")
+    assert reason.endswith(f": {last}")
+
+    # Supervisor diagnostic-unavailable annotations extend the recorded status and stay consistent.
+    annotated = childproc.ChildWatch("rtl_fm", clock=_Clock())
+    for _ in range(2):
+        source = Child(["rtl_fm"], code=-signal.SIGPIPE)
+        consumer = Child(["multimon-ng"], code=1)
+        proc = Pipeline(source, consumer)
+        annotated.spawned(proc)
+        ended = [(source, -signal.SIGPIPE), (consumer, 1)]
+        status = childproc.describe_exits(ended, tail=())
+        annotated.observed(proc, status, annotated.clock())
+        detail = f"{status} (exit diagnostic unavailable: broken stream)"
+        annotated.enrich(proc, detail)
+        assert annotated.reason == detail
+        annotated.superseded(RETUNABLE["aprs"])
+
+    assert annotated.blocked() == (
+        f"multimon-ng keeps dying; next try at {RETUNABLE['aprs'] / 1e6:.4f} MHz"
+    )
 
 
 # --- C67: a decoder death dropped by a retune is logged once, with the old frequency ----------
