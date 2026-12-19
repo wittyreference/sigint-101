@@ -1008,3 +1008,29 @@ def test_retune_backoff_keeps_capped_last_stderr_line(tmp_path):
     reason = dec.watch.blocked()
     assert reason.endswith("…" + last[-childproc.TAIL_CHARS:])
     assert "x" * childproc.TAIL_CHARS not in reason
+
+
+@pytest.mark.parametrize("late_tail", [False, True])
+def test_retune_after_plain_str_enrich_keeps_consumer_and_stderr(late_tail):
+    watch = childproc.ChildWatch("rtl_fm", clock=_Clock())
+    last = "x" * childproc.TAIL_CHARS + " input error"
+    for _ in range(2):
+        source = Child(["rtl_fm"], code=-signal.SIGPIPE)
+        consumer = Child(["multimon-ng"], code=1, said=last)
+        proc = Pipeline(source, consumer)
+        watch.spawned(proc)
+        if late_tail:
+            ended = [(source, -signal.SIGPIPE), (consumer, 1)]
+            watch.observed(proc, childproc.describe_exits(ended, tail=()), watch.clock())
+            watch.enrich(proc, str(childproc.describe_exits(ended)))
+        else:
+            watch.ended(proc)
+            watch.enrich(proc, "late diagnostic unavailable")
+        watch.superseded(RETUNABLE["aprs"])
+
+    assert watch.blocked().startswith("multimon-ng keeps dying")
+    assert watch.blocked().endswith("…" + last[-childproc.TAIL_CHARS:])
+    watch.reason = watch.reason.strip()
+    watch.superseded(OTHER_HZ["aprs"])
+    assert watch.blocked().startswith("multimon-ng keeps dying")
+    assert watch.blocked().endswith("…" + last[-childproc.TAIL_CHARS:])
