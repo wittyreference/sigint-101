@@ -62,7 +62,8 @@ OWNED_ROWS_RENUMBERED = (
     "Join the Orbic's Wi-Fi to read its reports. You can finish the lessons without pairing. |",
     "| A second Meshtastic node | L10 LoRa and L28 Meshtastic need someone to hear. "
     "Attach the antenna before powering it and leave it on. Match the box's region, "
-    "Long Turbo preset and default primary channel. The Cardputer with its LoRa cap, below, is that node |",
+    "Long Turbo preset and default primary channel. "
+    "The Cardputer with its LoRa cap, below, is that node |",
     "| PortaPack H4M handheld SDR (shipped, with its antennas and a fitted microSD card) "
     "| L34 to L39 use it |",
     "| Baofeng handheld radio (hand-over) | L40 to L45 use it |",
