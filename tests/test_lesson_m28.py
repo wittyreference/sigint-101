@@ -202,7 +202,7 @@ M28_CHOICES = (
 )
 M28_FRAME = (
     'After the APT and SSTV pictures, we return to the LoRa chirp from '
-    '"Below the Noise Floor", comrade. On the Meshtastic mesh, nodes '
+    '"Below the Noise Floor," comrade. Meshtastic nodes '
     "join channels and relay short encrypted messages beyond direct range. The box ships with "
     "transmit off; the course never turns it on for you; you switch it on yourself, here. Bench "
     "provisioning keeps the Recon on US Long Turbo, 500 kHz in the 902–928 MHz band, with an "
@@ -266,7 +266,7 @@ def test_m28_loaded_copy_teaches_zero_hops_without_changing_the_send_instruction
         "Only B: B hears the direct send, and with zero repeats left nothing carries it on to C."
     )
     assert_pack_remainder(
-        PACK, "5cff21e2b250b45572f9aa779da9dd086a96ad5f7a7a8fc98141c15eee45c7a6",
+        PACK, "d326216b7637d7daa5066c0a503acaf4d3a47154e811055b3f3f1f949a80bc07",
         stages={"demo", "try", "predict", "observe", "explain"},
         fields={"concept", "choices", "answer", "verdict"},
     )
