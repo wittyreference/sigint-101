@@ -1153,3 +1153,43 @@ def test_a_retune_of_a_live_child_logs_no_death(tmp_path):
         assert client.get("/api/aprs").status_code == 200
         assert client.post("/api/aprs/tune", json={"freq_hz": 144_800_000}).status_code == 200
     assert _death_events(tmp_path, "aprs") == []
+
+
+@pytest.mark.parametrize("seen_by_supervisor", [True, False])
+@pytest.mark.parametrize("follow_up", ["poll", "retune"])
+def test_a_same_frequency_retune_does_not_drop_an_unlogged_death(
+        tmp_path, seen_by_supervisor, follow_up):
+    # Review finding 1: SupervisedReceiver.retune() returns early when freq_hz == self.freq_hz
+    # without calling superseded(), so a same-frequency retune never drops an unlogged death.
+    # The death remains intact for the next poll (aprs_blocked) or a real retune (aprs_stopped).
+    spawned = []
+    kw, factory = _c67_factory("aprs", spawned)
+    with _c67_client(tmp_path, **{kw: factory}) as client:
+        assert client.get("/api/aprs").status_code == 200
+        receiver = client.app.state.aprs
+        old_hz = receiver.freq_hz
+        real_poll = spawned[0].poll
+        if not seen_by_supervisor:
+            _unseen_by_the_supervisor(spawned[0], receiver._run)
+        spawned[0].kill()
+        if seen_by_supervisor:
+            receiver.drain()
+        assert client.post("/api/aprs/tune", json={"freq_hz": old_hz}).status_code == 200
+        # No-op retune did not drop the death or log anything yet.
+        assert _death_events(tmp_path, "aprs") == []
+        if follow_up == "poll":
+            spawned[0].poll = real_poll
+            receiver.drain()
+            assert client.get("/api/aprs").status_code == 503
+            # A later real retune must not log the already-polled death a second time.
+            assert client.post("/api/aprs/tune", json={"freq_hz": 144_800_000}).status_code == 200
+        else:
+            assert client.post("/api/aprs/tune", json={"freq_hz": 144_800_000}).status_code == 200
+    deaths = _death_events(tmp_path, "aprs")
+    assert len(deaths) == 1
+    if follow_up == "poll":
+        assert deaths[0]["kind"] == "aprs_blocked"
+    else:
+        assert deaths[0]["kind"] == "aprs_stopped"
+        assert deaths[0]["payload"]["freq_hz"] == old_hz
+    assert "killed by SIGKILL" in deaths[0]["payload"]["reason"]
