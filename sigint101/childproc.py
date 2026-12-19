@@ -690,11 +690,8 @@ class ChildWatch:
         self._deaths = 0
         self._retry_at = None
         self._death = None
-<<<<<<< HEAD
         self._cause: _ExitCause | None = None
-=======
         self._death_record: _DeathRecord | None = None
->>>>>>> origin/main
         self.reason = None
 
     def spawned(self, proc) -> None:
@@ -702,11 +699,8 @@ class ChildWatch:
             self._current = proc
             self._started_at = self.clock()
             self._death = None
-<<<<<<< HEAD
             self._cause = None
-=======
             self._death_record = None
->>>>>>> origin/main
             self.reason = None
 
     def stopping(self) -> None:
@@ -804,11 +798,11 @@ class ChildWatch:
             cause = _cause_for(proc, reason)
             if cause is not None:
                 self._cause = cause
-                self.reason = reason
-            elif self.reason is not None and reason.startswith(f"{self.reason} ("):
-                self.reason = reason
-                if self._death_record is not None:
-                    self._death_record.reasons.add(reason)
+            elif self.reason is None or not reason.startswith(f"{self.reason} ("):
+                return
+            self.reason = reason
+            if self._death_record is not None:
+                self._death_record.reasons.add(reason)
 
     def _commit_end(self, proc, reason: str | None, observed_at=None) -> str | None:
         with self._lock:
@@ -820,11 +814,8 @@ class ChildWatch:
                 return None
             self._current = None
             self._death = proc
-<<<<<<< HEAD
             self._cause = _cause_for(proc, reason)
-=======
             self._death_record = _DeathRecord({reason})
->>>>>>> origin/main
             now = self.clock() if observed_at is None else observed_at
             lived = now - self._started_at if self._started_at is not None else 0.0
             self._deaths = 1 if lived >= STABLE_AFTER_S else self._deaths + 1

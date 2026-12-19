@@ -986,7 +986,6 @@ def test_adsb_launch_failure_stops_dump1090_and_says_so(monkeypatch, adsb_ports)
     assert receiver._run.complete.wait(3) and receiver._run.reaped
 
 
-<<<<<<< HEAD
 def test_retune_backoff_names_the_failed_consumer(tmp_path):
     def make():
         return Pipeline(Child(["rtl_fm"], code=-signal.SIGPIPE),
@@ -1117,7 +1116,8 @@ def test_enrich_without_stage_match_keeps_visible_reason_and_cause_consistent():
     assert annotated.blocked() == (
         f"multimon-ng keeps dying; next try at {RETUNABLE['aprs'] / 1e6:.4f} MHz"
     )
-=======
+
+
 # --- C67: a decoder death dropped by a retune is logged once, with the old frequency ----------
 
 
@@ -1409,4 +1409,3 @@ def test_concurrent_poll_and_retune_after_death_logs_once(tmp_path, enriched):
     deaths = _death_events(tmp_path, "aprs")
     assert len(deaths) == 1
     assert deaths[0]["kind"] == "aprs_stopped"
->>>>>>> origin/main
