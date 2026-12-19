@@ -1409,3 +1409,45 @@ def test_concurrent_poll_and_retune_after_death_logs_once(tmp_path, enriched):
     deaths = _death_events(tmp_path, "aprs")
     assert len(deaths) == 1
     assert deaths[0]["kind"] == "aprs_stopped"
+
+
+def test_delayed_poll_after_retune_and_restart_logs_one_death(tmp_path):
+    spawned = []
+    kw, factory = _c67_factory("aprs", spawned)
+    dec = factory()
+    refused, resume = threading.Event(), threading.Event()
+    responses = []
+    with _c67_client(tmp_path, **{kw: lambda: dec}) as client:
+        assert client.get("/api/aprs").status_code == 200
+        assert dec.freq_hz == 144_390_000
+        spawned[0].kill()
+        dec.drain()
+        real_prepare = dec.prepare_start
+
+        def hold_refusal(*args, **kwargs):
+            try:
+                return real_prepare(*args, **kwargs)
+            except aprs.AprsUnavailable:
+                refused.set()
+                assert resume.wait(10)
+                raise
+
+        dec.prepare_start = hold_refusal
+        poll = threading.Thread(target=lambda: responses.append(client.get("/api/aprs")))
+        poll.start()
+        try:
+            assert refused.wait(5)
+            assert client.post("/api/aprs/tune", json={"freq_hz": 144_800_000}).status_code == 200
+            assert client.get("/api/aprs").status_code == 200
+            assert len(spawned) == 2
+        finally:
+            resume.set()
+            poll.join(5)
+        assert not poll.is_alive()
+        assert responses[0].status_code == 503
+
+    deaths = _death_events(tmp_path, "aprs")
+    assert [event["kind"] for event in deaths] == ["aprs_stopped"]
+    assert deaths[0]["payload"]["freq_hz"] == 144_390_000
+    assert deaths[0]["payload"]["reason"] == responses[0].json()["reason"]
+    assert "killed by SIGKILL" in deaths[0]["payload"]["reason"]
