@@ -18,7 +18,8 @@ panels: [lora]
 
 stages:
   frame: >-
-    After the LoRa chirp in "Below the Noise Floor" comes the mesh, comrade. Meshtastic nodes join channels and relay short
+    After the APT and SSTV pictures, we return to the LoRa chirp from "Below the Noise Floor",
+    comrade. On the Meshtastic mesh, nodes join channels and relay short
     encrypted messages beyond direct range. The box ships with transmit off; the course never turns
     it on for you; you switch it on yourself, here. Bench provisioning keeps the Recon on US Long
     Turbo, 500 kHz in the 902–928 MHz band, with an 8 dBm ceiling. To reach Terminal, exit SIGINT 101
