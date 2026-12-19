@@ -523,14 +523,22 @@ class _ExitCause:
     said: str
 
 
+@dataclass
+class _DeathRecord:
+    logged: bool = False
+    dropped: str | None = None
+
+
 class _ExitReason(str):
-    """Display text from describe_exits carrying its structured primary exit cause."""
+    """Exit text carrying diagnostics and, once observed, the log claim across restarts."""
 
-    cause: _ExitCause
+    cause: _ExitCause | None
+    record: _DeathRecord | None
 
-    def __new__(cls, text: str, cause: _ExitCause):
+    def __new__(cls, text: str, cause: _ExitCause | None, record: _DeathRecord | None = None):
         reason = super().__new__(cls, text)
         reason.cause = cause
+        reason.record = record
         return reason
 
 
@@ -664,13 +672,6 @@ def emit_reception(hook, item: dict, *, command: str | None = None, freq_hz=None
     hook(item, **kwargs)
 
 
-@dataclass
-class _DeathRecord:
-    reasons: set[str]
-    logged: bool = False
-    dropped: str | None = None
-
-
 class ChildWatch:
     """One decoder's record of its child: whether we stopped it, why it died, when to retry.
 
@@ -734,17 +735,11 @@ class ChildWatch:
         return self._commit_end(proc, reason, observed_at)
 
     def claim_death_log(self, reason: str) -> bool | None:
-        """Claim logging of the current (or just-superseded) death for a poll refusal.
-
-        Returns True when `reason` belongs to this death and has not yet been logged (marking it
-        logged and clearing any pending dropped-death handoff), False when it belongs to this death
-        and was already logged (by an earlier poll or a retune), or None when `reason` is not this
-        death.
-        """
+        """Return None for ordinary refusals, otherwise True only for the first logger."""
+        if not isinstance(reason, _ExitReason) or reason.record is None:
+            return None
         with self._lock:
-            rec = self._death_record
-            if rec is None or reason not in rec.reasons:
-                return None
+            rec = reason.record
             if rec.logged:
                 return False
             rec.logged = True
@@ -769,7 +764,7 @@ class ChildWatch:
                        else None)
             self._death = None
             if rec is not None and dropped is not None:
-                rec.dropped = dropped
+                rec.dropped = str(dropped)
             if (self.reason is not None and self._deaths >= RETUNE_KEEPS_WAIT_FROM
                     and self._retry_at is not None and self._retry_at > self.clock()):
                 stage = self._cause.stage if self._cause is not None else self.tool
@@ -800,9 +795,7 @@ class ChildWatch:
                 self._cause = cause
             elif self.reason is None or not reason.startswith(f"{self.reason} ("):
                 return
-            self.reason = reason
-            if self._death_record is not None:
-                self._death_record.reasons.add(reason)
+            self.reason = _ExitReason(reason, self._cause, self._death_record)
 
     def _commit_end(self, proc, reason: str | None, observed_at=None) -> str | None:
         with self._lock:
@@ -815,14 +808,14 @@ class ChildWatch:
             self._current = None
             self._death = proc
             self._cause = _cause_for(proc, reason)
-            self._death_record = _DeathRecord({reason})
+            self._death_record = _DeathRecord()
             now = self.clock() if observed_at is None else observed_at
             lived = now - self._started_at if self._started_at is not None else 0.0
             self._deaths = 1 if lived >= STABLE_AFTER_S else self._deaths + 1
             delay = min(FIRST_RETRY_S * 2 ** (self._deaths - 1), MAX_RETRY_S)
             self._retry_at = now + delay
-            self.reason = reason
-            return reason
+            self.reason = _ExitReason(reason, self._cause, self._death_record)
+            return self.reason
 
     @property
     def stopped(self) -> bool:
