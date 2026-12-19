@@ -35,12 +35,12 @@ stages:
     Receive menu. The Recon shows this lesson.
   explain: >-
     Yes, it works alone. The HackRF is the radio. SMA is a threaded connector. The antenna plug has
-    a center pin. ANT takes that plug. CLKIN and CLKOUT carry timing signals. The kit runs on its
-    own battery. Its card holds saved signals, called captures, and files for apps. The sliding rod
+    a center pin. ANT takes that plug. CLKIN and CLKOUT carry timing signals. The kit has its
+    own battery. Its card holds captures (saved signals) and app files. The sliding rod
     is the telescopic whip for FM, and for tire sensors set to 24 cm at 315 MHz or 17 cm at 433.92
     MHz. The two longer-lead antennas cover aircraft and the starting pager band. The 40–860 MHz
     whip is a small UHF antenna whose quarter wave is near 830 MHz. The flat blade suits Bluetooth
-    receive apps. Takeaway: two receivers, two sets of evidence.
+    receive apps. Takeaway: two receivers, two sets of evidence; fresh matching rows show receipt.
 
 choices:
   - {key: "needs-recon", label: "No, it needs the Recon"}
