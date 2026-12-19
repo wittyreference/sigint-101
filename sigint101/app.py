@@ -3021,9 +3021,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             })
         with refusal_lock:
             death = watch.reason if watch is not None else None
-            if watch is not None and hasattr(watch, "note_death_logged"):
-                watch.note_death_logged(reason)
-            should_log = last_refusal.get(kind) != reason
+            claimed = (watch.claim_death_log(reason)
+                       if watch is not None and hasattr(watch, "claim_death_log")
+                       else None)
+            should_log = last_refusal.get(kind) != reason if claimed is None else claimed
             if should_log:
                 last_refusal[kind] = reason
         if should_log:
@@ -3049,15 +3050,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         old_hz = getattr(receiver, "freq_hz", None)
         receiver.retune(hz)
         watch = getattr(receiver, "watch", None)
-        if (watch is None or not hasattr(watch, "take_dropped_death")
-                or getattr(receiver, "freq_hz", None) == old_hz):
+        if watch is None or not hasattr(watch, "take_dropped_death"):
             return
         with refusal_lock:
             dropped = watch.take_dropped_death()
-            if dropped is not None and last_refusal.get(inst.api) == dropped:
-                dropped = None
-            elif dropped is not None:
-                last_refusal[inst.api] = dropped
         if dropped is not None:
             log_event(app.state.events_path, f"{inst.api}_stopped",
                       {"freq_hz": old_hz, "reason": dropped})

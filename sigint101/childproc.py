@@ -598,6 +598,13 @@ def emit_reception(hook, item: dict, *, command: str | None = None, freq_hz=None
     hook(item, **kwargs)
 
 
+@dataclass
+class _DeathRecord:
+    reasons: set[str]
+    logged: bool = False
+    dropped: str | None = None
+
+
 class ChildWatch:
     """One decoder's record of its child: whether we stopped it, why it died, when to retry.
 
@@ -617,9 +624,7 @@ class ChildWatch:
         self._deaths = 0
         self._retry_at = None
         self._death = None
-        self._initial_reason = None
-        self._death_logged = False
-        self._dropped_death = None
+        self._death_record: _DeathRecord | None = None
         self.reason = None
 
     def spawned(self, proc) -> None:
@@ -627,9 +632,7 @@ class ChildWatch:
             self._current = proc
             self._started_at = self.clock()
             self._death = None
-            self._initial_reason = None
-            self._death_logged = False
-            self._dropped_death = None
+            self._death_record = None
             self.reason = None
 
     def stopping(self) -> None:
@@ -662,16 +665,23 @@ class ChildWatch:
         """Record an already observed exit without waiting or reading the diagnostics."""
         return self._commit_end(proc, reason, observed_at)
 
-    def note_death_logged(self, reason: str) -> bool:
-        """Mark the current (or just-superseded) death as already logged by a poll refusal."""
+    def claim_death_log(self, reason: str) -> bool | None:
+        """Claim logging of the current (or just-superseded) death for a poll refusal.
+
+        Returns True when `reason` belongs to this death and has not yet been logged (marking it
+        logged and clearing any pending dropped-death handoff), False when it belongs to this death
+        and was already logged (by an earlier poll or a retune), or None when `reason` is not this
+        death.
+        """
         with self._lock:
-            if self._death is not None and reason in (self.reason, self._initial_reason):
-                self._death_logged = True
-                return True
-            if self._dropped_death is not None and reason == self._dropped_death:
-                self._dropped_death = None
-                return True
-            return False
+            rec = self._death_record
+            if rec is None or reason not in rec.reasons:
+                return None
+            if rec.logged:
+                return False
+            rec.logged = True
+            rec.dropped = None
+            return True
 
     def superseded(self, freq_hz: int) -> str | None:
         """A retune moved on to `freq_hz`: the last death is the old run's, not the next one's.
@@ -685,12 +695,13 @@ class ChildWatch:
         Returns the dropped death's reason when an unlogged death was discarded, else None.
         """
         with self._lock:
-            dropped = (self.reason if self._death is not None and not self._death_logged
+            rec = self._death_record
+            dropped = (self.reason
+                       if self._death is not None and rec is not None and not rec.logged
                        else None)
             self._death = None
-            self._initial_reason = None
-            self._death_logged = False
-            self._dropped_death = dropped
+            if rec is not None and dropped is not None:
+                rec.dropped = dropped
             if (self.reason is not None and self._deaths >= RETUNE_KEEPS_WAIT_FROM
                     and self._retry_at is not None and self._retry_at > self.clock()):
                 self.reason = f"{self.tool} keeps dying; it tries again at {freq_hz / 1e6:.4f} MHz"
@@ -699,9 +710,12 @@ class ChildWatch:
             return dropped
 
     def take_dropped_death(self) -> str | None:
-        """Return and clear the unlogged death reason dropped by the last retune, if any."""
+        """Return and mark logged the unlogged death reason dropped by the last retune, if any."""
         with self._lock:
-            dropped, self._dropped_death = self._dropped_death, None
+            rec = self._death_record
+            if rec is None or rec.dropped is None or rec.logged:
+                return None
+            dropped, rec.dropped, rec.logged = rec.dropped, None, True
             return dropped
 
     def enrich(self, proc, reason: str) -> None:
@@ -709,6 +723,8 @@ class ChildWatch:
         with self._lock:
             if proc is self._death:
                 self.reason = reason
+                if self._death_record is not None:
+                    self._death_record.reasons.add(reason)
 
     def _commit_end(self, proc, reason: str | None, observed_at=None) -> str | None:
         with self._lock:
@@ -720,9 +736,7 @@ class ChildWatch:
                 return None
             self._current = None
             self._death = proc
-            self._initial_reason = reason
-            self._death_logged = False
-            self._dropped_death = None
+            self._death_record = _DeathRecord({reason})
             now = self.clock() if observed_at is None else observed_at
             lived = now - self._started_at if self._started_at is not None else 0.0
             self._deaths = 1 if lived >= STABLE_AFTER_S else self._deaths + 1
