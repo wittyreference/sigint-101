@@ -3021,7 +3021,9 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             })
         with refusal_lock:
             death = watch.reason if watch is not None else None
-            claimed = (watch.claim_death_log(reason)
+            # str(exc) strips the exit identity carried by the original reason.
+            original = exc.args[0] if len(exc.args) == 1 else reason
+            claimed = (watch.claim_death_log(original)
                        if watch is not None and hasattr(watch, "claim_death_log")
                        else None)
             should_log = last_refusal.get(kind) != reason if claimed is None else claimed
