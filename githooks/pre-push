@@ -9,6 +9,8 @@ set -euo pipefail
 # An exported BASHOPTS can turn nocasematch on as bash starts, and the name comparison below
 # would then ignore case. The name must match exactly, so the option goes off first.
 shopt -u nocasematch
+# Fold only ASCII A-Z in addresses, regardless of the caller’s locale.
+export LC_ALL=C
 # A replace ref (git replace) changes what git shows for an object, but a push sends the
 # original, so every git command below reads the objects as they will leave.
 export GIT_NO_REPLACE_OBJECTS=1
@@ -20,7 +22,8 @@ export GIT_NO_REPLACE_OBJECTS=1
 # is a person's own name leaks it by other roads. This hook checks what leaves instead, whatever
 # made it: the push goes only when every commit it sends has the name wittyreference, exactly,
 # and the address, in any case, as both author and committer, and every annotated tag it sends
-# has them as tagger. The repository is public, and only rewriting published history takes a
+# has them as tagger. Co-Authored-By and Signed-off-by lines must use a GitHub no-reply
+# address or noreply@anthropic.com. Only rewriting published history takes a
 # pushed identity back out. A refusal stops the whole push and never prints the wrong value.
 REQUIRED_NAME="wittyreference"
 REQUIRED_EMAIL="7786644+wittyreference@users.noreply.github.com"
@@ -29,20 +32,10 @@ REQUIRED_EMAIL="7786644+wittyreference@users.noreply.github.com"
 # - A merge made on GitHub runs no local hook at all. A squash merge made there is authored by
 #   the pull request's author and committed by GitHub <noreply@github.com>; it comes back to a
 #   clone by fetch, never by push, so this hook never sees it leave.
-# - What the remote holds already is read from this clone's remote-tracking refs for it
-#   (refs/remotes/<remote>/), and a commit they reach is not checked again. Three cases make that
-#   untrue, and a commit can then leave unchecked. A stale ref: a branch deleted or rewritten on
-#   the remote since this clone last fetched still counts as held, so a commit gone from the
-#   remote (history rewritten to take an identity out, say) goes back up unchecked in a new
-#   branch built on it, or in an update that merges it. Run git fetch --prune <remote> before
-#   pushing. A pushurl: the tracking refs describe the repository the remote fetches from, so
-#   when remote.<name>.pushurl names another repository, a commit that only the fetch side
-#   holds reaches the push side unchecked. A changed url: after git remote set-url points the
-#   remote at another repository, the old refs still count as held there until git fetch
-#   --prune <remote> replaces them, so a push to a new, empty repository sends all they reach.
-# - With no remote-tracking refs at all (a push by URL, or to a remote this clone has never
-#   fetched, such as a new mirror), it cannot tell what would leave, and refuses anything but a
-#   delete outright.
+# - On the first non-delete update, ask the push URL for its advertised tips. Skip only
+#   history reachable from advertised commits present locally (including peeled tag tips).
+#   Local tracking refs can be stale or describe another destination. If the query fails,
+#   inspect the entire history, which may also flag commits already on the server.
 # - It reads the tagger of each annotated tag pushed and of each tag that one points at, not
 #   the mergetag header that a git merge of a signed tag writes into the merge commit.
 # - A push with --no-verify, or from a clone whose core.hooksPath does not point at githooks/
@@ -65,8 +58,22 @@ refs=()
 while IFS= read -r line || [ -n "$line" ]; do
     refs+=("$line")
 done
-tracked="$(git for-each-ref --count=1 --format='%(refname)' "refs/remotes/$remote")" ||
-    refuse "git could not read this clone's remote-tracking refs."
+
+# Feed exclusions to rev-list on stdin so large ref lists fit. Ignore unknown objects
+# and non-commit tips. Never use partial output from a failed destination query.
+destination_exclusions() {
+    local advertised tip type
+    advertised="$(git ls-remote -- "$1" 2>/dev/null)" || return 0
+    while read -r tip _; do
+        if [[ "$tip" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+            printf '%s\n' "$tip"
+        fi
+    done <<< "$advertised" |
+        git cat-file --batch-check='%(objectname) %(objecttype)' |
+        while read -r tip type; do
+            if [ "$type" = commit ]; then printf '^%s\n' "$tip"; fi
+        done
+}
 
 line_re='^([^ ]+) ([0-9a-f]+) ([^ ]+) ([0-9a-f]+)$'
 zero_re='^0+$'
@@ -74,20 +81,41 @@ object_re='^object ([0-9a-f]+)$'
 type_re='^type ([a-z]+)$'
 # "author Name <email> epoch tz": git keeps '<' and '>' out of both the name and the address.
 ident_re='^(author|committer|tagger) (.*) <([^<>]*)> '
+trailer_re='^[[:space:]]*(co-authored-by|signed-off-by)[[:space:]]*:[[:space:]]*(.*)$'
+address_re='^[^@<>]*<([^<>]+)>[[:space:]]*$'
+github_re='^([0-9]+[+])?[a-z0-9-]+(\[bot\])?@users\.noreply\.github\.com$'
 bad=()         # "<ref> <commit or tag> <abbreviated hash>: <wrong fields>", one per failure
 bad_commit=no  # a commit failed, so the advice to re-author applies
 bad_tag=no     # a tag failed, so the advice to remake it applies
 
 judge() {  # $1: the ref pushed, $2: commit or tag, $3: its hash. Adds it to bad unless every
-    # identity in its header is the handle's; for a tag, sets pointee and pointee_type.
-    local ref="$1" kind="$2" sha="$3" body line role name email same short joined
+    # header identity and trailer address is allowed. For tags, set pointee and pointee_type.
+    local ref="$1" kind="$2" sha="$3" body line role name email short joined
+    local in_message=no
     local wrong=() expected=() seen=" "
     if [ "$kind" = tag ]; then expected=(tagger); else expected=(author committer); fi
     pointee=""
     pointee_type=""
     body="$(git cat-file "$kind" "$sha")" || refuse "git could not read a $kind this push sends."
     while IFS= read -r line; do
-        [ -n "$line" ] || break  # the header ends at the first empty line
+        if [ "$in_message" = yes ]; then
+            [[ "${line,,}" =~ $trailer_re ]] || continue
+            email="${BASH_REMATCH[2]}"
+            # Accept a single address, bare or in Name <address> form.
+            if [[ "$email" =~ $address_re ]]; then
+                email="${BASH_REMATCH[1]}"
+            fi
+            if [[ "$email" != noreply@anthropic.com && ! "$email" =~ $github_re ]]; then
+                wrong+=("trailer e-mail")
+                break
+            fi
+            continue
+        fi
+        if [ -z "$line" ]; then
+            [ "$kind" = commit ] || break
+            in_message=yes
+            continue
+        fi
         if [[ "$line" =~ $object_re ]]; then pointee="${BASH_REMATCH[1]}"; continue; fi
         if [[ "$line" =~ $type_re ]]; then pointee_type="${BASH_REMATCH[1]}"; continue; fi
         [[ "$line" =~ $ident_re ]] || continue
@@ -96,12 +124,7 @@ judge() {  # $1: the ref pushed, $2: commit or tag, $3: its hash. Adds it to bad
         email="${BASH_REMATCH[3]}"
         seen+="$role "
         [[ "$name" == "$REQUIRED_NAME" ]] || wrong+=("$role name")
-        # Only the address ignores case: nocasematch is on for this one comparison and no other.
-        same=no
-        shopt -s nocasematch
-        [[ "$email" == "$REQUIRED_EMAIL" ]] && same=yes
-        shopt -u nocasematch
-        [ "$same" = yes ] || wrong+=("$role e-mail")
+        [[ "${email,,}" == "$REQUIRED_EMAIL" ]] || wrong+=("$role e-mail")
     done <<< "$body"
     # An identity that is missing or unreadable fails on both of its fields.
     for role in "${expected[@]}"; do
@@ -115,18 +138,16 @@ judge() {  # $1: the ref pushed, $2: commit or tag, $3: its hash. Adds it to bad
     fi
 }
 
+unset exclusions
 for line in "${refs[@]}"; do
     [[ "$line" =~ $line_re ]] || refuse "git sent a line this hook cannot read."
     local_ref="${BASH_REMATCH[1]}"
     local_sha="${BASH_REMATCH[2]}"
-    remote_sha="${BASH_REMATCH[4]}"
     # A delete sends nothing.
     if [[ "$local_sha" =~ $zero_re ]]; then continue; fi
-    # Without remote-tracking refs every commit would count as leaving, the whole history with
-    # it, GitHub's squash merges included, so the hook says why instead of listing them.
-    [ -n "$tracked" ] ||
-        refuse "this check can only judge a push to a remote this clone has fetched." \
-            "Push to origin, or fetch the remote first."
+    if [[ ! -v exclusions ]]; then
+        exclusions="$(destination_exclusions "$2")" || exclusions=""
+    fi
     # An annotated tag carries a tagger, and so does each tag it points at.
     kind="$(git cat-file -t "$local_sha")" ||
         refuse "git could not read an object this push sends."
@@ -136,13 +157,7 @@ for line in "${refs[@]}"; do
         sha="$pointee"
         kind="$pointee_type"
     done
-    # The commits this ref sends: those its new tip reaches and no ref of that remote reaches,
-    # nor, when the ref exists there already, the tip the remote has for it now. So a commit the
-    # remote holds under any branch, as it holds GitHub's squash merges on main, never counts.
-    held=("--remotes=$remote")
-    if ! [[ "$remote_sha" =~ $zero_re ]]; then held+=("$remote_sha"); fi
-    # A remote tip this clone has never fetched makes git fail here, and the push is refused.
-    listed="$(git rev-list --reverse "$local_sha" --not "${held[@]}" --)" ||
+    listed="$(git rev-list --reverse "$local_sha" --stdin -- <<< "$exclusions")" ||
         refuse "git could not list the commits this push sends; fetch, then push again."
     commits=()
     while IFS= read -r sha; do
@@ -154,8 +169,7 @@ for line in "${refs[@]}"; do
 done
 
 if [ "${#bad[@]}" -gt 0 ]; then
-    printf 'sigint101: refusing to push: these carry an author, committer or tagger %s\n' \
-        "other than $REQUIRED_NAME <$REQUIRED_EMAIL>:" >&2
+    printf 'sigint101: refusing to push: unexpected identity or trailer address:\n' >&2
     printf '           %s\n' "${bad[@]}" \
         "Nothing was pushed. Set the identity in this clone, then fix what is listed:" \
         "git config user.name $REQUIRED_NAME" \
@@ -164,7 +178,8 @@ if [ "${#bad[@]}" -gt 0 ]; then
         # From where the branch meets the remote's main, a rebase replays only the branch's own
         # commits: what a merge of main brought in, GitHub's squash merges among it, stays as is.
         printf '           %s\n' \
-            "check out each branch listed and re-author the commits it adds:" >&2
+            "edit any flagged trailers to use GitHub no-reply or noreply@anthropic.com." \
+            "For author or committer errors, check out each branch listed and re-author its commits:" >&2
         printf "           git rebase --exec '%s' \$(git merge-base HEAD %s/main)\n" \
             "git commit --amend --no-edit --reset-author" "$remote" >&2
     fi

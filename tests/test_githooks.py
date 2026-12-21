@@ -19,6 +19,7 @@ REQUIRED = f"{NAME} <{EMAIL}> | {NAME} <{EMAIL}>"
 # The wrong identity is invented: the repository is public, so no real person's name goes here.
 OTHER_NAME = "Some Person"
 OTHER_EMAIL = "x@example.com"
+LOOKALIKE = EMAIL.replace("i", "\u0130", 1)
 
 
 @dataclass
@@ -106,6 +107,11 @@ def repo(tmp_path):
 
 
 # --- the identity the repository requires ----------------------------------------------
+
+
+def test_dotted_i_commit(repo):
+    out = repo.commit(GIT_AUTHOR_EMAIL=LOOKALIKE, LC_ALL="C.UTF-8")
+    assert out.by_hook and not out.made
 
 
 def test_the_required_name_and_email_commit(repo):
@@ -447,7 +453,7 @@ class Clone(Sandbox):
         assert self.git("init", "-q", "--bare", "-b", "main", str(path)).returncode == 0
         return path
 
-    def make(self, author=(NAME, EMAIL), committer=(NAME, EMAIL)):
+    def make(self, author=(NAME, EMAIL), committer=(NAME, EMAIL), *, message=None):
         """Commit one new file on the current branch as these identities, by plumbing, which
         runs no hook. Returns the commit's hash."""
         self.files += 1
@@ -457,7 +463,7 @@ class Clone(Sandbox):
         tree = self.git("write-tree").stdout.strip()
         parent = self.head()
         made = self.git("commit-tree", tree, *(["-p", parent] if parent else []),
-                        "-m", f"change {self.files}",
+                        "-m", message or f"change {self.files}",
                         GIT_AUTHOR_NAME=author[0], GIT_AUTHOR_EMAIL=author[1],
                         GIT_COMMITTER_NAME=committer[0], GIT_COMMITTER_EMAIL=committer[1])
         assert made.returncode == 0
@@ -481,7 +487,7 @@ class Clone(Sandbox):
     def push(self, *args, to="origin", **env) -> Pushed:
         """Run `git push <to>` with these arguments and environment, the hooks armed. `to` is a
         remote's name, or a bare repository's path given as a URL."""
-        url = self.git("remote", "get-url", to)
+        url = self.git("remote", "get-url", "--push", to)
         bare = url.stdout.strip() if url.returncode == 0 else to
         before = self.refs_at(bare)
         run = self.git("push", to, *args, **env)
@@ -499,12 +505,19 @@ class Clone(Sandbox):
 
 @pytest.fixture
 def clone(tmp_path):
-    """Armed and set to the identity the repository requires, with an empty remote."""
+    """Armed and set to the identity the repository requires, with a seeded remote."""
     box = Clone(tmp_path)
     box.config("user.name", NAME)
     box.config("user.email", EMAIL)
     box.arm()
     return box
+
+
+def test_dotted_i_push(clone):
+    clone.make(author=(NAME, LOOKALIKE))
+    out = clone.push("main", LC_ALL="C.UTF-8")
+    assert out.by_hook and not out.sent
+    assert out.fields() == ["author e-mail"]
 
 
 def test_commits_under_the_required_identity_are_pushed(clone):
@@ -671,9 +684,7 @@ def test_a_replace_ref_does_not_hide_a_commit_from_the_push_guard(clone):
     assert out.fields() == ["author name", "author e-mail"]
 
 
-def test_a_remote_tip_this_clone_has_not_fetched_is_refused(clone):
-    # The remote's branch moved on to a commit this clone lacks, so the guard cannot list what
-    # the push would send. It refuses rather than guess, even when forced.
+def test_unknown_destination_tip_is_ignored_for_a_clean_force_push(clone):
     clone.make()
     assert clone.push("main").sent
     at_remote = [f"--git-dir={clone.remote}"]
@@ -686,8 +697,7 @@ def test_a_remote_tip_this_clone_has_not_fetched_is_refused(clone):
                      moved.stdout.strip()).returncode == 0
     clone.make()
     out = clone.push("--force", "main")
-    assert not out.sent
-    assert out.by_hook
+    assert out.sent
 
 
 def _path_with_only(tmp_path, *wanted):
@@ -836,32 +846,60 @@ def test_a_tag_whose_tagger_cannot_be_read_is_refused(clone):
     assert out.quiet
 
 
-# --- where the guard cannot judge: no remote-tracking refs ------------------------------
+# --- only history advertised by the push destination can be skipped --------------------
 
 
-@pytest.mark.parametrize("where", ["url", "unfetched remote", "mirror"])
-def test_a_push_the_guard_cannot_judge_is_refused_in_one_line(clone, where):
-    # With no remote-tracking refs for where the push goes, every commit would count as leaving,
-    # the whole history with it, GitHub's squash merges included. The guard says so in a line
-    # instead of listing that history; the same branch pushed to origin goes.
+@pytest.mark.parametrize("case", ["deleted", "prefix", "pushurl", "query_failed"])
+def test_bad_ancestor(clone, case):
+    wrong = clone.make(author=WRONG)
+    env = {}
+    if case == "deleted":
+        clone.push_unchecked("HEAD:refs/heads/old")
+        assert clone.git(f"--git-dir={clone.remote}", "update-ref", "-d",
+                         "refs/heads/old").returncode == 0
+    elif case == "prefix":
+        other = clone.bare("team.git")
+        assert clone.git("remote", "add", "origin/team", str(other)).returncode == 0
+        assert clone.git("-c", "core.hooksPath=/dev/null", "push", "origin/team",
+                         "main").returncode == 0
+    else:
+        clone.push_unchecked("main")
+        if case == "pushurl":
+            clone.config("remote.origin.pushurl", str(clone.bare("push.git")))
+        else:
+            env = _git_failing("ls-remote")
+    clone.make()
+    out = clone.push("main", **env)
+    assert out.by_hook and not out.sent
+    assert out.says(clone.short(wrong), "author name")
+    assert out.quiet
+
+
+def test_clean_first_push(clone):
+    clone.make()
+    assert clone.push("main", to=str(clone.bare("empty.git"))).sent
+
+
+def test_destination_history_by_url(clone):
     clone.make(committer=WRONG)
     clone.push_unchecked("main")
-    clone.checkout("-b", "topic")
+    url = str(clone.remote)
+    assert clone.git("push", url, "main").returncode == 0
     clone.make()
-    if where == "url":
-        out = clone.push("topic", to=str(clone.remote))
-    elif where == "unfetched remote":
-        assert clone.git("remote", "add", "backup", str(clone.bare("backup.git"))).returncode == 0
-        out = clone.push("topic", to="backup")
-    else:
-        out = clone.push("--mirror", to=str(clone.bare("mirror.git")))
-    assert not out.sent
-    assert out.by_hook
-    assert out.says("Push to origin, or fetch the remote first.")
-    assert out.fields() == []
-    assert not out.says("git rebase")
+    assert clone.push("main", to=url).sent
+
+
+@pytest.mark.parametrize("mirror", [True, False])
+def test_empty_destination_checks_history(clone, mirror):
+    wrong = clone.make(committer=WRONG)
+    clone.push_unchecked("main")
+    clone.make()
+    backup = clone.bare("backup.git")
+    assert clone.git("remote", "add", "backup", str(backup)).returncode == 0
+    out = clone.push("--mirror" if mirror else "main", to="backup")
+    assert not out.sent and out.by_hook
+    assert out.says(clone.short(wrong), "committer name")
     assert out.quiet
-    assert clone.push("topic").sent
 
 
 def test_a_delete_by_url_goes(clone):
@@ -872,3 +910,17 @@ def test_a_delete_by_url_goes(clone):
     out = clone.push("--delete", "topic", to=str(clone.remote))
     assert out.sent
     assert not out.by_hook
+
+
+@pytest.mark.parametrize("key", ["Co-Authored-By", "Signed-off-by"])
+@pytest.mark.parametrize("address", [OTHER_EMAIL, "x@users.noreply.github.com.example.com"])
+def test_trailer_addresses(clone, key, address):
+    allowed = (f"{key}: Contributor <123+helper@users.noreply.github.com>\n"
+               f"{key}: Agent <noreply@anthropic.com>")
+    clone.make(message=f"allowed\n\n{allowed}")
+    assert clone.push("main").sent
+    wrong = clone.make(message=f"private\n\n{allowed}\n{key.lower()}: Person <{address}>")
+    out = clone.push("main")
+    assert out.by_hook and not out.sent
+    assert out.says(clone.short(wrong), "trailer")
+    assert address not in out.said

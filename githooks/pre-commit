@@ -9,6 +9,8 @@ set -euo pipefail
 # An exported BASHOPTS can turn nocasematch on as bash starts, and the name comparison below
 # would then ignore case. The name must match exactly, so the option goes off first.
 shopt -u nocasematch
+# Fold only ASCII A-Z in addresses, regardless of the caller’s locale.
+export LC_ALL=C
 
 # SIGINT 101 is personal work on a personal machine, and the work/personal split is
 # deliberate. An identity is baked into the commit and only history rewriting takes it back
@@ -58,7 +60,7 @@ refuse() {
 }
 
 check() {  # $1: author or committer, $2: the git var that names it
-    local role="$1" ident name email same=no
+    local role="$1" ident name email
     ident="$(git -c user.useConfigOnly=true var "$2" 2>/dev/null)" ||
         refuse "the $role name or e-mail is not set."
     # "Name <email> epoch tz": git keeps '<' and '>' out of both the name and the address.
@@ -67,11 +69,7 @@ check() {  # $1: author or committer, $2: the git var that names it
     name="${BASH_REMATCH[1]}"
     email="${BASH_REMATCH[2]}"
     [[ "$name" == "$REQUIRED_NAME" ]] || refuse "the $role name is not $REQUIRED_NAME."
-    # Only the address ignores case: nocasematch is on for this one comparison and no other.
-    shopt -s nocasematch
-    [[ "$email" == "$REQUIRED_EMAIL" ]] && same=yes
-    shopt -u nocasematch
-    [ "$same" = yes ] || refuse "the $role e-mail is not $REQUIRED_EMAIL."
+    [[ "${email,,}" == "$REQUIRED_EMAIL" ]] || refuse "the $role e-mail is not $REQUIRED_EMAIL."
 }
 
 check author GIT_AUTHOR_IDENT
