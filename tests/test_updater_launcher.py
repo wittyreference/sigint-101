@@ -376,7 +376,10 @@ def test_installed_unit_blocks_every_start_during_the_copy(tmp_path, sealed_host
     # Create a Unix socket placeholder for WAYLAND_DISPLAY so watch() enters its loop.
     wayland_sock = desk_rt / "wayland-0"
     ws = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    ws.bind(str(wayland_sock))
+    # Bind by basename so the pytest temp path doesn't count toward AF_UNIX's byte limit.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.chdir(desk_rt)
+        ws.bind(wayland_sock.name)
 
     desk_env = os.environ.copy()
     desk_env["PATH"] = f"{stub_bin}:{desk_env.get('PATH', '')}"
