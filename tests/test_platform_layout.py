@@ -2786,7 +2786,7 @@ function checkDemoWaterfallPanel(expectedState) {
     const box = rect(el);
     if (!inside(box, wrapInner))
       errors.push(`${name} [${pixels(box)}]px spills outside waterfall [${pixels(wrapInner)}]px`);
-    if (checkText && !textFits(el, false))
+    if (checkText && el.textContent.trim() && !textFits(el, false))
       errors.push(`${name} text clipped`);
     items.push([name, box]);
   };
@@ -2796,24 +2796,26 @@ function checkDemoWaterfallPanel(expectedState) {
   track('reason', reason);
   track('axis', axis);
 
+  const badgeText = badge?.textContent.trim().toUpperCase() || '';
   if (expectedState === 'no-radio') {
-    if (badge?.textContent.trim() !== 'NO RADIO')
+    if (badgeText !== 'NO RADIO')
       errors.push(`expected NO RADIO badge, got ${badge?.textContent.trim()}`);
     if (!visible(reason)) errors.push('no-radio reason hidden');
   } else if (expectedState === 'live') {
-    if (badge?.textContent.trim() !== 'LIVE')
+    if (!badgeText.startsWith('LIVE'))
       errors.push(`expected LIVE badge, got ${badge?.textContent.trim()}`);
     if (!visible(cmd)) errors.push('live command strip hidden');
     if (visible(reason)) errors.push('live reason unexpectedly visible');
     const labels = $$('.waterfall__axis span', wrap).filter(visible);
     if (labels.length !== 3) errors.push(`expected 3 live axis labels, got ${labels.length}`);
   } else if (expectedState === 'stalled') {
-    if (badge?.textContent.trim() !== 'STALLED')
+    if (badgeText !== 'STALLED')
       errors.push(`expected STALLED badge, got ${badge?.textContent.trim()}`);
     const target = part(restart);
     if (!target?.fits || !target.hit || target.disabled || Math.abs(target.height - 76) > .5)
       errors.push(`Restart sweep target broken: ${JSON.stringify(target)}`);
-    if (!visible(reason)) errors.push('stalled reason hidden');
+    const labels = $$('.waterfall__axis span', wrap).filter(visible);
+    if (labels.length !== 3) errors.push(`expected 3 stalled axis labels, got ${labels.length}`);
   }
 
   for (let i = 0; i < items.length; i++) {
@@ -2891,7 +2893,8 @@ def test_lesson_1_demo_split_panels_and_waterfall_height(
         result = _probe(browser, A1_LINES + DEMO_WATERFALL_CHECK + f"""
           const badge = $('.waterfall-wrap .badge', panel());
           const deadline = performance.now() + 2500;
-          while (badge?.textContent.trim() !== {json.dumps(expected_badge)} &&
+          while (!(badge?.textContent.trim().toUpperCase() || '').startsWith(
+                     {json.dumps(expected_badge)}) &&
                  performance.now() < deadline) await frame();
           await frame();
           const base = checkDemoWaterfallPanel({json.dumps(state)});

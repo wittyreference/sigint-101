@@ -2030,7 +2030,13 @@ def test_radar_and_gallery_panels_match_the_refusal_hide_rule():
     assert "'explain'" not in instrument, instrument
     gives = re.findall(r"\{% if ([^%]*) %\} stage-panel--instrument\{% endif %\}", html)
     assert gives == ["stage in INSTRUMENT and lesson.needs_hardware"], gives
-    assert html.count("stage-panel--instrument") == 1
+    demo_waterfall = re.findall(
+        r'<section class="stage-panel stage-panel--instrument '
+        r'stage-panel--demo-waterfall" data-stage="demo"',
+        html,
+    )
+    assert len(demo_waterfall) == 1
+    assert html.count("stage-panel--instrument") == len(gives) + len(demo_waterfall)
 
 
 def test_a_refusal_past_the_cap_scrolls_and_is_never_clipped():

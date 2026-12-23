@@ -821,7 +821,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "each pixel is energy in one bin",
+          "anchor": "Within a row, brighter means more power",
           "field": "text",
           "lesson": 1,
           "stage": "demo"
@@ -2237,7 +2237,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "each pixel is energy in one bin",
+          "anchor": "Within a row, brighter means more power",
           "field": "text",
           "lesson": 1,
           "stage": "demo"
@@ -2765,7 +2765,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Watch a new row at the top about once a second",
+          "anchor": "A new row arrives about once a second",
           "field": "text",
           "lesson": 1,
           "stage": "demo"
@@ -3029,7 +3029,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Watch a new row at the top about once a second",
+          "anchor": "Top to bottom is time, newest row on top",
           "field": "text",
           "lesson": 1,
           "stage": "demo"
@@ -3125,7 +3125,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "On the waterfall, each pixel is energy in one bin",
+          "anchor": "Next: the waterfall, a live picture of the FM radio band",
           "field": "text",
           "lesson": 1,
           "stage": "demo"

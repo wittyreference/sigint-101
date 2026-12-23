@@ -336,20 +336,34 @@ async function measurePlatformLayout(expectedTheme) {
       }
     }
     if (panel.classList.contains('stage-panel--instrument')) {
-      const band = panel.querySelector('.instrument .stage-panel__body');
-      const copy = band?.querySelector('.scroll-copy');
-      if (!band || !copy) {
-        narrationWholeLine = false;
-      } else {
-        const cs = win.getComputedStyle(band);
-        const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.45;
-        const lines = lineRects(win, doc, copy);
-        const box = clientBox(band);
-        const inst = panel.querySelector('.instrument');
-        const instBox = inst ? clientBox(inst) : [0, 0, 800, 480];
-        if (band.clientHeight + 0.5 < lh ||
-            !lines.some(l => inside(l, box) && inside(l, instBox))) {
+      if (panel.classList.contains('stage-panel--demo-waterfall')) {
+        const cue = panel.querySelector('.stage-foot__cue');
+        const lines = cue ? lineRects(win, doc, cue) : [];
+        const tops = [];
+        for (const l of lines) {
+          if (!tops.some(t => Math.abs(t - l[1]) < 2)) tops.push(l[1]);
+        }
+        const footBox = clientBox(foot);
+        if (!cue || !visible(win, cue) || !tops.length || tops.length > 2 ||
+            lines.some(l => !inside(l, footBox) || controls.some(c => overlaps(l, c)))) {
           narrationWholeLine = false;
+        }
+      } else {
+        const band = panel.querySelector('.instrument .stage-panel__body');
+        const copy = band?.querySelector('.scroll-copy');
+        if (!band || !copy) {
+          narrationWholeLine = false;
+        } else {
+          const cs = win.getComputedStyle(band);
+          const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.45;
+          const lines = lineRects(win, doc, copy);
+          const box = clientBox(band);
+          const inst = panel.querySelector('.instrument');
+          const instBox = inst ? clientBox(inst) : [0, 0, 800, 480];
+          if (band.clientHeight + 0.5 < lh ||
+              !lines.some(l => inside(l, box) && inside(l, instBox))) {
+            narrationWholeLine = false;
+          }
         }
       }
     }
@@ -385,10 +399,9 @@ async function measurePlatformLayout(expectedTheme) {
   try {
     for (const lesson of payload.lessons) {
       const {win, doc} = await loadDoc(lesson.walk, 'normal');
-      for (const stage of lesson.order) {
-        const panels = [...doc.querySelectorAll('.stage-panel')];
-        const target = panels.find(p => p.dataset.stage === stage);
-        if (!target) continue;
+      const panels = [...doc.querySelectorAll('.stage-panel')];
+      for (const target of panels) {
+        const stage = target.dataset.stage;
         panels.forEach(p => { p.hidden = (p !== target); });
         await Promise.resolve();
         seenStages.add(`${lesson.id}:${stage}`);
