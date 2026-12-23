@@ -888,7 +888,7 @@ def _check_controls(facts, lesson, stage, state, reference):
 
 def _narration_errors(snap, lesson, stage):
     label = f"{lesson.id}:{stage}"
-    if snap["facts"].get("demoWaterfall"):
+    if (snap.get("facts") or {}).get("demoWaterfall"):
         cue = snap.get("cue")
         if not cue:
             return [f"{label}: missing footer cue on demo waterfall panel"]
