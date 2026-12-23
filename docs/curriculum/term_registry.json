@@ -821,7 +821,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Within a row, brighter means more power",
+          "anchor": "Left to right is frequency, 88 to 108 MHz",
           "field": "text",
           "lesson": 1,
           "stage": "demo"
