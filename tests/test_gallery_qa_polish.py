@@ -20,6 +20,7 @@ from tests.test_platform_layout import (
     _check_walk,
     _ev,
     _open,
+    _panel_order,
     _probe,
     _seek,
     _walk,
@@ -174,7 +175,8 @@ def test_a3_disabled_controls_read_and_differ(course, browser, other_pages, them
     _, lesson_pages, _ = course
     pages, _, _, _ = other_pages
     screens = [
-        ("/lesson/1", "demo", lesson_pages[1]["walk"]),
+        ("/lesson/1", ("demo", 0), lesson_pages[1]["walk"]),
+        ("/lesson/1", ("demo", 1), lesson_pages[1]["walk"]),
         ("/lesson/1", "predict", lesson_pages[1]["walk"]),
         ("/lesson/10", "demo", lesson_pages[10]["walk"]),
         ("/lesson/10", "try", lesson_pages[10]["walk"]),
@@ -186,10 +188,11 @@ def test_a3_disabled_controls_read_and_differ(course, browser, other_pages, them
         ("/operate/meteor", "load", pages["/operate/meteor"]),
     ]
     offenders, disabled_inks, enabled_inks = [], [], []
-    for route, stage, html in screens:
+    for route, stage_spec, html in screens:
+        stage, occ = stage_spec if isinstance(stage_spec, tuple) else (stage_spec, 0)
         _open(browser, html, theme)
         if route.startswith("/lesson/"):
-            _seek(browser, stage)
+            _seek(browser, stage, occ)
         controls = _probe(browser, CONTROLS)
         disabled = [control for control in controls if control["disabled"]]
         enabled = [control for control in controls if not control["disabled"]]
@@ -638,7 +641,7 @@ def test_a3_lesson_gain_keys_carry_a_label(course, browser):
     assert gain_lessons, "lesson walk HTML has no .gain-meter__btn"
     for lid in gain_lessons:
         _open(browser, pages[lid]["walk"], "dark")
-        result = _walk(browser, lessons[lid].stage_order, GAIN_KEYS)
+        result = _walk(browser, _panel_order(lessons[lid]), GAIN_KEYS)
         offenders.extend(f"/lesson/{lid}:walk:dark: {issue}"
                          for issue in _check_walk(lessons[lid], result))
         if not any(visit["count"] for visit in result["visits"]):

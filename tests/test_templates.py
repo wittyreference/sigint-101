@@ -832,6 +832,13 @@ def _section(html, stage):
     return m.group(0) if m else ""
 
 
+def _sections(html, stage):
+    """Every stage panel's whole <section>, in DOM order, for a given data-stage."""
+    return re.findall(
+        r'<section[^>]*data-stage="' + re.escape(stage) + r'".*?</section>', html, re.S
+    )
+
+
 @pytest.mark.parametrize("lesson_fn", [_intro_lesson, _text_lesson])
 def test_every_eyebrow_is_the_step_and_stage_only(lesson_fn):
     # The eyebrow once reprinted the whole concept in 13px caps on frame and explain, squeezing the
@@ -2358,8 +2365,13 @@ def test_every_lesson_stage_title_accepts_programmatic_focus():
     lesson = load_lessons(REAL_PACKS)[1]  # Has text, instrument, predict and check titles.
     html = _console(lesson=lesson, current_stage="frame")
     for stage in lesson.stage_order:
-        heading = re.search(r'<h1\b[^>]*\bclass="stage-panel__title"[^>]*>', _section(html, stage))
-        assert heading and 'tabindex="-1"' in heading[0], stage
+        panels = _sections(html, stage)
+        assert panels, stage
+        for panel in panels:
+            heading = re.search(
+                r'<h1\b[^>]*\bclass="[^"]*\bstage-panel__title\b[^"]*"[^>]*>', panel
+            )
+            assert heading and 'tabindex="-1"' in heading[0], stage
 
 
 def test_every_real_lesson_stage_has_a_programmatic_focus_target():
@@ -2369,10 +2381,71 @@ def test_every_real_lesson_stage_has_a_programmatic_focus_target():
         for stage in lesson.stage_order:
             tag, cls = ("div", "sort-head") if stage == "try" and lesson.sort else (
                 "h1", "stage-panel__title")
-            target = re.search(rf'<{tag}\b[^>]*\sclass="{cls}"[^>]*>', _section(html, stage))
-            assert target and re.search(r'\stabindex="-1"', target[0]), (
-                f"lesson {lesson.id} {stage}: {tag}.{cls} needs tabindex=-1"
-            )
+            panels = _sections(html, stage)
+            assert panels, f"lesson {lesson.id} {stage}: missing section"
+            for panel in panels:
+                target = re.search(rf'<{tag}\b[^>]*\sclass="[^"]*\b{cls}\b[^"]*"[^>]*>', panel)
+                assert target and re.search(r'\stabindex="-1"', target[0]), (
+                    f"lesson {lesson.id} {stage}: {tag}.{cls} needs tabindex=-1"
+                )
+
+
+def test_cued_demo_renders_two_sibling_panels_for_lesson_1_and_one_for_lesson_2():
+    packs = load_lessons(REAL_PACKS)
+    m1_html = _console(lesson=packs[1], current_stage="demo")
+    m1_demos = _sections(m1_html, "demo")
+    assert len(m1_demos) == 2, f"lesson 1 demo should render 2 panels, got {len(m1_demos)}"
+    text_panel, wf_panel = m1_demos
+
+    # Text panel comes first, open when current_stage is demo, not an instrument panel.
+    assert not re.search(r"<section\b[^>]*\bhidden\b", text_panel)
+    assert "stage-panel--instrument" not in text_panel.split(">", 1)[0]
+    assert ">What you are about to see</h1>" in text_panel
+    assert "Step 2 of 7 &middot; DEMO" in text_panel
+    assert "<canvas" not in text_panel
+    assert "Left to right is frequency, 88 to 108 MHz." in text_panel
+    assert "Top to bottom is time, newest row on top." in text_panel
+    assert "Within a row, brighter means more power." in text_panel
+    assert "<br>" in text_panel
+    assert 'data-nav="prev"' in text_panel
+    assert re.search(
+        r'<button[^>]*class="[^"]*\bbtn--primary\b[^"]*"[^>]*data-nav="next"[^>]*>Show me</button>',
+        text_panel,
+    )
+
+    # Waterfall panel comes second, hidden on load, instrument classes + its own,
+    # no eyebrow, no tune box, no narration.
+    assert re.search(r"<section\b[^>]*\bhidden\b", wf_panel)
+    wf_opening = wf_panel.split(">", 1)[0]
+    assert "stage-panel--instrument" in wf_opening
+    assert "stage-panel--demo-waterfall" in wf_opening
+    assert re.search(
+        r'<h1\b[^>]*class="[^"]*\bstage-panel__title\b[^"]*\bsr-only\b[^"]*"[^>]*tabindex="-1"',
+        wf_panel,
+    )
+    assert "stage-panel__eyebrow" not in wf_panel
+    assert "tune__dial" not in wf_panel
+    assert "stage-panel__body" not in wf_panel
+    assert 'class="waterfall"' in wf_panel
+    assert 'data-nav="prev"' in wf_panel
+    assert "Watch the top edge. A new row arrives about once a second." in wf_panel
+    assert re.search(
+        r'<button[^>]*class="[^"]*\bbtn--primary\b[^"]*"[^>]*'
+        r'data-nav="next"[^>]*>Next step</button>',
+        wf_panel,
+    )
+
+    # Only one demo waterfall on the page, and the 7-step progress rail is unchanged.
+    assert (text_panel + wf_panel).count('class="waterfall"') == 1
+    assert len(re.findall(r'class="rail-pip\b', m1_html)) == 7
+
+    # Lesson 2 has no cue: renders a single demo panel unchanged.
+    m2_html = _console(lesson=packs[2], current_stage="demo")
+    m2_demos = _sections(m2_html, "demo")
+    assert len(m2_demos) == 1
+    assert "stage-panel--demo-waterfall" not in m2_demos[0]
+    assert ">Watch it happen</h1>" in m2_demos[0]
+    assert ">Show me</button>" not in m2_demos[0]
 
 
 def test_adsb_labels_live_outside_the_scaled_svg_with_a_css_pixel_floor():

@@ -93,6 +93,9 @@ def _fields(pack, stage, field):
         return
     if field == "text" or (field == "prompt" and stage == "predict"):
         yield ("stages", stage), pack.raw.get("stages", {}).get(stage), 0
+        cues = pack.raw.get("cues") or {}
+        if isinstance(cues, dict) and stage in cues:
+            yield ("cues", stage), cues.get(stage), 1
         if stage == "explain":
             # The takeaway is after the explain prose. It never rides the Predict header.
             yield ("concept",), pack.raw.get("concept"), 1
@@ -241,10 +244,10 @@ class Shows:
 
     def rendered(self, pack, stage):
         lesson, page = self.screens(pack.id)
-        match = re.search(
+        matches = re.findall(
             rf'<section[^>]+data-stage="{re.escape(stage)}"[^>]*>.*?</section>', page, re.S
         )
-        return lesson, match[0] if match else ""
+        return lesson, "\n".join(matches)
 
     def show_error(self, show, loc):
         kind, parts = show.get("kind"), show.get("parts")

@@ -2226,6 +2226,20 @@ def test_the_rail_reports_each_stage_state_without_jump_targets(tmp_path):
         assert ('aria-current="step"' in pip) == (stage == "demo")
 
 
+def test_reloading_lesson_1_at_saved_demo_opens_text_panel_and_hides_waterfall(tmp_path):
+    app = create_app(pack_dir=PACK_DIR, data_dir=tmp_path, probe=_absent)
+    with TestClient(app) as client:
+        assert _stage(client, 1, "demo").status_code == 200
+        html = client.get("/lesson/1").text
+    demo_panels = re.findall(r'<section[^>]*data-stage="demo"[^>]*>.*?</section>', html, re.S)
+    assert len(demo_panels) == 2, f"expected two demo panels on lesson 1, got {len(demo_panels)}"
+    text_panel, wf_panel = demo_panels
+    assert not re.search(r"<section\b[^>]*\bhidden\b", text_panel)
+    assert ">What you are about to see</h1>" in text_panel
+    assert re.search(r"<section\b[^>]*\bhidden\b", wf_panel)
+    assert 'class="waterfall"' in wf_panel
+
+
 # --- spectrum (no-mock: absence is an answer, never a fake row) ---------------
 
 

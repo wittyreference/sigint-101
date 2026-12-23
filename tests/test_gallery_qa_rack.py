@@ -21,6 +21,7 @@ from tests.test_platform_layout import (
     THEMES,
     NoGauge,
     _open,
+    _panel_order,
     _probe,
     _seek,
 )
@@ -863,8 +864,11 @@ def test_a2_rail_gate_clears_the_last_pip(course, browser, theme):
     offenders = []
     for lid, lesson in lessons.items():
         _open(browser, pages[lid]["walk"], theme)
-        for stage in lesson.stage_order:
-            _seek(browser, stage)
+        seen_counts: dict[str, int] = {}
+        for stage in _panel_order(lesson):
+            occ = seen_counts.get(stage, 0)
+            seen_counts[stage] = occ + 1
+            _seek(browser, stage, occ)
             issues = _probe(
                 browser,
                 r"""
@@ -965,8 +969,11 @@ def test_a2_tight_primary_keys_draw_no_caret(site_pages, course, browser, theme)
         if "ppm__measure" not in html and "prov__capture" not in html:
             continue
         _open(browser, html, theme)
-        for stage in lesson.stage_order:
-            _seek(browser, stage)
+        seen_counts: dict[str, int] = {}
+        for stage in _panel_order(lesson):
+            occ = seen_counts.get(stage, 0)
+            seen_counts[stage] = occ + 1
+            _seek(browser, stage, occ)
             res = _probe(browser, check_js)
             offenders.extend(f"/lesson/{lid}#{stage}:{theme}:{issue}" for issue in res["out"])
 

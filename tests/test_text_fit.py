@@ -18,6 +18,7 @@ from tests.test_platform_layout import (
     _check_walk,
     _ev,
     _open,
+    _panel_order,
     _probe,
     _seek,
     _walk,
@@ -386,11 +387,12 @@ def test_gain_meter_band_matches_readings(course, browser, snr):
     for theme in THEMES:
         for lid in (2, 7):
             lesson = lessons[lid]
+            panels = _panel_order(lesson)
             _open(browser, pages[lid]["walk"].replace("<head>", "<head>" + script, 1), theme)
-            result = _walk(browser, lesson.stage_order, visit)
+            result = _walk(browser, panels, visit)
             assert not (navigation := _check_walk(lesson, result)), navigation
             hits = set()
-            for stage, sample in zip(lesson.stage_order, result["visits"], strict=True):
+            for stage, sample in zip(panels, result["visits"], strict=True):
                 if sample is None:
                     continue
                 hits.add(stage)
@@ -467,9 +469,10 @@ def _live_text(browser, lessons, pages, other_pages, theme, offenders):
             _open(browser, html.replace("<head>", "<head>" + script, 1), theme)
             visit = MEASURE + f"const sample = {payload};\n" + LIVE_VISIT
             if lesson:
-                result = _walk(browser, lesson.stage_order, visit)
+                panels = _panel_order(lesson)
+                result = _walk(browser, panels, visit)
                 assert not (faults := _check_walk(lesson, result)), faults
-                stage_results = zip(lesson.stage_order, result["visits"])
+                stage_results = zip(panels, result["visits"])
             else:
                 stage_results = [("operate", _probe(browser, visit))]
             for stage, result in stage_results:
@@ -487,10 +490,11 @@ def test_no_text_outside_its_box(course, browser, other_pages):
     offenders = []
     for theme in THEMES:
         for lid, lesson in lessons.items():
+            panels = _panel_order(lesson)
             _open(browser, pages[lid]["walk"], theme)
-            result = _walk(browser, lesson.stage_order, WALK)
+            result = _walk(browser, panels, WALK)
             assert not (faults := _check_walk(lesson, result)), faults
-            for stage, issues in zip(lesson.stage_order, result["visits"]):
+            for stage, issues in zip(panels, result["visits"]):
                 offenders.extend(_describe(f"/lesson/{lid}", stage, theme, issue,
                                            issue.get("state", "")) for issue in issues)
         for route, html in other_pages.items():

@@ -850,3 +850,59 @@ def test_a_79_character_sort_why_is_refused():
         assert "'why' is 79 characters" in str(exc)
     else:
         raise AssertionError("a 79-character sort why loaded without LessonError")
+
+
+# --- optional stage cues (split text + waterfall demo) -----------------------
+
+
+def test_cues_default_to_empty_dict_and_keep_exact_demo_text():
+    plain = parse_lesson(_intro(hardware=["rtl-sdr"], panels=[]))
+    assert plain.cues == {}
+
+    cue_text = "Watch the top edge. A new row arrives about once a second."
+    cued = parse_lesson(_intro(hardware=["rtl-sdr"], panels=[], cues={"demo": cue_text}))
+    assert cued.cues == {"demo": cue_text}
+
+
+@pytest.mark.parametrize("raw", [
+    pytest.param(_intro(id=11, hardware=["rtl-sdr"], cues="Watch the top edge."),
+                 id="not-a-mapping-str"),
+    pytest.param(_intro(id=12, hardware=["rtl-sdr"], cues=["Watch the top edge."]),
+                 id="not-a-mapping-list"),
+    pytest.param(_intro(id=13, hardware=["rtl-sdr"], cues={"try": "Watch the top edge."}),
+                 id="other-key-try"),
+    pytest.param(_intro(id=14, hardware=["rtl-sdr"],
+                        cues={"demo": "Watch.", "observe": "Extra."}),
+                 id="other-key-alongside-demo"),
+    pytest.param(_intro(id=15, hardware=["rtl-sdr"], cues={"demo": ""}),
+                 id="blank-empty"),
+    pytest.param(_intro(id=16, hardware=["rtl-sdr"], cues={"demo": "   \n\t  "}),
+                 id="blank-whitespace"),
+    pytest.param(_intro(id=17, hardware=["rtl-sdr"], cues={"demo": None}),
+                 id="non-text-none"),
+    pytest.param(_intro(id=18, hardware=["rtl-sdr"], cues={"demo": 42}),
+                 id="non-text-int"),
+    pytest.param(_intro(id=19, hardware=["rtl-sdr"], cues={"demo": True}),
+                 id="non-text-bool"),
+    pytest.param(_intro(id=20, hardware=["rtl-sdr"], cues={"demo": ["Watch."]}),
+                 id="non-text-list"),
+    pytest.param(_consolidation(id=21, hardware=["rtl-sdr"], cues={"demo": "Watch."}),
+                 id="type-without-demo"),
+    pytest.param(_intro(id=22, hardware=[], cues={"demo": "Watch."}),
+                 id="no-hardware"),
+    pytest.param(_intro(id=23, hardware=["lora"], cues={"demo": "Watch."}),
+                 id="no-rtl-sdr"),
+    pytest.param(_intro(id=24, hardware=["rtl-sdr"], panels=["gain"], cues={"demo": "Watch."}),
+                 id="overlay-panel"),
+    pytest.param(_intro(id=25, hardware=["rtl-sdr"], panels=["decode"], cues={"demo": "Watch."}),
+                 id="instrument-panel"),
+    pytest.param(_intro(id=26, hardware=["rtl-sdr"], recordings={"demo": "sigmf:clip"},
+                        cues={"demo": "Watch."}),
+                 id="recording-on-demo"),
+    pytest.param(_intro(id=27, hardware=["rtl-sdr"], visuals={"demo": "aprs-rack-stopped"},
+                        cues={"demo": "Watch."}),
+                 id="visual-on-demo"),
+])
+def test_invalid_cues_raise_lesson_error_naming_the_lesson(raw):
+    with pytest.raises(LessonError, match=rf"lesson {raw['id']}\b"):
+        parse_lesson(raw)

@@ -200,6 +200,17 @@ function layoutFixture(mode, outcome) {
 """
 
 
+def _panel_order(lesson):
+    """The ordered sequence of stage panels rendered for `lesson` (cued demo renders two)."""
+    cues = getattr(lesson, "cues", None) or {}
+    order = []
+    for stage in lesson.stage_order:
+        order.append(stage)
+        if stage == "demo" and cues.get("demo"):
+            order.append(stage)
+    return tuple(order)
+
+
 def _ev(browser, expression, *, wait=False):
     reply = browser.call("Runtime.evaluate", {
         "expression": expression, "returnByValue": True, "awaitPromise": wait,
@@ -380,22 +391,34 @@ function textFits(el, allowScroll = false) {
   return lines.length > 0 && lines.every(l => unclipped(l.el, l.box, allowScroll));
 }
 function activeStage() { return panel()?.dataset.stage; }
-async function step(direction, expected) {
+function activeIndex() { return $$('.stage-panel').indexOf(panel()); }
+async function step(direction, expected, expectedIndex = null) {
   const key = $(`[data-nav="${direction}"]`, panel());
-  if (!key) return {expected, stage: activeStage(), missing: direction};
+  if (!key) return {expected, stage: activeStage(), index: activeIndex(), missing: direction};
   key.click();
-  for (let i = 0; i < 5 && activeStage() !== expected; i++) await frame();
+  const landed = () => activeStage() === expected &&
+    (expectedIndex === null || activeIndex() === expectedIndex);
+  for (let i = 0; i < 5 && !landed(); i++) await frame();
   await frame();
-  return {expected, stage: activeStage()};
+  return {expected, stage: activeStage(),
+          ...(expectedIndex === null ? {} : {expectedIndex, index: activeIndex()})};
 }
-async function seek(stage) {
-  const order = $$('.stage-panel').map(p => p.dataset.stage);
-  const from = order.indexOf(activeStage()), to = order.indexOf(stage);
+async function seek(stage, occurrence = 0) {
+  const panels = $$('.stage-panel');
+  const from = activeIndex();
+  let seen = 0, to = -1;
+  for (let i = 0; i < panels.length; i++) {
+    if (panels[i].dataset.stage === stage) {
+      if (seen === occurrence) { to = i; break; }
+      seen++;
+    }
+  }
   if (from < 0 || to < 0) return {expected: stage, stage: activeStage(), missing: 'stage'};
   const delta = Math.sign(to - from);
   for (let i = from + delta; delta && (i - to) * delta <= 0; i += delta) {
-    const reached = await step(delta > 0 ? 'next' : 'prev', order[i]);
-    if (reached.expected !== reached.stage || reached.missing) return reached;
+    const reached = await step(delta > 0 ? 'next' : 'prev', panels[i].dataset.stage, i);
+    if (reached.expected !== reached.stage || reached.index !== i || reached.missing)
+      return reached;
   }
   return {expected: stage, stage: activeStage()};
 }
@@ -412,8 +435,8 @@ def _probe(browser, body):
     return _ev(browser, f"(async () => {{ {DOM}\n{body} }})()", wait=True)
 
 
-def _seek(browser, stage):
-    result = _probe(browser, f"return await seek({json.dumps(stage)});")
+def _seek(browser, stage, occurrence=0):
+    result = _probe(browser, f"return await seek({json.dumps(stage)}, {json.dumps(occurrence)});")
     assert result == {"expected": stage, "stage": stage}, result
 
 
@@ -607,7 +630,8 @@ function metrics() {
           footerMarkup: foot?.matches('footer.stage-foot') ||
             foot?.getAttribute('class').startsWith('predict__actions stage-foot'),
           columns: foot && getComputedStyle(foot).gridTemplateColumns, statuses,
-          instrument: p.classList.contains('stage-panel--instrument')};
+          instrument: p.classList.contains('stage-panel--instrument'),
+          demoWaterfall: p.classList.contains('stage-panel--demo-waterfall')};
 }
 function narration() {
   const band = $('.instrument .stage-panel__body', panel());
@@ -619,6 +643,26 @@ function narration() {
   const lineHeight = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.45;
   return {view: band.clientHeight, line: lineHeight, firstWhole: lines.some(whole),
           lastWhole: !!lines.length && whole(lines.at(-1)), text: copy.textContent.trim()};
+}
+function cueMetrics() {
+  const p = panel(), foot = $('.stage-foot', p), cue = $('.stage-foot__cue', p);
+  if (!foot || !cue || !visible(cue)) return null;
+  const footBox = clientBox(foot);
+  const lines = lineRects(cue);
+  const tops = [];
+  for (const l of lines) {
+    if (!tops.some(t => Math.abs(t - l.box[1]) < 2)) tops.push(l.box[1]);
+  }
+  const controls = ['[data-nav="prev"]', '[data-nav="next"]']
+    .map(s => $(s, foot)).filter(visible).map(rect);
+  return {
+    inFooter: foot.contains(cue),
+    hasNarration: !!$('.instrument .stage-panel__body', p),
+    lines: tops.length,
+    whole: lines.length > 0 && lines.every(l => inside(l.box, footBox) && unclipped(l.el, l.box)),
+    clear: lines.every(l => controls.every(c => !overlaps(l.box, c))),
+    text: cue.textContent.trim(),
+  };
 }
 """
 
@@ -793,8 +837,13 @@ def _check_controls(facts, lesson, stage, state, reference):
             require(all(b - a <= 1 for a, b in zip(low, high, strict=True)),
                     f"{role} box moved more than 1px: {box}; range {low} to {high}")
             if role == "onward":
-                text = "Next step" if stage != order[-1] else (
-                    "Retry save" if state == "completion-retry" else "Complete lesson")
+                cues = getattr(lesson, "cues", None) or {}
+                if stage == "demo" and cues.get("demo") and not facts["instrument"]:
+                    text = "Show me"
+                elif stage != order[-1]:
+                    text = "Next step"
+                else:
+                    text = "Retry save" if state == "completion-retry" else "Complete lesson"
                 require(seen["text"] == text, f"missing {text!r} onward role")
                 if stage != order[-1]:
                     if stage == "predict" and state != "committed":
@@ -839,6 +888,21 @@ def _check_controls(facts, lesson, stage, state, reference):
 
 def _narration_errors(snap, lesson, stage):
     label = f"{lesson.id}:{stage}"
+    if snap["facts"].get("demoWaterfall"):
+        cue = snap.get("cue")
+        if not cue:
+            return [f"{label}: missing footer cue on demo waterfall panel"]
+        errors = []
+        if cue["hasNarration"]:
+            errors.append(f"{label}: demo waterfall panel must not render a narration band")
+        if not cue["inFooter"] or not cue["whole"] or not cue["clear"]:
+            errors.append(f"{label}: demo waterfall cue clipped or overlaps controls: {cue}")
+        if not 1 <= cue["lines"] <= 2:
+            errors.append(f"{label}: demo waterfall cue wrapped to {cue['lines']} lines (max 2)")
+        expected = ((getattr(lesson, "cues", None) or {}).get("demo") or "").split()
+        if cue["text"].split() != expected:
+            errors.append(f"{label}: demo waterfall cue text differs from pack cue")
+        return errors
     at_start, at_end = snap["start"], snap["end"]
     if not at_start or not at_end:
         return [f"{label}: missing instrument narration viewport"]
@@ -854,17 +918,18 @@ def _narration_errors(snap, lesson, stage):
 
 def _walk(browser, order, visit):
     return _probe(browser, f"""
-      const order = {json.dumps(order)}, visits = [], navigation = [];
-      let reached = await seek(order[0]);
+      const order = {json.dumps(list(order))}, visits = [], navigation = [];
+      let reached = await seek(order[0], 0);
       if (reached.missing || reached.stage !== reached.expected)
         return {{visits, navigation: [reached]}};
       for (let i = 0; i < order.length; i++) {{
         if (i) {{
-          reached = await step('next', order[i]);
+          reached = await step('next', order[i], i);
           navigation.push(reached);
-          if (reached.missing || reached.stage !== reached.expected) break;
+          if (reached.missing || reached.stage !== reached.expected ||
+              reached.index !== i) break;
           if (i === 1) {{
-            navigation.push(await step('prev', order[0]), await step('next', order[1]));
+            navigation.push(await step('prev', order[0], 0), await step('next', order[1], 1));
           }}
         }}
         visits.push(await (async () => {{ {visit} }})());
@@ -874,19 +939,26 @@ def _walk(browser, order, visit):
 
 
 def _check_walk(lesson, result):
-    faults = [f"{lesson.id}: navigation did not reach stage: {s}" for s in result["navigation"]
-              if s.get("missing") or s["stage"] != s["expected"]]
-    if len(result["visits"]) != len(lesson.stage_order):
-        faults.append(f"{lesson.id}: missing stage measurements in route walk")
+    expected = _panel_order(lesson)
+    faults = [
+        f"{lesson.id}: navigation did not reach stage: {s}"
+        for s in result["navigation"]
+        if s.get("missing") or s["stage"] != s["expected"]
+        or ("expectedIndex" in s and s.get("index") != s["expectedIndex"])
+    ]
+    if len(result["visits"]) != len(expected):
+        faults.append(f"{lesson.id}: missing stage measurements in route walk "
+                      f"({len(result['visits'])}/{len(expected)})")
     return faults
 
 
 def _qa07_visit():
     return """
       const facts = metrics();
-      const start = facts.instrument ? narration() : null;
-      const end = facts.instrument ? await narrationEnd() : null;
-      return {facts, start, end, after: metrics()};
+      const start = facts.instrument && !facts.demoWaterfall ? narration() : null;
+      const end = facts.instrument && !facts.demoWaterfall ? await narrationEnd() : null;
+      const cue = facts.demoWaterfall ? cueMetrics() : null;
+      return {facts, start, end, cue, after: metrics()};
     """
 
 
@@ -958,20 +1030,21 @@ def test_qa07_controls_keep_fixed_boxes_on_every_stage(course, browser, theme):
         check(lessons[lid], stage, state, _measure_controls(browser))
 
     for lid, lesson in lessons.items():
+        panels = _panel_order(lesson)
         _open(browser, pages[lid]["walk"], theme, "normal")
-        result = _walk(browser, lesson.stage_order, CONTROLS + SCROLL + _qa07_visit())
+        result = _walk(browser, panels, CONTROLS + SCROLL + _qa07_visit())
         errors.extend(_check_walk(lesson, result))
-        for stage, snap in zip(lesson.stage_order, result["visits"]):
+        for stage, snap in zip(panels, result["visits"]):
             check(lesson, stage, "walk", snap)
         for key in PAGE_KEYS:
-            if pages[lid]["walk"].count(key) != len(lesson.stage_order):
-                errors.append(f"{lid}: page-key markup is not present verbatim on every stage")
+            if pages[lid]["walk"].count(key) != len(panels):
+                errors.append(f"{lid}: page-key markup is not present verbatim on every panel")
         if lesson.needs_hardware:
             for mode in ("unavailable", "tool"):
                 _open(browser, pages[lid]["walk"], theme, mode)
-                result = _walk(browser, lesson.stage_order, CONTROLS + SCROLL + _qa07_visit())
+                result = _walk(browser, panels, CONTROLS + SCROLL + _qa07_visit())
                 errors.extend(_check_walk(lesson, result))
-                for stage, snap in zip(lesson.stage_order, result["visits"]):
+                for stage, snap in zip(panels, result["visits"]):
                     if snap["facts"]["instrument"]:
                         check(lesson, stage, mode, snap)
         visit(lid, "predict", "predict", chosen=lesson.choices[0]["key"])
@@ -1055,10 +1128,11 @@ def test_page_keys_sit_together_beside_prev(course, browser):
     errors, measured, first_stage_keys, notices = [], {}, set(), set()
     for theme in THEMES:
         for lid, lesson in lessons.items():
+            panels = _panel_order(lesson)
             _open(browser, pages[lid]["walk"], theme, "normal")
-            result = _walk(browser, lesson.stage_order, visit)
+            result = _walk(browser, panels, visit)
             errors.extend(_check_walk(lesson, result))
-            for i, (stage, snap) in enumerate(zip(lesson.stage_order, result["visits"])):
+            for i, (stage, snap) in enumerate(zip(panels, result["visits"])):
                 label = f"{lid}:{stage}:{theme}"
                 boxes = snap["boxes"]
                 if snap["view"] != list(SCREEN) or snap["nextDisabled"]:
@@ -1231,13 +1305,14 @@ def test_qa10a_no_lesson_stage_box_relies_on_a_native_scrollbar(course, browser,
                   populate();
                   await frame();
                 """)
-            walked = _walk(browser, lesson.stage_order, SCROLL + """
+            panels = _panel_order(lesson)
+            walked = _walk(browser, panels, SCROLL + """
               const p = panel(), measured = await scrollAudit(p);
               return {stage: activeStage(), doc: doc(), count: measured.count,
                       failures: measured.failures};
             """)
             errors.extend(_check_walk(lesson, walked))
-            for expected, actual in zip(lesson.stage_order, walked["visits"]):
+            for expected, actual in zip(panels, walked["visits"]):
                 if actual["stage"] != expected or actual["doc"] != [800, 480]:
                     errors.append(f"{lid}:{mode}:{expected}: missing or overflowing stage {actual}")
                 overflowing += actual["count"]
@@ -1555,6 +1630,23 @@ function restOffender(snap) {
 A1_NARRATION = r"""
 const p = panel();
 if (!p.matches('.stage-panel--instrument')) return null;
+if (p.matches('.stage-panel--demo-waterfall')) {
+  const cue = $('.stage-foot__cue', p), foot = $('.stage-foot', p);
+  if (!visible(cue) || !visible(foot)) return ['rest: missing footer cue'];
+  if ($('.instrument .stage-panel__body', p)) return ['rest: unexpected narration band'];
+  const lines = lineRects(cue), footBox = clientBox(foot);
+  const tops = [];
+  for (const l of lines) {
+    if (!tops.some(t => Math.abs(t - l.box[1]) < 2)) tops.push(l.box[1]);
+  }
+  const errors = [];
+  if (!tops.length || tops.length > 2) errors.push(`cue lines ${tops.length}, expected 1-2`);
+  if (lines.some(l => !inside(l.box, footBox) || !unclipped(l.el, l.box)))
+    errors.push('cue line clipped outside footer');
+  if (expectedCue && cue.textContent.trim().split(/\s+/).join(' ') !== expectedCue.join(' '))
+    errors.push('cue text differs from shipped pack cue');
+  return errors;
+}
 const band = $('.instrument .stage-panel__body', p), copy = band && $('.scroll-copy', band);
 if (!visible(band) || !visible(copy)) return ['rest: missing narration band or copy'];
 
@@ -1668,7 +1760,7 @@ def _a1_line_controls(browser):
 
 def _a1_walk_errors(lesson, mode, theme, walked):
     errors = [f"{lesson.id}:walk:{mode}:{theme}: {e}" for e in _check_walk(lesson, walked)]
-    for stage, offenders in zip(lesson.stage_order, walked["visits"]):
+    for stage, offenders in zip(_panel_order(lesson), walked["visits"]):
         errors.extend(f"{lesson.id}:{stage}:{mode}:{theme}: {e}" for e in offenders or ())
     return errors
 
@@ -1680,13 +1772,14 @@ def test_a1_instrument_narration_reads_whole_lines(course, browser, theme):
     errors = []
     for lid, lesson in lessons.items():
         words = {stage: copy.split() for stage, copy in lesson.stages.items()}
+        cue_words = ((getattr(lesson, "cues", None) or {}).get("demo") or "").split() or None
         visit = (A1_LINES + f"const expected = {json.dumps(words)}[activeStage()];\n" +
-                 A1_NARRATION)
+                 f"const expectedCue = {json.dumps(cue_words)};\n" + A1_NARRATION)
         modes = ("normal", "unavailable", "tool") if lesson.needs_hardware else ("normal",)
         for mode in modes:
             _open(browser, pages[lid]["walk"], theme, mode)
             errors.extend(_a1_walk_errors(lesson, mode, theme,
-                                          _walk(browser, lesson.stage_order, visit)))
+                                          _walk(browser, _panel_order(lesson), visit)))
     assert not errors, "\n" + "\n".join(errors)
 
 
@@ -1773,7 +1866,7 @@ def test_a1_refusals_fit_whole(course, browser, theme):
         _open(browser, pages[lid]["walk"], theme, mode)
         visit = A1_LINES + A1_REFUSAL_TEXT + A1_DECODER_REFUSAL
         errors.extend(_a1_walk_errors(lessons[lid], mode, theme,
-                                      _walk(browser, lessons[lid].stage_order, visit)))
+                                      _walk(browser, _panel_order(lessons[lid]), visit)))
     assert not errors, "\n" + "\n".join(errors)
 
 
@@ -1833,7 +1926,7 @@ def test_a1_no_radio_reason_clears_its_badge(course, browser, theme):
         _open(browser, pages[lid]["walk"], theme, "unavailable")
         visit = A1_LINES + A1_REFUSAL_TEXT + A1_NO_RADIO
         errors.extend(_a1_walk_errors(lesson, "unavailable", theme,
-                                      _walk(browser, lesson.stage_order, visit)))
+                                      _walk(browser, _panel_order(lesson), visit)))
     assert not errors, "\n" + "\n".join(errors)
 
 
@@ -2046,7 +2139,7 @@ def test_a1_real_waterfall_refusals_fit(course, browser, theme, a1_route_respons
                      f"const useRdsSweep = {json.dumps(rds)};\n"
                      f"const expectedBadge = {json.dumps(badge)};\n" + A1_WATERFALL_REFUSAL)
             errors.extend(_a1_walk_errors(lesson, mode, theme,
-                                          _walk(browser, lesson.stage_order, visit)))
+                                          _walk(browser, _panel_order(lesson), visit)))
     assert not errors, "\n" + "\n".join(errors)
 
 
@@ -2130,7 +2223,7 @@ def test_a1_stalled_sweep_keeps_axis_labels_clear(course, browser, theme, a1_rou
             continue
         _open(browser, html, theme, "normal")
         _a1_use_route_response(browser, stalled)
-        walked = _walk(browser, lesson.stage_order, A1_LINES + A1_STALLED_WATERFALL)
+        walked = _walk(browser, _panel_order(lesson), A1_LINES + A1_STALLED_WATERFALL)
         errors.extend(_a1_walk_errors(lesson, "stalled", theme, walked))
     assert not errors, "\n" + "\n".join(errors)
 
@@ -2634,3 +2727,188 @@ def test_a1_adsb_refusal_pages_whole_on_l52(
         f"{case}:{mode}:{theme}:{kind}:{cut_px}px ({detail})"
         for case, mode, theme, kind, cut_px, detail in offenders
     )
+
+
+DEMO_WATERFALL_CHECK = r"""
+function checkDemoWaterfallPanel(expectedState) {
+  const p = panel(), errors = [];
+  if (!p || p.dataset.stage !== 'demo' || !p.matches('.stage-panel--instrument') ||
+      !p.matches('.stage-panel--demo-waterfall')) {
+    return ['active panel is not the demo waterfall panel'];
+  }
+  if (doc()[0] !== 800 || doc()[1] !== 480) errors.push(`document overflow ${doc()}`);
+  if ($('.stage-panel__eyebrow', p)) errors.push('unexpected eyebrow on demo waterfall');
+  if ($('.tune', p)) errors.push('unexpected tune box on demo waterfall');
+  if ($('.instrument .stage-panel__body', p)) errors.push('unexpected narration on demo waterfall');
+  const title = $('h1.stage-panel__title.sr-only[tabindex="-1"]', p);
+  if (!title) errors.push('missing sr-only focusable heading on demo waterfall');
+
+  const wrap = $('.waterfall-wrap', p);
+  if (!visible(wrap)) return [...errors, 'missing visible waterfall-wrap'];
+  const wrapBox = rect(wrap), wrapInner = clientBox(wrap);
+  const wrapW = w(wrapBox), wrapH = h(wrapBox);
+  if (wrapH < 270) errors.push(`waterfall height ${px(wrapH)}px < 270px`);
+  if (Math.abs(wrapH - 276) > 1.5 || Math.abs(wrapW - 764) > 1.5)
+    errors.push(`waterfall box ${px(wrapW)}x${px(wrapH)}px, expected 764x276px`);
+
+  const foot = $('.stage-foot', p), footBox = foot && clientBox(foot);
+  const prev = part($('[data-nav="prev"]', p)), next = part($('[data-nav="next"]', p));
+  if (!prev?.fits || !prev.hit || prev.text !== '‹ Prev')
+    errors.push(`Prev key broken: ${JSON.stringify(prev)}`);
+  if (!next?.fits || !next.hit || !next.primary || next.text !== 'Next step')
+    errors.push(`Next step key broken: ${JSON.stringify(next)}`);
+
+  const cue = $('.stage-foot__cue', p);
+  if (!visible(cue) || !foot?.contains(cue)) {
+    errors.push('missing footer cue');
+  } else {
+    const cueLines = lineRects(cue);
+    const tops = [];
+    for (const l of cueLines) {
+      if (!tops.some(t => Math.abs(t - l.box[1]) < 2)) tops.push(l.box[1]);
+    }
+    if (!tops.length || tops.length > 2)
+      errors.push(`cue wrapped to ${tops.length} lines (max 2)`);
+    if (cueLines.some(l => !inside(l.box, footBox) || !unclipped(l.el, l.box)))
+      errors.push('cue text clipped outside footer');
+    if (prev && cueLines.some(l => overlaps(l.box, prev.box)))
+      errors.push('cue overlaps Prev');
+    if (next && cueLines.some(l => overlaps(l.box, next.box)))
+      errors.push('cue overlaps Next step');
+  }
+
+  const badge = $('.badge', wrap), cmd = $('[data-command]', wrap);
+  const restart = $('[data-wf-restart]', wrap), reason = $('[data-wf-reason]', wrap);
+  const axis = $('.waterfall__axis', wrap);
+  const items = [];
+  const track = (name, el, {checkText = true} = {}) => {
+    if (!visible(el)) return;
+    const box = rect(el);
+    if (!inside(box, wrapInner))
+      errors.push(`${name} [${pixels(box)}]px spills outside waterfall [${pixels(wrapInner)}]px`);
+    if (checkText && !textFits(el, false))
+      errors.push(`${name} text clipped`);
+    items.push([name, box]);
+  };
+  track('badge', badge);
+  track('cmdstrip', cmd, {checkText: false});
+  track('restart', restart);
+  track('reason', reason);
+  track('axis', axis);
+
+  if (expectedState === 'no-radio') {
+    if (badge?.textContent.trim() !== 'NO RADIO')
+      errors.push(`expected NO RADIO badge, got ${badge?.textContent.trim()}`);
+    if (!visible(reason)) errors.push('no-radio reason hidden');
+  } else if (expectedState === 'live') {
+    if (badge?.textContent.trim() !== 'LIVE')
+      errors.push(`expected LIVE badge, got ${badge?.textContent.trim()}`);
+    if (!visible(cmd)) errors.push('live command strip hidden');
+    if (visible(reason)) errors.push('live reason unexpectedly visible');
+    const labels = $$('.waterfall__axis span', wrap).filter(visible);
+    if (labels.length !== 3) errors.push(`expected 3 live axis labels, got ${labels.length}`);
+  } else if (expectedState === 'stalled') {
+    if (badge?.textContent.trim() !== 'STALLED')
+      errors.push(`expected STALLED badge, got ${badge?.textContent.trim()}`);
+    const target = part(restart);
+    if (!target?.fits || !target.hit || target.disabled || Math.abs(target.height - 76) > .5)
+      errors.push(`Restart sweep target broken: ${JSON.stringify(target)}`);
+    if (!visible(reason)) errors.push('stalled reason hidden');
+  }
+
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      if (overlaps(items[i][1], items[j][1]))
+        errors.push(`${items[i][0]} overlaps ${items[j][0]}`);
+    }
+  }
+  return errors;
+}
+"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_lesson_1_demo_split_panels_and_waterfall_height(
+    course, browser, theme, a1_route_responses,
+):
+    _, pages, _ = course
+    unplugged, _, stalled, _, _ = a1_route_responses
+    live_sweep = {
+        "freq_low": 87_500_000, "freq_high": 108_000_000,
+        "center": 97_750_000, "bin_size": 125_000,
+    }
+    live_body = {
+        **live_sweep, "available": True, "command": "Layout sample", "gain": 10.0,
+        "rows": [{
+            **live_sweep, "ts": 1, "dbm": [-109.9, -99.9],
+            "floor_db": -109.9, "peak_db": -99.9, "snr_db": 10.0,
+        }],
+    }
+    cases = (
+        ("no-radio", unplugged.status_code, unplugged.json(), "NO RADIO"),
+        ("live", 200, live_body, "LIVE"),
+        ("stalled", stalled.status_code, stalled.json(), "STALLED"),
+    )
+    errors = []
+    for state, status_code, body, expected_badge in cases:
+        _open(browser, pages[1]["walk"], theme, "normal")
+        _ev(browser, f"""
+          (() => {{
+            const fallback = window.fetch;
+            const data = {json.dumps(body)};
+            window.fetch = (input, opts) => {{
+              const path = new URL(input.url || input, location.href).pathname;
+              const method = opts?.method || input.method || 'GET';
+              if (path === '/api/spectrum' && method === 'GET') {{
+                return Promise.resolve(new Response(JSON.stringify(data), {{
+                  status: {status_code}, headers: {{'Content-Type': 'application/json'}},
+                }}));
+              }}
+              return fallback(input, opts);
+            }};
+          }})();
+        """)
+        _seek(browser, "demo", 0)
+        text_errors = _probe(browser, A1_LINES + """
+          const p = panel(), out = [];
+          if (!p || p.dataset.stage !== 'demo' || p.matches('.stage-panel--instrument'))
+            out.push('first demo panel is not a plain text panel');
+          const title = $('.stage-panel__title', p);
+          if (title?.textContent.trim() !== 'What you are about to see')
+            out.push(`unexpected demo text heading: ${title?.textContent.trim()}`);
+          const next = part($('[data-nav="next"]', p));
+          if (!next?.fits || !next.hit || !next.primary || next.text !== 'Show me')
+            out.push(`Show me key broken: ${JSON.stringify(next)}`);
+          const copy = $('.scroll-copy', p), body = $('.stage-panel__body', p);
+          if (!visible(copy) || !textFits(copy, false) || body.scrollHeight > body.clientHeight + 1)
+            out.push('demo text panel clipped or overflows');
+          if ($('canvas', p)) out.push('demo text panel must not contain a canvas');
+          return out;
+        """)
+        errors.extend(f"1:demo-text:{state}:{theme}: {e}" for e in text_errors)
+
+        _seek(browser, "demo", 1)
+        result = _probe(browser, A1_LINES + DEMO_WATERFALL_CHECK + f"""
+          const badge = $('.waterfall-wrap .badge', panel());
+          const deadline = performance.now() + 2500;
+          while (badge?.textContent.trim() !== {json.dumps(expected_badge)} &&
+                 performance.now() < deadline) await frame();
+          await frame();
+          const base = checkDemoWaterfallPanel({json.dumps(state)});
+          const cue = $('.stage-foot__cue', panel());
+          let overlongErrors = [];
+          if (cue) {{
+            const original = cue.textContent;
+            cue.textContent = original + ' ' + original + ' ' + original;
+            await frame();
+            overlongErrors = checkDemoWaterfallPanel({json.dumps(state)});
+            cue.textContent = original;
+          }}
+          return {{base, overlongErrors}};
+        """)
+        errors.extend(f"1:demo-waterfall:{state}:{theme}: {e}" for e in result["base"])
+        if not any("cue" in e for e in result["overlongErrors"]):
+            errors.append(
+                f"1:demo-waterfall:{state}:{theme}: overlong cue negative control did not fail"
+            )
+    _report_errors(errors)

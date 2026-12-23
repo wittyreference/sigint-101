@@ -1121,3 +1121,86 @@ test("the explain nudge says to step back to Predict", () => {
   );
   assert.ok(!explainNudge.textContent.includes("tap Prev"));
 });
+
+test("split demo panels step frame -> demo -> demo -> try and back with the rail staying on demo", () => {
+  const railStages = ["frame", "demo", "try"];
+  const panelStages = ["frame", "demo", "demo", "try"];
+  const pips = railStages.map((name, i) => {
+    const classes = new Set(["rail-pip--" + (i === 0 ? "active" : "ahead")]);
+    const attributes = new Map([["data-stage", name]]);
+    if (i === 0) attributes.set("aria-current", "step");
+    return {
+      tagName: "LI",
+      getAttribute: key => attributes.get(key),
+      setAttribute: (key, value) => attributes.set(key, value),
+      removeAttribute: key => attributes.delete(key),
+      classList: {
+        contains: key => classes.has(key),
+        toggle: (key, on) => on ? classes.add(key) : classes.delete(key),
+      },
+    };
+  });
+  const focusCalls = [];
+  const panels = panelStages.map((name, i) => {
+    const title = { focus: options => focusCalls.push([i, name, options?.preventScroll]) };
+    return {
+      hidden: i !== 0,
+      getAttribute: key => key === "data-stage" ? name : null,
+      querySelector: selector => selector === ".stage-panel__title" ? title : null,
+    };
+  });
+  const move = {};
+  const navButton = direction => ({ addEventListener: (_, handler) => { move[direction] = handler; } });
+  const saved = [];
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
+    window: { addEventListener: () => {} },
+    document: {
+      querySelector: s => s === ".stage"
+        ? { getAttribute: key => ({ "data-lesson-id": "1", "data-reached": "0", "data-reveal-exposed": "0" }[key] ?? null) }
+        : null,
+      querySelectorAll: selector => ({
+        ".stage-panel": panels,
+        ".rail-pip": pips,
+        "[data-nav='next']": [navButton("next")],
+        "[data-nav='prev']": [navButton("prev")],
+      }[selector] || []),
+    },
+    fetch: (url, options) => {
+      if (url.startsWith("/api/opened")) return Promise.resolve({ ok: true, status: 200 });
+      saved.push(options.body);
+      return Promise.resolve({ ok: true, status: 200 });
+    },
+  });
+
+  function check(openIdx, activeStage, expectedStates) {
+    assert.equal(panels.findIndex(p => !p.hidden), openIdx);
+    assert.equal(panels.filter(p => !p.hidden).length, 1);
+    pips.forEach((pip, i) => {
+      const visible = ["active", "done", "reached", "skipped", "ahead"]
+        .filter(state => pip.classList.contains("rail-pip--" + state));
+      assert.deepEqual(visible, [expectedStates[i]], railStages[i]);
+      assert.equal(pip.getAttribute("aria-current"), railStages[i] === activeStage ? "step" : undefined);
+    });
+  }
+
+  move.next();
+  check(1, "demo", ["done", "active", "ahead"]);
+  move.next();
+  check(2, "demo", ["done", "active", "ahead"]);
+  move.next();
+  check(3, "try", ["done", "done", "active"]);
+  move.prev();
+  check(2, "demo", ["done", "active", "reached"]);
+  move.prev();
+  check(1, "demo", ["done", "active", "reached"]);
+  move.prev();
+  check(0, "frame", ["active", "done", "reached"]);
+
+  assert.deepEqual(saved, [
+    "stage=demo", "stage=demo", "stage=try", "stage=demo", "stage=demo", "stage=frame",
+  ]);
+  assert.deepEqual(focusCalls, [
+    [1, "demo", true], [2, "demo", true], [3, "try", true],
+    [2, "demo", true], [1, "demo", true], [0, "frame", true],
+  ]);
+});
