@@ -2409,9 +2409,24 @@ def test_cued_demo_renders_two_sibling_panels_for_lesson_1_and_one_for_lesson_2(
     assert ">What you are about to see</h1>" in text_panel
     assert "Step 2 of 7 &middot; DEMO" in text_panel
     assert "<canvas" not in text_panel
-    assert "Left to right is frequency, 88 to 108 MHz." in text_panel
-    assert "Top to bottom is time, newest row on top." in text_panel
-    assert "Within a row, brighter means more power." in text_panel
+    text_notice = re.search(
+        r'<p\b[^>]*\bclass="exposure-notice"[^>]*\bdata-exposure-notice\b[^>]*>(.*?)</p>',
+        text_panel, re.S,
+    )
+    assert text_notice and "hidden" in text_notice[0] and text_notice[1] == ""
+    copy_match = re.search(r'<div class="scroll-copy">(.*?)</div>', text_panel, re.S)
+    assert copy_match, "words panel missing .scroll-copy"
+    body_without_notice = re.sub(
+        r'<p\b[^>]*\bdata-exposure-notice\b[^>]*>.*?</p>', "", copy_match[1], flags=re.S
+    )
+    paragraphs = re.findall(r"<p>(.*?)</p>", body_without_notice, re.S)
+    rendered_demo = "\n\n".join(
+        "\n".join(unescape(line).strip() for line in re.split(r"<br\s*/?>", para))
+        for para in paragraphs
+    )
+    assert rendered_demo == packs[1].stages["demo"].strip()
+    assert "Within a row, color shows power: dark is weak, red is strong." in rendered_demo
+    assert "brighter means more power" not in rendered_demo
     assert "<br>" in text_panel
     assert 'data-nav="prev"' in text_panel
     assert re.search(
@@ -2420,26 +2435,65 @@ def test_cued_demo_renders_two_sibling_panels_for_lesson_1_and_one_for_lesson_2(
     )
 
     # Waterfall panel comes second, hidden on load, instrument classes + its own,
-    # no eyebrow, no tune box, no narration.
+    # no eyebrow, no tune box, no narration, non-empty hidden heading, no data-tune on canvas.
     assert re.search(r"<section\b[^>]*\bhidden\b", wf_panel)
     wf_opening = wf_panel.split(">", 1)[0]
     assert "stage-panel--instrument" in wf_opening
     assert "stage-panel--demo-waterfall" in wf_opening
-    assert re.search(
-        r'<h1\b[^>]*class="[^"]*\bstage-panel__title\b[^"]*\bsr-only\b[^"]*"[^>]*tabindex="-1"',
-        wf_panel,
+    wf_heading = re.search(
+        r'<h1\b[^>]*class="[^"]*\bstage-panel__title\b[^"]*\bsr-only\b[^"]*"[^>]*'
+        r'tabindex="-1"[^>]*>(.*?)</h1>',
+        wf_panel, re.S,
     )
+    assert wf_heading and unescape(wf_heading[1]).strip() == "Watch it happen"
+    wf_notice = re.search(
+        r'<p\b[^>]*\bclass="exposure-notice"[^>]*\bdata-exposure-notice\b[^>]*>(.*?)</p>',
+        wf_panel, re.S,
+    )
+    assert wf_notice and "hidden" in wf_notice[0] and wf_notice[1] == ""
     assert "stage-panel__eyebrow" not in wf_panel
     assert "tune__dial" not in wf_panel
+    assert "data-freq" not in wf_panel
+    assert "data-tune-step" not in wf_panel
+    assert "data-stations-open" not in wf_panel
     assert "stage-panel__body" not in wf_panel
-    assert 'class="waterfall"' in wf_panel
+    canvas_tag = re.search(r'<canvas\b[^>]*\bclass="waterfall"[^>]*>', wf_panel)
+    assert canvas_tag, "waterfall panel missing canvas.waterfall"
+    assert not re.search(r"\bdata-tune(?=\s|>|/)", canvas_tag[0])
     assert 'data-nav="prev"' in wf_panel
-    assert "Watch the top edge. A new row arrives about once a second." in wf_panel
+    wf_foot = re.search(r'<footer\b[^>]*\bclass="stage-foot"[^>]*>', wf_panel)
+    assert wf_foot and "data-tune-strip" in wf_foot[0]
+    assert 'data-step-hz="100000"' in wf_foot[0]
+    wf_cue = re.search(
+        r'<p\b[^>]*\bclass="stage-foot__cue"[^>]*\bdata-tune-caption\b[^>]*>(.*?)</p>',
+        wf_panel, re.S,
+    )
+    assert wf_cue and unescape(wf_cue[1]).strip() == (
+        "Watch the top edge. A new row arrives about once a second."
+    )
     assert re.search(
         r'<button[^>]*class="[^"]*\bbtn--primary\b[^"]*"[^>]*'
         r'data-nav="next"[^>]*>Next step</button>',
         wf_panel,
     )
+
+    # The demo waterfall strip is the first strip on the page and carries the lesson's step_hz.
+    custom_html = _console(lesson=packs[1], current_stage="demo", step_hz=500000)
+    first_strip = re.search(r"<[a-z]+\b[^>]*\bdata-tune-strip\b[^>]*>", custom_html)
+    assert first_strip and 'data-step-hz="500000"' in first_strip[0]
+
+    # Server progress_notice reaches both demo panels unhidden.
+    notice_text = "Saved progress unavailable — reading in unscored mode"
+    noticed_demos = _sections(
+        _console(lesson=packs[1], current_stage="demo", progress_notice=notice_text), "demo"
+    )
+    assert len(noticed_demos) == 2
+    for panel in noticed_demos:
+        slot = re.search(
+            r'<p\b[^>]*\bclass="exposure-notice"[^>]*\bdata-exposure-notice\b[^>]*>(.*?)</p>',
+            panel, re.S,
+        )
+        assert slot and "hidden" not in slot[0] and unescape(slot[1]) == notice_text
 
     # Only one demo waterfall on the page, and the 7-step progress rail is unchanged.
     assert (text_panel + wf_panel).count('class="waterfall"') == 1
@@ -2452,6 +2506,25 @@ def test_cued_demo_renders_two_sibling_panels_for_lesson_1_and_one_for_lesson_2(
     assert "stage-panel--demo-waterfall" not in m2_demos[0]
     assert ">Watch it happen</h1>" in m2_demos[0]
     assert ">Show me</button>" not in m2_demos[0]
+
+
+def test_every_lesson_load_has_exactly_one_visible_stage_panel():
+    for lesson in load_lessons(REAL_PACKS).values():
+        for stage in lesson.stage_order:
+            html = _console(lesson=lesson, current_stage=stage, predict_choices=lesson.choices)
+            openings = re.findall(
+                r'<section\b[^>]*\bclass="[^"]*\bstage-panel\b[^"]*"[^>]*>', html
+            )
+            visible = [tag for tag in openings if not re.search(r"\bhidden\b", tag)]
+            assert len(visible) == 1, (
+                f"lesson {lesson.id} at {stage!r}: expected 1 visible panel, got {len(visible)}"
+            )
+
+
+def test_cued_demo_hides_cue_when_page_keys_are_shown_in_css():
+    assert _css_decl(
+        ".stage-foot:has(> [data-page-key]:not([hidden])) > .stage-foot__cue", "display"
+    ) == "none"
 
 
 def test_adsb_labels_live_outside_the_scaled_svg_with_a_css_pixel_floor():

@@ -16,6 +16,7 @@ from sigint101.lessons import (
     REQUIRED_STAGES,
     SORT_WHY_MAX_CHARS,
     LessonError,
+    load_lesson_file,
     load_lessons,
     parse_lesson,
 )
@@ -865,10 +866,16 @@ def test_cues_default_to_empty_dict_and_keep_exact_demo_text():
 
 
 @pytest.mark.parametrize("raw", [
+    pytest.param(_intro(id=9, hardware=["rtl-sdr"], cues=None),
+                 id="empty-none"),
+    pytest.param(_intro(id=10, hardware=["rtl-sdr"], cues={}),
+                 id="empty-mapping"),
     pytest.param(_intro(id=11, hardware=["rtl-sdr"], cues="Watch the top edge."),
                  id="not-a-mapping-str"),
     pytest.param(_intro(id=12, hardware=["rtl-sdr"], cues=["Watch the top edge."]),
                  id="not-a-mapping-list"),
+    pytest.param(_intro(id=28, hardware=["rtl-sdr"], cues=[]),
+                 id="empty-list"),
     pytest.param(_intro(id=13, hardware=["rtl-sdr"], cues={"try": "Watch the top edge."}),
                  id="other-key-try"),
     pytest.param(_intro(id=14, hardware=["rtl-sdr"],
@@ -906,3 +913,17 @@ def test_cues_default_to_empty_dict_and_keep_exact_demo_text():
 def test_invalid_cues_raise_lesson_error_naming_the_lesson(raw):
     with pytest.raises(LessonError, match=rf"lesson {raw['id']}\b"):
         parse_lesson(raw)
+
+
+@pytest.mark.parametrize("cues_yaml", [
+    pytest.param("cues:\n", id="bare-empty"),
+    pytest.param("cues: {}\n", id="empty-dict"),
+    pytest.param("cues: []\n", id="empty-list"),
+    pytest.param("cues:\n  - Watch the top edge.\n", id="yaml-list"),
+])
+def test_empty_and_list_cues_yaml_are_refused(tmp_path, cues_yaml):
+    base = yaml.safe_dump(_intro(id=29, hardware=["rtl-sdr"], panels=[]), sort_keys=False)
+    pack = tmp_path / "29-bad-cues.yaml"
+    pack.write_text(base + "\n" + cues_yaml, encoding="utf-8")
+    with pytest.raises(LessonError, match=r"lesson 29\b"):
+        load_lesson_file(pack)

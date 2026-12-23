@@ -72,6 +72,13 @@ def test_fits_instrument_band_uses_two_line_cue_budget_for_cued_demo():
     assert not fits_instrument_band(three, width=CUE_WIDTH, max_lines=CUE_MAX_LINES)
 
 
+def test_fits_instrument_band_refuses_a_single_word_longer_than_width():
+    assert fits_instrument_band("a" * CUE_WIDTH, width=CUE_WIDTH, max_lines=CUE_MAX_LINES)
+    assert not fits_instrument_band("a" * (CUE_WIDTH + 1), width=CUE_WIDTH, max_lines=CUE_MAX_LINES)
+    assert fits_instrument_band("a" * BAND_WIDTH)
+    assert not fits_instrument_band("a" * (BAND_WIDTH + 1))
+
+
 def test_no_radio_lessons_are_excluded_from_the_band_contract():
     # Lessons 5 and 17 (and Unit 7's conceptual lessons) render as scrollable prose.
     hw_ids = {lesson_id for lesson_id, lesson in LESSONS.items() if lesson.needs_hardware}
@@ -104,7 +111,7 @@ def test_hardware_instrument_narration_fits_band(lesson_id, stage):
         text = lesson.stages[stage]
         kind = stage
     lines = wrapped_lines(text, width)
-    assert len(lines) <= max_lines, (
+    assert fits_instrument_band(text, width=width, max_lines=max_lines), (
         f"L{lesson_id:02d} {kind} wraps to {len(lines)}/{max_lines} lines at {width} chars "
         f"({len(text)} chars): {lines!r}"
     )

@@ -70,7 +70,7 @@ def test_m1_demo_text_and_cue_split_the_explanation_from_the_waterfall():
         "\n"
         "Left to right is frequency, 88 to 108 MHz.\n"
         "Top to bottom is time, newest row on top.\n"
-        "Within a row, brighter means more power.\n"
+        "Within a row, color shows power: dark is weak, red is strong.\n"
         "\n"
         "Look for a bright stripe that stays in place as new rows arrive. That can be a station."
     )
