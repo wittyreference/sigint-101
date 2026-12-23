@@ -944,11 +944,13 @@ def _parse_cues(
     ctx: str,
 ) -> dict[str, str]:
     """Validate optional `cues:` mapping; only a plain waterfall `demo` may carry a cue."""
-    raw = data.get("cues")
-    if raw is None:
+    if "cues" not in data:
         return {}
+    raw = data["cues"]
     if not isinstance(raw, dict):
         raise LessonError(f"{ctx}: 'cues' must be a mapping")
+    if not raw:
+        raise LessonError(f"{ctx}: 'cues' must not be empty")
     cues: dict[str, str] = {}
     for stage, text in raw.items():
         if stage != "demo":

@@ -933,9 +933,15 @@ def _narration_errors(snap, lesson, stage, state=None):
 def _walk(browser, order, visit):
     return _probe(browser, f"""
       const order = {json.dumps(list(order))}, visits = [], navigation = [];
+      const panelIndices = [], visibleCounts = [];
       let reached = await seek(order[0], 0);
       if (reached.missing || reached.stage !== reached.expected)
-        return {{visits, navigation: [reached]}};
+        return {{visits, navigation: [reached], panelIndices, visibleCounts}};
+      const countVisible = () => {{
+        const openCount = $$('.stage-panel:not([hidden])').length;
+        const shownCount = $$('.stage-panel').filter(visible).length;
+        return openCount === shownCount ? openCount : Math.max(openCount, shownCount, 2);
+      }};
       for (let i = 0; i < order.length; i++) {{
         if (i) {{
           reached = await step('next', order[i], i);
@@ -946,23 +952,47 @@ def _walk(browser, order, visit):
             navigation.push(await step('prev', order[0], 0), await step('next', order[1], 1));
           }}
         }}
+        panelIndices.push(activeIndex());
+        visibleCounts.push(countVisible());
         visits.push(await (async () => {{ {visit} }})());
       }}
-      return {{visits, navigation}};
+      return {{visits, navigation, panelIndices, visibleCounts}};
     """)
 
 
 def _check_walk(lesson, result):
     expected = _panel_order(lesson)
+    expected_nav = []
+    for i in range(1, len(expected)):
+        expected_nav.append((expected[i], i))
+        if i == 1:
+            expected_nav.append((expected[0], 0))
+            expected_nav.append((expected[1], 1))
+    nav = result.get("navigation") or []
     faults = [
         f"{lesson.id}: navigation did not reach stage: {s}"
-        for s in result["navigation"]
+        for s in nav
         if s.get("missing") or s["stage"] != s["expected"]
         or ("expectedIndex" in s and s.get("index") != s["expectedIndex"])
     ]
+    actual_nav = [(s.get("stage"), s.get("index")) for s in nav]
+    if actual_nav != expected_nav:
+        faults.append(
+            f"{lesson.id}: walk navigation {actual_nav!r} did not match expected {expected_nav!r}"
+        )
     if len(result["visits"]) != len(expected):
         faults.append(f"{lesson.id}: missing stage measurements in route walk "
                       f"({len(result['visits'])}/{len(expected)})")
+    expected_indices = list(range(len(expected)))
+    if result.get("panelIndices") != expected_indices:
+        faults.append(
+            f"{lesson.id}: walk panel indices {result.get('panelIndices')!r} "
+            f"did not match {expected_indices!r}"
+        )
+    if result.get("visibleCounts") != [1] * len(expected):
+        faults.append(
+            f"{lesson.id}: walk visible panel counts {result.get('visibleCounts')!r} not all 1"
+        )
     return faults
 
 
@@ -2947,6 +2977,7 @@ def test_lesson_1_demo_split_panels_and_waterfall_height(
           if (copy) {{
             const clone = copy.cloneNode(true);
             clone.querySelectorAll('[data-exposure-notice]').forEach(el => el.remove());
+            clone.querySelectorAll('br').forEach(br => br.replaceWith(' '));
             const gotWords = clone.textContent.trim().split(/\\s+/).filter(Boolean);
             if (gotWords.join(' ') !== expectedWords.join(' '))
               out.push(`demo words mismatch: got ${{JSON.stringify(gotWords.join(' '))}}`);
@@ -2998,7 +3029,8 @@ def test_lesson_1_demo_split_panels_and_waterfall_height(
           let clippedOwnBoxErrors = [];
           if (cue) {{
             const original = cue.textContent;
-            cue.textContent = original + ' ' + original + ' ' + original;
+            const sample = {json.dumps(lessons[1].cues["demo"])};
+            cue.textContent = sample + ' ' + sample + ' ' + sample;
             await frame();
             overlongErrors = checkDemoWaterfallPanel({json.dumps(state)});
             cue.textContent = original;

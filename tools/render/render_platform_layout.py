@@ -69,8 +69,11 @@ def _build_course_docs():
             progress = app.state.progress
             for lid, lesson in lessons.items():
                 order = list(lesson.stage_order)
+                cues = getattr(lesson, "cues", None) or {}
                 for st in order:
                     expected_stages.append(f"{lid}:{st}")
+                    if st == "demo" and cues.get("demo"):
+                        expected_stages.append(f"{lid}:{st}#2")
                 walk_html = client.get(f"/lesson/{lid}").text
                 entry = {
                     "id": lid,
@@ -344,8 +347,11 @@ async function measurePlatformLayout(expectedTheme) {
           if (!tops.some(t => Math.abs(t - l[1]) < 2)) tops.push(l[1]);
         }
         const footBox = clientBox(foot);
+        const cueBox = cue ? clientBox(cue) : null;
         if (!cue || !visible(win, cue) || !tops.length || tops.length > 2 ||
-            lines.some(l => !inside(l, footBox) || controls.some(c => overlaps(l, c)))) {
+            cue.scrollHeight > cue.clientHeight + 1 || cue.scrollWidth > cue.clientWidth + 1 ||
+            lines.some(l => !inside(l, cueBox) || !inside(l, footBox) ||
+                            controls.some(c => overlaps(l, c)))) {
           narrationWholeLine = false;
         }
       } else {
@@ -400,11 +406,13 @@ async function measurePlatformLayout(expectedTheme) {
     for (const lesson of payload.lessons) {
       const {win, doc} = await loadDoc(lesson.walk, 'normal');
       const panels = [...doc.querySelectorAll('.stage-panel')];
+      const stageCounts = {};
       for (const target of panels) {
         const stage = target.dataset.stage;
+        const occ = (stageCounts[stage] = (stageCounts[stage] || 0) + 1);
         panels.forEach(p => { p.hidden = (p !== target); });
         await Promise.resolve();
-        seenStages.add(`${lesson.id}:${stage}`);
+        seenStages.add(occ === 1 ? `${lesson.id}:${stage}` : `${lesson.id}:${stage}#${occ}`);
         if (stage === 'predict' || stage === 'check') {
           const count = stage === 'check' ? lesson.checkChoices : lesson.predictChoices;
           const pr = checkPrompt(win, doc, target, stage, count, false);

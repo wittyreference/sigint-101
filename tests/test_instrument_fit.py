@@ -41,7 +41,8 @@ def band_limits(lesson) -> tuple:
 def fits_instrument_band(text: str, *, width: int = BAND_WIDTH,
                          max_lines: int = BAND_MAX_LINES) -> bool:
     """Whether `text` wraps within `max_lines` lines at `width` characters."""
-    return len(wrapped_lines(text, width)) <= max_lines
+    lines = wrapped_lines(text, width)
+    return len(lines) <= max_lines and all(len(line) <= width for line in lines)
 
 
 def test_fits_instrument_band_accepts_three_lines_and_rejects_four():

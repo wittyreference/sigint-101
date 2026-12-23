@@ -114,15 +114,16 @@
       <section class="stage-panel stage-panel--instrument stage-panel--demo-waterfall" data-stage="demo" hidden>
           <h1 class="stage-panel__title sr-only" tabindex="-1">{{ HEADINGS[stage] }}</h1>
           <div class="instrument">
+            <p class="exposure-notice" role="status" data-exposure-notice{% if not progress_notice %} hidden{% endif %}>{{ progress_notice or '' }}</p>
             <div class="instrument__row">
               {{ panels.waterfall(tune_band, interactive=false, head_command=true) }}
             </div>
           </div>
-          <footer class="stage-foot">
+          <footer class="stage-foot" data-tune-strip data-step-hz="{{ step_hz|default(100000) }}">
             {{ prev_step(loop.first) }}
             <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>
             <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
-            <p class="stage-foot__cue">{{ lesson.cues['demo'] }}</p>
+            <p class="stage-foot__cue" data-tune-caption>{{ lesson.cues['demo'] }}</p>
             <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
           </footer>
         </section>

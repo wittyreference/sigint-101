@@ -2237,7 +2237,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Within a row, brighter means more power",
+          "anchor": "Within a row, color shows power: dark is weak, red is strong",
           "field": "text",
           "lesson": 1,
           "stage": "demo"

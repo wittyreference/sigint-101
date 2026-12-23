@@ -25,7 +25,7 @@ stages:
 
     Left to right is frequency, 88 to 108 MHz.
     Top to bottom is time, newest row on top.
-    Within a row, brighter means more power.
+    Within a row, color shows power: dark is weak, red is strong.
 
     Look for a bright stripe that stays in place as new rows arrive. That can be a station.
   try: >-

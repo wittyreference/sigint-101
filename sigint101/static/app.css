@@ -918,17 +918,27 @@ body {
 }
 .stage-panel--instrument.stage-panel--demo-waterfall > .instrument {
   grid-row: 1;
+  gap: 6px;
   overflow: hidden;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall > .instrument > .exposure-notice {
+  flex: none;
+  margin: 0;
 }
 .stage-panel--instrument.stage-panel--demo-waterfall > .stage-foot {
   grid-row: 2;
+  grid-template-rows: minmax(var(--touch), auto);
+}
+.stage-panel--instrument.stage-panel--demo-waterfall > .stage-foot > .btn {
+  align-self: end;
 }
 .stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) > .instrument__row {
-  flex: 1 1 auto;
-  height: 100%;
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
 }
 .stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) .waterfall-wrap {
-  min-height: 276px;
+  min-height: 0;
   height: 100%;
 }
 .stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) .waterfall__reason {
@@ -2822,7 +2832,11 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   margin: 0;
   font-size: 18px;
   line-height: 1.25;
+  overflow-wrap: anywhere;
   color: var(--fg-dim);
+}
+.stage-foot:has(> [data-page-key]:not([hidden])) > .stage-foot__cue {
+  display: none;
 }
 .stage-foot > [data-nav="next"],
 .stage-foot > [data-complete] {
