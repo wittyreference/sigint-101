@@ -228,42 +228,110 @@
     });
   }
 
-  // The server keeps the place so a reload or a kiosk restart resumes here. Returns a promise
-  // resolving to true iff the stage save succeeded. Optional timeoutMs aborts a stalled save.
-  function remember(stage, options) {
+  // The server keeps the place so a reload or a kiosk restart resumes here. It keeps the last one
+  // it was told, so the saves go out one at a time, in the order of the steps. A place that could
+  // not be saved stays at the head and goes out again with the next step.
+  var PLACE_NOTICE = "Place not saved — trying again with the next step";
+  var queue = [];
+  var sending = null;
+
+  function showPlaceNotice(on) {
+    if (exposureUnverified) return;   // that notice stays
+    document.querySelectorAll("[data-exposure-notice]").forEach(function (el) {
+      if (on) el.textContent = PLACE_NOTICE;
+      if (on || el.textContent === PLACE_NOTICE) el.hidden = !on;
+    });
+  }
+
+  function postStage(stage, controller) {
+    var fetchOpts = {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "stage=" + encodeURIComponent(stage),
+      keepalive: true
+    };
+    if (controller && controller.signal) fetchOpts.signal = controller.signal;
+    return fetch("/api/stage?lesson_id=" + encodeURIComponent(lessonId), fetchOpts);
+  }
+
+  function startTimeout(save) {
+    if (save.timer !== null || typeof setTimeout !== "function") return;
+    save.timer = setTimeout(function () {
+      if (save.controller) {
+        try { save.controller.abort(); } catch (_) { /* ignore */ }
+      }
+      finish(save, false);
+    }, SAVE_TIMEOUT_MS);
+  }
+
+  // A save the page waits for (`resolve`) leaves the queue either way; any other one only when
+  // it was recorded.
+  function finish(save, ok) {
+    if (queue.indexOf(save) < 0) return;
+    if (save.timer !== null && typeof clearTimeout === "function") clearTimeout(save.timer);
+    save.timer = null;
+    save.attempt = null;
+    var wasSending = sending === save;
+    if (wasSending) sending = null;
+    if (ok || save.resolve) queue.splice(queue.indexOf(save), 1);
+    if (save.resolve) save.resolve(ok);
+    if (ok) {
+      if (!queue.length) showPlaceNotice(false);
+      sendNext();
+    } else if (!save.resolve) {
+      showPlaceNotice(true);
+      cancelWaiting();
+    } else if (wasSending) {
+      sendNext();
+    }
+  }
+
+  function sendNext() {
+    if (sending || !queue.length) return;
+    var save = sending = queue[0];
+    var attempt = save.attempt = {};
+    if (!save.resolve) {
+      save.controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    }
+    startTimeout(save);
+    postStage(save.stage, save.controller).then(function (response) {
+      if (save.attempt === attempt) finish(save, !!(response && response.ok));
+    }, function () {
+      if (save.attempt === attempt) finish(save, false);
+    });
+  }
+
+  function cancelWaiting() {
+    queue.filter(function (save) { return save.resolve; }).forEach(function (save) {
+      finish(save, false);
+    });
+  }
+
+  function remember(stage) {
+    if (!lessonId) return;
+    queue.push({ stage: stage, resolve: null, controller: null, timer: null, attempt: null });
+    sendNext();
+  }
+
+  // Resolves to true iff the server has recorded the stage, within SAVE_TIMEOUT_MS from now.
+  function rememberFirst(stage, controller) {
     if (!lessonId) return Promise.resolve(false);
-    var timeoutMs = options && options.timeoutMs;
-    var controller = (options && options.controller) ||
-      (timeoutMs && typeof AbortController !== "undefined" ? new AbortController() : null);
-    var timer = null;
-    var settled = false;
     return new Promise(function (resolve) {
-      function finish(ok) {
-        if (settled) return;
-        settled = true;
-        if (timer !== null && typeof clearTimeout === "function") clearTimeout(timer);
-        resolve(ok);
-      }
-      if (timeoutMs && typeof setTimeout === "function") {
-        timer = setTimeout(function () {
-          if (controller) {
-            try { controller.abort(); } catch (_) { /* ignore */ }
-          }
-          finish(false);
-        }, timeoutMs);
-      }
-      var fetchOpts = {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: "stage=" + encodeURIComponent(stage),
-        keepalive: true
+      var save = {
+        stage: stage, resolve: resolve, controller: controller, timer: null, attempt: null
       };
-      if (controller && controller.signal) fetchOpts.signal = controller.signal;
-      fetch("/api/stage?lesson_id=" + encodeURIComponent(lessonId), fetchOpts)
-        .then(function (response) {
-          finish(!!(response && response.ok));
-        }, function () {
-          finish(false);
+      queue.push(save);
+      startTimeout(save);
+      sendNext();
+    });
+  }
+
+  if (typeof window !== "undefined" && window && window.addEventListener) {
+    window.addEventListener("pagehide", function () {
+      queue.filter(function (save) { return save !== sending && !save.resolve; })
+        .forEach(function (save) {
+          queue.splice(queue.indexOf(save), 1);
+          postStage(save.stage, null).catch(function () { /* the page is gone */ });
         });
     });
   }
@@ -337,7 +405,7 @@
       var myToken = ++stepToken;
       pendingController = typeof AbortController !== "undefined" ? new AbortController() : null;
       setSavingStatus();
-      remember(stage, { timeoutMs: SAVE_TIMEOUT_MS, controller: pendingController })
+      rememberFirst(stage, pendingController)
         .then(function (ok) {
           if (myToken !== stepToken) return;
           stepping = false;
@@ -362,6 +430,7 @@
         try { pendingController.abort(); } catch (_) { /* ignore */ }
         pendingController = null;
       }
+      cancelWaiting();
       restoreSavingStatus();
     }
     revealPanel(idx, stage, current);

@@ -1830,6 +1830,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         return None
 
     _UNSCORED_NOTICE = "Saved progress unavailable — reading in unscored mode"
+    _NOT_SAVED_NOTICE = "Answer not saved — try again"
     _STALE_CHOICE_NOTICE = (
         "That answer is no longer offered — choose one of the options shown."
     )
@@ -1888,6 +1889,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         allow_recall: bool = True,
         status_code: int = 200,
         unlocked_choice: str | None = None,
+        unsaved_call: str | None = None,
+        unsaved_answer: str | None = None,
     ):
         lesson_id = lesson.id
         unit = unit_for_lesson(lesson_id)
@@ -1963,6 +1966,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             "prediction_committed": committed,
             "committed_choice": committed_choice,
             "unlocked_choice": unlocked,
+            "unsaved_call": unsaved_call,
+            "unsaved_answer": unsaved_answer,
             "prediction_has_fresh": bool(latest_prediction and latest_prediction["has_fresh"]),
             "prediction_after_reveal": bool(
                 latest_prediction and latest_prediction["after_reveal"]
@@ -2115,6 +2120,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 allow_recall=False,
                 status_code=503,
                 unlocked_choice=clean_choice,
+                unsaved_call=clean_choice,
             )
         try:
             log_event(
@@ -2220,8 +2226,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 forced_stage=CHECK_STAGE,
                 exposure_unverified=True,
                 progress_notice=_UNSCORED_NOTICE,
+                check_notice=_NOT_SAVED_NOTICE,
                 allow_recall=False,
                 status_code=503,
+                unsaved_answer=choice,
             )
         try:
             if ((app.state.progress.get(lesson_id) or {}).get("completed")

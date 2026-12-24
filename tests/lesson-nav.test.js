@@ -162,6 +162,8 @@ test("Next and Prev walk all stages and await stage save before unhiding post-pr
   // Stepping across predict -> observe waits for POST /api/stage before unhiding observe.
   move.next();
   assert.equal(panels[3].hidden, true, "observe stays hidden until stage save settles");
+  await new Promise(setImmediate);   // each save waits for the reply to the one before
+  assert.equal(panels[3].hidden, true, "observe stays hidden while its own save is open");
   resolveObserve();
   await new Promise(setImmediate);
   check(3, ["done", "done", "skipped", "active"]);
@@ -628,7 +630,7 @@ test("exposed fast path unhides post-predict stages synchronously without awaiti
     assert.equal(panels[2].hidden, false, label + ": observe must open synchronously");
     nav.next();
     assert.equal(panels[3].hidden, false, label + ": explain must open synchronously");
-    assert.deepEqual(saved, ["stage=observe", "stage=explain"]);
+    assert.deepEqual(saved, ["stage=observe"], label + ": the next save waits for the reply");
   }
 });
 
@@ -1122,7 +1124,7 @@ test("the explain nudge says to step back to Predict", () => {
   assert.ok(!explainNudge.textContent.includes("tap Prev"));
 });
 
-test("split demo panels step frame -> demo -> demo -> try and back with the rail staying on demo", () => {
+test("split demo panels step frame -> demo -> demo -> try and back with the rail staying on demo", async () => {
   const railStages = ["frame", "demo", "try"];
   const panelStages = ["frame", "demo", "demo", "try"];
   const pips = railStages.map((name, i) => {
@@ -1196,6 +1198,7 @@ test("split demo panels step frame -> demo -> demo -> try and back with the rail
   move.prev();
   check(0, "frame", ["active", "done", "reached"]);
 
+  await new Promise(setImmediate);   // each save waits for the reply to the one before
   assert.deepEqual(saved, [
     "stage=demo", "stage=try", "stage=demo", "stage=frame",
   ]);
@@ -1320,6 +1323,7 @@ test("lesson 58 walks all 11 screens both ways, saving each step once with no ea
   for (const [wantNum, wantStage, wantPosts] of forwardExpected) {
     move.next();
     assert.deepEqual(snapshot(), [wantNum, wantStage]);
+    await new Promise(setImmediate);   // each save waits for the reply to the one before
     assert.deepEqual(posted, wantPosts);
     assert.equal(railGate.hidden, true);
   }
@@ -1342,6 +1346,7 @@ test("lesson 58 walks all 11 screens both ways, saving each step once with no ea
     move.prev();
     assert.deepEqual(snapshot(), [wantNum, wantStage]);
     assert.equal(railGate.hidden, gateHidden, `rail__gate at screen ${wantNum}`);
+    await new Promise(setImmediate);
     assert.deepEqual(posted, wantPosts);
   }
 });
@@ -1673,4 +1678,96 @@ test("leaving a screen via Prev or Next closes any open station sheet on every l
     assert.equal(sheet.hidden, true, `usesScreens=${usesScreens}: Next must close station sheet`);
     assert.equal(expanded, "false", `usesScreens=${usesScreens}: Next must reset aria-expanded`);
   }
+});
+
+// A lesson page whose saves stay open until the test answers them.
+function savePage(reached = 5, stages = ["frame", "demo", "try", "predict", "observe", "explain"]) {
+  const pips = stages.map(name => ({
+    getAttribute: key => key === "data-stage" ? name : null,
+    setAttribute: () => {}, removeAttribute: () => {},
+    classList: { toggle: () => {} },
+  }));
+  const panels = stages.map((name, i) => ({
+    hidden: i !== 0,
+    getAttribute: key => key === "data-stage" ? name : null,
+    querySelector: () => null,
+  }));
+  const notice = { textContent: "", hidden: true };
+  const move = {}, onWindow = {}, posts = [];
+  const button = way => ({ addEventListener: (_, handler) => { move[way] = handler; } });
+  const stage = {
+    "data-lesson-id": "1", "data-reached": String(reached),
+    "data-reveal-exposed": reached > 3 ? "1" : "0",
+  };
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
+    setTimeout, clearTimeout, AbortController,
+    window: { addEventListener: (name, handler) => { onWindow[name] = handler; } },
+    document: {
+      querySelector: s => s === ".stage" ? { getAttribute: key => stage[key] ?? null } : null,
+      querySelectorAll: s => ({
+        ".stage-panel": panels, ".rail-pip": pips, "[data-exposure-notice]": [notice],
+        "[data-nav='next']": [button("next")], "[data-nav='prev']": [button("prev")],
+      }[s] || []),
+    },
+    fetch: (url, options) => {
+      if (!url.startsWith("/api/stage")) return Promise.resolve({ ok: true });
+      return new Promise((resolve, reject) => posts.push({
+        stage: options.body.slice("stage=".length), keepalive: options.keepalive,
+        answer: async ok => { resolve({ ok }); await new Promise(setImmediate); },
+        drop: async () => { reject(new Error("offline")); await new Promise(setImmediate); },
+      }));
+    },
+  });
+  return { move, onWindow, posts, notice, sent: () => posts.map(p => p.stage),
+           open: () => stages[panels.findIndex(p => !p.hidden)] };
+}
+
+test("a save goes out only after the one before it was answered, so an old one can't land last", async () => {
+  const page = savePage();
+  page.move.next(); page.move.next(); page.move.prev();
+  assert.equal(page.open(), "demo", "the lesson itself never waits for these saves");
+  assert.deepEqual(page.sent(), ["demo"]);
+  await page.posts[0].answer(true);
+  assert.deepEqual(page.sent(), ["demo", "try"]);
+  await page.posts[1].answer(true);
+  assert.deepEqual(page.sent(), ["demo", "try", "demo"]);
+  await page.posts[2].answer(true);
+  assert.equal(page.notice.hidden, true);
+});
+
+for (const how of ["refused", "dropped"]) {
+  test("a " + how + " save is said, and goes out again in its place with the next step", async () => {
+    const page = savePage();
+    page.move.next();
+    await (how === "refused" ? page.posts[0].answer(false) : page.posts[0].drop());
+    assert.equal(page.notice.hidden, false);
+    assert.equal(page.notice.textContent, "Place not saved — trying again with the next step");
+    page.move.next();
+    assert.deepEqual(page.sent(), ["demo", "demo"]);
+    await page.posts[1].answer(true);
+    assert.deepEqual(page.sent(), ["demo", "demo", "try"]);
+    await page.posts[2].answer(true);
+    assert.equal(page.notice.hidden, true, "the notice goes once every step is saved");
+  });
+}
+
+test("the first look past Predict doesn't wait behind a save that failed", async () => {
+  const page = savePage(0);
+  page.move.next(); page.move.next(); page.move.next(); page.move.next();
+  assert.equal(page.open(), "predict", "the reveal waits for its save");
+  assert.deepEqual(page.sent(), ["demo"]);
+  await page.posts[0].answer(false);
+  assert.equal(page.open(), "observe");
+  assert.equal(page.notice.textContent, "Progress unavailable — reading unscored");
+});
+
+test("leaving the page sends the saves that still wait, in order", async () => {
+  const page = savePage();
+  page.move.next(); page.move.next(); page.move.next();
+  assert.deepEqual(page.sent(), ["demo"]);
+  page.onWindow.pagehide();
+  assert.deepEqual(page.sent(), ["demo", "try", "predict"]);
+  assert.ok(page.posts.every(p => p.keepalive));
+  await page.posts[0].answer(true);
+  assert.equal(page.posts.length, 3, "a save already sent on leaving isn't sent twice");
 });

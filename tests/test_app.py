@@ -5784,7 +5784,7 @@ def test_failed_save_keeps_chosen_chip_and_notice_and_58_complete_leads_where_co
             failed_chk.text, re.S,
         ).group(0)
         assert 'data-server-notice="1"' in chk_sec
-        assert "Saved progress unavailable" in chk_sec
+        assert "Answer not saved — try again" in chk_sec
         monkeypatch.setattr(client.app.state.progress, "record_check", orig_rec_chk)
 
         # Answered check Complete button ALSO leads to the next lesson in the course, not Home.
