@@ -219,8 +219,8 @@ def test_m13_screens_and_answers():
         "Worked example · Read B’s altitude.",
         "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft that carry "
         "it send these reports regularly without being asked. Anyone can read them because "
-        "the data is sent unscrambled. Some aircraft don’t send on 1090\xa0MHz, so a plane "
-        "overhead can be missing from the scope.",
+        "the data is sent unscrambled. Some aircraft don’t send on 1090\xa0MHz, so the "
+        "scope can miss them.",
         "Mode S is the radio system that carries these ADS-B reports on 1090\xa0MHz. Mode S "
         "also carries replies to a radar’s query.",
         "A callsign is the name a flight uses by radio. It arrives in an identification "

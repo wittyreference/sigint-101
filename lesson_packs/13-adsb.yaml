@@ -48,7 +48,7 @@ stages:
     Find B below and left of center. It’s just beyond the 20 nm ring, between south and west. Its label reads “B 12,350 ft”. The number is B’s altitude, worked out from air pressure. The dot gives you direction and distance.
   explain: |-
     ## Why listening worked
-    ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft that carry it send these reports regularly without being asked. Anyone can read them because the data is sent unscrambled. Some aircraft don’t send on 1090 MHz, so a plane overhead can be missing from the scope.
+    ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft that carry it send these reports regularly without being asked. Anyone can read them because the data is sent unscrambled. Some aircraft don’t send on 1090 MHz, so the scope can miss them.
 
     ## Where radar fits
     Mode S is the radio system that carries these ADS-B reports on 1090 MHz. Mode S also carries replies to a radar’s query.
