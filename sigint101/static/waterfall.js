@@ -790,6 +790,12 @@
           if (nextSpan !== span) {
             resetView();
             span = nextSpan;
+            // The last poll told of the sweep that just ended: its command, its Restart key and
+            // its SNR in the bar go.
+            lastPoll = null;
+            showCommand(null);
+            renderRestart();
+            updateStatusSnr();
             var waitingBody = { freq_low: res.low, freq_high: res.high, stale: "waiting" };
             panels.forEach(function (p) {
               drawAxis(p, waitingBody);
@@ -883,12 +889,6 @@
 
     openBtn.addEventListener("click", openSheet);
     if (cancel) cancel.addEventListener("click", closeSheet);
-    var stagePanel = s.el.closest("[data-stage]");
-    if (stagePanel && window.MutationObserver) {
-      new MutationObserver(function () {
-        if (stagePanel.hidden) closeSheet();
-      }).observe(stagePanel, { attributes: true, attributeFilter: ["hidden"] });
-    }
     closeStationSheets.push(closeSheet);
     clearStationSheets.push(clearSheet);
   });

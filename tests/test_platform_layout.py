@@ -5105,6 +5105,10 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
               // Hold an in-flight old-span spectrum poll while /api/tune confirms a new span.
               await waitForBucket('spectrum', 1);
               const latePoll = window.__heldApi.spectrum.shift();
+              const command = $('[data-command]', target);
+              const barSnr = () => $('.readout--snr');
+              if (!visible(command)) out.push('live: the command is not shown');
+              if (!visible(barSnr())) out.push('live: the bar shows no SNR');
               const tuneReq = await answerNext('tune', 200, {{
                 ok: true, low: 100_100_000, high: 102_100_000,
                 bin_size: 25_000, center: 101_100_000,
@@ -5136,6 +5140,9 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
                 if (visible($(sel, target))) out.push(`retune-reset: ${{n}} still visible`);
               }}
 
+              if (visible(command)) out.push('retune-reset: the old command still shown');
+              if (visible(barSnr())) out.push('retune-reset: the bar still shows the old SNR');
+
               // Late reply for the old span draws nothing.
               latePoll.answer(200, threeStations);
               await frame();
@@ -5161,6 +5168,24 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
               const canvasBody = canvasTune ? JSON.parse(canvasTune.body) : null;
               if (!canvasBody || Math.abs(canvasBody.center - 100_600_000) > 10_000) {{
                 out.push(`retune-tap: expected ~100600000, got ${{canvasBody?.center}}`);
+              }}
+
+              // A retune away from a stalled sweep: its command and its Restart key go with it.
+              await answerNext('spectrum', 200, {{
+                ...threeStations, freq_low: 99_600_000, freq_high: 101_600_000,
+                center: 100_600_000, stale: 'stalled', rows: [],
+              }});
+              const restart = $('[data-wf-restart]', wrap);
+              if (!visible(restart)) out.push('stalled: Restart sweep is not shown');
+              tapCenter($('[data-tune-step="1"]', target), out, 'tune-step from stalled');
+              const fromStalled = await answerNext('tune', 200, {{
+                ok: true, low: 100_600_000, high: 102_600_000,
+                bin_size: 25_000, center: 101_600_000,
+              }});
+              if (!fromStalled) out.push('stalled: /api/tune was not sent');
+              if (visible(restart)) out.push('retune-reset: Restart sweep still shown');
+              if (badge.textContent.trim().toUpperCase() !== 'WAITING') {{
+                out.push(`retune-reset: badge from stalled ${{badge.textContent.trim()}}`);
               }}
 
               // Stations sheet: 3 measured stations, covers waterfall + controls-row (no key
@@ -5594,6 +5619,29 @@ def test_controls_screen_without_panel_and_with_ppm_or_provenance_fit_800x480(
           );
         }}
         for (const err of checkNoScrollExcept(target, false)) out.push(err);
+
+        // The longest ordinary refusal, beside the learner's locked call.
+        const observe = $('.stage-panel--controls[data-stage="observe"]');
+        $$('.stage-panel').forEach(p => {{ p.hidden = (p !== observe); }});
+        await frame();
+        tapCenter($('[data-ppm-measure]', observe), out, 'ppm measure stalled');
+        await answerNext('ppm', 200, {{
+          ppm: null,
+          reason: 'rtl_fm stalled after 1.2 s of the 8 s capture and was stopped' +
+            ' — a stall is not a measurement',
+        }});
+        const stalledDetail = $('[data-ppm-detail]', observe);
+        if (!visible($('.observe-call', observe))) out.push('ppm stalled: no locked call shown');
+        for (const err of checkPaintedBox(
+          'ppm stalled detail', stalledDetail, clientBox(observe)
+        )) out.push(err);
+        if (!stalledDetail.textContent.includes('a stall is not a measurement') ||
+            stalledDetail.scrollHeight > stalledDetail.clientHeight + 1) {{
+          out.push(`ppm stalled detail is cut: ${{stalledDetail.textContent.trim()}}`);
+        }}
+        const stalledH = h(rect($('.waterfall-wrap', observe)));
+        if (stalledH < 110 - 0.5) out.push(`ppm stalled: waterfall ${{px(stalledH)}}px < 110px`);
+        for (const err of checkNoScrollExcept(observe, false)) out.push(`ppm stalled: ${{err}}`);
         return out;
         """,
     )
