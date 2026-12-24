@@ -198,7 +198,7 @@ def _calls_the_radio_deaf(clause):
 
 def test_m3_explain_never_calls_a_dropped_reference_a_deaf_radio():
     explain = load_lesson_file(PACK).stages["explain"]
-    assert "20 dB below" in explain
+    assert "20\xa0dB below" in explain
     claims = [clause for sentence in _sentences(explain) for clause in _clauses(sentence)
               if _calls_the_radio_deaf(clause)]
     assert not claims, f"M3's explain calls a dropped reference a deaf radio: {claims}"
@@ -263,13 +263,13 @@ def test_m3_screens_and_answers():
     ]
     assert lesson.answer == ("lower-right",)
     assert lesson.check == {
-        "prompt": "With the same receiver settings and an unchanged FM station, REF is 15 "
+        "prompt": "With the same receiver settings and an unchanged FM station, REF is 15\xa0"
         "dB below base. What does that comparison show?",
         "choices": [
             {
                 "key": "deaf",
                 "label": "Reception is weaker",
-                "why": "The unchanged signal reads 15 dB lower. That shows weaker "
+                "why": "The unchanged signal reads 15\xa0dB lower. That shows weaker "
                 "reception, not which part is at fault.",
             },
             {
@@ -293,7 +293,7 @@ def test_m3_screens_and_answers():
         "observe": {"controls": "Shorten the ANT500. Compare REF."},
     }
     assert lesson.verdict == (
-        "The right setup hears the station worse. Its reading fell 20 dB below base."
+        "The right setup hears the station worse. Its reading fell 20\xa0dB below base."
     )
     assert lesson.concept == (
         "Compare a known station with its baseline before you trust an empty picture. A "
@@ -309,7 +309,7 @@ def test_m3_frame_copy():
         "REF shows the power in the bin nearest that station’s frequency.\n"
         "\n"
         "## Which frequency counts\n"
-        "REF uses 106.5 MHz by default. Your Recon may be set up for a different "
+        "REF uses 106.5\xa0MHz by default. Your Recon may be set up for a different "
         "reference. Tapping another stripe changes the dial. REF keeps checking its own "
         "frequency as long as it’s in view.\n"
         "\n"
@@ -338,8 +338,8 @@ def test_m3_try_copy():
         "\n"
         "## Worked example · no reading\n"
         "If REF shows a dash, or no stripe stands out there, skip the capture. Imagine "
-        "you saved −43 dB with the antenna extended. The panel now reads REF −43 dB · "
-        "base −43 dB."
+        "you saved −43\xa0dB with the antenna extended. The panel now reads REF −43\xa0dB · "
+        "base −43\xa0dB."
     )
 
 
@@ -349,8 +349,8 @@ def test_m3_predict_copy():
         "Two setups draw pictures in much the same colors. The known station hasn’t "
         "changed.\n"
         "\n"
-        "Left\u2003 REF −50 dB · base −50 dB\n"
-        "Right\u2003REF −70 dB · base −50 dB\n"
+        "Left\u2003 REF −50\xa0dB · base −50\xa0dB\n"
+        "Right\u2003REF −70\xa0dB · base −50\xa0dB\n"
         "\n"
         "Which setup hears that station worse?"
     )
@@ -363,15 +363,15 @@ def test_m3_observe_copy():
         "REF with base. Extend it fully again. Does REF return to its starting level?\n"
         "\n"
         "## Worked example · antenna shortened\n"
-        "If REF is missing, use these readings. With base at −43 dB, REF goes from −43 to "
-        "−51 dB and back to −43 dB. The dip is 8 dB. How far did base move?"
+        "If REF is missing, use these readings. With base at −43\xa0dB, REF goes from −43 to "
+        "−51\xa0dB and back to −43\xa0dB. The dip is 8\xa0dB. How far did base move?"
     )
 
 
 def test_m3_explain_copy():
     assert load_lesson_file(PACK).stages["explain"] == (
         "## Read the difference\n"
-        "On the left the difference is zero. On the right, −70 is 20 dB below −50. The "
+        "On the left the difference is zero. On the right, −70 is 20\xa0dB below −50. The "
         "radio still has a reading. You have evidence of less power at the reference "
         "frequency.\n"
         "\n"

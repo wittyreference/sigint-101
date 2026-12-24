@@ -104,7 +104,7 @@ def test_l6_frame_names_what_comes_before_both_q36(lessons):
 
 def test_l3_try_supplies_worked_readings_q37(lessons):
     assert "If REF shows a dash" in lessons[3].stages["try"]
-    assert lessons[3].stages["try"].endswith("REF −43 dB · base −43 dB.")
+    assert lessons[3].stages["try"].endswith("REF −43\xa0dB · base −43\xa0dB.")
 
 
 def test_all_course_long_q38(lessons):

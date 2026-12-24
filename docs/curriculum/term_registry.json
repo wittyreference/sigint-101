@@ -188,18 +188,14 @@
     "3.check": {
       "uses": [
         "band",
-        "deaf",
         "baseline",
-        "reference-level",
-        "gain"
+        "reference-level"
       ]
     },
     "3.predict": {
       "uses": [
-        "band",
-        "deaf",
-        "waterfall",
-        "noise-floor"
+        "reference-level",
+        "baseline"
       ]
     },
     "39.predict": {
@@ -778,7 +774,7 @@
         "baseline"
       ],
       "define": {
-        "anchor": "a saved known-good reading",
+        "anchor": "a reading saved when you know the setup works",
         "field": "text",
         "lesson": 3,
         "stage": "frame"
@@ -792,7 +788,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "tap Capture baseline",
+          "anchor": "The panel now reads REF",
           "field": "text",
           "lesson": 3,
           "stage": "try"
@@ -1026,36 +1022,6 @@
           "field": "text",
           "lesson": 4,
           "stage": "try"
-        },
-        "parts": [
-          "recon-sdr",
-          "ant500"
-        ]
-      }
-    },
-    "deaf": {
-      "aliases": [
-        "deaf"
-      ],
-      "define": {
-        "anchor": "a receiver whose sensitivity has fallen so low it stops hearing signals it should hear",
-        "field": "text",
-        "lesson": 3,
-        "stage": "frame"
-      },
-      "introduce": {
-        "anchor": "A deaf radio",
-        "field": "text",
-        "lesson": 3,
-        "stage": "frame"
-      },
-      "show": {
-        "kind": "panel:provenance",
-        "locator": {
-          "anchor": "No waterfall shows this",
-          "field": "text",
-          "lesson": 3,
-          "stage": "demo"
         },
         "parts": [
           "recon-sdr",
@@ -2722,24 +2688,24 @@
         "reference level"
       ],
       "define": {
-        "anchor": "a local FM station's level",
+        "anchor": "REF shows the power in the bin",
         "field": "text",
         "lesson": 3,
-        "stage": "demo"
+        "stage": "frame"
       },
       "introduce": {
-        "anchor": "REF",
+        "anchor": "A reference",
         "field": "text",
         "lesson": 3,
-        "stage": "demo"
+        "stage": "frame"
       },
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "REF, a local FM station's level",
+          "anchor": "Read base",
           "field": "text",
           "lesson": 3,
-          "stage": "demo"
+          "stage": "try"
         },
         "parts": [
           "recon-sdr",
