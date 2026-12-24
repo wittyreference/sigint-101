@@ -535,7 +535,11 @@ def learner_pack_fields(lesson):
     yield "concept", lesson.concept
     yield from lesson.stages.items()
     for stage, cue in (getattr(lesson, "cues", None) or {}).items():
-        yield f"cue {stage}", cue
+        if isinstance(cue, dict):
+            for mode, text in cue.items():
+                yield f"cue {stage} {mode}", text
+        else:
+            yield f"cue {stage}", cue
     yield "verdict", lesson.verdict
     for i, chip in enumerate(lesson.choices, 1):
         yield f"choice {i} label", chip["label"]

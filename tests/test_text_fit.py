@@ -348,8 +348,10 @@ LIVE_FETCH = r"""
 
 
 GAIN_METER = r"""
-const meter = $('[data-gain-meter]', panel());
+const p = panel();
+const meter = $('[data-gain-meter]', p);
 if (!meter) return null;
+const compact = p.matches('.stage-panel--controls');
 const band = $('[data-gain-gap]', meter);
 const reading = $('[data-gain-gap-v]', meter);
 const peak = $('[data-gain-peak]', meter), floor = $('[data-gain-floor]', meter);
@@ -357,11 +359,29 @@ for (let i = 0; i < 45 && reading.textContent.trim() !== sample.snr; i++) await 
 await frame();
 const readingBox = reading.parentElement;
 const labelBoxes = el => lineRects(el).map(line => line.box);
+const meterBox = rect(meter), callout = rect(readingBox);
+const lines = labelBoxes(readingBox);
+if (compact) {
+  const peakLines = labelBoxes(peak), floorLines = labelBoxes(floor);
+  const allBoxes = [...peakLines, ...lines, ...floorLines];
+  const noOverlap = allBoxes.every((a, i) =>
+    allBoxes.slice(i + 1).every(b => !overlaps(a, b)));
+  return {
+    compact: true,
+    values: ['peak', 'floor', 'gap'].map(name =>
+      $(`[data-gain-${name}-v]`, meter).textContent.trim()),
+    visible: [reading, peak, floor].every(visible),
+    fits: inside(callout, meterBox) && lines.length > 0 && lines.every(line =>
+      inside(line, callout) && inside(line, meterBox) && unclipped(readingBox, line)) &&
+      [...peakLines, ...floorLines].every(line => inside(line, meterBox)),
+    clear: noOverlap,
+  };
+}
 const markY = el => rect(el)[1] + parseFloat(getComputedStyle(el, '::before').top);
 const [peakY, floorY] = [markY(peak), markY(floor)];
-const bandBox = rect(band), meterBox = rect(meter), callout = rect(readingBox);
-const lines = labelBoxes(readingBox);
+const bandBox = rect(band);
 return {
+  compact: false,
   values: ['peak', 'floor', 'gap'].map(name =>
     $(`[data-gain-${name}-v]`, meter).textContent.trim()),
   visible: [band, reading, peak, floor].every(visible),
@@ -399,11 +419,14 @@ def test_gain_meter_band_matches_readings(course, browser, snr):
                 at = f"/lesson/{lid} {stage} {theme}, {snr:.1f} dB"
                 assert sample["visible"] and sample["values"] == [
                     "-99.9 dB", f"{floor:.1f} dB", f"{snr:.1f} dB"], (at, sample)
-                peak_y, floor_y = sample["marks"]
-                assert floor_y - peak_y == pytest.approx(snr / 60 * sample["trackH"], abs=1), at
-                if sample["edges"] != pytest.approx(sample["marks"], abs=1):
-                    faults.append(f'{at}: band edges {sample["edges"]} '
-                                  f'miss marks {sample["marks"]}')
+                if not sample["compact"]:
+                    peak_y, floor_y = sample["marks"]
+                    assert floor_y - peak_y == pytest.approx(
+                        snr / 60 * sample["trackH"], abs=1
+                    ), at
+                    if sample["edges"] != pytest.approx(sample["marks"], abs=1):
+                        faults.append(f'{at}: band edges {sample["edges"]} '
+                                      f'miss marks {sample["marks"]}')
                 if not sample["fits"] or not sample["clear"]:
                     faults.append(f'{at}: SNR fits its box={sample["fits"]}, '
                                   f'clear={sample["clear"]}')

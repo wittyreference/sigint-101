@@ -93,9 +93,14 @@ def _sentences(text):
 
 
 def _learner_lines(lesson):
-    """Every text a lesson shows, with where: title, concept, stages, verdict, chips and check."""
+    """Every text a lesson shows: title, concept, stages, cues, verdict, chips, and check."""
     lines = [("title", lesson.title), ("concept", lesson.concept), *lesson.stages.items(),
              ("verdict", lesson.verdict)]
+    for stage, modes in (getattr(lesson, "cues", None) or {}).items():
+        if isinstance(modes, dict):
+            lines += [(stage, text) for text in modes.values()]
+        else:
+            lines.append((stage, modes))
     lines += [("chip", choice["label"]) for choice in lesson.choices]
     if lesson.check:
         lines.append(("check", lesson.check["prompt"]))
@@ -302,8 +307,14 @@ def _collapse(text: str) -> str:
     return " ".join(text.split())
 
 
+def _stage_prose(text: str) -> str:
+    """Collapse a stage's body prose, ignoring `## ` screen heading lines."""
+    body = [line for line in text.splitlines() if not line.startswith("## ")]
+    return _collapse("\n".join(body))
+
+
 def test_m2_frame_defines_the_noise_floor_at_first_use():
-    frame = _collapse(load_lesson_file(PACK).stages["frame"])
+    frame = _stage_prose(load_lesson_file(PACK).stages["frame"])
     assert frame == (
         "The ANT500 is the Recon's telescopic SDR antenna. "
         "The noise floor is faint background hiss, seen as dim speckle on the waterfall. A "
@@ -347,7 +358,7 @@ def test_m2_overload_pulled_forward_and_referents_named():
         assert phrase in observe
     assert "overload" not in observe.casefold()
 
-    explain = _collapse(lesson.stages["explain"])
+    explain = _stage_prose(lesson.stages["explain"])
     assert explain == (
         "Gain lifted the noise floor and peak in the worked case. A live GAIN meter may show "
         "a different SNR gap. Too much gain on a strong station overloads the receiver's front "
@@ -449,8 +460,11 @@ def test_m2_shows_worked_same_gain_ant500_comparison_before_check_without_sdr(tm
     assert explain_marker in html and check_marker in html
     assert html.index(explain_marker) < html.index(check_marker)
 
-    explain_section = html.partition(explain_marker)[2].partition("</section>")[0]
-    explain_text = _collapse(unescape(re.sub(r"<[^>]+>", " ", explain_section)))
+    explain_sections = re.findall(
+        r'<section class="stage-panel" data-stage="explain"[^>]*>.*?</section>', html, re.S
+    )
+    assert explain_sections
+    explain_text = _collapse(unescape(re.sub(r"<[^>]+>", " ", " ".join(explain_sections))))
     assert re.search(r"\bANT500\b", explain_text)
     assert re.search(r"\bsame gain\b", explain_text, re.I)
     readings = _worked_readings(explain_text)

@@ -2029,14 +2029,25 @@ def test_radar_and_gallery_panels_match_the_refusal_hide_rule():
     instrument = re.search(r"\{% set INSTRUMENT = \[([^\]]*)\] %\}", html).group(1)
     assert "'explain'" not in instrument, instrument
     gives = re.findall(r"\{% if ([^%]*) %\} stage-panel--instrument\{% endif %\}", html)
-    assert gives == ["stage in INSTRUMENT and lesson.needs_hardware"], gives
-    demo_waterfall = re.findall(
+    assert gives == [
+        "stage in INSTRUMENT and lesson.needs_hardware "
+        "and (not screen or screen.kind == 'instrument')"
+    ], gives
+    picture_sections = re.findall(
         r'<section class="stage-panel stage-panel--instrument '
-        r'stage-panel--demo-waterfall" data-stage="demo"',
+        r'stage-panel--demo-waterfall" data-stage="\{\{ stage \}\}"',
         html,
     )
-    assert len(demo_waterfall) == 1
-    assert html.count("stage-panel--instrument") == len(gives) + len(demo_waterfall)
+    controls_sections = re.findall(
+        r'<section class="stage-panel stage-panel--instrument '
+        r'stage-panel--controls\b',
+        html,
+    )
+    assert len(picture_sections) == 1
+    assert len(controls_sections) == 1
+    assert html.count("stage-panel--instrument") == (
+        len(gives) + len(picture_sections) + len(controls_sections)
+    )
 
 
 def test_a_refusal_past_the_cap_scrolls_and_is_never_clipped():
@@ -2499,13 +2510,13 @@ def test_cued_demo_renders_two_sibling_panels_for_lesson_1_and_one_for_lesson_2(
     assert (text_panel + wf_panel).count('class="waterfall"') == 1
     assert len(re.findall(r'class="rail-pip\b', m1_html)) == 7
 
-    # Lesson 2 has no cue: renders a single demo panel unchanged.
-    m2_html = _console(lesson=packs[2], current_stage="demo")
-    m2_demos = _sections(m2_html, "demo")
-    assert len(m2_demos) == 1
-    assert "stage-panel--demo-waterfall" not in m2_demos[0]
-    assert ">Watch it happen</h1>" in m2_demos[0]
-    assert ">Show me</button>" not in m2_demos[0]
+    # Lesson 3 has no cue: renders a single demo panel unchanged.
+    m3_html = _console(lesson=packs[3], current_stage="demo")
+    m3_demos = _sections(m3_html, "demo")
+    assert len(m3_demos) == 1
+    assert "stage-panel--demo-waterfall" not in m3_demos[0]
+    assert ">Watch it happen</h1>" in m3_demos[0]
+    assert ">Show me</button>" not in m3_demos[0]
 
 
 def test_every_lesson_load_has_exactly_one_visible_stage_panel():
@@ -2562,18 +2573,18 @@ def test_lesson_instrument_captions_leave_activity_to_the_status_badge():
         for stage in lesson.stage_order:
             if stage not in instrument_stages:
                 continue
-            section = _section(html, stage)
-            stage_captions = [caption for _, caption in caption_pattern.findall(section)]
-            figure = lesson.stage_figure(stage)
-            if lesson.uses_stage_recording and figure and figure.get("kind") == "recording":
-                assert not stage_captions, (
-                    f"lesson {lid} {stage} shows a recording and must not carry a dial caption"
-                )
-                continue
-            has_live_stage = True
-            if "tune__dial" in section:
-                assert stage_captions, f"lesson {lid} {stage} has a dial but no dial caption"
-            captions.extend(stage_captions)
+            for section in _sections(html, stage):
+                stage_captions = [caption for _, caption in caption_pattern.findall(section)]
+                figure = lesson.stage_figure(stage)
+                if lesson.uses_stage_recording and figure and figure.get("kind") == "recording":
+                    assert not stage_captions, (
+                        f"lesson {lid} {stage} shows a recording and must not carry a dial caption"
+                    )
+                    continue
+                has_live_stage = True
+                if "tune__dial" in section:
+                    assert stage_captions, f"lesson {lid} {stage} has a dial but no dial caption"
+                captions.extend(stage_captions)
         if has_live_stage:
             assert captions, f"lesson {lid} has an instrument but no dial caption"
         for caption in sorted(set(captions)):
@@ -2852,3 +2863,224 @@ def test_refusal_notice_stands_only_on_its_own_form_while_failed_save_stays_in_n
     assert any(failed in exp for exp in re.findall(
         r'<[^>]*data-exposure-notice[^>]*>.*?</[^>]+>', fail_html, re.S
     ))
+
+
+def _by_screen(html: str) -> dict[int, str]:
+    found = {}
+    for match in re.finditer(
+        r'<section\b[^>]*\bdata-screen="(\d+)"[^>]*>.*?</section>', html, re.S
+    ):
+        found[int(match.group(1))] = match.group(0)
+    return found
+
+
+def test_lesson_02_renders_all_fifteen_screens_with_picture_controls_and_single_box():
+    m2 = load_lessons(REAL_PACKS)[2]
+    html = _console(
+        lesson=m2, current_stage="frame", open_screen=1,
+        predict_choices=m2.choices, step_hz=250000,
+    )
+    screens = _by_screen(html)
+    assert sorted(screens) == list(range(1, 16)), sorted(screens)
+
+    # Demo text (screen 4) and demo picture with non-interactive gain meter (screen 5).
+    demo_text = screens[4]
+    assert "stage-panel--instrument" not in demo_text.split(">", 1)[0]
+    assert ">What you are about to see</h1>" in demo_text
+    assert ">Show me</button>" in demo_text
+
+    demo_pic = screens[5]
+    pic_open = demo_pic.split(">", 1)[0]
+    assert "stage-panel--instrument" in pic_open and "stage-panel--demo-waterfall" in pic_open
+    assert "stage-panel__eyebrow" not in demo_pic
+    assert "stage-panel__body" not in demo_pic
+    assert re.search(r'<h1\b[^>]*\bsr-only\b[^>]*tabindex="-1"[^>]*>Watch it happen</h1>', demo_pic)
+    assert demo_pic.count('class="instrument"') == 1
+    pic_canvas = re.search(r'<canvas\b[^>]*\bclass="waterfall"[^>]*>', demo_pic)
+    assert pic_canvas and not re.search(r"\bdata-tune(?=\s|>|/)", pic_canvas[0])
+    assert "data-gain-meter" in demo_pic
+    assert "data-gain-step" not in demo_pic
+    assert "data-tune-step" not in demo_pic
+    assert m2.cues["demo"]["picture"] in unescape(demo_pic)
+
+    # Try controls (screen 7) and Observe controls (screen 10): one .instrument holds waterfall,
+    # tuner (- / dial+Stations / +), gain panel (with keys), and stations sheet as direct child.
+    for screen_num, stage_name in ((7, "try"), (10, "observe")):
+        sec = screens[screen_num]
+        sec_open = sec.split(">", 1)[0]
+        assert f'data-stage="{stage_name}"' in sec_open
+        assert "stage-panel--instrument" in sec_open and "stage-panel--controls" in sec_open
+        assert "stage-panel__eyebrow" not in sec
+        assert "stage-panel__body" not in sec
+        assert re.search(r'<h1\b[^>]*\bsr-only\b[^>]*tabindex="-1"[^>]*>', sec)
+        assert sec.count('class="instrument"') == 1
+        inst_body = sec.split('<div class="instrument">', 1)[1].split('<footer', 1)[0]
+        canvas = re.search(r'<canvas\b[^>]*\bclass="waterfall"[^>]*>', inst_body)
+        assert canvas and re.search(r"\bdata-tune(?=\s|>|/)", canvas[0])
+        assert 'data-command' in inst_body
+        assert 'data-tune-step="-1"' in inst_body and 'data-tune-step="1"' in inst_body
+        assert 'data-stations-open' in inst_body and 'data-freq' in inst_body
+        assert 'data-gain-meter' in inst_body
+        assert 'data-gain-step="-1"' in inst_body and 'data-gain-step="1"' in inst_body
+        assert 'data-stations-sheet' in inst_body
+        # Stations sheet must be a direct child of .instrument alongside .controls-row.
+        assert re.search(r'<div class="stations" data-stations-sheet hidden\b', inst_body)
+        foot = re.search(r'<footer\b[^>]*\bclass="stage-foot"[^>]*>.*?</footer>', sec, re.S)
+        assert foot and 'data-tune-strip' in foot[0]
+        cue_slot = re.search(
+            r'<p\b[^>]*\bclass="stage-foot__cue"[^>]*\bdata-tune-caption\b[^>]*>(.*?)</p>',
+            foot[0], re.S,
+        )
+        assert cue_slot and unescape(cue_slot[1]).strip() == m2.cues[stage_name]["controls"]
+
+    # Every [data-tune-strip] on the page carries the lesson's step size (including the first).
+    strips = re.findall(r"<[a-z]+\b[^>]*\bdata-tune-strip\b[^>]*>", html)
+    assert len(strips) >= 5, strips
+    assert all('data-step-hz="250000"' in tag for tag in strips), strips
+
+    # Observe screens (9 text, 10 controls): both carry the call; only screen 9 carries
+    # data-observe-heading so lesson-nav.js overwrites only that heading.
+    assert "data-observe-heading" in screens[9]
+    assert "data-observe-heading" not in screens[10]
+    assert html.count("data-observe-heading") == 1
+    assert "data-unlocked-call" in screens[9] and "data-unlocked-call" in screens[10]
+
+    committed_html = _console(
+        lesson=m2, current_stage="observe", open_screen=9,
+        predict_choices=m2.choices, prediction_committed=True, committed_choice="rises",
+    )
+    committed_screens = _by_screen(committed_html)
+    assert "Your call: <b>Rises with it</b>" in committed_screens[9]
+    assert "Your call: <b>Rises with it</b>" in committed_screens[10]
+    assert "data-observe-heading" not in committed_html
+
+
+def test_picture_and_controls_screens_support_ppm_provenance_and_worked_scope_13():
+    from sigint101.lessons import parse_lesson
+
+    base = {
+        "id": 91,
+        "slug": "synthetic-controls",
+        "title": "Synthetic",
+        "type": "intro",
+        "concept": "Test concept.",
+        "hardware": ["rtl-sdr"],
+        "stages": {
+            "frame": "Frame text.",
+            "demo": "Demo text.",
+            "try": "Try text.",
+            "predict": "Which?",
+            "observe": "Observe text.",
+            "explain": "Explain text.",
+        },
+        "choices": [{"key": "a", "label": "Alpha"}, {"key": "b", "label": "Beta"}],
+    }
+    for panel_name, hook in (("ppm", "data-ppm-panel"), ("provenance", "data-prov-panel")):
+        lesson = parse_lesson({
+            **base,
+            "panels": [panel_name],
+            "cues": {"try": {"controls": "Tune and read the panel."}},
+        })
+        html = _console(lesson=lesson, current_stage="try", predict_choices=lesson.choices)
+        controls = [
+            s for s in _sections(html, "try") if "stage-panel--controls" in s.split(">", 1)[0]
+        ]
+        assert len(controls) == 1, panel_name
+        inst_body = controls[0].split('<div class="instrument">', 1)[1].split('<footer', 1)[0]
+        assert 'class="waterfall"' in inst_body
+        assert "data-freq" in inst_body
+        assert hook in inst_body
+        assert "data-stations-sheet" in inst_body
+
+    # Lesson 13 worked scope on a picture screen keeps its WORKED EXAMPLE label.
+    l13 = parse_lesson({
+        **base,
+        "id": 13,
+        "panels": ["adsb"],
+        "cues": {"demo": {"picture": "Plane A sits on the scope."}},
+    })
+    l13_html = _console(lesson=l13, current_stage="demo", predict_choices=l13.choices)
+    pic = [
+        s for s in _sections(l13_html, "demo")
+        if "stage-panel--demo-waterfall" in s.split(">", 1)[0]
+    ]
+    assert len(pic) == 1
+    assert "data-adsb-worked-example" in pic[0]
+    assert "WORKED EXAMPLE" in pic[0]
+    assert "stage-panel__eyebrow" not in pic[0]
+    assert "Plane A sits on the scope." in pic[0]
+
+
+_BASELINE_OTHER_LESSON_HASHES = {
+    1: "a9e1396e6102577dfe782719a547a3af80e3bf9bf471772bf830bfc881e3fe80",
+    3: "56efc720b3ff2611926e303b772c55727d539a3054426f0066cb79993babb6bc",
+    4: "fd26706dd8bd56ec4d1551f1c58fdf7731e273e089c28e00fb58e87e876a4ba4",
+    6: "186d9a0ad999d68ec66db70acfeb3ff4f8da9ff59c066e5fc83b6630ec9d1a0d",
+    7: "b1dfd440fffc024cd7f3c7492ef3b031efa75d7dc721148af94b0081c2d828fe",
+    8: "33978e190fbd994ebace27b80e0269c6eb18698d127f31e8be1114a0cb2c3cc7",
+    9: "3e3d384f1ec28eca5343c99b1f604a0653e4c80c2b187d81f035fb8f0d9b72ef",
+    10: "7c391fd7971b934ab6f968a17f2ba16f43dcd12449167a66b080f59e16dd12ff",
+    11: "78979259bea8c871f85e43d8ca70e8453a376fa101c6fce9d390013a3d58924b",
+    12: "ccf9ab71f703f18d87c6c4ac9d9a6a7a811214cbe0bc442019ede8873867f4c7",
+    13: "dfb8128c4f1583c694ed17e587989c6aebbafa4543f92755adcc1f799c6222aa",
+    14: "b0305daaa6981e1650e11687206f333604053915f4dcda7c86b9fe0b843031e6",
+    15: "090ade99ec4e7a445b869c6bc8806ab5faff9c7822cef75d5d3d1e475f99bfb3",
+    16: "d6fd18b0113a077b10a5b22b1be1809acc66b070c38cc2832c4a0186c4781b45",
+    17: "e8634b40b42f5197fd95bcee5a7ba1c446708835b799a62106ea65a22d35fe04",
+    18: "059d3b90b78b36eff40545baf75135f7186e1ce360f80f92e95f820d9ff89836",
+    19: "3c21bd8f59efdef722dc16c7aa6cad45660e5349de2d212735d57025c2ba0ef2",
+    20: "f0c5c9dfe73e83c6985a51bc756ef0e3599396bd44eaf62b3c0b62630fef4a81",
+    21: "09378c2e0b9c7c93261f73c82d8493e88fccf03f34b420942bf271490d5d3e5b",
+    22: "9a4e6e63db63ff92ebeb098575ca0b17de67b40a527ce72089305f1e0262d559",
+    23: "ee56b5429dbc3a2f6bc38ab25fc7838d7eb71909dbc669725bb85a3c09c7bff6",
+    24: "25979183fd707ceeb52131dfb9a7385c52937bf63097d29cd4c8d94f4fa74269",
+    25: "099fdb6f191527f5e63f94f6d9a777526c1b94e02aea6d591a8df6af89dbb62c",
+    26: "5efb1ce9318ef9eefad1c24cb84ef4c0eef41e1e4c077d4789036fb61a6879a6",
+    27: "cf41a08fbfe7ec52cd1231792c630cb5ff52abdc75aa304fe70e724aa10bf086",
+    28: "a52da7c367d83bea17ae9d4b8cafb9e0a2ac5f3e40facdd7467f3edb920c646e",
+    29: "0af636c74bd927acff9b14ba4d34460c84c2c273b738d915f8921af7117f9b78",
+    39: "86a4c95bf46660083a3375a51a3883ea05fd60bc74b09a2f538cc70afc7e5a42",
+    40: "e2bbd48c0404c138471ea4f40f104ab1daaea4b98e537cb98300ca3cc6915dd9",
+    41: "6b8f10abc6badc9883682b4263c9d4e9116d9d8291f340de2c36c2777e8c9c5c",
+    43: "086d32c459cdbcb9fecc86d64bd90469f46e6b8cf77b30940263dafa4d861dda",
+    44: "c5b1562715a0dcc9a607de9ac20c705e5f38a49a181addcd0b23a68230cc7709",
+    49: "c21a04c9374961ec648fef371ef89c84372931f7b4efa1baae629128e96ccd6b",
+    50: "f96af7303711b85b967457e547fe3b8b26249f82e3d93c3b890ab06c92e7f1d2",
+    51: "9c820cab5045e45d0e7665c46370fd38bf377ce6b667aa62c0efabae22db7af6",
+    52: "235bdb41b5069735be6be75c566c994b3383f296b6a53394a136ff0fcb8166c2",
+    53: "38c5074712837ff17cd6dec648e1b08d5c616bbb3fb2a5fa03406c5375be786c",
+    54: "0b5afc3f3dd3a0bc326ea2cb1d7657af85acc590ba016db9a9d0396f2ee35484",
+    57: "52f70b403eaef9d82b59a5e1f2f1c46c54b006cb1f1fc3b721d08116e0b3d9c9",
+    58: "7920d03d28443d0e31a0309b0d598288ab674f25d975aaa9d529d8a32e7be5ea",
+    59: "ecf2f850c5851c974557c0fb17695f2edd13c47ec55c88a7d50605f369150545",
+    60: "43803d7cc030129ebeea157399bd5ea76217f133ab06639bf9faad374b702703",
+    61: "79284ce68ac2da33800cddb2097182a207d07bfe0568af6ffef7cf323992386e",
+    62: "c4a05754ba9130b77a1d853a0d4c7a313f53354a1ed5f74c837dea906f0505f7",
+    65: "f917e99db3c421f4b71c65aa1664d6d01fc1511e7c7fb214fb4f5b16a043976b",
+    66: "99b7cc268319189cdf01516e1b0b56a263b199ee1e99ca384ed50849bc7ec6b5",
+    67: "5296898541ccf4fc62fe0be3efe611c009c1bd05491604d3a4d356b241b75ca1",
+    68: "9099b83ce18218002b4e2db65edecd2e6ffb9cc1f4830ef9af0a70fdb381ffbf",
+    69: "026fe9c7301dc51265bce0bc7ceaee8a6e32b3c1c7c4c60f79061b37dc877fbd",
+    73: "d93cc4e7cff27b412f056654f55d122864326213246a7656a60034b380c73bc4",
+    74: "206b996a996887a17af9d9f42aa912df4c983293e5d5502e506b593523f76a3d",
+    75: "6dfc1de7e1f8f9dd081cdf4a20a8ee74c10e2b24460a577fbf654b0cd38eaaba",
+    76: "eb1b6669f699b3ad3cfea81f81c2e85c9ccecad8a72141ec5141200c892077fa",
+}
+
+
+def test_all_other_lessons_render_byte_for_byte_unchanged():
+    import hashlib
+
+    packs = load_lessons(REAL_PACKS)
+    changed = []
+    for lid, expected_hash in sorted(_BASELINE_OTHER_LESSON_HASHES.items()):
+        lesson = packs[lid]
+        html = _console(
+            lesson=lesson,
+            current_stage=lesson.stage_order[0],
+            predict_choices=lesson.choices,
+        )
+        got = hashlib.sha256(html.encode("utf-8")).hexdigest()
+        if got != expected_hash:
+            changed.append((lid, expected_hash[:12], got[:12]))
+    assert not changed, f"lessons other than 02 changed HTML: {changed}"
