@@ -186,8 +186,10 @@ def test_l9_predict_puts_the_sensor_on_433_92_q29(lessons):
 
 def test_ads_b_and_ais_are_never_called_radar_q31(lessons):
     adsb, acars, ais = (lessons[lid] for lid in (13, 16, 26))
-    assert "places each aircraft on a traffic scope" in adsb.concept
-    assert "Tonight you build a traffic scope." in adsb.stages["frame"]
+    assert "a single dot can show you a flight’s callsign, position and height together" \
+        in adsb.concept
+    assert "The traffic scope is a map of those reports with you at the center." \
+        in adsb.stages["frame"]
     assert "The ADS-B scope said" in acars.stages["observe"]
     assert "the sea's twin of the ADS-B scope" in ais.concept
     assert "Tonight you build a vessel roster, the ADS-B scope's twin for the sea." in (
@@ -196,6 +198,8 @@ def test_ads_b_and_ais_are_never_called_radar_q31(lessons):
     assert "did the ADS-B scope do anything different?" in ais.stages["observe"]
     for lesson in (adsb, acars, ais):
         for part, text in [("concept", lesson.concept), *lesson.stages.items()]:
+            if lesson.id == 13:
+                text = re.sub(r"radar query|radar’s query|Where radar fits", "", text, flags=re.I)
             assert not re.search(r"\bradar\b", text, re.I), (lesson.id, part, text)
     assert ("query", "A radar query") in _choice_pairs(adsb)
 

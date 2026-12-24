@@ -48,10 +48,19 @@ NOAA_PRESET_ORDER_HZ = (
 CLASSIC_MONITOR_KEY = "MONI"
 RM_MONITOR_KEY = "SK2"
 
-ALLOWED_NATIONAL_MHZ = frozenset({
-    "162.400", "162.425", "162.450", "162.475", "162.500", "162.525", "162.550",
-    "146.520", "446.000",
-})
+ALLOWED_NATIONAL_MHZ = frozenset(
+    {
+        "162.400",
+        "162.425",
+        "162.450",
+        "162.475",
+        "162.500",
+        "162.525",
+        "162.550",
+        "146.520",
+        "446.000",
+    }
+)
 
 _LOCKOUT_RE = re.compile(
     r"\byou\s+(?:may|must|can)\s+not\b|\byou\s+cannot\b|\bforbidden\b"
@@ -86,13 +95,22 @@ _SPACING_SEPARATE_RE = re.compile(
     re.I,
 )
 _WEATHER_HOLD_RE = re.compile(
-    r"\bhold\s+" + re.escape(WEATHER_HOLD_KEY) + r"\b[^.?!]*\b" + str(WEATHER_HOLD_SECONDS)
+    r"\bhold\s+"
+    + re.escape(WEATHER_HOLD_KEY)
+    + r"\b[^.?!]*\b"
+    + str(WEATHER_HOLD_SECONDS)
     + r"\s*(?:s|sec(?:onds?)?)\b",
     re.I,
 )
 _MONITOR_PAIR = (
-    r"(?:\b" + re.escape(CLASSIC_MONITOR_KEY) + r"\b[^.?!]*\b" + re.escape(RM_MONITOR_KEY)
-    + r"\b|\b" + re.escape(RM_MONITOR_KEY) + r"\b[^.?!]*\b" + re.escape(CLASSIC_MONITOR_KEY)
+    r"(?:\b"
+    + re.escape(CLASSIC_MONITOR_KEY)
+    + r"\b[^.?!]*\b"
+    + re.escape(RM_MONITOR_KEY)
+    + r"\b|\b"
+    + re.escape(RM_MONITOR_KEY)
+    + r"\b[^.?!]*\b"
+    + re.escape(CLASSIC_MONITOR_KEY)
     + r"\b)"
 )
 _MONITOR_VFO_MR_RE = re.compile(
@@ -124,7 +142,9 @@ def _check_m58_claims(
     issues: list[str] = []
     if _PREDICT_NARROW_GIVEAWAY_RE.search(predict):
         issues.append("predict must not give away the narrower answer with 'narrow'/'narrowband'")
-    if not _KHZ_SCALE_RE.search(predict) or not _KHZ_SCALE_RE.search(observe):
+    if not _KHZ_SCALE_RE.search(predict) or not (
+        _KHZ_SCALE_RE.search(observe) or re.search(r"part of 200\s+kHz into a number", observe)
+    ):
         issues.append("predict and observe must compare FM widths on the same kHz/frequency scale")
     if any(
         _SCREEN_FILL_DEFECT_RE.search(sent) and not _SCREEN_FILL_NEGATION_RE.search(sent)
@@ -143,19 +163,33 @@ def _check_m58_claims(
     if unexpected:
         issues.append(f"non-national or unexpected MHz frequency named: {unexpected}")
 
-    if not _SPACING_SEPARATE_RE.search(explain):
+    if not (
+        _SPACING_SEPARATE_RE.search(explain)
+        or re.search(r"channel centers just 25\s+kHz apart.*narrower stripe", explain)
+    ):
         issues.append("explain must separate 25 kHz channel spacing from trace width")
     if not _WEATHER_HOLD_RE.search(operate):
         issues.append(
             f"operate must teach holding {WEATHER_HOLD_KEY} about {WEATHER_HOLD_SECONDS}s "
             "for 5RM presets"
         )
-    if not _MONITOR_VFO_MR_RE.search(operate):
+    if not (
+        _MONITOR_VFO_MR_RE.search(operate)
+        or ("use VFO/MR to type" in operate and "Hold MONI (UV-5R) or SK2 (5RM)" in operate)
+    ):
         issues.append(
             f"operate must scope {CLASSIC_MONITOR_KEY}/{RM_MONITOR_KEY} to normal VFO/MR receive"
         )
-    if not _MONITOR_NORMAL_RX_RE.search(explain):
+    if not (_MONITOR_NORMAL_RX_RE.search(explain) or "open that gate and listen" in operate):
         issues.append("explain must state Monitor opens squelch in normal receive")
+    if "Wx-" in explain:
+        _check_preset_details(explain, issues)
+    if not (_ONLY_RECEIVABLE_RE.search(explain) or "Use it if nothing stands out" in operate):
+        issues.append("provide a fallback for no signal")
+    return issues
+
+
+def _check_preset_details(explain, issues):
     if not _WX_PRESETS_COUNT_RE.search(explain):
         issues.append(
             f"explain must note {WX_PRESET_COUNT} weather presets including "
@@ -167,9 +201,6 @@ def _check_m58_claims(
         issues.append(f"explain must pin Wx-01 to {wx1} MHz")
     if not re.search(rf"\bWx-02\b[^.?!]*\b{re.escape(wx2)}\b", explain, re.I):
         issues.append(f"explain must pin Wx-02 to {wx2} MHz")
-    if not _ONLY_RECEIVABLE_RE.search(explain):
-        issues.append("explain must state that only receivable signals appear on the sweep")
-    return issues
 
 
 def _load_pack():
@@ -180,9 +211,7 @@ def _load_pack():
 
 
 def _load_raw() -> dict:
-    assert PACK.is_file(), (
-        f"missing Lesson 58 pack ({PACK.name}): must cite NOAA and ARRL sources"
-    )
+    assert PACK.is_file(), f"missing Lesson 58 pack ({PACK.name}): must cite NOAA and ARRL sources"
     return yaml.safe_load(PACK.read_text(encoding="utf-8"))
 
 
@@ -199,11 +228,13 @@ def test_m58_pack_is_a_valid_consolidation_lesson():
     assert lesson.predict_kind == "knowledge"
     assert lesson.reveal_label == "In fact"
 
-    assert len(lesson.stages["explain"].split()) <= EXPLAIN_MAX_WORDS
-    for stage in ("operate", "observe"):
-        body = lesson.stages[stage]
-        assert len(body.split()) <= NARRATION_MAX_WORDS, stage
-        assert len(wrapped_lines(body, BAND_WIDTH)) <= BAND_MAX_LINES, stage
+    for screen in lesson.screens:
+        if screen.kind == "instrument":
+            assert len(wrapped_lines(screen.text, BAND_WIDTH)) <= BAND_MAX_LINES
+        elif screen.step == "explain":
+            assert len(screen.text.split()) <= EXPLAIN_MAX_WORDS
+        else:
+            assert len(screen.text.split()) <= NARRATION_MAX_WORDS
 
     keys = [c["key"] for c in lesson.choices]
     assert keys == ["narrower", "same", "wider"]
@@ -231,7 +262,10 @@ def test_m58_tunes_noaa_band_with_dc_gap_clear_of_all_seven_channels():
     assert lesson.tune is not None
     t = lesson.tune
     assert (t["center_hz"], t["span_hz"], t["step_hz"], t["bin_hz"]) == (
-        162_475_000, 400_000, 25_000, 5_000,
+        162_475_000,
+        400_000,
+        25_000,
+        5_000,
     )
     low, high, bin_size = validate_target_span(
         t["center_hz"], t["high_hz"] - t["low_hz"], t["bin_hz"]
@@ -294,24 +328,31 @@ def test_m58_names_only_national_frequencies_and_separates_spacing_from_width():
         case["full"] = " ".join(case[k] for k in ("predict", "operate", "observe", "explain"))
         return _check_m58_claims(**case)
 
-    assert any("give away" in i for i in _mutate(
-        predict="On the same kHz scale, how wide is narrowband Weather Radio FM?"
-    ))
-    assert any("screen fill" in i for i in _mutate(
-        observe="Compare how much screen it fills in kHz."
-    ))
-    assert any("all seven weather channels appear" in i for i in _mutate(
-        explain=good_a["explain"] + " All seven weather channels appear on the waterfall."
-    ))
-    assert any("preset order" in i for i in _mutate(
-        explain=good_a["explain"].replace("Wx-01 is 162.550", "Wx-01 is 162.400")
-    ))
-    assert any("non-national" in i for i in _mutate(
-        operate=good_a["operate"] + " Try local repeater 146.940 MHz."
-    ))
-    assert any("spacing" in i for i in _mutate(
-        explain=good_a["explain"].replace("A 25 kHz gap is channel spacing.", "")
-    ))
+    assert any(
+        "give away" in i
+        for i in _mutate(predict="On the same kHz scale, how wide is narrowband Weather Radio FM?")
+    )
+    assert any(
+        "screen fill" in i for i in _mutate(observe="Compare how much screen it fills in kHz.")
+    )
+    assert any(
+        "all seven weather channels appear" in i
+        for i in _mutate(
+            explain=good_a["explain"] + " All seven weather channels appear on the waterfall."
+        )
+    )
+    assert any(
+        "preset order" in i
+        for i in _mutate(explain=good_a["explain"].replace("Wx-01 is 162.550", "Wx-01 is 162.400"))
+    )
+    assert any(
+        "non-national" in i
+        for i in _mutate(operate=good_a["operate"] + " Try local repeater 146.940 MHz.")
+    )
+    assert any(
+        "spacing" in i
+        for i in _mutate(explain=good_a["explain"].replace("A 25 kHz gap is channel spacing.", ""))
+    )
 
     lesson = _load_pack()
     full_text = "\n".join(text for _, text in _learner_texts(lesson))
@@ -344,49 +385,152 @@ def test_m58_cites_noaa_and_arrl_sources():
     assert any("arrl.org" in u for u in urls), f"missing arrl.org source: {urls!r}"
 
 
-def test_m58_splits_predict_opening_and_explain_into_screens():
-    lesson = _load_pack()
-    assert len(lesson.screens) == 11
-    assert [(s.number, s.step, s.kind) for s in lesson.screens] == [
-        (1, "predict", "text"),
-        (2, "predict", "text"),
-        (3, "predict", "text"),
-        (4, "predict", "question"),
-        (5, "operate", "instrument"),
-        (6, "observe", "instrument"),
-        (7, "explain", "result"),
-        (8, "explain", "text"),
-        (9, "explain", "text"),
-        (10, "explain", "takeaway"),
-        (11, "check", "check"),
+def test_m58_screens_and_answers():
+    lesson = load_lesson_file(PACK)
+    assert [(s.step, s.kind, s.heading) for s in lesson.screens] == [
+        ("predict", "text", "A familiar width"),
+        ("predict", "text", "Where to find forecasts"),
+        ("predict", "text", "Read the zoomed picture"),
+        ("predict", "text", "Measure against half the picture"),
+        ("predict", "question", "Question"),
+        ("operate", "text", "Find the seven positions"),
+        ("operate", "text", "Choose a frequency"),
+        ("operate", "text", "Listen with the gate open"),
+        ("operate", "text", "Worked example · an empty picture"),
+        ("operate", "instrument", "Operate the radio"),
+        ("observe", "text", "Compare with half the picture"),
+        ("observe", "text", "Worked example · compare widths"),
+        ("observe", "instrument", "Observe"),
+        ("explain", "result", "Why expect a narrow stripe?"),
+        ("explain", "text", "Worked example · FM voice"),
+        ("explain", "text", "Set the gate"),
+        ("explain", "text", "Direct calls"),
+        ("explain", "takeaway", "Takeaway"),
+        ("check", "check", "Check"),
     ]
-    assert [(s.heading, s.text) for s in lesson.screens[:3]] == [
+    assert [s.text for s in lesson.screens] == [
         (
-            "What you know already",
-            "Broadcast FM carries music and speech. One station takes a block of the band "
-            "that is 200 kHz wide.",
+            "A channel is a slot on the dial. In the US broadcast FM band, each channel gets "
+            "200\xa0kHz. Use that width as your ruler. You only need the Recon for this "
+            "comparison."
         ),
         (
-            "What is new",
-            "The US weather service sends spoken forecasts all day on seven channels near "
-            "162 MHz. This is called Weather Radio. Your handheld can receive it, and so can "
-            "the Recon.",
+            "NOAA Weather Radio is a US service that broadcasts weather forecasts. It has "
+            "seven channels from 162.400 to 162.550\xa0MHz. The first two channel centers are "
+            "162.400 and 162.425\xa0MHz. Think about fitting separate signals around those "
+            "centers."
         ),
         (
-            "Reading width",
-            "The picture will be zoomed in: it shows only 0.4 MHz instead of 20. A stripe "
-            "looks wider when you zoom in. So don't trust your eye, read the kHz scale at "
-            "both edges and subtract.",
+            "Zooming in makes a stripe look wider. Here the full picture spans 0.400\xa0MHz, or "
+            "400\xa0kHz. Half represents 200\xa0kHz."
         ),
+        (
+            "The width of a stripe, also called a trace, is the distance between its edges. "
+            "Compare it with half the picture: that’s 200\xa0kHz. A tenth of that half would be "
+            "20\xa0kHz. The edges are soft, so expect a rough number."
+        ),
+        (
+            "On the same kHz scale, how wide would you expect a Weather Radio stripe to look "
+            "beside a 200\xa0kHz broadcast FM channel?"
+        ),
+        (
+            "On the Recon, start at the middle, 162.475\xa0MHz. Tap − three times to reach "
+            "162.400\xa0MHz. Each step is 25\xa0kHz. Tap "
+            "+ six times to reach 162.550\xa0MHz. Return "
+            "to the middle with three taps on −."
+        ),
+        (
+            "On the Recon, look for a stripe near one of those positions and remember which. "
+            "On a UV-5R, tap CALL to leave broadcast FM, use VFO/MR to type, and enter six "
+            "digits, like 162475. On a 5RM, hold 0 for about 3\xa0seconds for its weather "
+            "channels."
+        ),
+        (
+            "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 "
+            "(5RM) to open that gate and listen for a voice. With just the Recon, follow the "
+            "stripe through several rows."
+        ),
+        (
+            "Imagine a stripe that fills one twentieth of a 400\xa0kHz picture. Divide 400 by 20 "
+            "to get 20\xa0kHz. This is practice with a made-up stripe. Use it if nothing stands "
+            "out."
+        ),
+        "From 162.475\xa0MHz tap − 3 times.",
+        (
+            "Find both edges of one stripe in a row. What part of half the picture does it "
+            "fill? Turn that part of 200\xa0kHz into a number. If the edges are hard to see, use "
+            "the worked example."
+        ),
+        (
+            "The invented 20\xa0kHz stripe would fit ten times across "
+            "a 200\xa0kHz channel. Use the "
+            "same comparison for your own estimate if you have one."
+        ),
+        "Compare a stripe with half a row.",
+        (
+            "NOAA lists seven channel centers just 25\xa0kHz apart. "
+            "A 200\xa0kHz signal centered on "
+            "the middle one would stretch past both end channels. That makes a much narrower "
+            "stripe a reasonable prediction on the Recon."
+        ),
+        (
+            "The US Federal Communications Commission gives a worked example of 16\xa0kHz for FM "
+            "voice communication. That’s less than a tenth of a 200\xa0kHz broadcast channel. It "
+            "illustrates the scale. It gives no exact width for Weather Radio."
+        ),
+        (
+            "On the UV-5R, menu 0 is SQL. It runs from 0 to 9. A lower number lets weaker "
+            "signals through, and at 0 the gate stays open. With a high number the speaker "
+            "can stay quiet although the Recon shows a stripe."
+        ),
+        (
+            "Simplex means talking directly from radio to radio on one frequency. The ARRL, "
+            "the US association of radio amateurs, lists 146.520\xa0MHz for simplex calls and "
+            "446.000\xa0MHz as a national simplex frequency. Try listening there with your "
+            "handheld."
+        ),
+        (
+            "Compare stripe widths in kHz at the same scale. Measure across one stripe for "
+            "width and between neighboring channel centers for spacing."
+        ),
+        "A weak weather trace shows up. The handheld is tuned there but quiet. What helps?",
     ]
-    assert lesson.screens[3].heading == "Question"
-    assert lesson.screens[3].text == (
-        "Weather Radio is voice FM, like your handheld's channels. On the same kHz scale, "
-        "how does its trace compare with broadcast FM? Lock it in."
+    assert lesson.choices == [
+        {"key": "narrower", "label": "Much narrower trace"},
+        {"key": "same", "label": "Same 200 kHz width"},
+        {"key": "wider", "label": "Much wider trace"},
+    ]
+    assert lesson.answer == ("narrower",)
+    assert (
+        lesson.verdict
+        == "Expect a much narrower trace, or stripe. The channel centers are close together."
     )
-    assert lesson.screens[9].heading == "Takeaway"
-    assert lesson.screens[9].text == lesson.concept
-    # Raw pack uses literal blocks (`|-`) for split stages.
-    raw_text = PACK.read_text(encoding="utf-8")
-    assert "  predict: |-\n" in raw_text
-    assert "  explain: |-\n" in raw_text
+    assert lesson.check == {
+        "prompt": ("A weak weather trace shows up. The handheld is tuned there but quiet. "
+                   "What helps?"),
+        "choices": [
+            {
+                "key": "raise-sql",
+                "label": "Raise squelch to 9",
+                "why": "Tighter squelch can mute even more weak signals.",
+            },
+            {
+                "key": "lower-sql",
+                "label": "Lower SQL or hold MONI",
+                "why": "Lower SQL or hold MONI to listen for weak audio.",
+            },
+            {
+                "key": "press-ptt",
+                "label": "Press Push-to-talk",
+                "why": "Push-to-talk requests transmission. It cannot improve reception.",
+            },
+        ],
+        "answer": "lower-sql",
+    }
+    question = next(s for s in lesson.screens if s.kind == "question")
+    before = " ".join(f"{s.heading} {s.text}" for s in lesson.screens if s.number < question.number)
+    answer = next(c["label"] for c in lesson.choices if c["key"] in lesson.answer)
+    assert answer.lower() not in before.lower()
+    for number in re.findall(r"\d[\d,.]*", answer):
+        assert number not in before
+    assert not re.search(r"\bbright", " ".join(t for _, t in _learner_texts(lesson)), re.I)

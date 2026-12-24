@@ -2245,6 +2245,7 @@ def test_m4_historical_check_failed_startup_archive_hides_existing_due_recall_un
         (1, ("higher", "lower", "same")),
         (2, ("gain", "theme", "antenna")),
         (3, ("left", "right", "unknown")),
+        (57, ("louder-audio", "more-power")),
     ) for key in keys
 ])
 def test_completed_pilot_archives_both_attempts(tmp_path, monkeypatch, generation,
@@ -2281,12 +2282,12 @@ def test_completed_pilot_archives_both_attempts(tmp_path, monkeypatch, generatio
         assert progress.retired_answers() == archived
 
 
-@pytest.mark.parametrize("lid", (1, 2, 3, 4))
+@pytest.mark.parametrize("lid", (1, 2, 3, 4, 13, 57, 58))
 def test_pilot_keeps_current_answer_keys_active(lid):
     lesson = load_lessons(PACK_DIR)[lid]
     for kind in (PREDICTION, PREDICTION_AFTER_REVEAL):
         for choice in lesson.choices:
             assert (lid, kind, choice["key"]) not in RETIRED_ANSWER_KEYS
     for kind in ("check", "check_retry"):
-        for choice in lesson.check["choices"]:
+        for choice in (lesson.check or {}).get("choices", []):
             assert (lid, kind, choice["key"]) not in RETIRED_ANSWER_KEYS

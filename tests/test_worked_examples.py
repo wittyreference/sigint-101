@@ -166,22 +166,18 @@ def _visit_stage(client, lesson_id, stage):
 def test_m13_uses_a_static_plotted_scope_instead_of_a_receiver(kiosk, name):
     client, events = kiosk
     page = _read_only_look(client, "/lesson/13", events)
-    stage = _stage(page, name)
+    source = client.get("/lesson/13").text
+    # The sealed observation contains the only preloaded copy of the height.
+    assert source.count("12,350") == 1
+    assert 'cx="52" cy="140"' not in source
+    assert 'cx="46" cy="46"' not in source
+    stage = next(node for node in page.nodes(attr="data-stage", value=name)
+                 if node.attrs.get("data-screen-kind") == "instrument")
     panel = _worked(stage, "adsb")
     assert panel.attrs.get("aria-label", "").startswith("Worked example")
     assert panel.one(cls="decoder__title").words() == "dump1090 · worked example"
-    assert stage.one(cls="tune__caption").words() == "Mode S · worked example"
-    assert {"A", "B", "C"} <= set(panel.words().split())
-    altitude_label = "B 12,345 ft"
-    assert altitude_label in panel.words(), (
-        "worked ADS-B scope must show a fictional altitude beside a plane's letter"
-    )
-    assert all(
-        altitude_label in _worked(_stage(page, other), "adsb").words()
-        for other in ("demo", "try", "observe")
-    )
-    legend = panel.one(attr="data-adsb-legend").words()
-    assert legend == "KEY: unlocks scrambled data QUERY: asks a target to reply"
+    assert [n.words() for n in panel.nodes(cls="radar__plane-label")] == ["A 8,000 ft"]
+    assert not list(panel.nodes(attr="data-adsb-legend"))
     plot = panel.one(tag="svg")
     grid = plot.one(cls="radar__grid")
     rings = sorted((float(r.attrs["r"]) for r in grid.nodes(tag="circle")), reverse=True)
@@ -192,10 +188,10 @@ def test_m13_uses_a_static_plotted_scope_instead_of_a_receiver(kiosk, name):
     grid_rings = list(grid.nodes(tag="circle"))
     dots = [dot for dot in plot.nodes(tag="circle") if dot not in grid_rings
             and (float(dot.attrs["cx"]), float(dot.attrs["cy"])) != (cx, cy)]
-    assert len(dots) == 3, "each symbolic plane needs a static dot, not just a caption"
+    assert len(dots) == 1, "each symbolic plane needs a static dot, not just a caption"
     inside = [(float(dot.attrs["cx"]) - cx, float(dot.attrs["cy"]) - cy) for dot in dots]
     inside = [(x, y) for x, y in inside if math.hypot(x, y) < rings[0]]
-    assert len({round(math.atan2(y, x), 3) for x, y in inside}) >= 2
+    assert inside == [(30, -30)]
     for attr in ("data-adsb-panel", "data-adsb-dots", "data-adsb-badge", "data-command"):
         assert not list(stage.nodes(attr=attr))
     assert _polls(client, page, "adsb") == []
@@ -204,19 +200,17 @@ def test_m13_uses_a_static_plotted_scope_instead_of_a_receiver(kiosk, name):
     _onward(stage)
     page.one(cls="btn-back")
 
-    sealed = _stage(page, "predict")
-    assert "SKY HIDDEN" in sealed.words()
-    assert sealed.one(cls="decoder__axis").words() == "dump1090 · ADS-B on 1090 MHz"
+    sealed = page.one(attr="data-screen-kind", value="question")
     assert not list(sealed.nodes(attr="data-adsb-worked-example"))
-    assert altitude_label not in sealed.words()
     assert list(sealed.nodes(attr="value", value="nothing"))
-    assert all(phrase in _stage(page, "try").words()
-               for phrase in ("a key unlocks scrambled data", "a query asks a target to reply"))
+    definitions = page.one(attr="data-screen", value="8").words()
+    assert "A decryption key unlocks scrambled data" in definitions
+    assert "A radar query is a radio request asking a plane to reply" in definitions
     _visit_stage(client, 13, "try" if name == "demo" else "predict" if name == "try" else "explain")
     rack = _read_only_look(client, "/operate/adsb", events)
     assert list(rack.nodes(attr="data-adsb-panel"))
     assert not list(rack.nodes(attr="data-adsb-worked-example"))
-    assert altitude_label not in rack.words()
+    assert "12,350" not in rack.words()
     assert _polls(client, rack, "adsb") == ["/api/adsb"]
     bands = _read_only_look(client, "/bands", events)
     row = bands.one(tag="a", attr="data-lesson-id", value="13")

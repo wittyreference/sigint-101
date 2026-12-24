@@ -3694,7 +3694,7 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
 ):
     lessons, pages, _ = course
     m58 = lessons[58]
-    assert len(m58.screens) == 11
+    assert len(m58.screens) == 19
 
     _open(browser, pages[58]["walk"], theme, "normal")
     # Hold /api/stage and /api/spectrum replies so the test never races the page.
@@ -3792,16 +3792,16 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
           errors.push(`screen ${{num}}: doc overflow ${{doc()}}`);
 
         const gate = $('.rail__gate');
-        const wantGate = num <= 4;
+        const wantGate = num <= 5;
         if (visible(gate) !== wantGate)
           errors.push(
             `screen ${{num}}: Predict first visible=${{visible(gate)}}, expected ${{wantGate}}`
           );
 
-        if (kind !== 'question' && kind !== 'check') {{
+        if (kind !== 'question' && kind !== 'check' && kind !== 'instrument') {{
           const eye = $('.stage-panel__eyebrow', p);
           const gotEye = visible(eye) ? eye.textContent.trim().replace(/\\s+/g, ' ') : null;
-          if (gotEye !== `Screen ${{num}} of 11`)
+          if (gotEye !== `Screen ${{num}} of 19`)
             errors.push(`screen ${{num}}: eyebrow=${{JSON.stringify(gotEye)}}`);
         }}
         if (kind === 'check') {{
@@ -4030,6 +4030,8 @@ function paintedSnapshot() {
     pytest.param(2, "rises", "stays", id="lesson_2"),
     pytest.param(3, "lower-right", "lower-left", id="lesson_3"),
     pytest.param(4, "bigger", "same", id="lesson_4"),
+    pytest.param(13, "nothing", "query", id="lesson_13"),
+    pytest.param(57, "many-stations", "nearest", id="lesson_57"),
     pytest.param(58, "narrower", "wider", id="lesson_58"),
 ])
 def test_pilot_and_58_painted_text_walk(
@@ -4046,7 +4048,7 @@ def test_pilot_and_58_painted_text_walk(
             "text": " ".join(s.text.split()),
             "visual_heading": (
                 s.kind not in ("question", "check")
-                and not (lesson_id <= 4 and s.kind == "instrument")
+                and not (s.mode is not None and s.kind == "instrument")
             ),
         }
         for s in lesson.screens
@@ -4229,7 +4231,7 @@ def test_pilot_and_58_painted_text_walk(
             elif spec["kind"] != "instrument":
                 note = nudge if mode == "skipped" else expected_result
                 copy = f"{note} {spec['text']}" if num == result_num else spec["text"]
-                if spec["step"] == "observe" and mode != "skipped" and lesson_id <= 4:
+                if spec["step"] == "observe" and mode != "skipped":
                     key = right_key if mode == "right" else wrong_key
                     copy = f"Your call: {labels[key]} {copy}"
                 assert snap["title"] == spec["heading"], (lesson_id, mode, num, snap["title"])
@@ -4360,7 +4362,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
         latest = client.app.state.progress.get_latest_prediction(58)
         assert latest["has_fresh"] is True and latest["after_reveal"] is False
 
-    # 2. Refused /api/stage with unknown prediction opens Screen 4, leaves store clear.
+    # 2. Refused /api/stage with unknown prediction opens Screen 5, leaves store clear.
     with make_client("stage-400") as client:
         bad_stage = client.post(
             "/api/stage?lesson_id=58&redirect=1",
@@ -4386,13 +4388,13 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             before, afterPageshow, afterPick, stored, markVal,
           };
         """)
-        assert res["screen"] == 4, res
+        assert res["screen"] == 5, res
         assert "no longer offered" in res["before"].lower(), res
         assert res["afterPageshow"] == res["before"], res
         assert "no longer offered" not in res["afterPick"].lower(), res
         assert res["stored"] is None and res["markVal"] == "", res
 
-    # 3. Refused check key when record already reached check opens Screen 11 and clears on pick.
+    # 3. Refused check key when record already reached check opens Screen 19 and clears on pick.
     with make_client("reached-check-400") as client:
         client.post("/api/stage?lesson_id=58", data={"stage": "check"})
         bad_chk2 = client.post(
@@ -4413,7 +4415,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
           const afterPick = said(st);
           return {screen: Number(p?.dataset.screen), before, afterPageshow, afterPick};
         """)
-        assert res["screen"] == 11, res
+        assert res["screen"] == 19, res
         assert "no longer offered" in res["before"].lower(), res
         assert res["afterPageshow"] == res["before"], res
         assert "no longer offered" not in res["afterPick"].lower(), res
@@ -4446,7 +4448,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             status: said($('[data-choice-status]', p)),
           };
         """)
-        assert s4a["screen"] == 4 and s4a["checked"] == "same" and s4a["disabled"] is False, s4a
+        assert s4a["screen"] == 5 and s4a["checked"] == "same" and s4a["disabled"] is False, s4a
         assert "Saved progress unavailable" in s4a["status"], s4a
 
         # 4b. Answered predict 500 (event log write failure, exposure_unverified=0) keeps notice.
@@ -4469,7 +4471,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             status: said($('[data-choice-status]', p)),
           };
         """)
-        assert s4b["screen"] == 4 and s4b["committed"] == "narrower", s4b
+        assert s4b["screen"] == 5 and s4b["committed"] == "narrower", s4b
         assert "event log could not be written" in s4b["status"], s4b
         assert s4b["otherForm"] == ["Choose one answer"], s4b
 
@@ -4490,7 +4492,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             status: said($('[data-choice-status]', p)),
           };
         """)
-        assert s4c["screen"] == 11 and "Saved progress unavailable" in s4c["status"], s4c
+        assert s4c["screen"] == 19 and "Saved progress unavailable" in s4c["status"], s4c
 
         # 4d. Answered check 500 (event log write failure, exposure_unverified=0) keeps notice.
         with patch.object(app_mod, "log_event", side_effect=log_boom):
@@ -4512,7 +4514,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             status: said($('[data-choice-status]', p)),
           };
         """)
-        assert s4d["screen"] == 11 and s4d["committed"] == "lower-sql", s4d
+        assert s4d["screen"] == 19 and s4d["committed"] == "lower-sql", s4d
         assert "event log could not be written" in s4d["status"], s4d
         assert s4d["otherForm"] == ["First call stays on record"], s4d
 
@@ -4530,7 +4532,7 @@ def test_platform_layout_render_measure_walks_lesson_58_by_screen_number(course,
     docs = render_platform_layout._build_course_docs()
     m58_entry = next(entry for entry in docs["lessons"] if entry["id"] == 58)
     m58_expected = [item for item in docs["expectedStages"] if item.startswith("58:")]
-    assert len(m58_expected) == 11, m58_expected
+    assert len(m58_expected) == 19, m58_expected
 
     def run_measure(walk_html):
         payload = {
@@ -5797,7 +5799,7 @@ def test_platform_layout_render_measure_walks_lesson_2_by_screen_number(course, 
 
 
 @pytest.mark.parametrize("theme", THEMES)
-@pytest.mark.parametrize("lid", [1, 2, 3, 4])
+@pytest.mark.parametrize("lid", [1, 2, 3, 4, 13, 57, 58])
 def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_route_responses):
     lessons, pages, _ = course
     unplugged, missing, stalled, _, _ = a1_route_responses
@@ -5820,7 +5822,7 @@ def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_r
         screens = lessons[lid].screens
         result = _probe(browser, PAINTED + INSTRUMENT_CONTROLS_HELPERS + f"""
           const out = [], snaps = [];
-          if (!await answerNext('spectrum', {status}, {json.dumps(body)}))
+          if ({lid} !== 13 && !await answerNext('spectrum', {status}, {json.dumps(body)}))
             out.push("no spectrum poll");
           const steps = {json.dumps(_panel_order(lessons[lid]))};
           for (let i = 0; i < steps.length; i++) {{
@@ -5841,7 +5843,7 @@ def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_r
                 out.push(num + ': ' + err);
             }}
             const snap = paintedSnapshot();
-            if (p.matches('.stage-panel--instrument') &&
+            if ({lid} !== 13 && p.matches('.stage-panel--instrument') &&
                 !snap.text.toUpperCase().includes({json.dumps(badge)}))
               out.push(num + ': ' + snap.text);
             snaps.push(snap.text);
@@ -5851,7 +5853,10 @@ def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_r
         assert not result["out"], (badge, result["out"])
         for screen, text in zip(screens, result["snaps"], strict=True):
             expected = " ".join(screen.text.split())
-            if screen.kind == "instrument" and status == 503:
+            if lid == 13 and screen.kind == "instrument":
+                assert "WORKED EXAMPLE" in text and "A 8,000 ft" in text
+                assert ("B 12,350 ft" in text) == (screen.step == "observe")
+            if lid != 13 and screen.kind == "instrument" and status == 503:
                 assert "Not tuned" in text, (badge, screen.number, text)
                 reason = body.get("message") or body["reason"]
                 assert reason.removesuffix(".") in text, (badge, screen.number, text)
