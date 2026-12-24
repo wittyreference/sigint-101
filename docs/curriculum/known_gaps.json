@@ -37,10 +37,6 @@
       "owner": "unowned"
     },
     {
-      "id": "kit.class|lesson:57|stage:frame|charger",
-      "owner": "unowned"
-    },
-    {
       "id": "kit.class|lesson:59|stage:demo|computer",
       "owner": "unowned"
     },
@@ -107,10 +103,6 @@
     {
       "id": "kit.class|lesson:76|stage:observe|computer",
       "owner": "scanner limitation: the computer on USB is a contrast explaining why saved sessions are not read over USB, while the Observe step uses a written note or taps Next step (lesson_packs/76-keep-handheld-reading.yaml:23-26)."
-    },
-    {
-      "id": "kit.off_list|lesson:57|stage:frame|cradle",
-      "owner": "unowned"
     },
     {
       "id": "kit.off_list|lesson:59|stage:demo|two-pin k1 plug",
@@ -203,14 +195,6 @@
       "owner": "462"
     },
     {
-      "id": "term.order|lesson:13|stage:predict|adsb",
-      "owner": "466"
-    },
-    {
-      "id": "term.order|lesson:13|stage:predict|broadcast-in-clear",
-      "owner": "466"
-    },
-    {
       "id": "term.order|lesson:17|stage:predict|detector-limits",
       "owner": "unowned"
     },
@@ -223,24 +207,12 @@
       "owner": "466"
     },
     {
-      "id": "term.order|lesson:52|stage:predict|adsb",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.order|lesson:57|stage:predict|handheld-audio",
-      "owner": "unowned"
-    },
-    {
       "id": "term.order|lesson:59|stage:check|model-match",
       "owner": "unowned"
     },
     {
       "id": "term.order|lesson:60|stage:check|model-match",
       "owner": "unowned"
-    },
-    {
-      "id": "term.order|lesson:61|stage:predict|overload",
-      "owner": "505"
     },
     {
       "id": "term.order|lesson:66|stage:predict|rayhunter-recording-state",
@@ -260,10 +232,6 @@
     },
     {
       "id": "term.same_case|lesson:69|stage:predict|69.predict",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.show_kind|lesson:58|stage:check|squelch",
       "owner": "unowned"
     },
     {
@@ -299,10 +267,6 @@
       "owner": "462"
     },
     {
-      "id": "term.unresolved_locator|lesson:13|stage:predict|broadcast-in-clear",
-      "owner": "466"
-    },
-    {
       "id": "term.unresolved_locator|lesson:16|stage:predict|encryption",
       "owner": "unowned"
     },
@@ -329,10 +293,6 @@
     {
       "id": "term.unresolved_locator|lesson:19|stage:predict|heuristic",
       "owner": "464"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:20|stage:predict|front-end",
-      "owner": "unowned"
     },
     {
       "id": "term.unresolved_locator|lesson:20|stage:predict|noise-figure",
@@ -392,10 +352,6 @@
     },
     {
       "id": "term.unresolved_locator|lesson:61|stage:check|matched-load",
-      "owner": "unowned"
-    },
-    {
-      "id": "term.unresolved_locator|lesson:61|stage:predict|front-end",
       "owner": "unowned"
     },
     {

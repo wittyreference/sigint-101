@@ -100,7 +100,9 @@ PILOT_TERMS = {
     "simplex": (58, 17),
     "pixel": (1, 5),
 }
-TEACHING_SEEDS = set(PILOT_TERMS) | {"clock-error", "sweep", "fft", "received-power", "usb-client"}
+TEACHING_SEEDS = set(PILOT_TERMS) | {
+    "clock-error", "sweep", "fft", "received-power", "usb-client", "broadcast-in-clear",
+}
 IN_HAND = {
     "cardputer-display": ("cardputer", r"\b(cardputer|screen|display|fresh phrase|meshtastic)\b"),
     "baofeng-display": ("baofeng", r"\b(baofeng|handheld|screen|display|vfo|mr|moni|sk2|fm)\b"),
@@ -343,6 +345,19 @@ class Shows:
         if not loc.field.startswith("why:") and anchor not in text:
             return f"{CONSOLE}: {loc.field} anchor is not rendered on this stage"
         family, _, key = kind.partition(":")
+        if kind == "handheld":
+            if ("baofeng" in lesson.hardware and _available("baofeng", pack, self.manifest)
+                    and re.search(r"\b(uv-5r|handheld|ptt|a/b|tdr|vfo/mr|moni|channel)\b", anchor)):
+                return None
+            return "missing handheld control or display"
+        if kind == "example":
+            # A concrete example on a teaching screen can show a relationship or a value.
+            if lesson.screens and any(
+                s.step == stage and s.kind in {"text", "result"} and anchor in _match_text(s.text)
+                for s in lesson.screens
+            ):
+                return None
+            return "missing example on the named teaching screen"
         if family == "object":
             aliases = self.manifest.get("aliases", {}).get(key, [key.replace("-", " ")])
             if key == "cardputer-lora-cap":
@@ -503,6 +518,13 @@ def _collect_terms(registry, packs, order, manifest, exists):
             for rule, detail in problems:
                 consumer(rule, term, detail)
             for role, loc in evidence.items():
+                # Split Predict steps can teach before the question within the same step.
+                if stage == "predict" and loc.pack.id == pack.id and loc.stage == stage:
+                    screens = shows.parsed(pack).screens
+                    anchor = _match_text(loc.text)[loc.x[-1]:loc.end]
+                    if any(s.step == stage and s.kind == "text" and anchor in _match_text(s.text)
+                           for s in screens):
+                        continue
                 if loc.x[:2] >= (order.index(pack.id), pack.stage_order.index(stage)):
                     consumer(
                         "order", term, f"{role} must precede its use; evidence is {loc.description}"
@@ -845,7 +867,8 @@ def test_term_pilot_reading_order():
 
     lessons = load_lessons(ROOT / "lesson_packs")
     terms = _read_registry()["terms"]
-    pending = set(PILOT_TERMS)
+    assert PILOT_TERMS.keys() <= terms.keys()
+    pending = set(terms)
     for lid in (1, 2, 3, 4, 13, 57, 58):
         lesson = lessons[lid]
         for screen in lesson.screens:
@@ -862,15 +885,22 @@ def test_term_pilot_reading_order():
                     words.extend([choice["label"], choice["why"]])
             for term in sorted(pending):
                 where = f"lesson {lid} screen {screen.number} {term}"
-                if PILOT_TERMS[term] == (lid, screen.number):
+                if PILOT_TERMS.get(term) == (lid, screen.number):
                     assert term in terms, where
                     definition = terms[term]["define"]
                     assert (definition["lesson"], definition["stage"]) == (lid, screen.step), where
                     assert _match_text(definition["anchor"]) in _match_text(screen.text), where
                     assert terms[term]["show"], where
                     pending.remove(term)
-                elif term in terms:
+                else:
+                    copy = " ".join(words)
+                    # The FM expansion is taught as a phrase. Capture baseline is a
+                    # different control from the PortaPack Capture application.
+                    if term == "modulation":
+                        copy = copy.replace("frequency modulation", "")
+                    if term == "portapack-capture":
+                        copy = re.sub(r"\b[Cc]apture baseline\b|skip the capture", "", copy)
                     for alias in terms[term]["aliases"]:
                         pattern = rf"(?<!\w){re.escape(alias)}(?!\w)"
-                        assert not re.search(pattern, " ".join(words), re.I), where
-    assert not pending
+                        assert not re.search(pattern, copy, re.I), where
+    assert not pending.intersection(PILOT_TERMS)

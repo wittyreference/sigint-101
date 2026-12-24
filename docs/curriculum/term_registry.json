@@ -20,7 +20,7 @@
         "fsk",
         "bin",
         "waterfall",
-        "decoder"
+        "decoding"
       ]
     },
     "10.predict": {
@@ -29,7 +29,7 @@
         "ook",
         "carrier",
         "frequency",
-        "decoder"
+        "decoding"
       ]
     },
     "11.check": {
@@ -65,9 +65,9 @@
     },
     "13.predict": {
       "uses": [
-        "adsb",
-        "broadcast-in-clear",
-        "decoder"
+        "decoder",
+        "decryption-key",
+        "radar-query"
       ]
     },
     "14.predict": {
@@ -309,12 +309,15 @@
     },
     "58.check": {
       "uses": [
-        "squelch"
+        "squelch",
+        "sql",
+        "moni"
       ]
     },
     "58.predict": {
       "uses": [
-        "weather-fm",
+        "channel",
+        "trace",
         "fm",
         "waterfall"
       ]
@@ -469,7 +472,7 @@
     "8.predict": {
       "uses": [
         "am",
-        "ptt"
+        "transmit-key"
       ]
     },
     "9.check": {
@@ -487,6 +490,35 @@
     }
   },
   "terms": {
+    "ab": {
+      "aliases": [
+        "A/B"
+      ],
+      "define": {
+        "anchor": "The handheld shows two frequencies, one above the other. A/B picks the one you use.",
+        "field": "text",
+        "lesson": 57,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "The handheld shows two frequencies, one above the other. A/B picks the one you use.",
+        "field": "text",
+        "lesson": 57,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "handheld",
+        "locator": {
+          "anchor": "The handheld shows two frequencies, one above the other. A/B picks the one you use.",
+          "field": "text",
+          "lesson": 57,
+          "stage": "frame"
+        },
+        "parts": [
+          "baofeng"
+        ]
+      }
+    },
     "acars": {
       "aliases": [
         "ACARS"
@@ -522,24 +554,51 @@
         "ADS-B"
       ],
       "define": {
-        "anchor": "carry a plane's identity, its height and its position",
+        "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft send these reports regularly without being asked.",
         "field": "text",
         "lesson": 13,
-        "stage": "frame"
+        "stage": "explain"
       },
       "introduce": {
-        "anchor": "ADS-B, Automatic Dependent Surveillance–Broadcast",
+        "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft send these reports regularly without being asked.",
         "field": "text",
         "lesson": 13,
         "stage": "explain"
       },
       "show": {
-        "kind": "worked_picture",
+        "kind": "example",
         "locator": {
-          "anchor": "Read plane A",
+          "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft send these reports regularly without being asked.",
           "field": "text",
           "lesson": 13,
-          "stage": "try"
+          "stage": "explain"
+        },
+        "parts": []
+      }
+    },
+    "aircraft-address": {
+      "aliases": [
+        "aircraft address"
+      ],
+      "define": {
+        "anchor": "Both carry the same aircraft address, a number that belongs to the aircraft.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "Both carry the same aircraft address, a number that belongs to the aircraft.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "explain"
+      },
+      "show": {
+        "kind": "example",
+        "locator": {
+          "anchor": "Both carry the same aircraft address, a number that belongs to the aircraft.",
+          "field": "text",
+          "lesson": 13,
+          "stage": "explain"
         },
         "parts": []
       }
@@ -631,6 +690,60 @@
           "recon-sdr",
           "ant500"
         ]
+      }
+    },
+    "ant500": {
+      "aliases": [
+        "ANT500"
+      ],
+      "define": {
+        "anchor": "Your ANT500 is the antenna you can extend or shorten.",
+        "field": "text",
+        "lesson": 2,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "Your ANT500 is the antenna you can extend or shorten.",
+        "field": "text",
+        "lesson": 2,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "object:ant500",
+        "locator": {
+          "anchor": "Move the ANT500. Compare SNR.",
+          "field": "text",
+          "lesson": 2,
+          "stage": "try"
+        },
+        "parts": []
+      }
+    },
+    "antenna": {
+      "aliases": [
+        "antenna"
+      ],
+      "define": {
+        "anchor": "Its receiver picks up radio waves through an antenna.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "Its receiver picks up radio waves through an antenna.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "example",
+        "locator": {
+          "anchor": "Its receiver picks up radio waves through an antenna.",
+          "field": "text",
+          "lesson": 1,
+          "stage": "frame"
+        },
+        "parts": []
       }
     },
     "antenna-aim": {
@@ -750,7 +863,7 @@
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "A band",
+        "anchor": "a stretch of frequencies",
         "field": "text",
         "lesson": 1,
         "stage": "frame"
@@ -758,10 +871,40 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "The radio scans the band in eight pieces",
+          "anchor": "Watch new rows enter at the top.",
           "field": "text",
           "lesson": 1,
           "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "base": {
+      "aliases": [
+        "base"
+      ],
+      "define": {
+        "anchor": "A baseline is a reading saved when you know the setup works. The panel calls it base.",
+        "field": "text",
+        "lesson": 3,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "A baseline is a reading saved when you know the setup works. The panel calls it base.",
+        "field": "text",
+        "lesson": 3,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:provenance",
+        "locator": {
+          "anchor": "Tap Capture baseline. Read base.",
+          "field": "text",
+          "lesson": 3,
+          "stage": "try"
         },
         "parts": [
           "recon-sdr",
@@ -780,7 +923,7 @@
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "A baseline",
+        "anchor": "a reading saved when you know the setup works",
         "field": "text",
         "lesson": 3,
         "stage": "frame"
@@ -788,7 +931,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "The panel now reads REF",
+          "anchor": "Tap Capture baseline. Read base.",
           "field": "text",
           "lesson": 3,
           "stage": "try"
@@ -799,9 +942,37 @@
         ]
       }
     },
+    "bearing": {
+      "aliases": [
+        "bearing"
+      ],
+      "define": {
+        "anchor": "Bearing is the angle clockwise from north.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "Bearing is the angle clockwise from north.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "worked_picture",
+        "locator": {
+          "anchor": "Worked example · Find A’s rings.",
+          "field": "text",
+          "lesson": 13,
+          "stage": "demo"
+        },
+        "parts": []
+      }
+    },
     "bin": {
       "aliases": [
-        "bin"
+        "bin",
+        "bins"
       ],
       "define": {
         "anchor": "a narrow slice of frequencies called a bin",
@@ -810,7 +981,7 @@
         "stage": "demo"
       },
       "introduce": {
-        "anchor": "called a bin",
+        "anchor": "a narrow slice of frequencies called a bin",
         "field": "text",
         "lesson": 1,
         "stage": "demo"
@@ -818,7 +989,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "A thin black line marks the middle of a piece",
+          "anchor": "Watch new rows enter at the top.",
           "field": "text",
           "lesson": 1,
           "stage": "demo"
@@ -834,18 +1005,54 @@
         "broadcast in clear"
       ],
       "define": {
-        "anchor": "announce its identity and position unscrambled on 1090 MHz",
+        "anchor": "Anyone can read them because the data is sent unscrambled.",
         "field": "text",
         "lesson": 13,
         "stage": "explain"
       },
       "introduce": {
-        "anchor": "unscrambled on 1090 MHz",
+        "anchor": "Anyone can read them because the data is sent unscrambled.",
         "field": "text",
         "lesson": 13,
         "stage": "explain"
       },
-      "show": null
+      "show": {
+        "kind": "example",
+        "locator": {
+          "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft send these reports regularly without being asked. Anyone can read them because the data is sent unscrambled.",
+          "field": "text",
+          "lesson": 13,
+          "stage": "explain"
+        },
+        "parts": []
+      }
+    },
+    "callsign": {
+      "aliases": [
+        "callsign"
+      ],
+      "define": {
+        "anchor": "A callsign is the name a flight uses by radio.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "A callsign is the name a flight uses by radio.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "explain"
+      },
+      "show": {
+        "kind": "example",
+        "locator": {
+          "anchor": "A callsign is the name a flight uses by radio.",
+          "field": "text",
+          "lesson": 13,
+          "stage": "explain"
+        },
+        "parts": []
+      }
     },
     "cardputer-lora-cap": {
       "aliases": [
@@ -904,6 +1111,36 @@
         "parts": [
           "recon-sdr",
           "ant500"
+        ]
+      }
+    },
+    "channel": {
+      "aliases": [
+        "channel",
+        "channels"
+      ],
+      "define": {
+        "anchor": "The handheld can save frequencies in memory. A saved one is called a channel.",
+        "field": "text",
+        "lesson": 57,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "The handheld can save frequencies in memory. A saved one is called a channel.",
+        "field": "text",
+        "lesson": 57,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "handheld",
+        "locator": {
+          "anchor": "The handheld can save frequencies in memory. A saved one is called a channel.",
+          "field": "text",
+          "lesson": 57,
+          "stage": "frame"
+        },
+        "parts": [
+          "baofeng"
         ]
       }
     },
@@ -1029,6 +1266,37 @@
         ]
       }
     },
+    "db": {
+      "aliases": [
+        "dB",
+        "decibels"
+      ],
+      "define": {
+        "anchor": "The GAIN meter uses decibels (dB) to compare power.",
+        "field": "text",
+        "lesson": 2,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "The GAIN meter uses decibels (dB) to compare power.",
+        "field": "text",
+        "lesson": 2,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:gain",
+        "locator": {
+          "anchor": "Move the ANT500. Compare SNR.",
+          "field": "text",
+          "lesson": 2,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
     "dechirp": {
       "aliases": [
         "dechirp"
@@ -1061,6 +1329,33 @@
         "decoder"
       ],
       "define": {
+        "anchor": "A decoder is a program that turns radio signals into readable information.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "A decoder is a program that turns radio signals into readable information.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "worked_picture",
+        "locator": {
+          "anchor": "Worked example · Find A’s rings.",
+          "field": "text",
+          "lesson": 13,
+          "stage": "demo"
+        },
+        "parts": []
+      }
+    },
+    "decoding": {
+      "aliases": [
+        "decoding"
+      ],
+      "define": {
         "anchor": "turning a pattern into \"unlock\" or \"ring the bell\" is decoding",
         "field": "text",
         "lesson": 9,
@@ -1084,6 +1379,33 @@
           "recon-sdr",
           "ant500"
         ]
+      }
+    },
+    "decryption-key": {
+      "aliases": [
+        "decryption key"
+      ],
+      "define": {
+        "anchor": "A decryption key unlocks scrambled data.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "predict"
+      },
+      "introduce": {
+        "anchor": "A decryption key unlocks scrambled data.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "predict"
+      },
+      "show": {
+        "kind": "example",
+        "locator": {
+          "anchor": "A decryption key unlocks scrambled data.",
+          "field": "text",
+          "lesson": 13,
+          "stage": "predict"
+        },
+        "parts": []
       }
     },
     "detector-battery": {
@@ -1208,15 +1530,72 @@
         ]
       }
     },
+    "dual-watch": {
+      "aliases": [
+        "Dual Watch",
+        "TDR"
+      ],
+      "define": {
+        "anchor": "Dual Watch, also called TDR, checks both in turn. There’s only one receiver, so you never hear both at once.",
+        "field": "text",
+        "lesson": 57,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "Dual Watch, also called TDR, checks both in turn. There’s only one receiver, so you never hear both at once.",
+        "field": "text",
+        "lesson": 57,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "handheld",
+        "locator": {
+          "anchor": "Dual Watch, also called TDR, checks both in turn. There’s only one receiver, so you never hear both at once.",
+          "field": "text",
+          "lesson": 57,
+          "stage": "frame"
+        },
+        "parts": [
+          "baofeng"
+        ]
+      }
+    },
+    "dump1090": {
+      "aliases": [
+        "dump1090"
+      ],
+      "define": {
+        "anchor": "Here the program is called dump1090. It reads aircraft reports at 1090 MHz.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "Here the program is called dump1090. It reads aircraft reports at 1090 MHz.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "worked_picture",
+        "locator": {
+          "anchor": "Worked example · Find A’s rings.",
+          "field": "text",
+          "lesson": 13,
+          "stage": "demo"
+        },
+        "parts": []
+      }
+    },
     "encryption": {
       "aliases": [
         "encryption"
       ],
       "define": {
-        "anchor": "a key unlocks scrambled data",
+        "anchor": "A decryption key unlocks scrambled data.",
         "field": "text",
         "lesson": 13,
-        "stage": "try"
+        "stage": "predict"
       },
       "introduce": {
         "anchor": "another channel lands as",
@@ -1273,6 +1652,36 @@
         ]
       }
     },
+    "fixed-share": {
+      "aliases": [
+        "fixed share"
+      ],
+      "define": {
+        "anchor": "Whatever interval you time, the watch adds the same share of it, one part in 3,600. That’s a fixed share.",
+        "field": "text",
+        "lesson": 4,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "Whatever interval you time, the watch adds the same share of it, one part in 3,600. That’s a fixed share.",
+        "field": "text",
+        "lesson": 4,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:ppm",
+        "locator": {
+          "anchor": "Tune a station. Tap Measure ppm.",
+          "field": "text",
+          "lesson": 4,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
     "flipper-bench": {
       "aliases": [
         "flipper bench"
@@ -1291,30 +1700,60 @@
       },
       "show": null
     },
+    "floor": {
+      "aliases": [
+        "FLOOR"
+      ],
+      "define": {
+        "anchor": "FLOOR takes the middle value of all measured powers in a sweep, sorted from lowest to highest.",
+        "field": "text",
+        "lesson": 2,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "FLOOR takes the middle value of all measured powers in a sweep, sorted from lowest to highest.",
+        "field": "text",
+        "lesson": 2,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:gain",
+        "locator": {
+          "anchor": "Move the ANT500. Compare SNR.",
+          "field": "text",
+          "lesson": 2,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
     "fm": {
       "aliases": [
         "FM",
         "frequency modulation"
       ],
       "define": {
-        "anchor": "the wave's pitch",
+        "anchor": "FM is short for frequency modulation. It carries sound by varying a wave’s frequency.",
         "field": "text",
-        "lesson": 8,
+        "lesson": 1,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "FM writes",
+        "anchor": "FM is short for frequency modulation. It carries sound by varying a wave’s frequency.",
         "field": "text",
-        "lesson": 8,
+        "lesson": 1,
         "stage": "frame"
       },
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "hold it against FM",
+          "anchor": "Watch new rows enter at the top.",
           "field": "text",
-          "lesson": 8,
-          "stage": "try"
+          "lesson": 1,
+          "stage": "demo"
         },
         "parts": [
           "recon-sdr",
@@ -1324,7 +1763,8 @@
     },
     "frequency": {
       "aliases": [
-        "frequency"
+        "frequency",
+        "frequencies"
       ],
       "define": {
         "anchor": "how many times per second",
@@ -1333,7 +1773,7 @@
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "Its frequency",
+        "anchor": "how many times per second",
         "field": "text",
         "lesson": 1,
         "stage": "frame"
@@ -1341,10 +1781,10 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "shows its frequency in MHz",
+          "anchor": "Watch new rows enter at the top.",
           "field": "text",
           "lesson": 1,
-          "stage": "try"
+          "stage": "demo"
         },
         "parts": [
           "recon-sdr",
@@ -1389,18 +1829,30 @@
         "front end"
       ],
       "define": {
-        "anchor": "first section, called the front end",
+        "anchor": "The receiver’s first section, called the front end, takes in stations and background noise together and adds a little noise of its own.",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "The receiver’s first section",
+        "anchor": "The receiver’s first section, called the front end, takes in stations and background noise together and adds a little noise of its own.",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
       },
-      "show": null
+      "show": {
+        "kind": "panel:gain",
+        "locator": {
+          "anchor": "Move the ANT500. Compare SNR.",
+          "field": "text",
+          "lesson": 2,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
     },
     "fsk": {
       "aliases": [
@@ -1433,6 +1885,34 @@
         ]
       }
     },
+    "ft": {
+      "aliases": [
+        "ft",
+        "feet"
+      ],
+      "define": {
+        "anchor": "Our example report puts A at 8,000 feet (ft).",
+        "field": "text",
+        "lesson": 13,
+        "stage": "try"
+      },
+      "introduce": {
+        "anchor": "Our example report puts A at 8,000 feet (ft).",
+        "field": "text",
+        "lesson": 13,
+        "stage": "try"
+      },
+      "show": {
+        "kind": "worked_picture",
+        "locator": {
+          "anchor": "Worked example · Check A’s angle.",
+          "field": "text",
+          "lesson": 13,
+          "stage": "try"
+        },
+        "parts": []
+      }
+    },
     "gain": {
       "aliases": [
         "gain"
@@ -1444,7 +1924,7 @@
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "Gain sets",
+        "anchor": "how much all of that is boosted",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
@@ -1452,10 +1932,10 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "FLOOR reads −68",
+          "anchor": "Move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
-          "stage": "demo"
+          "stage": "try"
         },
         "parts": [
           "recon-sdr",
@@ -1498,21 +1978,21 @@
         "handheld audio"
       ],
       "define": {
-        "anchor": "The handheld plays one channel",
+        "anchor": "On the handheld, tap CALL (UV-5R) or SK1 (5RM) for broadcast FM and tune in a station.",
         "field": "text",
         "lesson": 57,
-        "stage": "observe"
+        "stage": "demo"
       },
       "introduce": {
-        "anchor": "Pick up your Baofeng",
+        "anchor": "On the handheld, tap CALL (UV-5R) or SK1 (5RM) for broadcast FM and tune in a station.",
         "field": "text",
         "lesson": 57,
-        "stage": "frame"
+        "stage": "demo"
       },
       "show": {
-        "kind": "panel:baofeng-display",
+        "kind": "handheld",
         "locator": {
-          "anchor": "Open broadcast FM",
+          "anchor": "Tap a stripe on the Recon. If none appear, tap the middle instead. Remember its MHz reading and where it falls on the picture. If your UV-5R is playing that frequency, listen for a moment. Otherwise use the dial reading alone.",
           "field": "text",
           "lesson": 57,
           "stage": "try"
@@ -1557,6 +2037,37 @@
         "stage": "demo"
       },
       "show": null
+    },
+    "hz": {
+      "aliases": [
+        "Hz",
+        "hertz"
+      ],
+      "define": {
+        "anchor": "One repeat per second is one hertz (Hz).",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "One repeat per second is one hertz (Hz).",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two places across the picture instead.",
+          "field": "text",
+          "lesson": 1,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
     },
     "ie-fingerprint": {
       "aliases": [
@@ -1623,6 +2134,36 @@
           "stage": "demo"
         },
         "parts": []
+      }
+    },
+    "khz": {
+      "aliases": [
+        "kHz"
+      ],
+      "define": {
+        "anchor": "A thousand Hz makes one kHz.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "A thousand Hz makes one kHz.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two places across the picture instead.",
+          "field": "text",
+          "lesson": 1,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
       }
     },
     "local-oscillator": {
@@ -1862,6 +2403,36 @@
         ]
       }
     },
+    "mhz": {
+      "aliases": [
+        "MHz"
+      ],
+      "define": {
+        "anchor": "A million Hz makes one MHz.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "A million Hz makes one MHz.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two places across the picture instead.",
+          "field": "text",
+          "lesson": 1,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
     "mixer": {
       "aliases": [
         "mixer"
@@ -1917,6 +2488,33 @@
           "recon-sdr",
           "ant500"
         ]
+      }
+    },
+    "mode-s": {
+      "aliases": [
+        "Mode S"
+      ],
+      "define": {
+        "anchor": "Mode S is the radio system that carries these ADS-B reports on 1090 MHz.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "Mode S is the radio system that carries these ADS-B reports on 1090 MHz.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "explain"
+      },
+      "show": {
+        "kind": "example",
+        "locator": {
+          "anchor": "Mode S is the radio system that carries these ADS-B reports on 1090 MHz.",
+          "field": "text",
+          "lesson": 13,
+          "stage": "explain"
+        },
+        "parts": []
       }
     },
     "model-match": {
@@ -1976,6 +2574,94 @@
         ]
       }
     },
+    "moni": {
+      "aliases": [
+        "MONI"
+      ],
+      "define": {
+        "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice.",
+        "field": "text",
+        "lesson": 58,
+        "stage": "operate"
+      },
+      "introduce": {
+        "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice.",
+        "field": "text",
+        "lesson": 58,
+        "stage": "operate"
+      },
+      "show": {
+        "kind": "handheld",
+        "locator": {
+          "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice.",
+          "field": "text",
+          "lesson": 58,
+          "stage": "operate"
+        },
+        "parts": [
+          "baofeng"
+        ]
+      }
+    },
+    "nautical-mile": {
+      "aliases": [
+        "nautical mile",
+        "nautical miles",
+        "nm"
+      ],
+      "define": {
+        "anchor": "A nautical mile is 1,852 meters. The scope abbreviates it as nm.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "A nautical mile is 1,852 meters. The scope abbreviates it as nm.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "worked_picture",
+        "locator": {
+          "anchor": "Worked example · Find A’s rings.",
+          "field": "text",
+          "lesson": 13,
+          "stage": "demo"
+        },
+        "parts": []
+      }
+    },
+    "noaa-weather-radio": {
+      "aliases": [
+        "NOAA Weather Radio"
+      ],
+      "define": {
+        "anchor": "NOAA Weather Radio is a US service that broadcasts weather forecasts.",
+        "field": "text",
+        "lesson": 58,
+        "stage": "predict"
+      },
+      "introduce": {
+        "anchor": "NOAA Weather Radio is a US service that broadcasts weather forecasts.",
+        "field": "text",
+        "lesson": 58,
+        "stage": "predict"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "From 162.475 MHz tap − 3 times.",
+          "field": "text",
+          "lesson": 58,
+          "stage": "operate"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
     "noise-figure": {
       "aliases": [
         "noise figure"
@@ -1996,17 +2682,16 @@
     },
     "noise-floor": {
       "aliases": [
-        "noise floor",
-        "floor"
+        "noise floor"
       ],
       "define": {
-        "anchor": "estimates the background level",
+        "anchor": "The noise floor estimates the background level.",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "The noise floor",
+        "anchor": "The noise floor estimates the background level.",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
@@ -2014,10 +2699,10 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "FLOOR reads −68",
+          "anchor": "Move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
-          "stage": "demo"
+          "stage": "try"
         },
         "parts": [
           "recon-sdr",
@@ -2106,23 +2791,23 @@
         "overload"
       ],
       "define": {
-        "anchor": "the front end can get more than it can handle. That’s called overload",
+        "anchor": "At high gain, the front end can get more than it can handle. That’s called overload.",
         "field": "text",
         "lesson": 2,
         "stage": "predict"
       },
       "introduce": {
-        "anchor": "At high gain",
+        "anchor": "At high gain, the front end can get more than it can handle. That’s called overload.",
         "field": "text",
         "lesson": 2,
         "stage": "predict"
       },
       "show": {
-        "kind": "worked_picture",
+        "kind": "example",
         "locator": {
-          "anchor": "false ones and wide smears",
+          "anchor": "Overload can also produce false copies of a strong station at other frequencies. Turn gain down and see whether the copies disappear.",
           "field": "text",
-          "lesson": 61,
+          "lesson": 2,
           "stage": "explain"
         },
         "parts": []
@@ -2158,6 +2843,36 @@
         ]
       }
     },
+    "peak": {
+      "aliases": [
+        "PEAK"
+      ],
+      "define": {
+        "anchor": "The noise floor estimates the background level. FLOOR takes the middle value of all measured powers in a sweep, sorted from lowest to highest. PEAK takes the strongest.",
+        "field": "text",
+        "lesson": 2,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "The noise floor estimates the background level. FLOOR takes the middle value of all measured powers in a sweep, sorted from lowest to highest. PEAK takes the strongest.",
+        "field": "text",
+        "lesson": 2,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:gain",
+        "locator": {
+          "anchor": "Move the ANT500. Compare SNR.",
+          "field": "text",
+          "lesson": 2,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
     "phase": {
       "aliases": [
         "phase"
@@ -2183,6 +2898,67 @@
           "stage": "frame"
         },
         "parts": []
+      }
+    },
+    "pilot-tolerance": {
+      "aliases": [
+        "pilot tolerance"
+      ],
+      "define": {
+        "anchor": "If you have a result, find the line about pilot tolerance, the allowed variation in the tone.",
+        "field": "text",
+        "lesson": 4,
+        "stage": "observe"
+      },
+      "introduce": {
+        "anchor": "If you have a result, find the line about pilot tolerance, the allowed variation in the tone.",
+        "field": "text",
+        "lesson": 4,
+        "stage": "observe"
+      },
+      "show": {
+        "kind": "panel:ppm",
+        "locator": {
+          "anchor": "Find RAW on CLOCK · PPM.",
+          "field": "text",
+          "lesson": 4,
+          "stage": "observe"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "pixel": {
+      "aliases": [
+        "pixel",
+        "little block"
+      ],
+      "define": {
+        "anchor": "Each little block across the picture covers a narrow slice of frequencies called a bin.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "Each little block across the picture covers a narrow slice of frequencies called a bin.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "Watch new rows enter at the top.",
+          "field": "text",
+          "lesson": 1,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
       }
     },
     "portapack-audio": {
@@ -2273,13 +3049,13 @@
         "parts per million"
       ],
       "define": {
-        "anchor": "parts per million written as ppm",
+        "anchor": "Its error is one part per million. You’ll see parts per million written as ppm.",
         "field": "text",
         "lesson": 4,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "one part per million",
+        "anchor": "Its error is one part per million. You’ll see parts per million written as ppm.",
         "field": "text",
         "lesson": 4,
         "stage": "frame"
@@ -2287,7 +3063,7 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "That’s 80 parts in a million above zero",
+          "anchor": "Tune a station. Tap Measure ppm.",
           "field": "text",
           "lesson": 4,
           "stage": "try"
@@ -2316,34 +3092,63 @@
       },
       "show": null
     },
+    "provenance": {
+      "aliases": [
+        "PROVENANCE"
+      ],
+      "define": {
+        "anchor": "On PROVENANCE, the panel that records your setup, REF shows the power in the bin nearest that station’s frequency.",
+        "field": "text",
+        "lesson": 3,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "On PROVENANCE, the panel that records your setup, REF shows the power in the bin nearest that station’s frequency.",
+        "field": "text",
+        "lesson": 3,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:provenance",
+        "locator": {
+          "anchor": "Tap Capture baseline. Read base.",
+          "field": "text",
+          "lesson": 3,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
     "ptt": {
       "aliases": [
         "PTT",
         "push-to-talk"
       ],
       "define": {
-        "anchor": "holding the transmit key to send",
+        "anchor": "The key on the side called Push-to-talk (PTT) is for sending.",
         "field": "text",
-        "lesson": 8,
-        "stage": "demo"
+        "lesson": 57,
+        "stage": "frame"
       },
       "introduce": {
-        "anchor": "Push-to-talk",
+        "anchor": "The key on the side called Push-to-talk (PTT) is for sending.",
         "field": "text",
-        "lesson": 8,
-        "stage": "demo"
+        "lesson": 57,
+        "stage": "frame"
       },
       "show": {
-        "kind": "waterfall",
+        "kind": "handheld",
         "locator": {
-          "anchor": "Compare a keyed AM line with the worked picture",
+          "anchor": "The key on the side called Push-to-talk (PTT) is for sending.",
           "field": "text",
-          "lesson": 8,
-          "stage": "try"
+          "lesson": 57,
+          "stage": "frame"
         },
         "parts": [
-          "recon-sdr",
-          "ant500"
+          "baofeng"
         ]
       }
     },
@@ -2375,6 +3180,33 @@
           "recon-sdr",
           "ant500"
         ]
+      }
+    },
+    "radar-query": {
+      "aliases": [
+        "radar query"
+      ],
+      "define": {
+        "anchor": "A radar query is a radio request asking a plane to reply.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "predict"
+      },
+      "introduce": {
+        "anchor": "A radar query is a radio request asking a plane to reply.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "predict"
+      },
+      "show": {
+        "kind": "example",
+        "locator": {
+          "anchor": "A radar query is a radio request asking a plane to reply.",
+          "field": "text",
+          "lesson": 13,
+          "stage": "predict"
+        },
+        "parts": []
       }
     },
     "radio-preset": {
@@ -2438,6 +3270,36 @@
           "lora-whip",
           "cardputer",
           "cardputer-lora-cap"
+        ]
+      }
+    },
+    "raw": {
+      "aliases": [
+        "RAW"
+      ],
+      "define": {
+        "anchor": "Look for “correction RAW”. RAW means the Recon leaves the readings uncorrected.",
+        "field": "text",
+        "lesson": 4,
+        "stage": "observe"
+      },
+      "introduce": {
+        "anchor": "Look for “correction RAW”. RAW means the Recon leaves the readings uncorrected.",
+        "field": "text",
+        "lesson": 4,
+        "stage": "observe"
+      },
+      "show": {
+        "kind": "panel:ppm",
+        "locator": {
+          "anchor": "Find RAW on CLOCK · PPM.",
+          "field": "text",
+          "lesson": 4,
+          "stage": "observe"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
         ]
       }
     },
@@ -2626,16 +3488,17 @@
     },
     "received-power": {
       "aliases": [
+        "power",
         "received power"
       ],
       "define": {
-        "anchor": "or signal strength",
+        "anchor": "Color shows received power, or signal strength.",
         "field": "text",
         "lesson": 1,
         "stage": "demo"
       },
       "introduce": {
-        "anchor": "received power",
+        "anchor": "Color shows received power, or signal strength.",
         "field": "text",
         "lesson": 1,
         "stage": "demo"
@@ -2643,7 +3506,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "where the radio hears less",
+          "anchor": "Watch new rows enter at the top.",
           "field": "text",
           "lesson": 1,
           "stage": "demo"
@@ -2652,6 +3515,33 @@
           "recon-sdr",
           "ant500"
         ]
+      }
+    },
+    "receiver": {
+      "aliases": [
+        "receiver"
+      ],
+      "define": {
+        "anchor": "Its receiver picks up radio waves through an antenna.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "Its receiver picks up radio waves through an antenna.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "example",
+        "locator": {
+          "anchor": "Its receiver picks up radio waves through an antenna.",
+          "field": "text",
+          "lesson": 1,
+          "stage": "frame"
+        },
+        "parts": []
       }
     },
     "receiver-comparison": {
@@ -2683,6 +3573,93 @@
         ]
       }
     },
+    "recon": {
+      "aliases": [
+        "Recon"
+      ],
+      "define": {
+        "anchor": "The Recon is the computer and radio you’re using.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "The Recon is the computer and radio you’re using.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "example",
+        "locator": {
+          "anchor": "The Recon is the computer and radio you’re using.",
+          "field": "text",
+          "lesson": 1,
+          "stage": "frame"
+        },
+        "parts": []
+      }
+    },
+    "ref": {
+      "aliases": [
+        "REF"
+      ],
+      "define": {
+        "anchor": "On PROVENANCE, the panel that records your setup, REF shows the power in the bin nearest that station’s frequency.",
+        "field": "text",
+        "lesson": 3,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "On PROVENANCE, the panel that records your setup, REF shows the power in the bin nearest that station’s frequency.",
+        "field": "text",
+        "lesson": 3,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:provenance",
+        "locator": {
+          "anchor": "Tap Capture baseline. Read base.",
+          "field": "text",
+          "lesson": 3,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "reference": {
+      "aliases": [
+        "reference"
+      ],
+      "define": {
+        "anchor": "A reference is a station you normally hear well and use for comparison.",
+        "field": "text",
+        "lesson": 3,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "A reference is a station you normally hear well and use for comparison.",
+        "field": "text",
+        "lesson": 3,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:provenance",
+        "locator": {
+          "anchor": "Tap Capture baseline. Read base.",
+          "field": "text",
+          "lesson": 3,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
     "reference-level": {
       "aliases": [
         "reference level"
@@ -2705,6 +3682,64 @@
           "anchor": "Read base",
           "field": "text",
           "lesson": 3,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "rtl-sdr": {
+      "aliases": [
+        "RTL-SDR"
+      ],
+      "define": {
+        "anchor": "That’s a software-defined radio (SDR). The one inside is an RTL-SDR.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "That’s a software-defined radio (SDR). The one inside is an RTL-SDR.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "example",
+        "locator": {
+          "anchor": "That’s a software-defined radio (SDR). The one inside is an RTL-SDR.",
+          "field": "text",
+          "lesson": 1,
+          "stage": "frame"
+        },
+        "parts": []
+      }
+    },
+    "sample": {
+      "aliases": [
+        "sample",
+        "samples"
+      ],
+      "define": {
+        "anchor": "Each measurement the radio takes of an incoming wave is a sample.",
+        "field": "text",
+        "lesson": 4,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "Each measurement the radio takes of an incoming wave is a sample.",
+        "field": "text",
+        "lesson": 4,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:ppm",
+        "locator": {
+          "anchor": "Tune a station. Tap Measure ppm.",
+          "field": "text",
+          "lesson": 4,
           "stage": "try"
         },
         "parts": [
@@ -2758,6 +3793,34 @@
       },
       "show": null
     },
+    "sdr": {
+      "aliases": [
+        "SDR",
+        "software-defined radio"
+      ],
+      "define": {
+        "anchor": "Software does much of the work of reading them. That’s a software-defined radio (SDR).",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "Software does much of the work of reading them. That’s a software-defined radio (SDR).",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "example",
+        "locator": {
+          "anchor": "Software does much of the work of reading them. That’s a software-defined radio (SDR).",
+          "field": "text",
+          "lesson": 1,
+          "stage": "frame"
+        },
+        "parts": []
+      }
+    },
     "shared-sdr": {
       "aliases": [
         "shared sdr"
@@ -2795,19 +3858,46 @@
       },
       "show": null
     },
+    "simplex": {
+      "aliases": [
+        "simplex"
+      ],
+      "define": {
+        "anchor": "Simplex means talking directly from radio to radio on one frequency.",
+        "field": "text",
+        "lesson": 58,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "Simplex means talking directly from radio to radio on one frequency.",
+        "field": "text",
+        "lesson": 58,
+        "stage": "explain"
+      },
+      "show": {
+        "kind": "example",
+        "locator": {
+          "anchor": "Simplex means talking directly from radio to radio on one frequency. The ARRL, the US association of radio amateurs, lists 146.520 MHz for simplex calls and 446.000 MHz as a national simplex frequency. Try listening there with your handheld.",
+          "field": "text",
+          "lesson": 58,
+          "stage": "explain"
+        },
+        "parts": []
+      }
+    },
     "snr": {
       "aliases": [
         "SNR",
         "signal-to-noise ratio"
       ],
       "define": {
-        "anchor": "Subtract FLOOR from PEAK",
+        "anchor": "SNR means signal-to-noise ratio. On this meter it’s the gap for the whole sweep, not one station’s. Subtract FLOOR from PEAK to get SNR in dB.",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "SNR means",
+        "anchor": "SNR means signal-to-noise ratio. On this meter it’s the gap for the whole sweep, not one station’s. Subtract FLOOR from PEAK to get SNR in dB.",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
@@ -2815,9 +3905,39 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "so SNR reads",
+          "anchor": "Move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "span": {
+      "aliases": [
+        "span"
+      ],
+      "define": {
+        "anchor": "The width you see, called the span, is 20 MHz.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "The width you see, called the span, is 20 MHz.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "Watch new rows enter at the top.",
+          "field": "text",
+          "lesson": 1,
           "stage": "demo"
         },
         "parts": [
@@ -2826,27 +3946,55 @@
         ]
       }
     },
-    "squelch": {
+    "sql": {
       "aliases": [
-        "squelch",
         "SQL"
       ],
       "define": {
-        "anchor": "quiets hiss",
+        "anchor": "Squelch is a gate that mutes the speaker when a signal is too weak. Your handheld calls it SQL.",
         "field": "text",
         "lesson": 57,
-        "stage": "demo"
+        "stage": "explain"
       },
       "introduce": {
-        "anchor": "Squelch (SQL)",
+        "anchor": "Squelch is a gate that mutes the speaker when a signal is too weak. Your handheld calls it SQL.",
         "field": "text",
         "lesson": 57,
-        "stage": "demo"
+        "stage": "explain"
       },
       "show": {
-        "kind": "panel:baofeng-display",
+        "kind": "handheld",
         "locator": {
-          "anchor": "hold MONI or SK2 if quiet",
+          "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice. With just the Recon, follow the stripe through several rows.",
+          "field": "text",
+          "lesson": 58,
+          "stage": "operate"
+        },
+        "parts": [
+          "baofeng"
+        ]
+      }
+    },
+    "squelch": {
+      "aliases": [
+        "squelch"
+      ],
+      "define": {
+        "anchor": "Squelch is a gate that mutes the speaker when a signal is too weak.",
+        "field": "text",
+        "lesson": 57,
+        "stage": "explain"
+      },
+      "introduce": {
+        "anchor": "Squelch is a gate that mutes the speaker when a signal is too weak.",
+        "field": "text",
+        "lesson": 57,
+        "stage": "explain"
+      },
+      "show": {
+        "kind": "handheld",
+        "locator": {
+          "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice. With just the Recon, follow the stripe through several rows.",
           "field": "text",
           "lesson": 58,
           "stage": "operate"
@@ -2887,6 +4035,67 @@
         ]
       }
     },
+    "stereo-pilot": {
+      "aliases": [
+        "stereo pilot"
+      ],
+      "define": {
+        "anchor": "They include a steady tone called the stereo pilot. Its expected frequency is 19 kHz.",
+        "field": "text",
+        "lesson": 4,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "They include a steady tone called the stereo pilot. Its expected frequency is 19 kHz.",
+        "field": "text",
+        "lesson": 4,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "panel:ppm",
+        "locator": {
+          "anchor": "Tune a station. Tap Measure ppm.",
+          "field": "text",
+          "lesson": 4,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "stripe": {
+      "aliases": [
+        "stripe",
+        "stripes"
+      ],
+      "define": {
+        "anchor": "A stripe that stands out from the background noise could be a station.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "A stripe that stands out from the background noise could be a station.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "Watch new rows enter at the top.",
+          "field": "text",
+          "lesson": 1,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
     "subcarrier": {
       "aliases": [
         "subcarrier"
@@ -2919,7 +4128,8 @@
     },
     "sweep": {
       "aliases": [
-        "sweep"
+        "sweep",
+        "sweeps"
       ],
       "define": {
         "anchor": "One pass across the band, called a sweep",
@@ -2928,7 +4138,7 @@
         "stage": "demo"
       },
       "introduce": {
-        "anchor": "called a sweep",
+        "anchor": "One pass across the band, called a sweep",
         "field": "text",
         "lesson": 1,
         "stage": "demo"
@@ -2936,7 +4146,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Watch new rows enter at the top",
+          "anchor": "Watch new rows enter at the top.",
           "field": "text",
           "lesson": 1,
           "stage": "demo"
@@ -3025,6 +4235,121 @@
       },
       "show": null
     },
+    "trace": {
+      "aliases": [
+        "trace"
+      ],
+      "define": {
+        "anchor": "The width of a stripe, also called a trace, is the distance between its edges.",
+        "field": "text",
+        "lesson": 58,
+        "stage": "predict"
+      },
+      "introduce": {
+        "anchor": "The width of a stripe, also called a trace, is the distance between its edges.",
+        "field": "text",
+        "lesson": 58,
+        "stage": "predict"
+      },
+      "show": {
+        "kind": "example",
+        "locator": {
+          "anchor": "The width of a stripe, also called a trace, is the distance between its edges. Compare it with half the picture: that’s 200 kHz. A tenth of that half would be 20 kHz. The edges are soft, so expect a rough number.",
+          "field": "text",
+          "lesson": 58,
+          "stage": "predict"
+        },
+        "parts": []
+      }
+    },
+    "traffic-scope": {
+      "aliases": [
+        "traffic scope"
+      ],
+      "define": {
+        "anchor": "The traffic scope is a map of those reports with you at the center.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "The traffic scope is a map of those reports with you at the center.",
+        "field": "text",
+        "lesson": 13,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "worked_picture",
+        "locator": {
+          "anchor": "Worked example · Find A’s rings.",
+          "field": "text",
+          "lesson": 13,
+          "stage": "demo"
+        },
+        "parts": []
+      }
+    },
+    "transmit-key": {
+      "aliases": [
+        "transmit key"
+      ],
+      "define": {
+        "anchor": "holding the transmit key to send",
+        "field": "text",
+        "lesson": 8,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "Push-to-talk",
+        "field": "text",
+        "lesson": 8,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "Compare a keyed AM line with the worked picture",
+          "field": "text",
+          "lesson": 8,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
+    "tune": {
+      "aliases": [
+        "tune",
+        "tuning"
+      ],
+      "define": {
+        "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "try"
+      },
+      "introduce": {
+        "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz.",
+        "field": "text",
+        "lesson": 1,
+        "stage": "try"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "Tap two stripes. Read both in MHz.",
+          "field": "text",
+          "lesson": 1,
+          "stage": "try"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
     "usb-client": {
       "aliases": [
         "USB client",
@@ -3044,29 +4369,58 @@
       },
       "show": null
     },
-    "vfo-mr": {
+    "uv-5r": {
       "aliases": [
-        "VFO/MR"
+        "UV-5R"
       ],
       "define": {
-        "anchor": "switches between typing a frequency and picking a saved channel",
+        "anchor": "A black-and-white screen means a UV-5R.",
         "field": "text",
         "lesson": 57,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "VFO/MR",
+        "anchor": "A black-and-white screen means a UV-5R.",
         "field": "text",
         "lesson": 57,
         "stage": "frame"
       },
       "show": {
-        "kind": "panel:baofeng-display",
+        "kind": "handheld",
         "locator": {
-          "anchor": "Press VFO/MR",
+          "anchor": "A black-and-white screen means a UV-5R.",
           "field": "text",
           "lesson": 57,
-          "stage": "try"
+          "stage": "frame"
+        },
+        "parts": [
+          "baofeng"
+        ]
+      }
+    },
+    "vfo-mr": {
+      "aliases": [
+        "VFO/MR"
+      ],
+      "define": {
+        "anchor": "VFO/MR switches between typing a frequency (VFO) and picking a saved channel (MR).",
+        "field": "text",
+        "lesson": 57,
+        "stage": "frame"
+      },
+      "introduce": {
+        "anchor": "VFO/MR switches between typing a frequency (VFO) and picking a saved channel (MR).",
+        "field": "text",
+        "lesson": 57,
+        "stage": "frame"
+      },
+      "show": {
+        "kind": "handheld",
+        "locator": {
+          "anchor": "VFO/MR switches between typing a frequency (VFO) and picking a saved channel (MR).",
+          "field": "text",
+          "lesson": 57,
+          "stage": "frame"
         },
         "parts": [
           "baofeng"
@@ -3078,13 +4432,13 @@
         "waterfall"
       ],
       "define": {
-        "anchor": "a waterfall",
+        "anchor": "This moving picture is a waterfall. Each new row goes on top and pushes older rows down.",
         "field": "text",
         "lesson": 1,
         "stage": "demo"
       },
       "introduce": {
-        "anchor": "This moving picture",
+        "anchor": "This moving picture is a waterfall. Each new row goes on top and pushes older rows down.",
         "field": "text",
         "lesson": 1,
         "stage": "demo"
@@ -3092,7 +4446,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Watch new rows enter at the top",
+          "anchor": "Watch new rows enter at the top.",
           "field": "text",
           "lesson": 1,
           "stage": "demo"
@@ -3128,36 +4482,6 @@
           "stage": "demo"
         },
         "parts": []
-      }
-    },
-    "weather-fm": {
-      "aliases": [
-        "weather fm"
-      ],
-      "define": {
-        "anchor": "a small slice of that block",
-        "field": "text",
-        "lesson": 57,
-        "stage": "frame"
-      },
-      "introduce": {
-        "anchor": "Voice FM",
-        "field": "text",
-        "lesson": 57,
-        "stage": "frame"
-      },
-      "show": {
-        "kind": "waterfall",
-        "locator": {
-          "anchor": "The Recon sweeps 88–108 MHz",
-          "field": "text",
-          "lesson": 57,
-          "stage": "demo"
-        },
-        "parts": [
-          "recon-sdr",
-          "ant500"
-        ]
       }
     },
     "wifi-metadata": {

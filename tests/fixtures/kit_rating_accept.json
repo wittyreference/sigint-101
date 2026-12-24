@@ -11,29 +11,24 @@
       "text": "redsea reads the 57 khz subcarrier for the station name (the ps, eight characters), program type and radiotext"
     },
     {
-      "id": "lesson:13|2791e0b8eefcc9aa9bbbbbbd1b7e171a69a0c04bd5e961ba4d79ffd07bcb9f3b",
-      "reason": "States the ANT500's rating and says why the scope is a worked example, so no tuning is asked.",
-      "text": "1090 mhz is above the ant500's rated range of 75 mhz to 1 ghz, so tonight's scope is a labeled worked example with made-up planes, drawn the way a real one draws"
+      "id": "lesson:1|d07982a1071d69fc8145389c09bb3b1be4f6086ad59fd39b3d42aa3fcf4de685",
+      "reason": "The numbers describe widths within the sweep.",
+      "text": "the radio scans the band in eight pieces of 2.5 mhz"
     },
     {
-      "id": "lesson:13|6596ab48ba3e2fca123c5bff051db8dfc30b8250f4747cb442feec8a744ad779",
-      "reason": "States the ANT500's rating and says why the scope is a worked example, so no tuning is asked.",
-      "text": "1090 mhz is above the ant500's rated 75 mhz to 1 ghz, so this lesson draws a labeled worked example of the scope, not a live one"
+      "id": "lesson:4|05d8ad32be738c1a9b0f7c1bcf773584c0a9e13bf57808444ddefbc295de226a",
+      "reason": "These are tone frequencies and clock errors used for arithmetic.",
+      "text": "ten lots give you 30 hz"
     },
     {
-      "id": "lesson:13|7b5b26f71d680bdad1b55f444581979b320389aaaf6080ea7543221f488d8cef",
-      "reason": "Names the 1090 MHz signal shown in the labelled worked scope, not a setting of the ANT500.",
-      "text": "the worked scope gives a label, a height and a place, not just energy at 1090 mhz"
+      "id": "lesson:4|359bed6efef7a5b6b752d9275494bc59ca98dccdafed005aaf1723324fd97884",
+      "reason": "These are tone frequencies and clock errors used for arithmetic.",
+      "text": "190 khz is ten lots of 19 khz"
     },
     {
-      "id": "lesson:13|9d0be06ccaacbcf362c445630ff31c7a66cd043dddc6d38d7f53509550604dcd",
-      "reason": "States the ANT500's rating and says why the scope is a worked example, so no tuning is asked.",
-      "text": "this scope is a labeled worked example with made-up planes, not a reception: 1090 mhz is above the ant500's rated 75 mhz to 1 ghz"
-    },
-    {
-      "id": "lesson:4|6d6b46c717102a7fb5779b8a309128c4cfed89f0feabb6cdf06f2a88d0fb5eeb",
-      "reason": "19 kHz is the stereo pilot tone inside an FM signal, not a tuned or antenna setting.",
-      "text": "stereo fm stations send a steady 19 khz tone, the pilot"
+      "id": "lesson:4|87b45e937e1bbdbafa5203521f3820227465600e732f25cbc484301fbf71fd63",
+      "reason": "These are tone frequencies and clock errors used for arithmetic.",
+      "text": "each lot contributes 3 hz of error"
     },
     {
       "id": "lesson:51|5f7112b53da0a4ff89bb1ab05dc538d0c48a064a32864d76e13d7b99ff63e318",
@@ -46,14 +41,34 @@
       "text": "the recon's ant500 is rated only to 1 ghz, below ads-b's 1090 mhz, so the recon's scope can stay empty while the kit lists aircraft"
     },
     {
-      "id": "lesson:57|5c0bbd46e02a5946f480460e5f16311751b995cc9a9f3569e86644a4c7f3d70e",
-      "reason": "20 MHz is the sweep width, not the tuned frequency.",
-      "text": "the recon sweeps 20 mhz in steps with no audio"
+      "id": "lesson:57|d291b59d8643cbf9033e4be12a83567b4ca92b07ec5261bb261a2e702785c390",
+      "reason": "The numbers describe widths within the sweep.",
+      "text": "half of the 20 mhz span is 10 mhz"
     },
     {
-      "id": "lesson:58|6d5e4e995c73dfda5d49d462ab31ede15e32cd2825828a90acc97e66a743d9fb",
-      "reason": "25 kHz is the handheld's VFO step size, not a Recon tuning or antenna setting.",
-      "text": "in vfo, step 162.400–162.550 mhz by 25 khz"
+      "id": "lesson:58|0b55b1a11b43ca8dc5c06b1c9c3f58caec4a6ba12d874783a0b8b8b48b990dc8",
+      "reason": "The numbers describe widths within the sweep.",
+      "text": "the invented 20 khz stripe would fit ten times across a 200 khz channel"
+    },
+    {
+      "id": "lesson:58|0f8dd03f319ee700f0b51d15c2e8a1af9cddd8c073f2f03fcddab57ddc12eb11",
+      "reason": "The numbers describe widths within the sweep.",
+      "text": "turn that part of 200 khz into a number"
+    },
+    {
+      "id": "lesson:58|a305fee5cf4c137c7ad6f69040906f86f777f525a07e7cc0d0c78185a8c5a53e",
+      "reason": "The numbers describe widths within the sweep.",
+      "text": "divide 400 by 20 to get 20 khz"
+    },
+    {
+      "id": "lesson:58|d64d59e5ef43336c30cc88eda0f2a58e36ca2ef086825d129ba57ec97f4388b0",
+      "reason": "The 25 kHz step is the difference between two dial positions.",
+      "text": "each step is 25 khz"
+    },
+    {
+      "id": "lesson:58|e80107107d8edb0eff305e6c25bb93de16d1d443ff4f2f052d3b5b3c4a65d45b",
+      "reason": "The numbers describe widths within the sweep.",
+      "text": "imagine a stripe that fills one twentieth of a 400 khz picture"
     },
     {
       "id": "lesson:61|99181089a0dae5dbde48215e2f29268fa485782531642f234a9a6630cf305953",

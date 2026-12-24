@@ -643,11 +643,14 @@ class KitScanner:
                             _optional_external(sentence_norm, _norm(key))
                             or re.search(r"\b(?:no|without|not a|pocket|own)\s*$", before)
                             or "that is the computer" in local
+                            or (key == "computer" and before.endswith("the recon is the "))
                             or local[start:].startswith("phone radio")
                         ):
                             continue
                         claim.add(issues, "class", key, f"unbound external {key}: {clause.strip()}")
                     elif kind == "off_list":
+                        if key == "ruler" and local == "use that width as your ruler":
+                            continue
                         if _OPTIONAL_BENCH.search(local) or _SIGNAL_SOURCE.search(before):
                             continue
                         if re.search(
@@ -1581,7 +1584,7 @@ def test_kit_rated_part_is_a_candidate_whatever_the_clause_says():
 def test_kit_accept_list_form(tmp_path, defect):
     assert "_load_accept" in globals()
     if defect == "valid":
-        assert len(_load_accept()) == 14
+        assert len(_load_accept()) == 17
         return
     text = "the ant500 sweep is 20 mhz wide"
     reason = "20 MHz is a width, not a tune."
@@ -1617,9 +1620,9 @@ def test_kit_accept_list_form(tmp_path, defect):
 _ACCEPTED_KIT_RANGE_IDS = {
     f"kit.range|lesson:{lesson}|stage:{stage}|ant500"
     for lesson, stage in (
-        (4, "demo"), (6, "demo"), (8, "demo"), (10, "observe"), (12, "demo"),
-        (13, "explain"), (13, "frame"), (13, "observe"), (51, "demo"), (52, "explain"),
-        (57, "observe"), (58, "operate"), (61, "demo"),
+        (1, "demo"), (4, "observe"), (6, "demo"), (8, "demo"), (10, "observe"), (12, "demo"),
+        (51, "demo"), (52, "explain"),
+        (57, "try"), (58, "operate"), (58, "observe"), (61, "demo"),
     )
 }
 
@@ -1629,7 +1632,7 @@ def test_kit_accept_list_is_exactly_what_the_shipped_packs_need():
     assert "_load_accept" in globals()
     manifest, packs = _read_manifest(), _load_packs()
     known = {row["id"] for row in _json(KNOWN_GAPS, ("kit", "term"))["kit"]}
-    assert len(known) == 49
+    assert len(known) == 47
     assert known.isdisjoint(_ACCEPTED_KIT_RANGE_IDS)
     unlisted = _collect_kit(manifest, packs, accept={})
     assert unlisted.keys() - known == _ACCEPTED_KIT_RANGE_IDS, "\n".join(
