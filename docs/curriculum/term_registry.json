@@ -2058,7 +2058,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
+          "anchor": "Tap the middle of a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
           "field": "text",
           "lesson": 1,
           "stage": "try"
@@ -2155,7 +2155,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
+          "anchor": "Tap the middle of a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
           "field": "text",
           "lesson": 1,
           "stage": "try"
@@ -2422,7 +2422,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
+          "anchor": "Tap the middle of a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
           "field": "text",
           "lesson": 1,
           "stage": "try"
@@ -3492,13 +3492,13 @@
         "received power"
       ],
       "define": {
-        "anchor": "Color shows received power, or signal strength.",
+        "anchor": "Within a row, color shows power, or signal strength.",
         "field": "text",
         "lesson": 1,
         "stage": "demo"
       },
       "introduce": {
-        "anchor": "Color shows received power, or signal strength.",
+        "anchor": "Within a row, color shows power, or signal strength.",
         "field": "text",
         "lesson": 1,
         "stage": "demo"
@@ -3921,13 +3921,13 @@
         "span"
       ],
       "define": {
-        "anchor": "The width you see, called the span, is 20 MHz.",
+        "anchor": "That width, called the span, is 20 MHz.",
         "field": "text",
         "lesson": 1,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "The width you see, called the span, is 20 MHz.",
+        "anchor": "That width, called the span, is 20 MHz.",
         "field": "text",
         "lesson": 1,
         "stage": "frame"
@@ -4325,13 +4325,13 @@
         "tuning"
       ],
       "define": {
-        "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz.",
+        "anchor": "Tap the middle of a stripe. The dial below the picture shows its frequency in MHz.",
         "field": "text",
         "lesson": 1,
         "stage": "try"
       },
       "introduce": {
-        "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz.",
+        "anchor": "Tap the middle of a stripe. The dial below the picture shows its frequency in MHz.",
         "field": "text",
         "lesson": 1,
         "stage": "try"
@@ -4432,13 +4432,13 @@
         "waterfall"
       ],
       "define": {
-        "anchor": "This moving picture is a waterfall. Each new row goes on top and pushes older rows down.",
+        "anchor": "The picture moves. It’s called a waterfall. Each new row goes on top and pushes older rows down.",
         "field": "text",
         "lesson": 1,
         "stage": "demo"
       },
       "introduce": {
-        "anchor": "This moving picture is a waterfall. Each new row goes on top and pushes older rows down.",
+        "anchor": "The picture moves. It’s called a waterfall. Each new row goes on top and pushes older rows down.",
         "field": "text",
         "lesson": 1,
         "stage": "demo"
