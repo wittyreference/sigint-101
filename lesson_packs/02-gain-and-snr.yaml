@@ -60,7 +60,7 @@ stages:
 cues:
   demo: {picture: "Look for a strong stripe in a row."}
   try: {controls: "Move the ANT500. Compare SNR."}
-  observe: {controls: "Tap + Gain once. Compare all three."}
+  observe: {controls: "At 20.7 dB, tap + Gain once."}
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}: the key is what the commit records, the label is what the

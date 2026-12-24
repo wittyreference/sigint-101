@@ -5827,11 +5827,36 @@ def test_status_bar_hides_ppm_before_lesson_4_and_snr_before_lesson_2_on_screen_
         assert " hidden" not in ppm_tag(l58)
         assert "data-hide-snr" not in l58
 
-        # Non-screen lessons are untouched even before lesson 4.
-        for non_screen_id in (3, 4):
-            html = client.get(f"/lesson/{non_screen_id}").text
-            assert " hidden" not in ppm_tag(html), non_screen_id
-            assert "data-hide-snr" not in html, non_screen_id
+        l3 = client.get("/lesson/3").text
+        assert " hidden" in ppm_tag(l3)
+        assert "data-hide-snr" not in l3
+
+        l4 = client.get("/lesson/4").text
+        assert " hidden" not in ppm_tag(l4)
+        assert "data-hide-snr" not in l4
+
+    # A lesson without a screen list is untouched, even as the course's first.
+    plain_dir = tmp_path / "plain"
+    plain_dir.mkdir()
+    (plain_dir / "01-plain.yaml").write_text(
+        "id: 1\nslug: plain-1\ntitle: Plain 1\nconcept: Plain concept\n"
+        "type: consolidation\nhardware: [rtl-sdr]\n"
+        "stages:\n"
+        "  predict: What happens?\n"
+        "  operate: Operate text\n"
+        "  observe: Observe text\n"
+        "  explain: Explain text\n"
+        "choices:\n"
+        "  - {key: a, label: Choice A}\n"
+        "  - {key: b, label: Choice B}\n",
+        encoding="utf-8",
+    )
+    plain_app = create_app(pack_dir=plain_dir, data_dir=tmp_path / "plain-data", probe=_absent)
+    with TestClient(plain_app) as client:
+        assert not client.app.state.lessons[1].screens
+        plain = client.get("/lesson/1").text
+        assert " hidden" not in ppm_tag(plain)
+        assert "data-hide-snr" not in plain
 
     # Synthetic screen lessons at course positions 3 and 4 verify the exact lesson-4 boundary.
     pack_dir = tmp_path / "synthetic"

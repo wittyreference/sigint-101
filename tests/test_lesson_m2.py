@@ -355,7 +355,7 @@ def test_m2_screens_and_answers():
     assert lesson.cues == {
         "demo": {"picture": "Look for a strong stripe in a row."},
         "try": {"controls": "Move the ANT500. Compare SNR."},
-        "observe": {"controls": "Tap + Gain once. Compare all three."},
+        "observe": {"controls": "At 20.7\xa0dB, tap + Gain once."},
     }
     assert lesson.verdict == (
         "FLOOR rises in this example. The extra gain boosts the incoming noise along with "

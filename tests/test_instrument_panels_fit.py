@@ -12,17 +12,13 @@ from typing import NamedTuple
 import pytest
 
 from sigint101 import ppm
-from sigint101.lessons import load_lessons
 from sigint101.operate import INSTRUMENTS, instrument
 from tests.test_templates import (
-    REAL_PACKS,
     SCREEN_HEIGHT_PX,
-    _console,
     _css_decl,
     _css_rules,
     _decls,
     _render,
-    _section,
     _selectors,
     _status,
 )
@@ -306,15 +302,8 @@ def test_stalled_side_panel_rack_keeps_badge_and_restart_clear(view, panel):
     assert wide[0] == "8px"
     _assert_stalled_fit(wide, "/operate/waterfall")
 
-    lesson_html = _console(lesson=load_lessons(REAL_PACKS)[4], current_stage="try")
-    lesson_row = _one(_LayoutHTML(_section(lesson_html, "try")).root.descendants(),
-                      "instrument__row")
-    _, right, _, left = _box_values(_css_decl(".stage-panel", "padding"))
-    lesson = _stalled_rects(lesson_row, "ppm-panel",
-                            (800 - left - right, _px_decl(".instrument__row", "height")))
-    assert lesson[0] == "8px"
-    _assert_stalled_fit(lesson, "/lesson/4 Try")
-
+    # The lessons' own screens are measured in a browser, lesson by lesson:
+    # tests/test_platform_layout.py::test_a1_stalled_sweep_keeps_axis_labels_clear.
     for command_lines in (2, 0):
         rack = _stalled_rects(_operate_row(view), panel, _rack_row_size(command_lines))
         _assert_stalled_fit(rack, f"/operate/{view}, {command_lines} command lines")
