@@ -674,6 +674,9 @@
       m.empty.textContent = meterNoteText(note, m.emptyText);
       m.empty.hidden = false;
     }
+    if (m.peakV) m.peakV.textContent = "\u2014";
+    if (m.floorV) m.floorV.textContent = "\u2014";
+    if (m.gapV) m.gapV.textContent = "\u2014";
     [m.peak, m.floor, m.gap, m.reading].forEach(function (el) { if (el) el.hidden = true; });
   }
 
@@ -715,11 +718,12 @@
   }
   var pendingNote = null;   // "tuning to …" while taps are gathered or a request is in flight
   var tuneNote = null;      // why the last retune was refused, until the next tap
+  var gainNote = null;      // why the last gain change was refused, until the next Gain or Freq tap
   var radioNote = null;     // short dial caption while the sweep is unavailable
   var restartNoteText = null;   // why a Restart sweep press was refused, until a later poll answers
 
   function renderCaptions() {
-    var text = radioNote || pendingNote || restartNoteText || tuneNote;
+    var text = radioNote || pendingNote || restartNoteText || tuneNote || gainNote;
     strips.forEach(function (s) {
       if (!s.caption) return;
       s.caption.textContent = text || s.base;
@@ -781,6 +785,26 @@
         tuneNote = null;
         invalidateStations(true);
         renderDials();
+        if (typeof res.low === "number" && typeof res.high === "number") {
+          var nextSpan = res.low + ":" + res.high;
+          if (nextSpan !== span) {
+            resetView();
+            span = nextSpan;
+            // The last poll told of the sweep that just ended: its command, its Restart key and
+            // its SNR in the bar go.
+            lastPoll = null;
+            showCommand(null);
+            renderRestart();
+            updateStatusSnr();
+            var waitingBody = { freq_low: res.low, freq_high: res.high, stale: "waiting" };
+            panels.forEach(function (p) {
+              drawAxis(p, waitingBody);
+              clearGainMeter(p, "waiting");
+            });
+            var badge = sweepBadge(waitingBody, 0);
+            say(badge.text, badge.kind, badge.title);
+          }
+        }
       } else {
         tuneNote = "not tuned: " + (res.reason || "refused");
       }
@@ -792,6 +816,8 @@
     s.el.querySelectorAll("[data-tune-step]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         tuneNote = null;
+        gainNote = null;
+        renderCaptions();
         tuner.step(parseInt(btn.getAttribute("data-tune-step"), 10) || 0);
       });
     });
@@ -849,6 +875,7 @@
             closeSheet();
             if (!live) return;
             tuneNote = null;
+            gainNote = null;
             tuner.tapTo(station.hz);
           });
           list.appendChild(rowBtn);
@@ -876,12 +903,12 @@
   var liveGain = null;      // the gain the server last reported: {gain} (null gain = AUTO), or null
   var gainValues = Array.prototype.slice.call(document.querySelectorAll("[data-gain-value]"));
 
-  function renderGain(pendingPlan, note) {
+  function renderGain(pendingPlan) {
     gainValues.forEach(function (el) {
       if (pendingPlan) el.textContent = formatGain(pendingPlan.value);
       else el.innerHTML = liveGain ? formatGain(liveGain.gain) : "&mdash;";
       el.classList.toggle("gain-meter__value--pending", !!pendingPlan);
-      el.title = note || "";
+      el.title = (!pendingPlan && gainNote) ? gainNote : "";
     });
   }
 
@@ -893,8 +920,14 @@
       method: "POST", cache: "no-store",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
-    }).then(function (res) { return res.json(); })
-      .catch(function (err) { return { set: false, reason: "lost contact with the console: " + err.message }; });
+    }).then(function (res) {
+      return res.json().then(function (body) {
+        if (!res.ok) body.set = false;
+        return body;
+      });
+    }).catch(function (err) {
+      return { set: false, reason: "lost contact with the console: " + err.message };
+    });
   }
 
   var gainStepper = makeGainStepper({
@@ -902,15 +935,24 @@
     confirmed: function () { return liveGain; },
     stamp: stampNow,
     send: postGain,
-    onPending: function (plan) { renderGain(plan, null); },
+    onPending: function (plan) { renderGain(plan); },
     onResult: function (res) {
-      if (res.set) liveGain = { gain: res.gain };
-      renderGain(null, res.set ? null : res.reason);
+      if (res.set) {
+        liveGain = { gain: res.gain };
+        gainNote = null;
+      } else {
+        gainNote = "gain not set: " + (res.reason || "refused");
+      }
+      renderGain(null);
+      renderCaptions();
     },
   });
 
   document.querySelectorAll("[data-gain-step]").forEach(function (btn) {
     btn.addEventListener("click", function () {
+      gainNote = null;
+      tuneNote = null;
+      renderCaptions();
       gainStepper.step(parseInt(btn.getAttribute("data-gain-step"), 10) || 0);
     });
   });
@@ -924,6 +966,7 @@
       var rect = p.canvas.getBoundingClientRect();
       var geom = lastRow || { low: live.low, high: live.high, bins: 0 };
       tuneNote = null;
+      gainNote = null;
       tuner.tapTo(tapToHz((ev.clientX - rect.left) / rect.width, geom.low, geom.high, geom.bins));
     });
   });
@@ -1165,7 +1208,7 @@
       radioNote = "Not tuned";
       renderDials();
       renderCaptions();
-      renderGain(null, null);
+      renderGain(null);
       resetView();
       panels.forEach(function (p) { clearGainMeter(p, "offline"); });
     } else {
@@ -1212,7 +1255,7 @@
         renderDials();
         renderCaptions();
         if (gainValues.length && !gainValues[0].classList.contains("gain-meter__value--pending")) {
-          renderGain(null, null);
+          renderGain(null);
         }
         // A retune (from this tab or any other) changes what the x-axis means, so rows drawn for
         // the old span would be lies. Detect it and start clean; redraw the axis for the new span.

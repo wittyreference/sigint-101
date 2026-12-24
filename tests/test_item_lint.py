@@ -83,9 +83,13 @@ def lint_pack(raw: dict) -> list:
         before_question = [
             lesson.stages[stage] for stage in GIVEAWAY_STAGES if stage in lesson.stages
         ]
-        before_question.extend(
-            text for stage, text in lesson.cues.items() if stage in GIVEAWAY_STAGES
-        )
+        for stage, entry in lesson.cues.items():
+            if stage not in GIVEAWAY_STAGES:
+                continue
+            if isinstance(entry, dict):
+                before_question.extend(entry.values())
+            else:
+                before_question.append(entry)
     shown = (
         set().union(*(content_words(text) for text in before_question))
         if before_question

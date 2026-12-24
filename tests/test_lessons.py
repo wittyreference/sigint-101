@@ -853,16 +853,73 @@ def test_a_79_character_sort_why_is_refused():
         raise AssertionError("a 79-character sort why loaded without LessonError")
 
 
-# --- optional stage cues (split text + waterfall demo) -----------------------
+# --- optional stage cues (split text + picture / controls instrument) --------
 
 
-def test_cues_default_to_empty_dict_and_keep_exact_demo_text():
+def test_cues_default_to_empty_dict_and_accept_plain_text_and_mapping_forms():
     plain = parse_lesson(_intro(hardware=["rtl-sdr"], panels=[]))
     assert plain.cues == {}
 
     cue_text = "Watch the top edge. A new row arrives about once a second."
-    cued = parse_lesson(_intro(hardware=["rtl-sdr"], panels=[], cues={"demo": cue_text}))
-    assert cued.cues == {"demo": cue_text}
+    cued_plain = parse_lesson(_intro(hardware=["rtl-sdr"], panels=[], cues={"demo": cue_text}))
+    cued_map = parse_lesson(
+        _intro(hardware=["rtl-sdr"], panels=[], cues={"demo": {"picture": cue_text}})
+    )
+    assert cued_plain.cues == {"demo": {"picture": cue_text}}
+    assert cued_map.cues == cued_plain.cues
+
+    both = parse_lesson(
+        _intro(
+            id=102,
+            hardware=["rtl-sdr"],
+            panels=["gain"],
+            cues={
+                "demo": {"picture": "On GAIN, read FLOOR, PEAK and SNR."},
+                "try": {
+                    "picture": "Look at the band first.",
+                    "controls": "Step −/+ gain. Read SNR.",
+                },
+                "observe": {"controls": "Raise gain. Watch the floor."},
+            },
+        )
+    )
+    assert both.cues == {
+        "demo": {"picture": "On GAIN, read FLOOR, PEAK and SNR."},
+        "try": {
+            "picture": "Look at the band first.",
+            "controls": "Step −/+ gain. Read SNR.",
+        },
+        "observe": {"controls": "Raise gain. Watch the floor."},
+    }
+
+    cons = parse_lesson(
+        _consolidation(
+            id=103,
+            hardware=["rtl-sdr"],
+            panels=[],
+            cues={
+                "operate": {"picture": "See the band.", "controls": "Tune across the band."},
+                "observe": "Watch the stripe hold.",
+            },
+        )
+    )
+    assert cons.cues == {
+        "operate": {"picture": "See the band.", "controls": "Tune across the band."},
+        "observe": {"picture": "Watch the stripe hold."},
+    }
+
+    # Picture cues are allowed on lesson 13's worked scope, whether id is int or text.
+    for raw_id in (13, "13"):
+        l13 = parse_lesson(
+            _intro(
+                id=raw_id,
+                hardware=["rtl-sdr"],
+                panels=["adsb"],
+                cues={"demo": {"picture": "Plane A sits on the scope."}},
+            )
+        )
+        assert l13.id == 13
+        assert l13.cues == {"demo": {"picture": "Plane A sits on the scope."}}
 
 
 @pytest.mark.parametrize("raw", [
@@ -876,15 +933,26 @@ def test_cues_default_to_empty_dict_and_keep_exact_demo_text():
                  id="not-a-mapping-list"),
     pytest.param(_intro(id=28, hardware=["rtl-sdr"], cues=[]),
                  id="empty-list"),
-    pytest.param(_intro(id=13, hardware=["rtl-sdr"], cues={"try": "Watch the top edge."}),
-                 id="other-key-try"),
+    pytest.param(_intro(id=13, hardware=["rtl-sdr"], cues={"frame": "Watch the top edge."}),
+                 id="other-stage-key-frame"),
     pytest.param(_intro(id=14, hardware=["rtl-sdr"],
-                        cues={"demo": "Watch.", "observe": "Extra."}),
-                 id="other-key-alongside-demo"),
+                        cues={"demo": "Watch.", "explain": "Extra."}),
+                 id="other-stage-key-explain"),
+    pytest.param(_intro(id=30, hardware=["rtl-sdr"], cues={"try": {}}),
+                 id="empty-step-mapping"),
+    pytest.param(_intro(id=31, hardware=["rtl-sdr"], cues={"try": {"video": "Watch."}}),
+                 id="other-cue-subkey"),
+    pytest.param(_intro(id=32, hardware=["rtl-sdr"],
+                        cues={"try": {"picture": "Watch.", "extra": "No."}}),
+                 id="extra-cue-subkey"),
     pytest.param(_intro(id=15, hardware=["rtl-sdr"], cues={"demo": ""}),
                  id="blank-empty"),
     pytest.param(_intro(id=16, hardware=["rtl-sdr"], cues={"demo": "   \n\t  "}),
                  id="blank-whitespace"),
+    pytest.param(_intro(id=33, hardware=["rtl-sdr"], cues={"try": {"controls": ""}}),
+                 id="blank-controls"),
+    pytest.param(_intro(id=34, hardware=["rtl-sdr"], cues={"try": {"picture": "   "}}),
+                 id="blank-picture"),
     pytest.param(_intro(id=17, hardware=["rtl-sdr"], cues={"demo": None}),
                  id="non-text-none"),
     pytest.param(_intro(id=18, hardware=["rtl-sdr"], cues={"demo": 42}),
@@ -893,26 +961,165 @@ def test_cues_default_to_empty_dict_and_keep_exact_demo_text():
                  id="non-text-bool"),
     pytest.param(_intro(id=20, hardware=["rtl-sdr"], cues={"demo": ["Watch."]}),
                  id="non-text-list"),
+    pytest.param(_intro(id=35, hardware=["rtl-sdr"], cues={"try": {"controls": True}}),
+                 id="non-text-controls-bool"),
+    pytest.param(_intro(id=36, hardware=["rtl-sdr"], cues={"demo": "Line one.\nLine two."}),
+                 id="multiline-plain-cue"),
+    pytest.param(_intro(id=37, hardware=["rtl-sdr"],
+                        cues={"try": {"controls": "Line one.\nLine two."}}),
+                 id="multiline-controls-cue"),
+    pytest.param(
+        _intro(
+            id=38,
+            hardware=["rtl-sdr"],
+            cues={"demo": "Watch the top edge. A new row arrives about once a second. Extra line."},
+        ),
+        id="over-two-lines-of-35-plain",
+    ),
+    pytest.param(
+        _intro(
+            id=39,
+            hardware=["rtl-sdr"],
+            cues={"try": {"controls": "a" * 36}},
+        ),
+        id="single-word-over-35-controls",
+    ),
     pytest.param(_consolidation(id=21, hardware=["rtl-sdr"], cues={"demo": "Watch."}),
-                 id="type-without-demo"),
+                 id="consolidation-without-demo"),
+    pytest.param(_consolidation(id=40, hardware=["rtl-sdr"], cues={"try": {"controls": "Tune."}}),
+                 id="consolidation-without-try"),
+    pytest.param(_intro(id=41, hardware=["rtl-sdr"], cues={"operate": {"controls": "Tune."}}),
+                 id="intro-without-operate"),
     pytest.param(_intro(id=22, hardware=[], cues={"demo": "Watch."}),
-                 id="no-hardware"),
-    pytest.param(_intro(id=23, hardware=["lora"], cues={"demo": "Watch."}),
-                 id="no-rtl-sdr"),
-    pytest.param(_intro(id=24, hardware=["rtl-sdr"], panels=["gain"], cues={"demo": "Watch."}),
-                 id="overlay-panel"),
-    pytest.param(_intro(id=25, hardware=["rtl-sdr"], panels=["decode"], cues={"demo": "Watch."}),
-                 id="instrument-panel"),
-    pytest.param(_intro(id=26, hardware=["rtl-sdr"], recordings={"demo": "sigmf:clip"},
-                        cues={"demo": "Watch."}),
-                 id="recording-on-demo"),
-    pytest.param(_intro(id=27, hardware=["rtl-sdr"], visuals={"demo": "aprs-rack-stopped"},
-                        cues={"demo": "Watch."}),
-                 id="visual-on-demo"),
+                 id="no-hardware-demo"),
+    pytest.param(_intro(id=42, hardware=[], cues={"try": {"controls": "Tune."}}),
+                 id="no-hardware-try"),
+    pytest.param(_consolidation(id=43, hardware=[], field_instrument="ism",
+                                cues={"operate": {"picture": "Look."}}),
+                 id="field-instrument-without-radio"),
+    pytest.param(_intro(id=44, hardware=["rtl-sdr"], cues={"demo": {"controls": "Tune."}}),
+                 id="controls-on-demo"),
+    pytest.param(_intro(id=45, hardware=["rtl-sdr"],
+                        cues={"demo": {"picture": "Watch.", "controls": "Tune."}}),
+                 id="controls-alongside-picture-on-demo"),
+    pytest.param(_intro(id=13, hardware=["rtl-sdr"], panels=["adsb"],
+                        cues={"try": {"controls": "Read the scope."}}),
+                 id="controls-on-worked-scope-13"),
+    pytest.param(_intro(id="13", hardware=["rtl-sdr"], panels=["adsb"],
+                        cues={"try": {"controls": "Read the scope."}}),
+                 id="controls-on-worked-scope-13-text-id"),
+    pytest.param(_intro(id=52, hardware=["rtl-sdr"], requires_tx=True,
+                        cues={"demo": {"picture": "Watch the sweep."}}),
+                 id="picture-on-requires-tx-antenna-notice"),
+    pytest.param(_intro(id=53, hardware=["rtl-sdr"], requires_tx=True,
+                        cues={"try": {"controls": "Tune across the band."}}),
+                 id="controls-on-requires-tx-antenna-notice"),
+    pytest.param(_intro(id=6, hardware=["rtl-sdr"],
+                        cues={"demo": {"picture": "Watch the resonance dip."}}),
+                 id="picture-on-antenna-lesson-6"),
+    pytest.param(_intro(id="6", hardware=["rtl-sdr"],
+                        cues={"try": {"controls": "Adjust the antenna."}}),
+                 id="controls-on-antenna-lesson-6-text-id"),
+    pytest.param(_intro(id=24, hardware=["rtl-sdr"], panels=["apt"],
+                        cues={"try": {"controls": "Check the pass."}}),
+                 id="controls-on-apt-recording"),
+    pytest.param(_intro(id=26, hardware=["rtl-sdr"], recordings={"try": "sigmf:clip"},
+                        cues={"try": {"controls": "Play clip."}}),
+                 id="controls-on-sigmf-recording"),
+    pytest.param(_intro(id=27, hardware=["rtl-sdr"], visuals={"try": "aprs-rack-stopped"},
+                        cues={"try": {"controls": "Check panel."}}),
+                 id="controls-on-worked-picture-visual"),
+    pytest.param(
+        _intro(
+            id=46,
+            hardware=["marauder-wifi"],
+            panels=["flock"],
+            visuals={"observe": "flock-detections-recording"},
+            recordings={"observe": "static:lesson-recordings/flock-detections.webp"},
+            cues={"observe": {"controls": "Check flags."}},
+        ),
+        id="controls-on-recording-visual",
+    ),
+    pytest.param(
+        _intro(
+            id=47,
+            hardware=["lora"],
+            panels=["lora"],
+            cues={"demo": "Watch for a packet."},
+        ),
+        id="picture-on-lora-decoder",
+    ),
+    pytest.param(
+        _intro(
+            id=48,
+            hardware=["rtl-sdr"],
+            panels=["decode"],
+            cues={"demo": {"picture": "Watch for a frame."}},
+        ),
+        id="picture-on-decode-panel",
+    ),
+    pytest.param(
+        _intro(
+            id=49,
+            hardware=["rtl-sdr"],
+            panels=["adsb"],
+            cues={"demo": {"picture": "Watch for a plane."}},
+        ),
+        id="picture-on-non-13-adsb",
+    ),
+    pytest.param(
+        _intro(
+            id=50,
+            hardware=["rtl-sdr"],
+            recordings={"demo": "sigmf:clip"},
+            cues={"demo": "Watch the clip."},
+        ),
+        id="picture-on-sigmf-recording",
+    ),
+    pytest.param(
+        _intro(
+            id=51,
+            hardware=["rtl-sdr"],
+            visuals={"demo": "aprs-rack-stopped"},
+            cues={"demo": "Check the panel."},
+        ),
+        id="picture-on-worked-picture-visual",
+    ),
+    pytest.param(
+        _intro(
+            id=18,
+            hardware=["marauder-wifi"],
+            panels=["flock"],
+            visuals={"demo": "flock-detections-recording"},
+            recordings={"demo": "static:lesson-recordings/flock-detections.webp"},
+            cues={"demo": {"picture": "Compare the two flags."}},
+        ),
+        id="picture-on-flock-recording",
+    ),
 ])
 def test_invalid_cues_raise_lesson_error_naming_the_lesson(raw):
     with pytest.raises(LessonError, match=rf"lesson {raw['id']}\b"):
         parse_lesson(raw)
+
+
+@pytest.mark.parametrize("panels", [
+    ["gain", "provenance"],
+    ["gain", "ppm"],
+    ["provenance", "ppm"],
+    ["gain", "provenance", "ppm"],
+])
+@pytest.mark.parametrize("cues", [
+    {"demo": {"picture": "Watch the waterfall."}},
+    {"try": {"controls": "Tune and read the panel."}},
+], ids=["picture", "controls"])
+def test_cues_refuse_more_than_one_overlay_panel_naming_lesson_and_panels(panels, cues):
+    raw = _intro(id=77, hardware=["rtl-sdr"], panels=panels, cues=cues)
+    with pytest.raises(LessonError) as exc:
+        parse_lesson(raw)
+    msg = str(exc.value)
+    assert "lesson 77" in msg
+    for panel in panels:
+        assert panel in msg, f"missing panel {panel!r} in error: {msg!r}"
 
 
 @pytest.mark.parametrize("cues_yaml", [
@@ -1158,16 +1365,77 @@ def test_text_before_first_heading_and_no_hardware_splits_and_picture_kind():
         }},
         id="split-field-instrument-operate",
     ),
-    pytest.param(
-        {**_intro(id=84, hardware=["rtl-sdr"], panels=[], cues={"demo": "Watch."}), "stages": {
-            **_intro()["stages"], "demo": "## One\nWatch.\n\n## Two\nMore.",
-        }},
-        id="split-cued-instrument-demo",
-    ),
 ])
 def test_invalid_screen_splits_raise_lesson_error_naming_the_lesson(raw):
     with pytest.raises(LessonError, match=rf"lesson {raw['id']}\b"):
         parse_lesson(raw)
+
+
+def test_cued_instrument_step_orders_text_screens_then_picture_then_controls():
+    raw = _intro(
+        id=88,
+        hardware=["rtl-sdr"],
+        panels=["gain"],
+        cues={
+            "demo": "Watch the meter.",
+            "try": {
+                "picture": "See the band first.",
+                "controls": "Step −/+ gain. Read SNR.",
+            },
+            # observe intentionally uncued: stays a single legacy instrument screen.
+        },
+    )
+    raw["stages"] = {
+        **raw["stages"],
+        "demo": "## First look\nRead FLOOR.\n\n## Second look\nRead PEAK.",
+        "try": "Lead in try.\n\n## Move antenna\nShift the ANT500.",
+    }
+    lesson = parse_lesson(raw)
+
+    assert [(s.number, s.step, s.kind, s.mode, s.heading) for s in lesson.screens] == [
+        (1, "frame", "text", None, "The setup"),
+        (2, "demo", "text", None, "First look"),
+        (3, "demo", "text", None, "Second look"),
+        (4, "demo", "instrument", "picture", "Watch it happen"),
+        (5, "try", "text", None, "Your turn"),
+        (6, "try", "text", None, "Move antenna"),
+        (7, "try", "instrument", "picture", "Your turn"),
+        (8, "try", "instrument", "controls", "Your turn"),
+        (9, "predict", "question", None, "Predict first"),
+        (10, "observe", "instrument", None, "Observe"),
+        (11, "explain", "result", None, "What happened"),
+        (12, "explain", "takeaway", None, "Takeaway"),
+    ]
+    assert lesson.screens[3].text == "Watch the meter."
+    assert lesson.screens[6].text == "See the band first."
+    assert lesson.screens[7].text == "Step −/+ gain. Read SNR."
+    assert lesson.screens[9].text == raw["stages"]["observe"]
+
+
+def test_lesson_02_builds_fifteen_screens_with_demo_picture_and_try_observe_controls():
+    pack = Path(__file__).resolve().parent.parent / "lesson_packs" / "02-gain-and-snr.yaml"
+    lesson = load_lesson_file(pack)
+    assert [(s.number, s.step, s.kind, s.mode) for s in lesson.screens] == [
+        (1, "frame", "text", None),
+        (2, "frame", "text", None),
+        (3, "frame", "text", None),
+        (4, "demo", "text", None),
+        (5, "demo", "instrument", "picture"),
+        (6, "try", "text", None),
+        (7, "try", "instrument", "controls"),
+        (8, "predict", "question", None),
+        (9, "observe", "text", None),
+        (10, "observe", "instrument", "controls"),
+        (11, "explain", "result", None),
+        (12, "explain", "text", None),
+        (13, "explain", "text", None),
+        (14, "explain", "takeaway", None),
+        (15, "check", "check", None),
+    ]
+    assert set(lesson.cues) == {"demo", "try", "observe"}
+    assert list(lesson.cues["demo"]) == ["picture"]
+    assert list(lesson.cues["try"]) == ["controls"]
+    assert list(lesson.cues["observe"]) == ["controls"]
 
 
 def test_split_observe_marks_authored_headings_distinct_from_usual_heading():

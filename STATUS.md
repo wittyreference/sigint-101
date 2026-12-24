@@ -2,11 +2,11 @@
 
 ## NEXT ACTION (resume here)
 **Version 2 (started 2026-12-23):** short screens instead of one full one, and texts for a reader who is good with computers
-and new to radio. **Next: the 13 tests that the gate found red on the pilot's first part (#325).**
+and new to radio. **Next: lesson 2's picture and controls screens (branch `pilot-instruments-lesson2`): repairs, review, gate.**
 - Done: lesson 1's demo is two screens, first the words, then the waterfall at 276 px (#324, gate passed, 7,332 tests).
-- Open: #325 draws a lesson step as several short screens, proved on lessons 58 and 1. Reviewed; the gate on 4e342265 had
-  7,362 passed and 13 failed, among them layout, theme and event-log tests that no order of the build named.
-- In work: a picture and a controls screen for steps with the radio (branch `pilot-instruments`), proved on lesson 2.
+- Done: a lesson step can be several short screens, proved on lessons 58 and 1 (#325, gate passed, 7,375 tests).
+- In work: a step with the radio becomes words, a picture to watch and a screen with the controls, proved on lesson 2. Then
+  lesson 1 gets the same, and settings hold from screen to screen.
 - Ready: the texts of the seven pilot lessons 01, 02, 03, 04, 13, 57, 58 (branch `pilot-drafts`, `docs/curriculum/v2-pilot/`).
 - Then two readers try the pilot before any other lesson changes. Nothing of version 2 has been seen on the reference Recon.
 

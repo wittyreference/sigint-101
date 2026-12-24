@@ -95,7 +95,13 @@ def _fields(pack, stage, field):
         yield ("stages", stage), pack.raw.get("stages", {}).get(stage), 0
         cues = pack.raw.get("cues") or {}
         if isinstance(cues, dict) and stage in cues:
-            yield ("cues", stage), cues.get(stage), 1
+            entry = cues.get(stage)
+            if isinstance(entry, dict):
+                for idx, mode in enumerate(("picture", "controls"), 1):
+                    if mode in entry:
+                        yield ("cues", stage, mode), entry.get(mode), idx
+            else:
+                yield ("cues", stage), entry, 1
         if stage == "explain":
             # The takeaway is after the explain prose. It never rides the Predict header.
             yield ("concept",), pack.raw.get("concept"), 1

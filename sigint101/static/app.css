@@ -965,6 +965,294 @@ body {
   right: 0;
   padding: 3px 10px;
 }
+/* Picture screen with a gain meter: give the vertical dB track room for "−100.0 dB" and keep
+   the unshifted floor mark wrapper from expanding .instrument scrollHeight past 276 px. */
+.stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) .gain-meter {
+  overflow: hidden;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) .gain-meter__scale {
+  flex: 0 0 156px;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) :is(.prov-panel, .ppm-panel) {
+  flex: 0 0 220px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) :is(.prov__verdict, .prov__ref, .prov__meta, .ppm__status, .ppm__result, .ppm__detail) {
+  line-height: 1.3;
+}
+/* Picture screen with lesson 13's worked ADS-B scope: full 276 px instrument area, keeping the
+   WORKED EXAMPLE header, compass rings, plane labels and legend whole. */
+.stage-panel--instrument.stage-panel--demo-waterfall > .instrument--decode:has(> .worked-adsb) {
+  display: flex;
+  flex-direction: column;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall > .instrument--decode > .worked-adsb {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall .worked-adsb .radar__scope {
+  justify-content: center;
+  gap: 20px;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall .worked-adsb__legend {
+  flex-direction: row;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* Controls screen (cued try/operate/observe): one .instrument (276 px, no scroll) stacking the
+   live waterfall over a single .controls-row (dial on the left, optional panel on the right). */
+.stage-panel--instrument.stage-panel--controls {
+  grid-template-rows: minmax(0, 1fr) auto;
+  row-gap: 6px;
+}
+.stage-panel--instrument.stage-panel--controls > .instrument {
+  grid-row: 1;
+  gap: 4px;
+  overflow: hidden;
+}
+.stage-panel--instrument.stage-panel--controls > .instrument > .exposure-notice {
+  flex: none;
+  margin: 0;
+}
+.stage-panel--instrument.stage-panel--controls > .stage-foot {
+  grid-row: 2;
+  grid-template-rows: minmax(var(--touch), auto);
+}
+.stage-panel--instrument.stage-panel--controls > .stage-foot > .btn {
+  align-self: end;
+}
+
+/* Observe on picture or controls with a side panel: give the locked call its own top row so it
+   never covers the instrument or footer. */
+.stage-panel--instrument:is(.stage-panel--demo-waterfall, .stage-panel--controls):has(> .observe-call:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  row-gap: 4px;
+}
+.stage-panel--instrument:is(.stage-panel--demo-waterfall, .stage-panel--controls):has(> .observe-call:not([hidden])) > .observe-call {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  justify-self: start;
+  max-width: 100%;
+}
+.stage-panel--instrument:is(.stage-panel--demo-waterfall, .stage-panel--controls):has(> .observe-call:not([hidden])) > .instrument {
+  grid-row: 2;
+}
+.stage-panel--instrument:is(.stage-panel--demo-waterfall, .stage-panel--controls):has(> .observe-call:not([hidden])) > .stage-foot {
+  grid-row: 3;
+}
+
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) > .instrument__row {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .waterfall-wrap {
+  min-height: 0;
+  height: 100%;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .waterfall__reason {
+  inset: 44px 10px 26px;
+  height: auto;
+  line-height: 1.3;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .waterfall-wrap:has(> .waterfall__restart:not([hidden])) .waterfall__reason {
+  top: 86px;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .waterfall-wrap:has(> .waterfall__restart:not([hidden])) .waterfall__restart {
+  top: 6px;
+  right: 8px;
+  width: auto;
+  height: var(--touch);
+  padding: 0 12px;
+  white-space: nowrap;
+  line-height: normal;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .waterfall-wrap:has(> .waterfall__restart:not([hidden])) .waterfall__axis {
+  right: 0;
+  padding: 3px 10px;
+}
+
+/* Single-row controls bar below the live waterfall: tune strip on the left, panel on the right. */
+.stage-panel--instrument.stage-panel--controls .controls-row {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-height: var(--touch);
+}
+.stage-panel--instrument.stage-panel--controls .controls-row > .tune {
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 6px;
+  align-items: center;
+}
+.stage-panel--instrument.stage-panel--controls.stage-panel--controls-panel .controls-row > .tune {
+  flex: 0 0 304px;
+  gap: 4px;
+}
+.stage-panel--instrument.stage-panel--controls .controls-row .tune-btn {
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1;
+}
+.stage-panel--instrument.stage-panel--controls .controls-row .tune__dial {
+  min-height: var(--touch);
+  padding: 4px 6px;
+}
+.stage-panel--instrument.stage-panel--controls.stage-panel--controls-panel .controls-row .tune__freq {
+  font-size: 19px;
+  white-space: nowrap;
+}
+.stage-panel--instrument.stage-panel--controls.stage-panel--controls-panel .controls-row .tune__freq span {
+  font-size: 13px;
+  margin-left: 3px;
+}
+.stage-panel--instrument.stage-panel--controls .controls-row > .observe-call--controls {
+  flex: 1 1 0;
+  min-width: 0;
+  align-self: center;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  padding: 6px 10px;
+  font-size: 16px;
+}
+
+/* Compact gain panel inside .controls-row: drop the drawn vertical track and duplicate title so
+   PEAK, SNR, FLOOR, gain value and the two 72x72 gain keys all fit whole at longest values. */
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row > .gain-meter {
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__scale {
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 0;
+  align-self: stretch;
+  justify-content: center;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__title,
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__band,
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__mark::before {
+  display: none;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__track {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  border-left: 0;
+  margin-left: 0;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__mark,
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__gap {
+  position: static;
+  top: auto;
+  left: auto;
+  right: auto;
+  transform: none;
+  justify-content: space-between;
+  padding: 0;
+  background: transparent;
+  line-height: 1.3;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__mark > * {
+  transform: none;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__mark {
+  font-size: 14px;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__tag,
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__gap-label {
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__gap b {
+  font-size: 15px;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__empty {
+  position: static;
+  font-size: 15px;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__control {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  border-left: 1px solid var(--border);
+  padding-left: 6px;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__value {
+  font-size: 16px;
+  min-width: 72px;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__buttons {
+  gap: 4px;
+}
+
+/* Compact provenance panel inside .controls-row: verdict, REF/base, meta and 72px Capture key. */
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row > .prov-panel {
+  flex: 1 1 0;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) 104px;
+  column-gap: 6px;
+  row-gap: 2px;
+  padding: 3px 6px;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .prov__title {
+  display: none;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .prov__verdict {
+  font-size: 15px;
+  line-height: 1.3;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .prov__ref {
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .prov__meta {
+  justify-content: space-around;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .prov__capture {
+  grid-row: 1 / span 3;
+}
+
+/* Compact PPM panel inside .controls-row: status, signed result, full reason and 72px Measure key. */
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row > .ppm-panel {
+  flex: 1 1 0;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) 104px;
+  grid-template-rows: auto auto auto;
+  align-content: center;
+  column-gap: 6px;
+  row-gap: 1px;
+  padding: 3px 6px;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .ppm__title {
+  display: none;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .ppm__status {
+  line-height: 1.3;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .ppm__result {
+  font-size: 16px;
+  line-height: 1.3;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .ppm__detail {
+  overflow-y: visible;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .ppm__measure {
+  grid-row: 1 / span 3;
+}
 
 /* Text stages (frame, explain and the no-radio stages) share the same title-and-eyebrow row so the
    reading body gets that vertical space. */
@@ -2700,7 +2988,8 @@ button.tune__dial:active {
    space above the still-live tune strip so Next and +/- stay visible and tappable at 800x480,
    arranging up to three 76 px measured peaks in two columns beside Cancel. */
 .instrument:has(> .stations:not([hidden])) > .instrument__row,
-.instrument:has(> .stations:not([hidden])) > .scroll-frame {
+.instrument:has(> .stations:not([hidden])) > .scroll-frame,
+.instrument:has(> .stations:not([hidden])) > .controls-row {
   display: none;
 }
 

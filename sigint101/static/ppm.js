@@ -29,6 +29,7 @@
 
   panels.forEach(function (panel) {
     var btn = panel.querySelector("[data-ppm-measure]");
+    if (!btn) return;
     var result = panel.querySelector("[data-ppm-result]");
     var detail = panel.querySelector("[data-ppm-detail]");
     measureButtons.push({ btn: btn, initialClass: btn.className });
@@ -78,7 +79,7 @@
       });
   }
 
-  pollHardware();
+  if (measureButtons.length) pollHardware();
 
   // How a measurement reads to the learner: the signed ppm with its resolution when the pilot was
   // found, or an honest "no clear pilot" with the reason when it was not — never a guessed figure.

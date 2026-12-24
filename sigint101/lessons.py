@@ -5,14 +5,17 @@ from __future__ import annotations
 
 import re
 import stat
+import textwrap
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from pathlib import Path
+from types import SimpleNamespace
 
 import yaml
 
 from .fieldcard import COMMAND_SOURCES
 from .operate import tunable
+from .safety import notice_for
 from .spectrum import (
     MAX_SPAN_HZ,
     MIN_SPAN_HZ,
@@ -216,6 +219,9 @@ class CarriesRadioState:
 # Screen kinds produced for any lesson that asks for screens (via `## ` headings or `cues`).
 SCREEN_KINDS = ("text", "picture", "instrument", "question", "result", "takeaway", "check")
 INSTRUMENT_STAGES = ("demo", "try", "operate", "observe")
+CUE_MODES = ("picture", "controls")
+CUE_LINE_WIDTH = 35
+CUE_MAX_LINES = 2
 _INLINE_SCREEN_HEADING_RE = re.compile(r"(?<!^)(?<!#)## ")
 
 
@@ -229,6 +235,7 @@ class Screen:
     heading: str
     text: str
     authored_heading: bool = False
+    mode: str | None = None
 
 
 @dataclass(frozen=True)
@@ -263,7 +270,7 @@ class Lesson:
     carries_radio_state: CarriesRadioState | None = None
     recordings: dict[str, str] = dataclass_field(default_factory=dict)
     visuals: dict[str, str] = dataclass_field(default_factory=dict)
-    cues: dict[str, str] = dataclass_field(default_factory=dict)
+    cues: dict[str, dict[str, str]] = dataclass_field(default_factory=dict)
     screens: tuple[Screen, ...] = ()
 
     @property
@@ -961,6 +968,50 @@ def _parse_visuals(
     return visuals
 
 
+def _cue_fits_two_lines(text: str) -> bool:
+    """Whether a single-line cue wraps into at most two lines of 35 characters."""
+    lines = textwrap.wrap(
+        text,
+        width=CUE_LINE_WIDTH,
+        break_long_words=False,
+        break_on_hyphens=False,
+    )
+    return 1 <= len(lines) <= CUE_MAX_LINES and all(len(line) <= CUE_LINE_WIDTH for line in lines)
+
+
+def _step_shows_waterfall(
+    hardware: list,
+    stage: str,
+    panels: list,
+    recordings: dict[str, str],
+    visuals: dict[str, str],
+) -> bool:
+    """True when `stage` shows the RTL-SDR waterfall (alone or with overlay panels)."""
+    if "rtl-sdr" not in hardware:
+        return False
+    if any(panel not in OVERLAY_PANELS for panel in panels):
+        return False
+    return stage not in recordings and stage not in visuals
+
+
+def _step_shows_worked_scope_13(
+    lesson_id: int | None,
+    hardware: list,
+    stage: str,
+    panels: list,
+    recordings: dict[str, str],
+    visuals: dict[str, str],
+) -> bool:
+    """True when `stage` shows lesson 13's worked ADS-B scope."""
+    return (
+        lesson_id == 13
+        and "rtl-sdr" in hardware
+        and ADSB_PANEL in panels
+        and stage not in recordings
+        and stage not in visuals
+    )
+
+
 def _parse_cues(
     data: dict,
     required_stages: tuple[str, ...],
@@ -968,9 +1019,17 @@ def _parse_cues(
     panels: list,
     recordings: dict[str, str],
     visuals: dict[str, str],
+    lesson_id: int | None,
+    requires_tx: bool,
     ctx: str,
-) -> dict[str, str]:
-    """Validate optional `cues:` mapping; only a plain waterfall `demo` may carry a cue."""
+) -> dict[str, dict[str, str]]:
+    """Validate optional `cues:` mapping for demo, try, operate and observe.
+
+    Supported on waterfall steps (alone or with one of gain, provenance or ppm) without the antenna
+    notice, and on lesson 13's worked ADS-B scope (picture only). Each value is a mapping with one
+    or both of `picture` and `controls`, each a non-empty single line of at most two lines of 35
+    characters. A plain text value means `picture`.
+    """
     if "cues" not in data:
         return {}
     raw = data["cues"]
@@ -978,35 +1037,84 @@ def _parse_cues(
         raise LessonError(f"{ctx}: 'cues' must be a mapping")
     if not raw:
         raise LessonError(f"{ctx}: 'cues' must not be empty")
-    cues: dict[str, str] = {}
-    for stage, text in raw.items():
-        if stage != "demo":
+    has_antenna_notice = bool(
+        notice_for(lesson=SimpleNamespace(requires_tx=requires_tx, panels=panels, id=lesson_id))
+    )
+    overlay_panels = [panel for panel in panels if panel in OVERLAY_PANELS]
+    cues: dict[str, dict[str, str]] = {}
+    for stage, entry in raw.items():
+        if not isinstance(stage, str) or stage not in INSTRUMENT_STAGES:
             raise LessonError(
-                f"{ctx}: cues key {stage!r} is not supported — only 'demo' may carry a cue"
+                f"{ctx}: cues key {stage!r} is not supported — "
+                "only demo, try, operate and observe may carry cues"
             )
-        if not isinstance(text, str) or not text.strip():
-            raise LessonError(f"{ctx}: cues[{stage!r}] must be non-empty text")
-        if "demo" not in required_stages:
+        if stage not in required_stages:
             raise LessonError(
-                f"{ctx}: cues['demo'] requires a lesson type with a 'demo' stage"
+                f"{ctx}: cues[{stage!r}] is not a step of this lesson type"
             )
-        if "rtl-sdr" not in hardware:
+        if not hardware:
             raise LessonError(
-                f"{ctx}: cues['demo'] requires 'rtl-sdr' in hardware for a plain waterfall demo"
+                f"{ctx}: cues[{stage!r}] requires a step with an instrument"
             )
-        if panels:
+        if has_antenna_notice:
             raise LessonError(
-                f"{ctx}: cues['demo'] requires a plain waterfall demo with no extra panels"
+                f"{ctx}: cues[{stage!r}] is not supported on a lesson that carries the "
+                "antenna notice"
             )
-        if "demo" in recordings:
+        if len(overlay_panels) > 1:
+            joined = ", ".join(overlay_panels)
             raise LessonError(
-                f"{ctx}: cues['demo'] cannot be combined with a recording on 'demo'"
+                f"{ctx}: cues[{stage!r}] allows at most one overlay panel "
+                f"(gain, provenance or ppm), got: {joined}"
             )
-        if "demo" in visuals:
+        is_waterfall = _step_shows_waterfall(hardware, stage, panels, recordings, visuals)
+        is_scope_13 = _step_shows_worked_scope_13(
+            lesson_id, hardware, stage, panels, recordings, visuals
+        )
+        if not (is_waterfall or is_scope_13):
             raise LessonError(
-                f"{ctx}: cues['demo'] cannot be combined with a visual on 'demo'"
+                f"{ctx}: cues[{stage!r}] is only supported on a waterfall step "
+                "(alone or with gain, provenance or ppm) or lesson 13's worked scope"
             )
-        cues[stage] = text.strip()
+        if isinstance(entry, str):
+            mapping = {"picture": entry}
+        elif isinstance(entry, dict):
+            if not entry:
+                raise LessonError(f"{ctx}: cues[{stage!r}] must not be empty")
+            mapping = entry
+        else:
+            raise LessonError(
+                f"{ctx}: cues[{stage!r}] must be text or a mapping of picture/controls"
+            )
+        parsed: dict[str, str] = {}
+        for mode, text in mapping.items():
+            if not isinstance(mode, str) or mode not in CUE_MODES:
+                raise LessonError(
+                    f"{ctx}: cues[{stage!r}] has unsupported key {mode!r} — "
+                    "use 'picture' or 'controls'"
+                )
+            if mode == "controls":
+                if stage == "demo":
+                    raise LessonError(f"{ctx}: cues['demo'] cannot carry 'controls'")
+                if not is_waterfall:
+                    raise LessonError(
+                        f"{ctx}: cues[{stage!r}]['controls'] is not allowed on a step that "
+                        "shows a worked example"
+                    )
+            if not isinstance(text, str):
+                raise LessonError(f"{ctx}: cues[{stage!r}][{mode!r}] must be non-empty text")
+            cleaned = text.strip()
+            if not cleaned:
+                raise LessonError(f"{ctx}: cues[{stage!r}][{mode!r}] must be non-empty text")
+            if "\n" in cleaned:
+                raise LessonError(f"{ctx}: cues[{stage!r}][{mode!r}] must be a single line")
+            if not _cue_fits_two_lines(cleaned):
+                raise LessonError(
+                    f"{ctx}: cues[{stage!r}][{mode!r}] exceeds "
+                    f"{CUE_MAX_LINES} lines of {CUE_LINE_WIDTH} characters"
+                )
+            parsed[mode] = cleaned
+        cues[stage] = parsed
     return cues
 
 
@@ -1103,7 +1211,7 @@ def _parse_screens(
     hardware: list,
     field_instrument: str | None,
     visuals: dict[str, str],
-    cues: dict[str, str],
+    cues: dict[str, dict[str, str]],
     check: dict | None,
     ctx: str,
 ) -> tuple[Screen, ...]:
@@ -1123,13 +1231,18 @@ def _parse_screens(
             kit_only=kit_only,
             field_instrument=field_instrument,
         )
-        parts = _split_stage_text(str(raw_stages[stage]), stage, default_heading, ctx)
+        lead_heading = (
+            "What you are about to see"
+            if (stage == "demo" and stage in cues)
+            else default_heading
+        )
+        parts = _split_stage_text(str(raw_stages[stage]), stage, lead_heading, ctx)
         if parts is not None:
             has_instrument = (
                 stage in INSTRUMENT_STAGES
                 and (needs_hardware or (stage == "operate" and field_instrument is not None))
             )
-            if has_instrument:
+            if has_instrument and stage not in cues:
                 raise LessonError(
                     f"{ctx}: stage '{stage}' has an instrument and cannot be split with '## '"
                 )
@@ -1158,10 +1271,17 @@ def _parse_screens(
     built: list[Screen] = []
 
     def add(
-        step: str, kind: str, heading: str, text: str, *, authored_heading: bool = False
+        step: str,
+        kind: str,
+        heading: str,
+        text: str,
+        *,
+        authored_heading: bool = False,
+        mode: str | None = None,
     ) -> None:
         built.append(Screen(number=len(built) + 1, step=step, kind=kind,
-                            heading=heading, text=text, authored_heading=authored_heading))
+                            heading=heading, text=text, authored_heading=authored_heading,
+                            mode=mode))
 
     for stage in required_stages:
         default_heading = _stage_heading(
@@ -1171,9 +1291,18 @@ def _parse_screens(
             field_instrument=field_instrument,
         )
         parts = splits[stage]
-        if stage == "demo" and cues.get("demo"):
-            add("demo", "text", "What you are about to see", stages["demo"])
-            add("demo", "instrument", default_heading, cues["demo"])
+        if stage in cues:
+            stage_cues = cues[stage]
+            text_heading = "What you are about to see" if stage == "demo" else default_heading
+            if parts is not None:
+                for heading, body, explicit in parts:
+                    add(stage, "text", heading, body, authored_heading=explicit)
+            else:
+                add(stage, "text", text_heading, stages[stage])
+            if "picture" in stage_cues:
+                add(stage, "instrument", default_heading, stage_cues["picture"], mode="picture")
+            if "controls" in stage_cues:
+                add(stage, "instrument", default_heading, stage_cues["controls"], mode="controls")
         elif stage in INSTRUMENT_STAGES and needs_hardware:
             add(stage, "instrument", default_heading, stages[stage])
         elif stage == COMMIT_STAGE:
@@ -1297,7 +1426,19 @@ def parse_lesson(data: dict) -> Lesson:
     stage_names = required + ((CHECK_STAGE,) if check else ())
     recordings = _parse_recordings(data, stage_names, ctx)
     visuals = _parse_visuals(data, required, hardware, panels, recordings, ctx)
-    cues = _parse_cues(data, required, hardware, panels, recordings, visuals, ctx)
+    raw_id = data.get("id")
+    lesson_id: int | None = None
+    if isinstance(raw_id, int) and not isinstance(raw_id, bool):
+        lesson_id = raw_id
+    elif isinstance(raw_id, str):
+        try:
+            lesson_id = int(raw_id.strip())
+        except ValueError:
+            lesson_id = None
+    requires_tx = bool(data.get("requires_tx", False))
+    cues = _parse_cues(
+        data, required, hardware, panels, recordings, visuals, lesson_id, requires_tx, ctx
+    )
     field_instrument = _parse_field_instrument(data, ctx)
     concept = str(_require(data, "concept", ctx))
     stages = {stage: str(stages_in[stage]).strip() for stage in required}

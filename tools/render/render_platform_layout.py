@@ -341,7 +341,8 @@ async function measurePlatformLayout(expectedTheme) {
       }
     }
     if (panel.classList.contains('stage-panel--instrument')) {
-      if (panel.classList.contains('stage-panel--demo-waterfall')) {
+      if (panel.classList.contains('stage-panel--demo-waterfall') ||
+          panel.classList.contains('stage-panel--controls')) {
         const cue = panel.querySelector('.stage-foot__cue');
         const lines = cue ? lineRects(win, doc, cue) : [];
         const tops = [];

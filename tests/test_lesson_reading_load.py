@@ -34,16 +34,25 @@ def test_every_explain_fits_a_short_reveal(lesson_id):
     assert words <= limit, f"lesson {lesson_id} explain is {words} words; keep it to {limit}"
 
 
+def _iter_cues(lesson):
+    cues = getattr(lesson, "cues", None) or {}
+    for stage, entry in cues.items():
+        if isinstance(entry, dict):
+            for mode, text in entry.items():
+                yield f"{stage}:{mode}", text
+        else:
+            yield stage, entry
+
+
 @pytest.mark.parametrize("lesson_id", sorted(i for i, lesson in LESSONS.items()
                                              if lesson.needs_hardware))
 def test_every_instrument_narration_reads_while_watching(lesson_id):
     lesson = LESSONS[lesson_id]
-    cues = getattr(lesson, "cues", None) or {}
     long = {stage: _words(lesson.stages[stage]) for stage in INSTRUMENT_STAGES
             if stage in lesson.stages and _words(lesson.stages[stage]) > NARRATION_MAX_WORDS}
     long.update({
-        f"cue:{stage}": _words(text)
-        for stage, text in cues.items()
+        f"cue:{label}": _words(text)
+        for label, text in _iter_cues(lesson)
         if _words(text) > NARRATION_MAX_WORDS
     })
     assert not long, (
@@ -69,8 +78,12 @@ def _check_unsealed_copy(text: str) -> list[str]:
 @pytest.mark.parametrize("lesson_id", sorted(LESSONS))
 def test_no_lesson_pack_claims_stages_stay_hidden_until_prediction(lesson_id):
     lesson = LESSONS[lesson_id]
-    cues = getattr(lesson, "cues", None) or {}
-    texts = [lesson.concept, lesson.verdict, *lesson.stages.values(), *cues.values()]
+    texts = [
+        lesson.concept,
+        lesson.verdict,
+        *lesson.stages.values(),
+        *(text for _, text in _iter_cues(lesson)),
+    ]
     if lesson.check:
         texts.append(lesson.check["prompt"])
         texts.extend(choice["why"] for choice in lesson.check["choices"])

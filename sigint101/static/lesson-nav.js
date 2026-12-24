@@ -275,7 +275,18 @@
       writeRevealMark(storage, lessonId, recordId);
     }
     syncRevealMark();
-    panels.forEach(function (p, i) { p.hidden = (i !== idx); });
+    panels.forEach(function (p, i) {
+      var hide = (i !== idx);
+      p.hidden = hide;
+      if (hide && p.querySelectorAll) {
+        p.querySelectorAll("[data-stations-sheet]").forEach(function (sheet) {
+          sheet.hidden = true;
+        });
+        p.querySelectorAll("[data-stations-open]").forEach(function (btn) {
+          btn.setAttribute("aria-expanded", "false");
+        });
+      }
+    });
     furthest = Math.max(furthest, current);
     paintRail(current);
     if (railGate && usesScreens) {

@@ -2029,14 +2029,25 @@ def test_radar_and_gallery_panels_match_the_refusal_hide_rule():
     instrument = re.search(r"\{% set INSTRUMENT = \[([^\]]*)\] %\}", html).group(1)
     assert "'explain'" not in instrument, instrument
     gives = re.findall(r"\{% if ([^%]*) %\} stage-panel--instrument\{% endif %\}", html)
-    assert gives == ["stage in INSTRUMENT and lesson.needs_hardware"], gives
-    demo_waterfall = re.findall(
+    assert gives == [
+        "stage in INSTRUMENT and lesson.needs_hardware "
+        "and (not screen or screen.kind == 'instrument')"
+    ], gives
+    picture_sections = re.findall(
         r'<section class="stage-panel stage-panel--instrument '
-        r'stage-panel--demo-waterfall" data-stage="demo"',
+        r'stage-panel--demo-waterfall" data-stage="\{\{ stage \}\}"',
         html,
     )
-    assert len(demo_waterfall) == 1
-    assert html.count("stage-panel--instrument") == len(gives) + len(demo_waterfall)
+    controls_sections = re.findall(
+        r'<section class="stage-panel stage-panel--instrument '
+        r'stage-panel--controls\b',
+        html,
+    )
+    assert len(picture_sections) == 1
+    assert len(controls_sections) == 1
+    assert html.count("stage-panel--instrument") == (
+        len(gives) + len(picture_sections) + len(controls_sections)
+    )
 
 
 def test_a_refusal_past_the_cap_scrolls_and_is_never_clipped():
@@ -2499,13 +2510,13 @@ def test_cued_demo_renders_two_sibling_panels_for_lesson_1_and_one_for_lesson_2(
     assert (text_panel + wf_panel).count('class="waterfall"') == 1
     assert len(re.findall(r'class="rail-pip\b', m1_html)) == 7
 
-    # Lesson 2 has no cue: renders a single demo panel unchanged.
-    m2_html = _console(lesson=packs[2], current_stage="demo")
-    m2_demos = _sections(m2_html, "demo")
-    assert len(m2_demos) == 1
-    assert "stage-panel--demo-waterfall" not in m2_demos[0]
-    assert ">Watch it happen</h1>" in m2_demos[0]
-    assert ">Show me</button>" not in m2_demos[0]
+    # Lesson 3 has no cue: renders a single demo panel unchanged.
+    m3_html = _console(lesson=packs[3], current_stage="demo")
+    m3_demos = _sections(m3_html, "demo")
+    assert len(m3_demos) == 1
+    assert "stage-panel--demo-waterfall" not in m3_demos[0]
+    assert ">Watch it happen</h1>" in m3_demos[0]
+    assert ">Show me</button>" not in m3_demos[0]
 
 
 def test_every_lesson_load_has_exactly_one_visible_stage_panel():
@@ -2562,18 +2573,18 @@ def test_lesson_instrument_captions_leave_activity_to_the_status_badge():
         for stage in lesson.stage_order:
             if stage not in instrument_stages:
                 continue
-            section = _section(html, stage)
-            stage_captions = [caption for _, caption in caption_pattern.findall(section)]
-            figure = lesson.stage_figure(stage)
-            if lesson.uses_stage_recording and figure and figure.get("kind") == "recording":
-                assert not stage_captions, (
-                    f"lesson {lid} {stage} shows a recording and must not carry a dial caption"
-                )
-                continue
-            has_live_stage = True
-            if "tune__dial" in section:
-                assert stage_captions, f"lesson {lid} {stage} has a dial but no dial caption"
-            captions.extend(stage_captions)
+            for section in _sections(html, stage):
+                stage_captions = [caption for _, caption in caption_pattern.findall(section)]
+                figure = lesson.stage_figure(stage)
+                if lesson.uses_stage_recording and figure and figure.get("kind") == "recording":
+                    assert not stage_captions, (
+                        f"lesson {lid} {stage} shows a recording and must not carry a dial caption"
+                    )
+                    continue
+                has_live_stage = True
+                if "tune__dial" in section:
+                    assert stage_captions, f"lesson {lid} {stage} has a dial but no dial caption"
+                captions.extend(stage_captions)
         if has_live_stage:
             assert captions, f"lesson {lid} has an instrument but no dial caption"
         for caption in sorted(set(captions)):
@@ -2852,3 +2863,168 @@ def test_refusal_notice_stands_only_on_its_own_form_while_failed_save_stays_in_n
     assert any(failed in exp for exp in re.findall(
         r'<[^>]*data-exposure-notice[^>]*>.*?</[^>]+>', fail_html, re.S
     ))
+
+
+def _by_screen(html: str) -> dict[int, str]:
+    found = {}
+    for match in re.finditer(
+        r'<section\b[^>]*\bdata-screen="(\d+)"[^>]*>.*?</section>', html, re.S
+    ):
+        found[int(match.group(1))] = match.group(0)
+    return found
+
+
+def test_lesson_02_renders_all_fifteen_screens_with_picture_controls_and_single_box():
+    m2 = load_lessons(REAL_PACKS)[2]
+    html = _console(
+        lesson=m2, current_stage="frame", open_screen=1,
+        predict_choices=m2.choices, step_hz=250000,
+    )
+    screens = _by_screen(html)
+    assert sorted(screens) == list(range(1, 16)), sorted(screens)
+
+    # Demo text (screen 4) and demo picture with non-interactive gain meter (screen 5).
+    demo_text = screens[4]
+    assert "stage-panel--instrument" not in demo_text.split(">", 1)[0]
+    assert ">What you are about to see</h1>" in demo_text
+    assert ">Show me</button>" in demo_text
+
+    demo_pic = screens[5]
+    pic_open = demo_pic.split(">", 1)[0]
+    assert "stage-panel--instrument" in pic_open and "stage-panel--demo-waterfall" in pic_open
+    assert "stage-panel__eyebrow" not in demo_pic
+    assert "stage-panel__body" not in demo_pic
+    assert re.search(r'<h1\b[^>]*\bsr-only\b[^>]*tabindex="-1"[^>]*>Watch it happen</h1>', demo_pic)
+    assert demo_pic.count('class="instrument"') == 1
+    pic_canvas = re.search(r'<canvas\b[^>]*\bclass="waterfall"[^>]*>', demo_pic)
+    assert pic_canvas and not re.search(r"\bdata-tune(?=\s|>|/)", pic_canvas[0])
+    assert "data-gain-meter" in demo_pic
+    assert "data-gain-step" not in demo_pic
+    assert "data-tune-step" not in demo_pic
+    assert m2.cues["demo"]["picture"] in unescape(demo_pic)
+
+    # Try controls (screen 7) and Observe controls (screen 10): one .instrument holds waterfall,
+    # tuner (- / dial+Stations / +), gain panel (with keys), and stations sheet as direct child.
+    for screen_num, stage_name in ((7, "try"), (10, "observe")):
+        sec = screens[screen_num]
+        sec_open = sec.split(">", 1)[0]
+        assert f'data-stage="{stage_name}"' in sec_open
+        assert "stage-panel--instrument" in sec_open and "stage-panel--controls" in sec_open
+        assert "stage-panel__eyebrow" not in sec
+        assert "stage-panel__body" not in sec
+        assert re.search(r'<h1\b[^>]*\bsr-only\b[^>]*tabindex="-1"[^>]*>', sec)
+        assert sec.count('class="instrument"') == 1
+        inst_body = sec.split('<div class="instrument">', 1)[1].split('<footer', 1)[0]
+        canvas = re.search(r'<canvas\b[^>]*\bclass="waterfall"[^>]*>', inst_body)
+        assert canvas and re.search(r"\bdata-tune(?=\s|>|/)", canvas[0])
+        assert 'data-command' in inst_body
+        assert 'data-tune-step="-1"' in inst_body and 'data-tune-step="1"' in inst_body
+        assert 'data-stations-open' in inst_body and 'data-freq' in inst_body
+        assert 'data-gain-meter' in inst_body
+        assert 'data-gain-step="-1"' in inst_body and 'data-gain-step="1"' in inst_body
+        assert 'data-stations-sheet' in inst_body
+        # Stations sheet must be a direct child of .instrument alongside .controls-row.
+        assert re.search(r'<div class="stations" data-stations-sheet hidden\b', inst_body)
+        foot = re.search(r'<footer\b[^>]*\bclass="stage-foot"[^>]*>.*?</footer>', sec, re.S)
+        assert foot and 'data-tune-strip' in foot[0]
+        cue_slot = re.search(
+            r'<p\b[^>]*\bclass="stage-foot__cue"[^>]*\bdata-tune-caption\b[^>]*>(.*?)</p>',
+            foot[0], re.S,
+        )
+        assert cue_slot and unescape(cue_slot[1]).strip() == m2.cues[stage_name]["controls"]
+
+    # Every [data-tune-strip] on the page carries the lesson's step size (including the first).
+    strips = re.findall(r"<[a-z]+\b[^>]*\bdata-tune-strip\b[^>]*>", html)
+    assert len(strips) >= 5, strips
+    assert all('data-step-hz="250000"' in tag for tag in strips), strips
+
+    # Observe screens (9 text, 10 controls): both carry the call; only screen 9 carries
+    # data-observe-heading so lesson-nav.js overwrites only that heading.
+    assert "data-observe-heading" in screens[9]
+    assert "data-observe-heading" not in screens[10]
+    assert html.count("data-observe-heading") == 1
+    assert "data-unlocked-call" in screens[9] and "data-unlocked-call" in screens[10]
+
+    committed_html = _console(
+        lesson=m2, current_stage="observe", open_screen=9,
+        predict_choices=m2.choices, prediction_committed=True, committed_choice="rises",
+    )
+    committed_screens = _by_screen(committed_html)
+    assert "Your call: <b>Rises with it</b>" in committed_screens[9]
+    assert "Your call: <b>Rises with it</b>" in committed_screens[10]
+    assert "data-observe-heading" not in committed_html
+
+
+def test_picture_and_controls_screens_support_ppm_provenance_and_worked_scope_13():
+    from sigint101.lessons import parse_lesson
+
+    base = {
+        "id": 91,
+        "slug": "synthetic-controls",
+        "title": "Synthetic",
+        "type": "intro",
+        "concept": "Test concept.",
+        "hardware": ["rtl-sdr"],
+        "stages": {
+            "frame": "Frame text.",
+            "demo": "Demo text.",
+            "try": "Try text.",
+            "predict": "Which?",
+            "observe": "Observe text.",
+            "explain": "Explain text.",
+        },
+        "choices": [{"key": "a", "label": "Alpha"}, {"key": "b", "label": "Beta"}],
+    }
+    for panel_name, hook, action_attr, action_label in (
+        ("ppm", "data-ppm-panel", "data-ppm-measure", "Measure ppm"),
+        ("provenance", "data-prov-panel", "data-prov-capture", "Capture baseline"),
+    ):
+        lesson = parse_lesson({
+            **base,
+            "panels": [panel_name],
+            "cues": {
+                "demo": {"picture": "Read the panel values."},
+                "try": {"controls": "Tune and read the panel."},
+            },
+        })
+        html = _console(lesson=lesson, current_stage="try", predict_choices=lesson.choices)
+        pics = [
+            s for s in _sections(html, "demo")
+            if "stage-panel--demo-waterfall" in s.split(">", 1)[0]
+        ]
+        assert len(pics) == 1, panel_name
+        assert hook in pics[0]
+        assert action_attr not in pics[0], f"picture screen must omit {action_attr}"
+        assert action_label not in pics[0], f"picture screen must omit {action_label}"
+        assert "data-gain-step" not in pics[0]
+        assert "tune strong, then tap" not in pics[0]
+
+        controls = [
+            s for s in _sections(html, "try") if "stage-panel--controls" in s.split(">", 1)[0]
+        ]
+        assert len(controls) == 1, panel_name
+        inst_body = controls[0].split('<div class="instrument">', 1)[1].split('<footer', 1)[0]
+        assert 'class="waterfall"' in inst_body
+        assert "data-freq" in inst_body
+        assert hook in inst_body
+        assert action_attr in inst_body
+        assert action_label in inst_body
+        assert "data-stations-sheet" in inst_body
+
+    # Lesson 13 worked scope on a picture screen keeps its WORKED EXAMPLE label.
+    l13 = parse_lesson({
+        **base,
+        "id": 13,
+        "panels": ["adsb"],
+        "cues": {"demo": {"picture": "Plane A sits on the scope."}},
+    })
+    l13_html = _console(lesson=l13, current_stage="demo", predict_choices=l13.choices)
+    pic = [
+        s for s in _sections(l13_html, "demo")
+        if "stage-panel--demo-waterfall" in s.split(">", 1)[0]
+    ]
+    assert len(pic) == 1
+    assert "data-adsb-worked-example" in pic[0]
+    assert "WORKED EXAMPLE" in pic[0]
+    assert "stage-panel__eyebrow" not in pic[0]
+    assert "Plane A sits on the scope." in pic[0]

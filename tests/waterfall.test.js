@@ -749,6 +749,13 @@ class PageElement extends EventTarget {
       contains: (name) => names.has(name),
       add: (name) => { names.add(name); update(); },
       remove: (name) => { names.delete(name); update(); },
+      toggle: (name, force) => {
+        const on = force === undefined ? !names.has(name) : !!force;
+        if (on) names.add(name);
+        else names.delete(name);
+        update();
+        return on;
+      },
     };
   }
   get innerHTML() { return this.html || ""; }
@@ -805,6 +812,8 @@ async function pickerPage(t, stageName = "try", { paired = false, withGain = fal
   const wrap = add(instrument, "div", { class: "waterfall-wrap",
                                         ...(paired ? { "data-rds-waterfall": "" } : {}) });
   const canvas = add(wrap, "canvas", { class: "waterfall", "data-tune": "" });
+  const badge = add(wrap, "span", { class: "badge badge--sample" });
+  const axis = add(wrap, "div", { class: "waterfall__axis" });
   const paint = [];
   let width = 300;
   Object.defineProperty(canvas, "width", {
@@ -812,6 +821,7 @@ async function pickerPage(t, stageName = "try", { paired = false, withGain = fal
     set: (value) => { width = value; paint.push("clear"); },
   });
   canvas.height = 120;
+  canvas.getBoundingClientRect = () => ({ left: 0, width: 400, top: 0, height: 120 });
   canvas.getContext = () => ({
     drawImage: () => paint.push("row"),
     clearRect: () => paint.push("clear"),
@@ -819,13 +829,36 @@ async function pickerPage(t, stageName = "try", { paired = false, withGain = fal
       if (x === 0 && y === 0 && w === canvas.width && h === canvas.height) paint.push("clear");
     },
   });
+  let meter = null;
+  let gainValue = null;
+  let gainMinus = null;
+  if (withGain) {
+    const meterEl = add(instrument, "aside", { "data-gain-meter": "" });
+    const peak = add(meterEl, "div", { "data-gain-peak": "" });
+    peak.hidden = true;
+    const peakV = add(peak, "b", { "data-gain-peak-v": "" });
+    const gap = add(meterEl, "div", { "data-gain-gap": "" });
+    gap.hidden = true;
+    const reading = add(meterEl, "div", { "data-gain-reading": "" });
+    reading.hidden = true;
+    const gapV = add(reading, "b", { "data-gain-gap-v": "" });
+    const floor = add(meterEl, "div", { "data-gain-floor": "" });
+    floor.hidden = true;
+    const floorV = add(floor, "b", { "data-gain-floor-v": "" });
+    const emptyNote = add(meterEl, "div", { "data-gain-empty": "" });
+    emptyNote.textContent = "— checking —";
+    gainValue = add(meterEl, "b", { "data-gain-value": "" });
+    meter = { el: meterEl, peak, peakV, gap, reading, gapV, floor, floorV, emptyNote };
+  }
   const strip = add(instrument, "div", { "data-tune-strip": "", "data-step-hz": "100000" });
   const minus = add(strip, "button", { "data-tune-step": "-1" });
   const plus = add(strip, "button", { "data-tune-step": "1" });
   const dial = add(strip, "button", { "data-stations-open": "", "aria-expanded": "false" });
   const frequency = add(dial, "span", { "data-freq": "" });
-  add(dial, "span", { "data-tune-caption": "" }).textContent = "Tap: stations";
+  const caption = add(dial, "span", { "data-tune-caption": "" });
+  caption.textContent = "Tap: stations";
   const next = add(strip, "button", { class: "tune__next", "data-nav": "next" });
+  gainMinus = withGain && add(strip, "button", { "data-gain-step": "-1" });
   const gainPlus = withGain && add(strip, "button", { "data-gain-step": "1" });
   const sheet = add(instrument, "div", { "data-stations-sheet": "" });
   sheet.hidden = true;
@@ -848,7 +881,8 @@ async function pickerPage(t, stageName = "try", { paired = false, withGain = fal
       const method = options.method || "GET";
       return new Promise((resolve) => requests.push({
         url, method, body: options.body && JSON.parse(options.body),
-        answer: (body) => resolve({ ok: true, status: 200, json: async () => structuredClone(body) }),
+        answer: (body, { ok = true, status = 200 } = {}) =>
+          resolve({ ok, status, json: async () => structuredClone(body) }),
       }));
     },
   });
@@ -881,7 +915,7 @@ async function pickerPage(t, stageName = "try", { paired = false, withGain = fal
   };
   return {
     paint, sheet, dial, empty, plus, cancel, frequency, requests, rows, labels, click, posts,
-    list, minus, next, gainPlus,
+    list, minus, next, gainPlus, gainMinus, gainValue, caption, badge, axis, canvas, meter, stage,
     visible, selectable, pendingPoll,
     advance: (ms) => { now += ms; t.mock.timers.tick(ms); },
     async reply(stale, rows, band = STATION_BAND) {
@@ -1155,4 +1189,118 @@ for (const stage of ["Try", "Observe"]) {
                    "a confirmed retune must mark the station dial collapsed");
     });
   }
+}
+
+test("a refused gain stands in the caption after pending ends and clears on Gain or Freq tap", async (t) => {
+  const page = await pickerPage(t, "try", { withGain: true });
+  await page.reply(null, [pickerSweep(1, { 12: -30 })]);
+  assert.equal(page.gainValue.textContent || page.gainValue.innerHTML, "AUTO");
+
+  // Accepted gain updates the readout and leaves the resting caption intact.
+  page.click(page.gainPlus);
+  page.advance(450);
+  const firstGain = page.requests.filter((r) => r.url === "/api/gain")[0];
+  assert.ok(firstGain, "expected first /api/gain POST");
+  firstGain.answer({ set: true, gain: 0 });
+  await afterPromises();
+  assert.equal(page.gainValue.innerHTML, "0.0 dB");
+  assert.equal(page.caption.textContent, "Tap: stations");
+
+  // Refused gain reverts the number, puts "gain not set: <reason>" in the caption, and keeps it
+  // when the pending state ends and across a subsequent spectrum poll.
+  page.click(page.gainPlus);
+  page.advance(450);
+  const secondGain = page.requests.filter((r) => r.url === "/api/gain")[1];
+  assert.ok(secondGain, "expected second /api/gain POST");
+  secondGain.answer({ set: false, reason: "tuner busy" }, { ok: false, status: 503 });
+  await afterPromises();
+  assert.equal(page.gainValue.innerHTML, "0.0 dB");
+  assert.equal(page.gainValue.classList.contains("gain-meter__value--pending"), false);
+  assert.equal(page.caption.textContent, "gain not set: tuner busy");
+  await page.poll(null, [pickerSweep(2, { 12: -30 })]);
+  assert.equal(page.caption.textContent, "gain not set: tuner busy");
+
+  // Next tap on Gain clears the refused-gain caption immediately.
+  page.click(page.gainPlus);
+  assert.equal(page.caption.textContent, "Tap: stations");
+  page.advance(450);
+  const thirdGain = page.requests.filter((r) => r.url === "/api/gain")[2];
+  thirdGain.answer({ set: false, reason: "no radio" }, { ok: false, status: 503 });
+  await afterPromises();
+  assert.equal(page.caption.textContent, "gain not set: no radio");
+
+  // Next tap on Freq also clears the refused-gain caption.
+  page.click(page.plus);
+  assert.ok(!page.caption.textContent.includes("gain not set"),
+            `expected Freq tap to clear gain refusal, got ${page.caption.textContent}`);
+});
+
+for (const withGain of [true, false]) {
+  const kind = withGain ? "gain-meter waterfall" : "plain waterfall";
+  test(`confirmed retune resets view at once and ignores a late old-span reply (${kind})`, async (t) => {
+    const page = await pickerPage(t, "try", { withGain });
+    const oldRow = pickerSweep(1, { 12: -30 });
+    await page.reply(null, [oldRow]);
+    assert.ok(page.paint.includes("row"), "old span row must be painted");
+    if (withGain) {
+      assert.equal(page.meter.peak.hidden, false);
+      assert.equal(page.meter.floor.hidden, false);
+      assert.equal(page.meter.reading.hidden, false);
+    }
+
+    // Hold a pre-confirmation spectrum poll, then confirm a retune to a different span.
+    const bandB = { freq_low: 102000000, freq_high: 104000000, center: 103000000, bin_size: 25000 };
+    page.advance(900);
+    const lateGet = page.pendingPoll();
+    page.click(page.plus);
+    page.advance(450);
+    const beforeConfirm = page.paint.length;
+    page.requests.find((r) => r.url === "/api/tune").answer({
+      tuned: true, low: bandB.freq_low, high: bandB.freq_high,
+      center: bandB.center, bin_size: bandB.bin_size,
+    });
+    await afterPromises();
+
+    // Immediately after confirmation (before any new poll): canvas cleared, new axis, waiting
+    // badge, and PEAK/FLOOR/SNR empty.
+    assert.deepStrictEqual(page.paint.slice(beforeConfirm), ["clear"],
+                           "confirmed retune must clear old rows at once");
+    assert.deepStrictEqual(
+      page.axis.children.map((el) => el.textContent),
+      ["102.0 MHz", "103.0 MHz", "104.0 MHz"],
+      "axis must switch to the confirmed span at once",
+    );
+    assert.equal(page.badge.textContent, "waiting");
+    if (withGain) {
+      assert.equal(page.meter.peak.hidden, true);
+      assert.equal(page.meter.floor.hidden, true);
+      assert.equal(page.meter.reading.hidden, true);
+      assert.equal(page.meter.emptyNote.hidden, false);
+      assert.ok(page.meter.emptyNote.textContent.includes("waiting"));
+    }
+
+    // A late spectrum reply for the old span draws nothing and leaves badge/axis/meter untouched.
+    const afterConfirm = page.paint.length;
+    assert.equal(page.pendingPoll(), lateGet);
+    await page.reply(null, [oldRow, pickerSweep(2, { 28: -20 })], STATION_BAND);
+    assert.deepStrictEqual(page.paint.slice(afterConfirm), [],
+                           "late reply for the old span must draw nothing");
+    assert.deepStrictEqual(page.axis.children.map((el) => el.textContent),
+                           ["102.0 MHz", "103.0 MHz", "104.0 MHz"]);
+    assert.equal(page.badge.textContent, "waiting");
+    if (withGain) {
+      assert.equal(page.meter.peak.hidden, true);
+      assert.equal(page.meter.floor.hidden, true);
+      assert.equal(page.meter.reading.hidden, true);
+    }
+
+    // Tapping the empty waterfall counts by the confirmed new span (25% across 102..104 = 102.5 MHz).
+    const tapEvent = new Event("click");
+    tapEvent.clientX = 100; // 100 / 400 = 0.25
+    page.canvas.dispatchEvent(tapEvent);
+    page.advance(450);
+    const tunePosts = page.posts().filter(([url]) => url === "/api/tune");
+    assert.equal(tunePosts[1][1].center, 102500000,
+                 "tap on empty waterfall must count by the confirmed span");
+  });
 }
