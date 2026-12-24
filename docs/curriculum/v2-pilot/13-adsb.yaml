@@ -1,0 +1,97 @@
+# ABOUTME: Lesson pack M13 "The Sky Talks" — ADS-B at 1090 MHz, aircraft broadcasting their identity
+# ABOUTME: and position in the clear, decoded from Mode S into contacts placed on a radar scope.
+
+id: 13
+slug: adsb
+title: "The Sky Talks"
+type: intro
+concept: >-
+  The decoder matches separate reports by aircraft address. That’s how a single dot can show you a flight’s callsign, position and height together.
+requires_tx: false
+hardware: [rtl-sdr]
+panels: [adsb]
+tune:
+  center_hz: 1090000000
+  span_hz: 2000000
+  step_hz: 1000000
+
+# _panels.html adsb_worked_example: compass, ring spacing, dot geometry, B label,
+# dump1090 title and key/query legend. A's fictional height is supplied in text.
+# Joining messages by their common address follows from the Mode S message fields.
+stages:
+  frame: |-
+    ## From radio to a map
+    A decoder is a program that turns radio signals into readable information. Here the program is called dump1090. It reads aircraft reports at 1090 MHz. The traffic scope is a map of those reports with you at the center.
+
+    ## Worked example · distance
+    The planes in this exercise are invented. Each ring on the scope adds ten nautical miles of distance from you. A nautical mile is 1,852 meters. The scope abbreviates it as nm.
+
+    ## Worked example · direction
+    Bearing is the angle clockwise from north. N at the top is north, 0°. E on the right is east, 90°. S is south, 180°. W is west, 270°. Halfway from north to east is 45°.
+  demo: |-
+    ## Worked example · find A
+    Start at the center and look toward the upper right. Find A. Which two rings is the dot between? Imagine a line from you to A. Which two compass letters does it fall between?
+  try: |-
+    ## Worked example · read A
+    A is between the 10 and 20 nm rings, in the direction halfway between N and E. That’s a bearing of 45°. Our example report puts A at 8,000 feet (ft). Read all three values together.
+  predict: |-
+    ## Two things you might need
+    A decryption key unlocks scrambled data. A radar query is a radio request asking a plane to reply.
+
+    ## Worked example · how A arrived
+    Your radio only listened. You typed no key. Yet the decoder read A’s report and you could place A on the map.
+
+    ## Question
+    A complete report of the same kind has just arrived from a second plane, B. What else does the decoder need to read it?
+  observe: |-
+    ## Worked example · read B
+    Find B below and left of center. It’s just beyond the 20 nm ring, between south and west. Its label reads “B 12,345 ft”. The number gives you height. The dot gives you direction and distance.
+  explain: |-
+    ## Why listening worked
+    ADS-B is a system in which aircraft send reports regularly without being asked. Anyone can read these reports because the data is sent unscrambled.
+
+    ## Where radar fits
+    Mode S is the radio system that carries these ADS-B reports on 1090 MHz. Mode S also carries replies to a radar’s query.
+
+    ## What arrives together
+    A callsign is the name a flight uses by radio. It arrives in an identification message. A separate airborne position message carries height along with position. Both messages carry the same aircraft address, a number identifying the aircraft’s reporting equipment.
+
+cues:
+  demo: {picture: "Worked example · Find A’s rings."}
+  try: {picture: "Worked example · Check A’s angle."}
+  observe: {picture: "Worked example · Read B’s height."}
+
+# Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
+# (yes/no/on/off/true/false), so they load as plain strings without needing quotes.
+choices:
+  - {key: key, label: "A decryption key"}
+  - {key: query, label: "A radar query"}
+  - {key: nothing, label: "Nothing extra"}
+
+# The predict asks what is true, not what the radio will show, so the reveal reads "In fact".
+predict_kind: knowledge
+
+# The scored gate: the chip that matches the explain, and the one line the explain header prints.
+answer: [nothing]
+verdict: >-
+  Nothing extra. The decoder can read B’s complete report just as it read A’s.
+
+sources:
+  - title: "Aircraft broadcasts and radar replies"
+    url: "https://mode-s.org/1090mhz/content/introduction.html"
+    read: "2026-12-24"
+  - title: "Mode S and aircraft addresses"
+    url: "https://mode-s.org/1090mhz/content/ads-b/1-basics.html"
+    read: "2026-12-24"
+  - title: "Flight identification"
+    url: "https://mode-s.org/1090mhz/content/ads-b/2-identification.html"
+    read: "2026-12-24"
+  - title: "Airborne position and height"
+    url: "https://mode-s.org/1090mhz/content/ads-b/3-airborne-position.html"
+    read: "2026-12-24"
+  - title: "ADS-B message readability"
+    url: "https://en.wikipedia.org/wiki/Automatic_Dependent_Surveillance%E2%80%93Broadcast"
+    read: "2026-12-24"
+  - title: "Nautical mile conversion"
+    url: "https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b9"
+    read: "2026-12-24"
