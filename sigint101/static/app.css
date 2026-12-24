@@ -973,6 +973,13 @@ body {
 .stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) .gain-meter__scale {
   flex: 0 0 156px;
 }
+.stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) :is(.prov-panel, .ppm-panel) {
+  flex: 0 0 220px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) :is(.prov__verdict, .prov__ref, .prov__meta, .ppm__status, .ppm__result, .ppm__detail) {
+  line-height: 1.3;
+}
 /* Picture screen with lesson 13's worked ADS-B scope: full 276 px instrument area, keeping the
    WORKED EXAMPLE header, compass rings, plane labels and legend whole. */
 .stage-panel--instrument.stage-panel--demo-waterfall > .instrument--decode:has(> .worked-adsb) {
@@ -1138,7 +1145,7 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 2px;
+  gap: 0;
   border-left: 0;
   margin-left: 0;
 }
@@ -1152,7 +1159,7 @@ body {
   justify-content: space-between;
   padding: 0;
   background: transparent;
-  line-height: 1.15;
+  line-height: 1.3;
 }
 .stage-panel--instrument.stage-panel--controls .instrument:not(.instrument--decode) .controls-row .gain-meter__mark > * {
   transform: none;
@@ -2981,12 +2988,12 @@ button.tune__dial:active {
    space above the still-live tune strip so Next and +/- stay visible and tappable at 800x480,
    arranging up to three 76 px measured peaks in two columns beside Cancel. */
 .instrument:has(> .stations:not([hidden])) > .instrument__row,
-.instrument:has(> .stations:not([hidden])) > .scroll-frame {
+.instrument:has(> .stations:not([hidden])) > .scroll-frame,
+.instrument:has(> .stations:not([hidden])) > .controls-row {
   display: none;
 }
 
-.instrument:has(> .stations:not([hidden])) > .tune,
-.instrument:has(> .stations:not([hidden])) > .controls-row {
+.instrument:has(> .stations:not([hidden])) > .tune {
   order: 2;
 }
 

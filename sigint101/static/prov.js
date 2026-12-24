@@ -46,7 +46,8 @@
     sel("[data-prov-temp]").textContent = (p.soc_temp_c === null || p.soc_temp_c === undefined)
       ? "—" : Math.round(p.soc_temp_c) + "°C";
     sel("[data-prov-power]").textContent = powerLabel(p.throttled);
-    sel("[data-prov-capture]").disabled = !(p.ref_db !== null && p.ref_db !== undefined);
+    var capture = sel("[data-prov-capture]");
+    if (capture) capture.disabled = !(p.ref_db !== null && p.ref_db !== undefined);
   }
 
   function render(body) {
@@ -71,7 +72,9 @@
   }
 
   panels.forEach(function (panel) {
-    panel.querySelector("[data-prov-capture]").addEventListener("click", function () {
+    var capture = panel.querySelector("[data-prov-capture]");
+    if (!capture) return;
+    capture.addEventListener("click", function () {
       fetch("/api/provenance/baseline", { method: "POST" })
         .then(function () { tick(); })
         .catch(function () { tick(); });

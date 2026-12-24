@@ -138,8 +138,8 @@
             <div class="instrument__row">
               {{ panels.waterfall(tune_band, interactive=false, head_command=true) }}{%- if 'gain' in lesson.panels %}
               {{ panels.gain_meter(interactive=false) }}{%- endif %}{%- if 'provenance' in lesson.panels %}
-              {{ panels.provenance(primary=false) }}{%- endif %}{%- if 'ppm' in lesson.panels %}
-              {{ panels.ppm(primary=false) }}{%- endif %}
+              {{ panels.provenance(primary=false, interactive=false) }}{%- endif %}{%- if 'ppm' in lesson.panels %}
+              {{ panels.ppm(primary=false, interactive=false) }}{%- endif %}
             </div>
           </div>{%- endif %}
           <footer class="stage-foot" data-tune-strip data-step-hz="{{ step_hz|default(100000) }}">

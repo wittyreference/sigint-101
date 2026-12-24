@@ -9,11 +9,13 @@ import textwrap
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from pathlib import Path
+from types import SimpleNamespace
 
 import yaml
 
 from .fieldcard import COMMAND_SOURCES
 from .operate import tunable
+from .safety import notice_for
 from .spectrum import (
     MAX_SPAN_HZ,
     MIN_SPAN_HZ,
@@ -1018,14 +1020,15 @@ def _parse_cues(
     recordings: dict[str, str],
     visuals: dict[str, str],
     lesson_id: int | None,
+    requires_tx: bool,
     ctx: str,
 ) -> dict[str, dict[str, str]]:
     """Validate optional `cues:` mapping for demo, try, operate and observe.
 
-    Supported on waterfall steps (alone or with gain, provenance or ppm panels) and on lesson 13's
-    worked ADS-B scope (picture only). Each value is a mapping with one or both of `picture` and
-    `controls`, each a non-empty single line of at most two lines of 35 characters. A plain text
-    value means `picture`.
+    Supported on waterfall steps (alone or with one of gain, provenance or ppm) without the antenna
+    notice, and on lesson 13's worked ADS-B scope (picture only). Each value is a mapping with one
+    or both of `picture` and `controls`, each a non-empty single line of at most two lines of 35
+    characters. A plain text value means `picture`.
     """
     if "cues" not in data:
         return {}
@@ -1034,6 +1037,10 @@ def _parse_cues(
         raise LessonError(f"{ctx}: 'cues' must be a mapping")
     if not raw:
         raise LessonError(f"{ctx}: 'cues' must not be empty")
+    has_antenna_notice = bool(
+        notice_for(lesson=SimpleNamespace(requires_tx=requires_tx, panels=panels, id=lesson_id))
+    )
+    overlay_panels = [panel for panel in panels if panel in OVERLAY_PANELS]
     cues: dict[str, dict[str, str]] = {}
     for stage, entry in raw.items():
         if not isinstance(stage, str) or stage not in INSTRUMENT_STAGES:
@@ -1048,6 +1055,17 @@ def _parse_cues(
         if not hardware:
             raise LessonError(
                 f"{ctx}: cues[{stage!r}] requires a step with an instrument"
+            )
+        if has_antenna_notice:
+            raise LessonError(
+                f"{ctx}: cues[{stage!r}] is not supported on a lesson that carries the "
+                "antenna notice"
+            )
+        if len(overlay_panels) > 1:
+            joined = ", ".join(overlay_panels)
+            raise LessonError(
+                f"{ctx}: cues[{stage!r}] allows at most one overlay panel "
+                f"(gain, provenance or ppm), got: {joined}"
             )
         is_waterfall = _step_shows_waterfall(hardware, stage, panels, recordings, visuals)
         is_scope_13 = _step_shows_worked_scope_13(
@@ -1409,8 +1427,18 @@ def parse_lesson(data: dict) -> Lesson:
     recordings = _parse_recordings(data, stage_names, ctx)
     visuals = _parse_visuals(data, required, hardware, panels, recordings, ctx)
     raw_id = data.get("id")
-    lesson_id = int(raw_id) if isinstance(raw_id, int) and not isinstance(raw_id, bool) else None
-    cues = _parse_cues(data, required, hardware, panels, recordings, visuals, lesson_id, ctx)
+    lesson_id: int | None = None
+    if isinstance(raw_id, int) and not isinstance(raw_id, bool):
+        lesson_id = raw_id
+    elif isinstance(raw_id, str):
+        try:
+            lesson_id = int(raw_id.strip())
+        except ValueError:
+            lesson_id = None
+    requires_tx = bool(data.get("requires_tx", False))
+    cues = _parse_cues(
+        data, required, hardware, panels, recordings, visuals, lesson_id, requires_tx, ctx
+    )
     field_instrument = _parse_field_instrument(data, ctx)
     concept = str(_require(data, "concept", ctx))
     stages = {stage: str(stages_in[stage]).strip() for stage in required}
