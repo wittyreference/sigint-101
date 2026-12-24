@@ -186,7 +186,7 @@ def test_l9_predict_puts_the_sensor_on_433_92_q29(lessons):
 
 def test_ads_b_and_ais_are_never_called_radar_q31(lessons):
     adsb, acars, ais = (lessons[lid] for lid in (13, 16, 26))
-    assert "a single dot can show you a flight’s callsign, position and height together" \
+    assert "A receiver and a decoder are enough to put them on a map." \
         in adsb.concept
     assert "The traffic scope is a map of those reports with you at the center." \
         in adsb.stages["frame"]
