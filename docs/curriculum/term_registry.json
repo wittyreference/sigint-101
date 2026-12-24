@@ -554,13 +554,13 @@
         "ADS-B"
       ],
       "define": {
-        "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft send these reports regularly without being asked.",
+        "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft that carry it send these reports regularly without being asked.",
         "field": "text",
         "lesson": 13,
         "stage": "explain"
       },
       "introduce": {
-        "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft send these reports regularly without being asked.",
+        "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft that carry it send these reports regularly without being asked.",
         "field": "text",
         "lesson": 13,
         "stage": "explain"
@@ -568,7 +568,7 @@
       "show": {
         "kind": "example",
         "locator": {
-          "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft send these reports regularly without being asked.",
+          "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft that carry it send these reports regularly without being asked.",
           "field": "text",
           "lesson": 13,
           "stage": "explain"
@@ -1019,7 +1019,7 @@
       "show": {
         "kind": "example",
         "locator": {
-          "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft send these reports regularly without being asked. Anyone can read them because the data is sent unscrambled.",
+          "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft that carry it send these reports regularly without being asked. Anyone can read them because the data is sent unscrambled.",
           "field": "text",
           "lesson": 13,
           "stage": "explain"
