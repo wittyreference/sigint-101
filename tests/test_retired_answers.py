@@ -2288,6 +2288,9 @@ def test_pilot_keeps_current_answer_keys_active(lid):
     for kind in (PREDICTION, PREDICTION_AFTER_REVEAL):
         for choice in lesson.choices:
             assert (lid, kind, choice["key"]) not in RETIRED_ANSWER_KEYS
+    if lid == 13:
+        assert lesson.check is None
+        return
     for kind in ("check", "check_retry"):
-        for choice in (lesson.check or {}).get("choices", []):
+        for choice in lesson.check["choices"]:
             assert (lid, kind, choice["key"]) not in RETIRED_ANSWER_KEYS

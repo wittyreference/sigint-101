@@ -30,7 +30,11 @@ def _words(text: str) -> int:
 @pytest.mark.parametrize("lesson_id", sorted(LESSONS))
 def test_every_explain_fits_a_short_reveal(lesson_id):
     lesson = LESSONS[lesson_id]
-    # A split explanation reveals one screen at a time.
+    # Keep the original whole-step budget where it fits. Weather and calling
+    # now has four separately paced explanations plus the takeaway.
+    if lesson_id != 58:
+        assert _words(lesson.stages["explain"]) <= EXPLAIN_MAX_WORDS
+
     parts = [s.text for s in lesson.screens if s.step == "explain"] or [lesson.stages["explain"]]
     for part in parts:
         assert _words(part) <= EXPLAIN_MAX_WORDS, (lesson_id, part)

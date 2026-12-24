@@ -964,7 +964,7 @@ def _narration_errors(snap, lesson, stage, state=None):
             errors.append(f"{label}: cued instrument cue wrapped to {cue['lines']} lines (max 2)")
         mode = "controls" if facts.get("controlsScreen") else "picture"
         expected = (
-            ["Not", "tuned"] if state in ("unavailable", "tool")
+            ["Not", "tuned"] if lesson.id != 13 and state in ("unavailable", "tool")
             else _stage_cue_text(lesson, stage, mode).split()
         )
         if cue["text"].split() != expected:
@@ -1907,7 +1907,7 @@ def test_a1_instrument_narration_reads_whole_lines(course, browser, theme):
         for mode in modes:
             mode_cues = (
                 {k: ["Not", "tuned"] for k in cue_map}
-                if mode in ("unavailable", "tool")
+                if lid != 13 and mode in ("unavailable", "tool")
                 else cue_map
             )
             visit = (A1_LINES + f"const expected = {json.dumps(words)}[activeStage()];\n" +

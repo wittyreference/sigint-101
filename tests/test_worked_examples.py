@@ -169,6 +169,9 @@ def test_m13_uses_a_static_plotted_scope_instead_of_a_receiver(kiosk, name):
     source = client.get("/lesson/13").text
     # The sealed observation contains the only preloaded copy of the height.
     assert source.count("12,350") == 1
+    assert "B 12,350 ft" in page.one(attr="data-screen", value="11").words()
+    assert "12,345" not in source
+    assert len(list(page.nodes(cls="radar__plane"))) == 3
     assert 'cx="52" cy="140"' not in source
     assert 'cx="46" cy="46"' not in source
     stage = next(node for node in page.nodes(attr="data-stage", value=name)
@@ -201,6 +204,9 @@ def test_m13_uses_a_static_plotted_scope_instead_of_a_receiver(kiosk, name):
     page.one(cls="btn-back")
 
     sealed = page.one(attr="data-screen-kind", value="question")
+    assert "SKY HIDDEN" in sealed.words()
+    assert sealed.one(cls="decoder__axis").words() == "dump1090 · ADS-B on 1090 MHz"
+    assert "12,350" not in sealed.words()
     assert not list(sealed.nodes(attr="data-adsb-worked-example"))
     assert list(sealed.nodes(attr="value", value="nothing"))
     definitions = page.one(attr="data-screen", value="8").words()
