@@ -21,7 +21,7 @@ from tests.test_lesson_reading_load import (
     NARRATION_MAX_WORDS,
     _check_unsealed_copy,
 )
-from tests.test_templates import _grid_tiles, _section
+from tests.test_templates import _grid_tiles, _section, _sections
 from tests.test_voice import _learner_texts
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "57-meet-baofeng.yaml"
@@ -286,7 +286,7 @@ def test_m57_uses_default_fm_waterfall_and_baofeng_badge(tmp_path):
         assert "waterfall__axis" not in predict, (
             "Lesson 57 Predict must omit the planned sweep axis"
         )
-        assert "100.300" in _section(lesson_resp.text, "observe")
+        assert "100.300" in _sections(lesson_resp.text, "try")[-1]
 
 
 def test_m57_distinguishes_ab_from_tdr_and_covers_antenna_and_models():
