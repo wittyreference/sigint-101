@@ -391,8 +391,8 @@
                 <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>
                 <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
                 {% if prediction_committed %}
-                  <span class="predict__committed-note" role="status" data-choice-status{% if progress_notice %} data-server-notice="1"{% endif %}
-                        data-ready-text="{{ 'First call stays on record' if prediction_has_fresh|default(true) else 'After reveal — stays unscored' }}">{% if progress_notice %}{{ progress_notice }}{% elif prediction_has_fresh|default(true) %}First call stays on record{% else %}After reveal &mdash; stays unscored{% endif %}</span>
+                  <span class="predict__committed-note" role="status" data-choice-status{% if progress_notice or predict_notice|default(none) %} data-server-notice="1"{% endif %}
+                        data-ready-text="{{ 'First call stays on record' if prediction_has_fresh|default(true) else 'After reveal — stays unscored' }}">{% if progress_notice or predict_notice|default(none) %}{{ progress_notice or predict_notice }}{% elif prediction_has_fresh|default(true) %}First call stays on record{% else %}After reveal &mdash; stays unscored{% endif %}</span>
                   <button class="btn btn--secondary btn-commit" type="submit">Update call</button>
                   <button class="btn btn--primary" type="submit"
                           formaction="/api/stage?lesson_id={{ lesson.id }}&amp;redirect=1"
@@ -400,9 +400,9 @@
                           name="stage" value="{{ lesson.sealed_stages[0] }}"
                           data-nav="next">Next step</button>
                 {% else %}
-                  <span class="predict__hint" role="status" data-choice-status{% if progress_notice %} data-server-notice="1"{% endif %}
+                  <span class="predict__hint" role="status" data-choice-status{% if progress_notice or predict_notice|default(none) %} data-server-notice="1"{% endif %}
                         data-ready-text="Not locked in — Next step skips your call"
-                        data-exposed-ready-text="Not locked in — call stays unscored">{% if progress_notice %}{{ progress_notice }}{% elif unlocked_choice_obj %}{{ 'Not locked in — call stays unscored' if reveal_exposed|default(false) else 'Not locked in — Next step skips your call' }}{% else %}Choose one answer{% endif %}</span>
+                        data-exposed-ready-text="Not locked in — call stays unscored">{% if progress_notice or predict_notice|default(none) %}{{ progress_notice or predict_notice }}{% elif unlocked_choice_obj %}{{ 'Not locked in — call stays unscored' if reveal_exposed|default(false) else 'Not locked in — Next step skips your call' }}{% else %}Choose one answer{% endif %}</span>
                   <button class="btn btn--primary btn-commit" type="submit"{% if not unlocked_choice_obj %} disabled{% endif %}>Lock it in</button>
                   <button class="btn btn--secondary" type="submit"
                           formaction="/api/stage?lesson_id={{ lesson.id }}&amp;redirect=1"
@@ -450,13 +450,13 @@
                 <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>
                 <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
                 {% if fb %}
-                  <span class="predict__committed-note" role="status" data-choice-status data-complete-status{% if progress_notice %} data-server-notice="1"{% endif %}
-                        data-ready-text="First answer stays on record.">{% if progress_notice %}{{ progress_notice }}{% else %}First answer stays on record.{% endif %}</span>
+                  <span class="predict__committed-note" role="status" data-choice-status data-complete-status{% if progress_notice or check_notice|default(none) %} data-server-notice="1"{% endif %}
+                        data-ready-text="First answer stays on record.">{% if progress_notice or check_notice|default(none) %}{{ progress_notice or check_notice }}{% else %}First answer stays on record.{% endif %}</span>
                   <button class="btn btn--secondary btn-commit" type="submit">Try another</button>
                   <button class="btn btn--primary" type="button" data-complete data-lesson="{{ lesson.id }}"
                           data-next-href="{{ complete_href|default('/') }}">Complete lesson</button>
                 {% else %}
-                  <span class="predict__hint" role="status" data-choice-status data-complete-status{% if progress_notice %} data-server-notice="1"{% endif %} data-ready-text="Choice set. Ready to commit.">{% if progress_notice %}{{ progress_notice }}{% else %}Choose one answer{% endif %}</span>
+                  <span class="predict__hint" role="status" data-choice-status data-complete-status{% if progress_notice or check_notice|default(none) %} data-server-notice="1"{% endif %} data-ready-text="Choice set. Ready to commit.">{% if progress_notice or check_notice|default(none) %}{{ progress_notice or check_notice }}{% else %}Choose one answer{% endif %}</span>
                   <button class="btn btn--primary btn-commit" type="submit" disabled>Commit answer</button>
                   <button class="btn btn--secondary" type="button" data-complete data-lesson="{{ lesson.id }}"
                           data-next-href="{{ complete_href|default('/') }}">Complete lesson</button>
@@ -800,7 +800,7 @@
             </div>
 
           {% elif screen %}
-            <h1 class="stage-panel__title" tabindex="-1"{% if stage == 'observe' and not prediction_committed %} data-observe-heading{% endif %}>{{ 'Check your call' if (stage == 'observe' and (call_choice or unlocked_choice_obj)) else screen.heading }}</h1>
+            <h1 class="stage-panel__title" tabindex="-1"{% if stage == 'observe' and not screen.authored_heading and not prediction_committed %} data-observe-heading{% endif %}>{{ 'Check your call' if (stage == 'observe' and not screen.authored_heading and (call_choice or unlocked_choice_obj)) else screen.heading }}</h1>
             <div class="scroll-frame">
               <div class="stage-panel__body">
                 {% if screen.kind == 'picture' and lesson.visuals.get(stage) %}

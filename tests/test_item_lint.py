@@ -73,10 +73,19 @@ def lint_pack(raw: dict) -> list:
                      ("check-chip-length", _chips_uneven(lesson.check["choices"]))]
     findings += [(rule, detail) for rule, detail in measures if detail]
 
-    before_question = [lesson.stages[stage] for stage in GIVEAWAY_STAGES if stage in lesson.stages]
-    for screen in lesson.screens:
-        if screen.step == "predict" and screen.kind != "question":
+    if lesson.screens:
+        before_question = []
+        for screen in lesson.screens:
+            if screen.kind == "question":
+                break
             before_question.extend((screen.heading, screen.text))
+    else:
+        before_question = [
+            lesson.stages[stage] for stage in GIVEAWAY_STAGES if stage in lesson.stages
+        ]
+        before_question.extend(
+            text for stage, text in lesson.cues.items() if stage in GIVEAWAY_STAGES
+        )
     shown = (
         set().union(*(content_words(text) for text in before_question))
         if before_question

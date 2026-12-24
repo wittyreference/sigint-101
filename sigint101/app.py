@@ -1830,6 +1830,9 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         return None
 
     _UNSCORED_NOTICE = "Saved progress unavailable — reading in unscored mode"
+    _STALE_CHOICE_NOTICE = (
+        "That answer is no longer offered — choose one of the options shown."
+    )
     _REVEAL_COOKIE_MAX_AGE = 10 * 365 * 86400
 
     def _reveal_cookie_name(lesson_id: int) -> str:
@@ -1880,6 +1883,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         forced_stage: str | None = None,
         exposure_unverified: bool = False,
         progress_notice: str | None = None,
+        predict_notice: str | None = None,
+        check_notice: str | None = None,
         allow_recall: bool = True,
         status_code: int = 200,
         unlocked_choice: str | None = None,
@@ -1967,6 +1972,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             "exposure_unverified": exposure_unverified,
             "record_id": _store_id() or "",
             "progress_notice": progress_notice,
+            "predict_notice": predict_notice,
+            "check_notice": check_notice,
             "predict_choices": lesson.choices,
             "commit_url": f"/api/predict?lesson_id={lesson.id}",
             "revealed": revealed,
@@ -2055,9 +2062,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 request,
                 lesson,
                 forced_stage=COMMIT_STAGE,
-                progress_notice=(
-                    "That answer is no longer offered — choose one of the options shown."
-                ),
+                predict_notice=_STALE_CHOICE_NOTICE,
                 allow_recall=False,
                 status_code=400,
             )
@@ -2185,10 +2190,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             return _render_lesson_response(
                 request,
                 lesson,
-                forced_stage=CHECK_STAGE,
-                progress_notice=(
-                    "That answer is no longer offered — choose one of the options shown."
-                ),
+                check_notice=_STALE_CHOICE_NOTICE,
                 allow_recall=False,
                 status_code=400,
             )
@@ -2400,10 +2402,24 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         _require_lesson(lesson_id)
         lesson = app.state.lessons[lesson_id]
         name = (await _field(request, "stage")).strip()
-        unlocked = _valid_predict_choice(lesson, await _field(request, "prediction"))
+        raw_prediction = (await _field(request, "prediction")).strip()
+        unlocked = _valid_predict_choice(lesson, raw_prediction)
         if name not in lesson.stage_order:
             return JSONResponse(status_code=400, content={
                 "recorded": False, "reason": f"lesson {lesson_id} has no stage '{name}'"})
+        if raw_prediction and lesson.choices and unlocked is None:
+            reason = f"'{raw_prediction}' is not one of the lesson's predict choices"
+            if _wants_json(request):
+                return JSONResponse(status_code=400, content={
+                    "recorded": False, "reason": reason})
+            return _render_lesson_response(
+                request,
+                lesson,
+                forced_stage=COMMIT_STAGE,
+                predict_notice=_STALE_CHOICE_NOTICE,
+                allow_recall=False,
+                status_code=400,
+            )
         pos = lesson.stage_order.index(name)
         predict_idx = lesson.stage_order.index(COMMIT_STAGE)
         try:

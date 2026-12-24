@@ -216,6 +216,7 @@ class CarriesRadioState:
 # Screen kinds produced for any lesson that asks for screens (via `## ` headings or `cues`).
 SCREEN_KINDS = ("text", "picture", "instrument", "question", "result", "takeaway", "check")
 INSTRUMENT_STAGES = ("demo", "try", "operate", "observe")
+_INLINE_SCREEN_HEADING_RE = re.compile(r"(?<!^)(?<!#)## ")
 
 
 @dataclass(frozen=True)
@@ -227,6 +228,7 @@ class Screen:
     kind: str
     heading: str
     text: str
+    authored_heading: bool = False
 
 
 @dataclass(frozen=True)
@@ -1049,6 +1051,12 @@ def _split_stage_text(
     empty heading or empty screen body.
     """
     lines = raw_text.splitlines()
+    for line in lines:
+        if _INLINE_SCREEN_HEADING_RE.search(line):
+            raise LessonError(
+                f"{ctx}: stage '{stage}' has '## ' in the middle of a line — "
+                "use '|-' instead of '>-' so headings keep their own lines"
+            )
     if not any(line.startswith("## ") for line in lines):
         return None
 
@@ -1149,9 +1157,11 @@ def _parse_screens(
 
     built: list[Screen] = []
 
-    def add(step: str, kind: str, heading: str, text: str) -> None:
+    def add(
+        step: str, kind: str, heading: str, text: str, *, authored_heading: bool = False
+    ) -> None:
         built.append(Screen(number=len(built) + 1, step=step, kind=kind,
-                            heading=heading, text=text))
+                            heading=heading, text=text, authored_heading=authored_heading))
 
     for stage in required_stages:
         default_heading = _stage_heading(
@@ -1168,27 +1178,28 @@ def _parse_screens(
             add(stage, "instrument", default_heading, stages[stage])
         elif stage == COMMIT_STAGE:
             if parts is not None:
-                for heading, body, _ in parts[:-1]:
-                    add(COMMIT_STAGE, "text", heading, body)
-                q_heading, q_body, _ = parts[-1]
-                add(COMMIT_STAGE, "question", q_heading, q_body)
+                for heading, body, explicit in parts[:-1]:
+                    add(COMMIT_STAGE, "text", heading, body, authored_heading=explicit)
+                q_heading, q_body, q_explicit = parts[-1]
+                add(COMMIT_STAGE, "question", q_heading, q_body, authored_heading=q_explicit)
             else:
                 add(COMMIT_STAGE, "question", default_heading, stages[COMMIT_STAGE])
         elif stage == "explain":
             if parts is not None:
-                first_heading, first_body, _ = parts[0]
-                add("explain", "result", first_heading, first_body)
-                for heading, body, _ in parts[1:]:
-                    add("explain", "text", heading, body)
+                first_heading, first_body, first_explicit = parts[0]
+                add("explain", "result", first_heading, first_body,
+                    authored_heading=first_explicit)
+                for heading, body, explicit in parts[1:]:
+                    add("explain", "text", heading, body, authored_heading=explicit)
             else:
                 add("explain", "result", default_heading, stages["explain"])
             add("explain", "takeaway", "Takeaway", concept)
         else:
             has_visual = stage in visuals
             if parts is not None:
-                for idx, (heading, body, _) in enumerate(parts):
+                for idx, (heading, body, explicit) in enumerate(parts):
                     kind = "picture" if (idx == 0 and has_visual) else "text"
-                    add(stage, kind, heading, body)
+                    add(stage, kind, heading, body, authored_heading=explicit)
             else:
                 kind = "picture" if has_visual else "text"
                 add(stage, kind, default_heading, stages[stage])

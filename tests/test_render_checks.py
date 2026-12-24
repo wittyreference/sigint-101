@@ -1392,10 +1392,17 @@ def test_platform_layout_docs_count_panels_not_steps():
         for entry in docs["lessons"]
     )
     total_steps = sum(len(entry["order"]) for entry in docs["lessons"])
-    assert total_panels > total_steps, "lesson 1 split demo must render more panels than steps"
+    assert total_panels > total_steps, "screen-list lessons must render more panels than steps"
     assert len(expected) == total_panels
-    m1_demo_entries = [item for item in expected if item == "1:demo" or item.startswith("1:demo#")]
-    assert m1_demo_entries == ["1:demo", "1:demo#2"]
+    assert len(set(expected)) == total_panels
+    m1_entries = [item for item in expected if item.startswith("1:")]
+    assert len(m1_entries) == 9
+    assert [item for item in m1_entries if item.endswith(":demo")] == ["1:s2:demo", "1:s3:demo"]
+    m58_entries = [item for item in expected if item.startswith("58:")]
+    assert len(m58_entries) == 11
+    assert [item for item in m58_entries if item.endswith(":predict")] == [
+        "58:s1:predict", "58:s2:predict", "58:s3:predict", "58:s4:predict",
+    ]
 
 
 def test_decode_lessons_render_check_is_discovered_on_all_five_lesson_pages():
