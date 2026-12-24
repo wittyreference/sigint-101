@@ -767,7 +767,7 @@ class PageElement extends EventTarget {
   }
   appendChild(child) { child.parentElement = this; this.children.push(child); return child; }
   matches(selector) {
-    const [, tag, cls, attr, value] = /^(\w+)?(?:\.([\w-]+))?(?:\[([\w-]+)(?:="([^"]*)")?\])?$/
+    const [, tag, cls, attr, value] = /^(\w+)?(?:\.([\w-]+))?(?:\[([\w-]+)(?:=["']([^"']*)["'])?\])?$/
       .exec(selector) || [];
     assert.ok(tag || cls || attr, `unsupported fixture selector: ${selector}`);
     return (!tag || tag.toUpperCase() === this.tagName) &&
@@ -1304,3 +1304,327 @@ for (const withGain of [true, false]) {
                  "tap on empty waterfall must count by the confirmed span");
   });
 }
+
+// Multi-screen controls lesson fixture matching console.html: a demo picture screen (read-only
+// waterfall + read-only gain meter) followed by try and observe controls screens (each with
+// .controls-row > .tune[data-tune-strip] + interactive gain meter + [data-stations-sheet] inside
+// .instrument, and a sibling footer.stage-foot[data-tune-strip] carrying [data-tune-caption]).
+async function controlsLessonPage(t, { withNav = false } = {}) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const document = new PageElement("document");
+  document.createElement = (tag) => new PageElement(tag);
+  const add = (parent, tag, attrs) => parent.appendChild(new PageElement(tag, attrs));
+  const app = add(document, "div", { class: "app", "data-theme": "dark" });
+  const rail = add(app, "div", { class: "rail" });
+  const stage = add(app, "div", {
+    class: "stage",
+    "data-lesson-id": "2",
+    "data-reached": "0",
+    "data-predict-index": "9",
+    "data-prediction-committed": "1",
+    "data-reveal-exposed": "1",
+  });
+  for (const name of ["demo", "try", "observe"]) {
+    add(rail, "li", { class: "rail-pip", "data-stage": name });
+  }
+
+  function makeCanvas(wrap, interactive) {
+    const canvas = add(wrap, "canvas", {
+      class: "waterfall", ...(interactive ? { "data-tune": "" } : {}),
+    });
+    let width = 300;
+    Object.defineProperty(canvas, "width", { get: () => width, set: (v) => { width = v; } });
+    canvas.height = 120;
+    canvas.getBoundingClientRect = () => ({ left: 0, width: 400, top: 0, height: 120 });
+    canvas.getContext = () => ({
+      drawImage: () => {}, clearRect: () => {}, fillRect: () => {},
+    });
+    return canvas;
+  }
+
+  function makeMeter(parent, interactive) {
+    const meterEl = add(parent, "aside", { class: "gain-meter", "data-gain-meter": "" });
+    const peak = add(meterEl, "div", { "data-gain-peak": "" });
+    peak.hidden = true;
+    const peakV = add(peak, "b", { "data-gain-peak-v": "" });
+    const gap = add(meterEl, "div", { "data-gain-gap": "" });
+    gap.hidden = true;
+    const reading = add(meterEl, "div", { "data-gain-reading": "" });
+    reading.hidden = true;
+    const gapV = add(reading, "b", { "data-gain-gap-v": "" });
+    const floor = add(meterEl, "div", { "data-gain-floor": "" });
+    floor.hidden = true;
+    const floorV = add(floor, "b", { "data-gain-floor-v": "" });
+    const emptyNote = add(meterEl, "div", { "data-gain-empty": "" });
+    emptyNote.textContent = "— checking —";
+    const gainValue = add(meterEl, "b", { "data-gain-value": "" });
+    gainValue.innerHTML = "&mdash;";
+    const gainMinus = interactive && add(meterEl, "button", { "data-gain-step": "-1" });
+    const gainPlus = interactive && add(meterEl, "button", { "data-gain-step": "1" });
+    return {
+      el: meterEl, peak, peakV, gap, reading, gapV, floor, floorV, emptyNote,
+      gainValue, gainMinus, gainPlus,
+    };
+  }
+
+  function makePictureScreen(stageName, screenNum, cueText, initiallyOpen) {
+    const sec = add(stage, "section", {
+      class: "stage-panel stage-panel--instrument stage-panel--demo-waterfall",
+      "data-stage": stageName, "data-screen": String(screenNum), "data-screen-kind": "instrument",
+    });
+    sec.hidden = !initiallyOpen;
+    const instrument = add(sec, "div", { class: "instrument" });
+    const row = add(instrument, "div", { class: "instrument__row" });
+    const wrap = add(row, "div", { class: "waterfall-wrap" });
+    const canvas = makeCanvas(wrap, false);
+    const badge = add(wrap, "span", { class: "badge badge--sample" });
+    const restart = add(wrap, "button", { class: "btn waterfall__restart", "data-wf-restart": "" });
+    restart.hidden = true;
+    const axis = add(wrap, "div", { class: "waterfall__axis" });
+    const meter = makeMeter(row, false);
+    const foot = add(sec, "footer", {
+      class: "stage-foot", "data-tune-strip": "", "data-step-hz": "100000",
+    });
+    const prev = add(foot, "button", { "data-nav": "prev" });
+    const caption = add(foot, "p", { class: "stage-foot__cue", "data-tune-caption": "" });
+    caption.textContent = cueText;
+    const next = add(foot, "button", { class: "tune__next", "data-nav": "next" });
+    return { sec, instrument, wrap, canvas, badge, restart, axis, meter, foot, prev, caption, next };
+  }
+
+  function makeControlsScreen(stageName, screenNum, cueText, initiallyOpen) {
+    const sec = add(stage, "section", {
+      class: "stage-panel stage-panel--instrument stage-panel--controls stage-panel--controls-panel",
+      "data-stage": stageName, "data-screen": String(screenNum), "data-screen-kind": "instrument",
+    });
+    sec.hidden = !initiallyOpen;
+    const instrument = add(sec, "div", { class: "instrument" });
+    const row = add(instrument, "div", { class: "instrument__row" });
+    const wrap = add(row, "div", { class: "waterfall-wrap" });
+    const canvas = makeCanvas(wrap, true);
+    const badge = add(wrap, "span", { class: "badge badge--sample" });
+    const restart = add(wrap, "button", { class: "btn waterfall__restart", "data-wf-restart": "" });
+    restart.hidden = true;
+    const axis = add(wrap, "div", { class: "waterfall__axis" });
+    const controlsRow = add(instrument, "div", { class: "controls-row" });
+    const tune = add(controlsRow, "div", {
+      class: "tune", "data-tune-strip": "", "data-step-hz": "100000",
+    });
+    const minus = add(tune, "button", { "data-tune-step": "-1" });
+    const dial = add(tune, "button", { "data-stations-open": "", "aria-expanded": "false" });
+    const freq = add(dial, "span", { "data-freq": "" });
+    const plus = add(tune, "button", { "data-tune-step": "1" });
+    const meter = makeMeter(controlsRow, true);
+    const sheet = add(instrument, "div", { class: "stations", "data-stations-sheet": "" });
+    sheet.hidden = true;
+    const list = add(sheet, "div", { "data-stations-list": "" });
+    list.hidden = true;
+    const empty = add(sheet, "p", { "data-stations-empty": "" });
+    empty.textContent = "No strong station in view";
+    const cancel = add(sheet, "button", { "data-stations-cancel": "" });
+    const foot = add(sec, "footer", {
+      class: "stage-foot", "data-tune-strip": "", "data-step-hz": "100000",
+    });
+    const prev = add(foot, "button", { "data-nav": "prev" });
+    const caption = add(foot, "p", { class: "stage-foot__cue", "data-tune-caption": "" });
+    caption.textContent = cueText;
+    const next = add(foot, "button", { class: "tune__next", "data-nav": "next" });
+    return {
+      sec, instrument, wrap, canvas, badge, restart, axis, controlsRow, tune, minus, dial, freq,
+      plus, meter, sheet, list, empty, cancel, foot, prev, caption, next,
+    };
+  }
+
+  const demoPic = makePictureScreen("demo", 1, "Watch the gap.", false);
+  const tryCtrl = makeControlsScreen("try", 2, "Move gain and watch SNR.", true);
+  const obsCtrl = makeControlsScreen("observe", 3, "Check your call.", false);
+
+  const requests = [];
+  const snrUpdates = [];
+  const context = vm.createContext({
+    document, setTimeout, clearTimeout,
+    StatusBar: { setSnr: (value) => snrUpdates.push(value) },
+    MutationObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe(element, options) { element.observers.push({ callback: this.callback, ...options }); }
+    },
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    fetch(url, options = {}) {
+      const method = options.method || "GET";
+      if (url.startsWith("/api/opened") || url.startsWith("/api/stage")) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true }) });
+      }
+      return new Promise((resolve) => requests.push({
+        url, method, body: options.body && JSON.parse(options.body),
+        answer: (body, { ok = true, status = 200 } = {}) =>
+          resolve({ ok, status, json: async () => structuredClone(body) }),
+      }));
+    },
+  });
+  context.window = context;
+  if (withNav) {
+    const navSource = readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8");
+    vm.runInContext(navSource, context, { filename: "lesson-nav.js" });
+  }
+  vm.runInContext(waterfallSource, context, { filename: "waterfall.js" });
+  await afterPromises();
+
+  let answeredPolls = 0;
+  const pendingPoll = () => {
+    const gets = requests.filter((req) => req.method === "GET");
+    assert.equal(gets.length, answeredPolls + 1, "one spectrum GET must be awaiting its reply");
+    return gets[answeredPolls];
+  };
+  return {
+    demoPic, tryCtrl, obsCtrl, requests, snrUpdates,
+    click: (el) => el.dispatchEvent(new Event("click")),
+    advance: (ms) => t.mock.timers.tick(ms),
+    async reply(stale, rows, { band = STATION_BAND, gain = null } = {}) {
+      pendingPoll().answer({
+        ...band, available: true, gain, command: "rtl_power", stale, rows,
+      });
+      answeredPolls++;
+      await afterPromises();
+    },
+    async poll(stale, rows, opts) {
+      this.advance(900);
+      await this.reply(stale, rows, opts);
+    },
+  };
+}
+
+test("gain and frequency pressed on one controls screen read the same on the next screens", async (t) => {
+  const page = await controlsLessonPage(t);
+  await page.reply(null, [pickerSweep(1, { 12: -30 })], { gain: 7.7 });
+  for (const el of [page.demoPic.meter.gainValue, page.tryCtrl.meter.gainValue,
+                    page.obsCtrl.meter.gainValue]) {
+    assert.equal(el.innerHTML, "7.7 dB");
+  }
+
+  // Press Gain + on try controls; before any later poll, all three screens update.
+  page.click(page.tryCtrl.meter.gainPlus);
+  page.advance(450);
+  const gainReq = page.requests.find((r) => r.url === "/api/gain");
+  assert.ok(gainReq, "expected /api/gain POST");
+  assert.deepStrictEqual(gainReq.body, { gain: 14.4 });
+  gainReq.answer({ set: true, gain: 14.4 });
+  await afterPromises();
+  for (const el of [page.demoPic.meter.gainValue, page.tryCtrl.meter.gainValue,
+                    page.obsCtrl.meter.gainValue]) {
+    assert.equal(el.innerHTML, "14.4 dB");
+  }
+
+  // Tune + on try controls; observe controls reads the same confirmed frequency.
+  page.click(page.tryCtrl.plus);
+  page.advance(450);
+  const tuneReq = page.requests.find((r) => r.url === "/api/tune");
+  assert.ok(tuneReq, "expected /api/tune POST");
+  tuneReq.answer({
+    tuned: true, low: 100100125, high: 102100125, center: 101100125, bin_size: 31250,
+  });
+  await afterPromises();
+  assert.equal(page.tryCtrl.freq.getAttribute("data-tuned-hz"), "101100125");
+  assert.equal(page.obsCtrl.freq.getAttribute("data-tuned-hz"), "101100125");
+  assert.equal(page.tryCtrl.freq.innerHTML, page.obsCtrl.freq.innerHTML);
+});
+
+test("a pending tune, refused tune and refused restart are said on the controls screen that was tapped", async (t) => {
+  const page = await controlsLessonPage(t);
+  await page.reply(null, [pickerSweep(1, { 12: -30 })]);
+  assert.equal(page.tryCtrl.caption.textContent, "Move gain and watch SNR.");
+
+  // Pending tune is said on the tapped controls screen's footer caption.
+  page.click(page.tryCtrl.plus);
+  assert.match(page.tryCtrl.caption.textContent, /^tuning to 101\.100 MHz/);
+  page.advance(450);
+
+  // Refused tune is said on the tapped controls screen's footer caption.
+  const tuneReq = page.requests.find((r) => r.url === "/api/tune");
+  assert.ok(tuneReq, "expected /api/tune POST");
+  tuneReq.answer({ ok: false, reason: "outside band" }, { ok: false, status: 400 });
+  await afterPromises();
+  assert.equal(page.tryCtrl.caption.textContent, "not tuned: outside band");
+
+  // Refused restart is said on the tapped controls screen's footer caption.
+  await page.poll("stalled", [pickerSweep(1, { 12: -30 })]);
+  assert.equal(page.tryCtrl.restart.hidden, false, "Restart sweep must appear on stalled sweep");
+  page.click(page.tryCtrl.restart);
+  const restartReq = page.requests.find((r) => r.url === "/api/spectrum/restart");
+  assert.ok(restartReq, "expected /api/spectrum/restart POST");
+  restartReq.answer({ restarted: false, reason: "no radio" }, { ok: false, status: 503 });
+  await afterPromises();
+  assert.equal(page.tryCtrl.caption.textContent, "not restarted: no radio");
+});
+
+test("the stations sheet opens over the controls screen and closes when the learner steps away", async (t) => {
+  const page = await controlsLessonPage(t, { withNav: true });
+  await page.reply(null, [pickerSweep(1, { 12: -30 })]);
+
+  // Open on try controls screen.
+  page.click(page.tryCtrl.dial);
+  assert.equal(page.tryCtrl.sheet.hidden, false);
+  assert.equal(page.tryCtrl.dial.getAttribute("aria-expanded"), "true");
+  assert.deepStrictEqual(
+    page.tryCtrl.sheet.querySelectorAll("button.stations__row").map((b) => b.textContent),
+    [OLD_LABEL],
+  );
+
+  // Step forward to observe controls: sheet closes and aria-expanded resets.
+  page.click(page.tryCtrl.next);
+  assert.equal(page.obsCtrl.sec.hidden, false);
+  assert.equal(page.tryCtrl.sec.hidden, true);
+  assert.equal(page.tryCtrl.sheet.hidden, true);
+  assert.equal(page.tryCtrl.dial.getAttribute("aria-expanded"), "false");
+
+  // Step back, reopen, and step back to demo picture: sheet closes too.
+  page.click(page.obsCtrl.prev);
+  assert.equal(page.tryCtrl.sec.hidden, false);
+  page.click(page.tryCtrl.dial);
+  assert.equal(page.tryCtrl.sheet.hidden, false);
+  page.click(page.tryCtrl.prev);
+  assert.equal(page.demoPic.sec.hidden, false);
+  assert.equal(page.tryCtrl.sheet.hidden, true);
+  assert.equal(page.tryCtrl.dial.getAttribute("aria-expanded"), "false");
+});
+
+test("shown SNR equals shown PEAK minus shown FLOOR on the meter and in the status bar alike", async (t) => {
+  // 16.36 -> 16.4, -11.86 -> -11.9, raw diff 28.22 -> 28.2, shown diff 16.4 - (-11.9) = 28.3.
+  assert.equal(panel.gainMeterGeometry(-11.86, 16.36).gapDb, 28.3);
+  // 16.44 -> 16.4, -11.94 -> -11.9, raw diff 28.38 -> 28.4, shown diff 16.4 - (-11.9) = 28.3.
+  assert.equal(panel.gainMeterGeometry(-11.94, 16.44).gapDb, 28.3);
+
+  const pollFor = (floor_db, peak_db) => ({
+    code: 200,
+    body: {
+      available: true, command: "rtl_power", stale: null,
+      rows: [{ floor_db, peak_db, snr_db: peak_db - floor_db }],
+    },
+  });
+  assert.equal(panel.liveSnr(pollFor(-11.86, 16.36), true), 28.3);
+  assert.equal(panel.liveSnr(pollFor(-11.94, 16.44), true), 28.3);
+
+  // Live page with a gain meter: both the first sweep and an eased second sweep show the same
+  // PEAK - FLOOR on the meter and in the status bar.
+  const page = await controlsLessonPage(t);
+  const row1 = {
+    ...STATION_BAND, freq_step: 25000, ts: "1", dbm: [-11.86, 16.36],
+    floor_db: -11.86, peak_db: 16.36, snr_db: 28.22,
+  };
+  await page.reply(null, [row1]);
+  assert.equal(page.tryCtrl.meter.peakV.textContent, "16.4 dB");
+  assert.equal(page.tryCtrl.meter.floorV.textContent, "-11.9 dB");
+  assert.equal(page.tryCtrl.meter.gapV.textContent, "28.3 dB");
+  assert.equal(page.snrUpdates[page.snrUpdates.length - 1], 28.3);
+
+  // Second sweep eases peak to 16.36*0.8 + 16.86*0.2 = 16.46 -> 16.5; floor stays -11.86 -> -11.9;
+  // shown SNR is 16.5 - (-11.9) = 28.4 on both meter and bar (raw row2 snr_db is 28.72).
+  const row2 = {
+    ...STATION_BAND, freq_step: 25000, ts: "2", dbm: [-11.86, 16.86],
+    floor_db: -11.86, peak_db: 16.86, snr_db: 28.72,
+  };
+  await page.poll(null, [row1, row2]);
+  assert.equal(page.tryCtrl.meter.peakV.textContent, "16.5 dB");
+  assert.equal(page.tryCtrl.meter.floorV.textContent, "-11.9 dB");
+  assert.equal(page.tryCtrl.meter.gapV.textContent, "28.4 dB");
+  assert.equal(page.snrUpdates[page.snrUpdates.length - 1], 28.4);
+});

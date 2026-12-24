@@ -164,3 +164,105 @@ test("Measure keeps the full refusal and resets detail scroll on each capture up
   assert.deepStrictEqual({ whileMeasuring, afterSuccess, afterRejection: detail.scrollTop },
     { whileMeasuring: 0, afterSuccess: 0, afterRejection: 0 });
 });
+
+test("a ppm measurement reaches every ppm panel on the page, including read-only picture screens", async () => {
+  function makePanel(interactive) {
+    let onClick = null;
+    const key = interactive ? {
+      disabled: false,
+      className: "btn btn--secondary ppm__measure",
+      addEventListener(type, handler) {
+        if (type === "click") onClick = handler;
+      },
+      getAttribute: name => name === "data-ppm-hz" ? "98100000" : null,
+    } : null;
+    const result = { textContent: "measured —", className: "ppm__result" };
+    const detail = { textContent: interactive ? "tune strong, then tap" : "", scrollTop: 12 };
+    const instrument = {
+      querySelector: selector => selector === "[data-freq]"
+        ? { getAttribute: name => name === "data-tuned-hz" ? "106500000" : null } : null,
+    };
+    const el = {
+      closest: selector => selector === ".instrument" ? instrument : null,
+      querySelector: selector => ({
+        "[data-ppm-measure]": key,
+        "[data-ppm-result]": result,
+        "[data-ppm-detail]": detail,
+      })[selector] || null,
+    };
+    return { el, key, result, detail, click: () => onClick() };
+  }
+
+  const picture = makePanel(false);
+  const tryPanel = makePanel(true);
+  const observePanel = makePanel(true);
+  const all = [picture, tryPanel, observePanel];
+  let pending;
+  const browser = {
+    document: {
+      querySelectorAll: selector => selector === "[data-ppm-panel]" ? all.map(p => p.el) : [],
+    },
+    fetch(url, options) {
+      if (url === "/api/hardware") {
+        return Promise.resolve({ ok: true, json: async () => ({ state: "present" }) });
+      }
+      assert.equal(url, "/api/ppm/measure?hz=106500000");
+      assert.equal(options.method, "POST");
+      return new Promise((resolve, reject) => { pending = { resolve, reject }; });
+    },
+  };
+  browser.window = browser;
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/ppm.js"), "utf8"), browser);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+
+  // Tapping Measure on try updates every panel while in flight and disables every Measure button.
+  tryPanel.click();
+  for (const p of all) {
+    assert.equal(p.result.textContent, "measuring… (~8s)");
+    assert.equal(p.result.className, "ppm__result");
+    assert.equal(p.detail.textContent, "capturing the pilot at 106.5 MHz");
+    assert.equal(p.detail.scrollTop, 0);
+  }
+  assert.equal(tryPanel.key.disabled, true);
+  assert.equal(observePanel.key.disabled, true);
+
+  // Success reaches the read-only picture panel and the observe controls panel alike.
+  pending.resolve({
+    ok: true, status: 200,
+    json: async () => ({ ppm: 164.53, pilot_ratio_db: 31.25, resolution_ppm: 6.579 }),
+  });
+  await settle();
+  for (const p of all) {
+    assert.equal(p.result.textContent, "+164.53 ppm");
+    assert.equal(p.result.className, "ppm__result ppm__result--ok");
+    assert.deepStrictEqual(p.detail.textContent.split("\n"), [
+      "pilot 31.25 dB · resolution 6.6 ppm",
+      "pilot tolerance ±2 Hz (±105 ppm)",
+    ]);
+  }
+  assert.equal(tryPanel.key.disabled, false);
+  assert.equal(observePanel.key.disabled, false);
+
+  // Refusal reaches every panel too.
+  observePanel.click();
+  pending.resolve({
+    ok: true, status: 200,
+    json: async () => ({ ppm: null, reason: "no clear 19 kHz pilot" }),
+  });
+  await settle();
+  for (const p of all) {
+    assert.equal(p.result.textContent, "no clear pilot");
+    assert.equal(p.result.className, "ppm__result ppm__result--na");
+    assert.equal(p.detail.textContent, "no clear 19 kHz pilot");
+  }
+
+  // Network error reaches every panel too.
+  tryPanel.click();
+  pending.reject(new Error("offline"));
+  await settle();
+  for (const p of all) {
+    assert.equal(p.result.textContent, "measure failed");
+    assert.equal(p.result.className, "ppm__result ppm__result--na");
+    assert.equal(p.detail.textContent, "lost contact with the console");
+  }
+});
