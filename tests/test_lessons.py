@@ -908,7 +908,7 @@ def test_cues_default_to_empty_dict_and_accept_plain_text_and_mapping_forms():
         "observe": {"picture": "Watch the stripe hold."},
     }
 
-    # Picture cues are allowed on live decoders, worked examples (L13) and recordings.
+    # Picture cues are allowed on lesson 13's worked scope.
     l13 = parse_lesson(
         _intro(
             id=13,
@@ -918,28 +918,6 @@ def test_cues_default_to_empty_dict_and_accept_plain_text_and_mapping_forms():
         )
     )
     assert l13.cues == {"demo": {"picture": "Plane A sits on the scope."}}
-
-    rec = parse_lesson(
-        _intro(
-            id=18,
-            hardware=["marauder-wifi"],
-            panels=["flock"],
-            visuals={"demo": "flock-detections-recording"},
-            recordings={"demo": "static:lesson-recordings/flock-detections.webp"},
-            cues={"demo": {"picture": "Compare the two flags."}},
-        )
-    )
-    assert rec.cues == {"demo": {"picture": "Compare the two flags."}}
-
-    decoder = parse_lesson(
-        _intro(
-            id=104,
-            hardware=["lora"],
-            panels=["lora"],
-            cues={"demo": "Watch for a packet."},
-        )
-    )
-    assert decoder.cues == {"demo": {"picture": "Watch for a packet."}}
 
 
 @pytest.mark.parametrize("raw", [
@@ -1044,6 +1022,62 @@ def test_cues_default_to_empty_dict_and_accept_plain_text_and_mapping_forms():
             cues={"observe": {"controls": "Check flags."}},
         ),
         id="controls-on-recording-visual",
+    ),
+    pytest.param(
+        _intro(
+            id=47,
+            hardware=["lora"],
+            panels=["lora"],
+            cues={"demo": "Watch for a packet."},
+        ),
+        id="picture-on-lora-decoder",
+    ),
+    pytest.param(
+        _intro(
+            id=48,
+            hardware=["rtl-sdr"],
+            panels=["decode"],
+            cues={"demo": {"picture": "Watch for a frame."}},
+        ),
+        id="picture-on-decode-panel",
+    ),
+    pytest.param(
+        _intro(
+            id=49,
+            hardware=["rtl-sdr"],
+            panels=["adsb"],
+            cues={"demo": {"picture": "Watch for a plane."}},
+        ),
+        id="picture-on-non-13-adsb",
+    ),
+    pytest.param(
+        _intro(
+            id=50,
+            hardware=["rtl-sdr"],
+            recordings={"demo": "sigmf:clip"},
+            cues={"demo": "Watch the clip."},
+        ),
+        id="picture-on-sigmf-recording",
+    ),
+    pytest.param(
+        _intro(
+            id=51,
+            hardware=["rtl-sdr"],
+            visuals={"demo": "aprs-rack-stopped"},
+            cues={"demo": "Check the panel."},
+        ),
+        id="picture-on-worked-picture-visual",
+    ),
+    pytest.param(
+        _intro(
+            id=18,
+            hardware=["marauder-wifi"],
+            panels=["flock"],
+            visuals={"demo": "flock-detections-recording"},
+            recordings={"demo": "static:lesson-recordings/flock-detections.webp"},
+            cues={"demo": {"picture": "Compare the two flags."}},
+        ),
+        id="picture-on-flock-recording",
     ),
 ])
 def test_invalid_cues_raise_lesson_error_naming_the_lesson(raw):

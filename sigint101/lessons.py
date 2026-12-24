@@ -977,24 +977,36 @@ def _cue_fits_two_lines(text: str) -> bool:
     return 1 <= len(lines) <= CUE_MAX_LINES and all(len(line) <= CUE_LINE_WIDTH for line in lines)
 
 
-def _step_shows_worked_or_recording(
-    lesson_id: int | None,
+def _step_shows_waterfall(
+    hardware: list,
     stage: str,
     panels: list,
     recordings: dict[str, str],
     visuals: dict[str, str],
 ) -> bool:
-    """True when `stage` displays a worked example or a recording rather than a live control."""
-    if stage in recordings or stage in visuals:
-        return True
-    if APT_PANEL in panels:
-        return True
-    if lesson_id == 13 and ADSB_PANEL in panels:
-        return True
-    return stage == "demo" and (
-        (lesson_id == 25 and SSTV_PANEL in panels)
-        or (lesson_id == 27 and DMR_PANEL in panels)
-        or (lesson_id == 28 and LORA_PANEL in panels)
+    """True when `stage` shows the RTL-SDR waterfall (alone or with overlay panels)."""
+    if "rtl-sdr" not in hardware:
+        return False
+    if any(panel not in OVERLAY_PANELS for panel in panels):
+        return False
+    return stage not in recordings and stage not in visuals
+
+
+def _step_shows_worked_scope_13(
+    lesson_id: int | None,
+    hardware: list,
+    stage: str,
+    panels: list,
+    recordings: dict[str, str],
+    visuals: dict[str, str],
+) -> bool:
+    """True when `stage` shows lesson 13's worked ADS-B scope."""
+    return (
+        lesson_id == 13
+        and "rtl-sdr" in hardware
+        and ADSB_PANEL in panels
+        and stage not in recordings
+        and stage not in visuals
     )
 
 
@@ -1010,8 +1022,10 @@ def _parse_cues(
 ) -> dict[str, dict[str, str]]:
     """Validate optional `cues:` mapping for demo, try, operate and observe.
 
-    Each value is a mapping with one or both of `picture` and `controls`, each a non-empty single
-    line of at most two lines of 35 characters. A plain text value means `picture`.
+    Supported on waterfall steps (alone or with gain, provenance or ppm panels) and on lesson 13's
+    worked ADS-B scope (picture only). Each value is a mapping with one or both of `picture` and
+    `controls`, each a non-empty single line of at most two lines of 35 characters. A plain text
+    value means `picture`.
     """
     if "cues" not in data:
         return {}
@@ -1035,6 +1049,15 @@ def _parse_cues(
             raise LessonError(
                 f"{ctx}: cues[{stage!r}] requires a step with an instrument"
             )
+        is_waterfall = _step_shows_waterfall(hardware, stage, panels, recordings, visuals)
+        is_scope_13 = _step_shows_worked_scope_13(
+            lesson_id, hardware, stage, panels, recordings, visuals
+        )
+        if not (is_waterfall or is_scope_13):
+            raise LessonError(
+                f"{ctx}: cues[{stage!r}] is only supported on a waterfall step "
+                "(alone or with gain, provenance or ppm) or lesson 13's worked scope"
+            )
         if isinstance(entry, str):
             mapping = {"picture": entry}
         elif isinstance(entry, dict):
@@ -1055,10 +1078,10 @@ def _parse_cues(
             if mode == "controls":
                 if stage == "demo":
                     raise LessonError(f"{ctx}: cues['demo'] cannot carry 'controls'")
-                if _step_shows_worked_or_recording(lesson_id, stage, panels, recordings, visuals):
+                if not is_waterfall:
                     raise LessonError(
                         f"{ctx}: cues[{stage!r}]['controls'] is not allowed on a step that "
-                        "shows a worked example or a recording"
+                        "shows a worked example"
                     )
             if not isinstance(text, str):
                 raise LessonError(f"{ctx}: cues[{stage!r}][{mode!r}] must be non-empty text")
