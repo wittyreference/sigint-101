@@ -415,7 +415,7 @@
     var enteringReveal = !sameStage && isPostPredict(current, predictIndex);
 
     if (enteringReveal && !revealExposed && !firstLookOver) {
-      if (stepping) return;
+      if (stepping || leaving) return;
       stepping = true;
       var myToken = ++stepToken;
       setSavingStatus();
@@ -429,6 +429,7 @@
           if (ok) {
             revealExposed = true;
             restoreSavingStatus();
+            showPlaceNotice(false);
           } else {
             savedStatuses = [];
             exposureUnverified = true;
@@ -458,6 +459,8 @@
     var next = btn.getAttribute("data-next-href") || "/";
 
     function failed() {
+      leaving = false;
+      savePlace();
       if (status) status.textContent = "Progress couldn't be saved";
       btn.textContent = "Retry save";
       btn.disabled = false;
@@ -465,6 +468,7 @@
 
     if (!lessonId) { failed(); return; }
     btn.disabled = true;
+    leaving = true;
     if (status) status.textContent = "";
     var clock = typeof window !== "undefined" && window ? window.ActionClock : null;
     var stamp = clock && clock.stamp ? clock.stamp() : null;
@@ -474,7 +478,6 @@
       .then(function (response) {
         if (!response.ok) { failed(); return; }
         btn.disabled = false;
-        leaving = true;
         window.location = next;
       }, failed);
   }

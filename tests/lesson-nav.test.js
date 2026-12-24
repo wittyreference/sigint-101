@@ -1713,8 +1713,10 @@ function savePage(reached = 5, stages = ["frame", "demo", "try", "predict", "obs
   const onForm = {};
   const form = { elements: [commit], querySelector: () => chip,
                  addEventListener: (name, handler) => { onForm[name] = handler; } };
-  const move = {}, onWindow = {}, posts = [];
-  const button = way => ({ addEventListener: (_, handler) => { move[way] = handler; } });
+  const move = {}, onWindow = {}, posts = [], completes = [];
+  const button = way => ({ disabled: false, textContent: "", getAttribute: () => null,
+    parentElement: { querySelector: () => null },
+    addEventListener: (_, handler) => { move[way] = handler; } });
   const stage = {
     "data-lesson-id": "1", "data-reached": String(reached),
     "data-reveal-exposed": reached > 3 ? "1" : "0",
@@ -1728,11 +1730,14 @@ function savePage(reached = 5, stages = ["frame", "demo", "try", "predict", "obs
       querySelector: s => s === ".stage" ? { getAttribute: key => stage[key] ?? null } : null,
       querySelectorAll: s => ({
         ".stage-panel": panels, ".rail-pip": pips, "[data-exposure-notice]": [notice],
-        "form[data-choice-commit]": [form],
+        "form[data-choice-commit]": [form], "[data-complete]": [button("complete")],
         "[data-nav='next']": [button("next")], "[data-nav='prev']": [button("prev")],
       }[s] || []),
     },
     fetch: (url, options) => {
+      if (url.startsWith("/api/complete")) return new Promise(resolve => completes.push(async ok => {
+        resolve({ ok }); await new Promise(setImmediate);
+      }));
       if (!url.startsWith("/api/stage")) return Promise.resolve({ ok: true });
       return new Promise((resolve, reject) => posts.push({
         body: options.body, keepalive: options.keepalive,
@@ -1741,7 +1746,7 @@ function savePage(reached = 5, stages = ["frame", "demo", "try", "predict", "obs
       }));
     },
   });
-  return { move, posts, notice, sent: () => posts.map(p => p.body.replace(/stage=|furthest=/g, "")),
+  return { move, posts, notice, completes, sent: () => posts.map(p => p.body.replace(/stage=|furthest=/g, "")),
            fire: (name, event = {}) => (onWindow[name] || []).forEach(fn => fn(event)),
            submit: () => onForm.submit({ preventDefault() {} }),
            open: () => stages[panels.findIndex(p => !p.hidden)] };
@@ -1839,4 +1844,33 @@ test("a page shown again saves its step also when the learner never left it", ()
   page.fire("pagehide");
   page.fire("pageshow", { persisted: true });
   assert.deepEqual(page.sent(), ["frame"]);
+});
+
+test("nothing is saved behind a Complete on its way, and a refused one lets the place go out", async () => {
+  const page = savePage();
+  page.move.next(); page.move.next();
+  page.move.complete();
+  await page.posts[0].answer(true);
+  assert.deepEqual(page.sent(), ["demo"]);
+  await page.completes[0](false);
+  assert.deepEqual(page.sent(), ["demo", "try"], "the learner is still here");
+});
+
+test("Next while an answer is on its way starts no first look", () => {
+  const page = savePage(0, ["predict", "observe"]);
+  page.submit();
+  page.move.next();
+  assert.deepEqual(page.sent(), []);
+  assert.equal(page.open(), "predict", "the answer brings the next screen itself");
+});
+
+test("a saved first look takes the place notice away", async () => {
+  const page = savePage(0, ["demo", "predict", "observe"]);
+  page.move.next();
+  await page.posts[0].answer(false);
+  assert.equal(page.notice.hidden, false);
+  page.move.next();
+  await page.posts[1].answer(true);
+  assert.equal(page.open(), "observe");
+  assert.equal(page.notice.hidden, true);
 });
