@@ -42,11 +42,11 @@
       {% block status_actions %}{% endblock %}
 
       <div class="statusbar__status">
-        <div class="statusbar__readouts">
+        <div class="statusbar__readouts"{% if bar_hide_snr|default(false) %} data-hide-snr{% endif %}>
           <span class="readout readout--radio" data-status-radio title="RTL-SDR on the USB bus">RADIO —</span>
-          <span class="readout readout--ppm" data-status-ppm title="Last measured clock error">PPM {{ '%+g'|format(ppm_value or 0) if ppm_value is defined and ppm_value is not none else '—' }}</span>
+          <span class="readout readout--ppm" data-status-ppm title="Last measured clock error"{% if bar_hide_ppm|default(false) %} hidden{% endif %}>PPM {{ '%+g'|format(ppm_value or 0) if ppm_value is defined and ppm_value is not none else '—' }}</span>
           {% if snr_db is defined and snr_db is not none %}
-          <span class="readout readout--snr readout__label" title="Live signal-to-noise ratio">SNR {{ snr_db }} dB</span>
+          <span class="readout readout--snr readout__label" title="Live signal-to-noise ratio"{% if bar_hide_snr|default(false) %} hidden{% endif %}>SNR {{ snr_db }} dB</span>
           {% endif %}
 
           {# A reading the console does not have is shown as unknown, never as a made-up number. #}

@@ -2056,7 +2056,10 @@ def test_a_failing_signal_test_still_leaves_no_console_running(render_make, tmp_
     broken = real
     for old, new in [
         ("HERE = Path(__file__).resolve().parent", f"HERE = Path({str(CHECK.parent)!r})"),
-        ("        signal.signal(sig, _stop_on_signal)", "        pass  # no handler"),
+        (
+            "        signal.signal(sig, _stop_on_signal)",
+            "        signal.signal(sig, signal.SIG_DFL)",
+        ),
         ("preexec_fn=_die_with_parent()", "preexec_fn=None"),
     ]:
         assert old in broken, old

@@ -1979,6 +1979,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             "revealed": revealed,
             "safety_notice": notice_for(lesson=lesson),
         }
+        if lesson.screens:
+            pos = teaching_position(lesson.id)
+            context["bar_hide_ppm"] = pos is not None and pos < 4
+            context["bar_hide_snr"] = pos is not None and pos < 2
         if lesson.id == 28 and lesson.requires_tx and lesson.uses_lora:
             context["lora_send_permit"] = lora_send_permits["lesson-28"]
         if lesson.check:

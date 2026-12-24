@@ -108,12 +108,12 @@
    tuner has a reference of its own). Measure-on-demand — the button captures the tuned station's
    19 kHz stereo pilot via /api/ppm/measure; a mono or weak station carries no pilot, and the panel
    says so rather than guess. #}
-{% macro ppm(primary=true, interactive=true) %}
+{% macro ppm(primary=true, interactive=true, last=none) %}
                 <aside class="ppm-panel" data-ppm-panel aria-label="Clock error in ppm">
                   <div class="ppm__title">CLOCK &middot; PPM</div>
                   <div class="ppm__status">correction <b>RAW</b></div>
-                  <div class="ppm__result" data-ppm-result>measured &mdash;</div>
-                  <div class="ppm__detail" data-ppm-detail>{% if interactive %}tune strong, then tap{% endif %}</div>{% if interactive %}
+                  <div class="ppm__result" data-ppm-result>{% if last is none %}measured &mdash;{% else %}{{ '+' if last > 0 }}{{ last }} ppm{% endif %}</div>
+                  <div class="ppm__detail" data-ppm-detail>{% if last is not none %}your last measurement{% elif interactive %}tune strong, then tap{% endif %}</div>{% if interactive %}
                   <button class="btn {{ "btn--primary" if primary else "btn--secondary" }} ppm__measure" type="button"
                           data-ppm-measure data-ppm-hz="98100000">Measure ppm</button>{% endif %}
                 </aside>

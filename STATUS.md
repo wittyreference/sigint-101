@@ -2,12 +2,13 @@
 
 ## NEXT ACTION (resume here)
 **Version 2 (started 2026-12-23):** short screens instead of one full one, and texts for a reader who is good with computers
-and new to radio. **Next: lesson 2's picture and controls screens (branch `pilot-instruments-lesson2`): repairs, review, gate.**
-- Done: lesson 1's demo is two screens, first the words, then the waterfall at 276 px (#324, gate passed, 7,332 tests).
-- Done: a lesson step can be several short screens, proved on lessons 58 and 1 (#325, gate passed, 7,375 tests).
-- In work: a step with the radio becomes words, a picture to watch and a screen with the controls, proved on lesson 2. Then
-  lesson 1 gets the same, and settings hold from screen to screen.
-- Ready: the texts of the seven pilot lessons 01, 02, 03, 04, 13, 57, 58 (branch `pilot-drafts`, `docs/curriculum/v2-pilot/`).
+and new to radio. **Next: the new texts of the seven pilot lessons 01, 02, 03, 04, 13, 57, 58 (branch `pilot-texts`), then two readers.**
+- Done: lesson 1's demo is two screens, first the words, then the waterfall at 276 px (#324).
+- Done: a lesson step can be several short screens, proved on lessons 58 and 1 (#325).
+- Done: a step with the radio is words, a picture to watch and a screen with the controls, proved on lesson 2 (#326, gate passed,
+  7,420 tests).
+- Done with this change: a measured clock error stays through the lesson, the bar shows PPM and SNR only once their lessons have
+  explained them, and SNR is the shown PEAK minus the shown FLOOR.
 - Then two readers try the pilot before any other lesson changes. Nothing of version 2 has been seen on the reference Recon.
 
 **Newest recorded deployment on the reference Recon: `6508196`, 2026-11-30**, for the

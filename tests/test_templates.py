@@ -3028,3 +3028,39 @@ def test_picture_and_controls_screens_support_ppm_provenance_and_worked_scope_13
     assert "WORKED EXAMPLE" in pic[0]
     assert "stage-panel__eyebrow" not in pic[0]
     assert "Plane A sits on the scope." in pic[0]
+
+
+def test_status_bar_hides_ppm_and_snr_when_suppressed_and_css_beats_display_flex():
+    # Defaults stay unchanged (byte-for-byte on non-screen lessons and lessons >= 4).
+    default_html = _render("base.html", **_status())
+    ppm_default = re.search(r'<span class="readout readout--ppm"[^>]*>', default_html)
+    assert ppm_default and " hidden" not in ppm_default.group(0)
+    assert "data-hide-snr" not in default_html
+
+    # Suppressing both PPM and SNR keeps [data-status-ppm] in the DOM for hardware polling
+    # (marked hidden), marks .statusbar__readouts with data-hide-snr, and hides any rendered SNR.
+    both_hidden = _render("base.html", **_status(bar_hide_ppm=True, bar_hide_snr=True))
+    ppm_hidden = re.search(r'<span class="readout readout--ppm"[^>]*>', both_hidden)
+    assert ppm_hidden and "data-status-ppm" in ppm_hidden.group(0)
+    assert " hidden" in ppm_hidden.group(0)
+    readouts = re.search(r'<div class="statusbar__readouts"[^>]*>', both_hidden)
+    assert readouts and "data-hide-snr" in readouts.group(0)
+    snr_hidden = re.search(r'<span class="readout readout--snr[^"]*"[^>]*>', both_hidden)
+    assert snr_hidden and " hidden" in snr_hidden.group(0)
+
+    # Suppressing PPM only (e.g. lesson 2) hides PPM and leaves SNR visible.
+    ppm_only = _render("base.html", **_status(bar_hide_ppm=True, bar_hide_snr=False))
+    ppm_tag = re.search(r'<span class="readout readout--ppm"[^>]*>', ppm_only)
+    assert ppm_tag and " hidden" in ppm_tag.group(0)
+    assert "data-hide-snr" not in ppm_only
+    snr_tag = re.search(r'<span class="readout readout--snr[^"]*"[^>]*>', ppm_only)
+    assert snr_tag and " hidden" not in snr_tag.group(0)
+
+    # .readout sets display: inline-flex, so app.css must make [hidden] and [data-hide-snr] win.
+    css = APP_CSS.read_text()
+    assert re.search(r"\.readout\[hidden\][^{]*\{[^}]*display:\s*none\s*;", css, re.S)
+    assert re.search(
+        r"\.statusbar__readouts\[data-hide-snr\]\s+\.readout--snr[^{]*\{[^}]*display:\s*none\s*;",
+        css,
+        re.S,
+    )

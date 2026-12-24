@@ -315,12 +315,30 @@
     return reading ? { reading: reading, note: null } : { reading: null, note: "waiting" };
   }
 
-  function liveSnr(poll, visible) {
-    if (!visible || !poll || poll.code !== 200 || !poll.body.command || poll.body.stale ||
+  // Displayed SNR is displayed PEAK minus displayed FLOOR (each rounded to 0.1 dB as formatDb
+  // prints it), so the numbers on the meter and in the status bar always add up as shown without
+  // changing the underlying measurement.
+  function shownSnr(floorDb, peakDb) {
+    var peakTenths = Math.round(Number(peakDb.toFixed(1)) * 10);
+    var floorTenths = Math.round(Number(floorDb.toFixed(1)) * 10);
+    return Math.max(peakTenths - floorTenths, 0) / 10;
+  }
+
+  function liveSnr(poll, visible, reading) {
+    if (!visible || !poll || poll.code !== 200 || !poll.body.command ||
         poll.body.available === false) return null;
+    // While a sweep waits for its first pass the meter keeps its reading, and so does the bar.
+    if (poll.body.stale && !(poll.body.stale === "waiting" && reading)) return null;
+    if (reading && Number.isFinite(reading.floor) && Number.isFinite(reading.peak)) {
+      return shownSnr(reading.floor, reading.peak);
+    }
     var rows = poll.body.rows || [];
     var row = rows[rows.length - 1];
-    return row && Number.isFinite(row.snr_db) ? row.snr_db : null;
+    if (!row) return null;
+    if (Number.isFinite(row.floor_db) && Number.isFinite(row.peak_db)) {
+      return shownSnr(row.floor_db, row.peak_db);
+    }
+    return Number.isFinite(row.snr_db) ? row.snr_db : null;
   }
 
   // The waterfall's badge, short, with the whole account in its title. A stale newest row reads
@@ -494,7 +512,7 @@
       floorTop: floorTop,
       gapTop: peakTop,
       gapHeight: Math.max(floorTop - peakTop, 0),
-      gapDb: Math.max(peakDb - floorDb, 0),
+      gapDb: shownSnr(floorDb, peakDb),
     };
   }
 
@@ -1184,8 +1202,15 @@
 
   function updateStatusSnr() {
     if (!window.StatusBar) return;
-    var visible = panels.some(function (panel) { return !panel.canvas.closest("[hidden]"); });
-    window.StatusBar.setSnr(liveSnr(lastPoll, visible));
+    var shownPanel = null;
+    for (var i = 0; i < panels.length; i++) {
+      if (!panels[i].canvas.closest("[hidden]")) {
+        shownPanel = panels[i];
+        break;
+      }
+    }
+    var reading = shownPanel && shownPanel.meter ? shownPanel.reading : null;
+    window.StatusBar.setSnr(liveSnr(lastPoll, !!shownPanel, reading));
   }
 
   if (window.StatusBar && window.MutationObserver) {
