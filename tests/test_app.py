@@ -1817,14 +1817,14 @@ def test_lesson_one_lock_in_after_store_reset_ignores_stale_reveal_marks(tmp_pat
         prediction = kiosk.post(
             "/api/predict?lesson_id=1",
             data={
-                "prediction": "narrower",
+                "prediction": "lower",
                 "revealed": "1",
                 "exposure_unverified": exposure[1] if exposure else "",
             },
             follow_redirects=False,
         )
         assert prediction.status_code == 303
-        assert progress.get_prediction(1) == "narrower", progress.get_latest_prediction(1)
+        assert progress.get_prediction(1) == "lower", progress.get_latest_prediction(1)
 
 
 def test_lesson_one_open_predict_form_after_store_reset_saves_fresh_prediction(tmp_path):
@@ -1872,12 +1872,12 @@ def test_lesson_one_open_predict_form_after_store_reset_saves_fresh_prediction(t
         assert progress.get_latest_prediction(1) is None
         prediction = kiosk.post(
             predict_url,
-            content=urlencode([*form.hidden, ("prediction", "narrower")]),
+            content=urlencode([*form.hidden, ("prediction", "lower")]),
             headers={"content-type": "application/x-www-form-urlencoded"},
             follow_redirects=False,
         )
         assert prediction.status_code == 303
-        assert progress.get_prediction(1) == "narrower", progress.get_latest_prediction(1)
+        assert progress.get_prediction(1) == "lower", progress.get_latest_prediction(1)
 
 
 def test_failed_log_event_preserves_fresh_prediction_and_recovers(tmp_path, monkeypatch):
