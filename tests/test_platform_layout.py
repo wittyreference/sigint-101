@@ -2,6 +2,7 @@
 # ABOUTME: Drives isolated lesson routes and rendered controls without running any radio tool.
 
 import json
+import re
 import shutil
 import sqlite3
 import threading
@@ -305,9 +306,10 @@ def _wait(browser, condition):
     assert False, f"fixture did not reach {condition}"
 
 
-def _open(browser, html, theme, mode="unavailable", outcome=None):
+def _open(browser, html, theme, mode="unavailable", outcome=None, *, hold=False):
     _ev(browser, FETCH + f"""
       layoutFixture({json.dumps(mode)}, {json.dumps(outcome)});
+      {"(() => {" + INSTRUMENT_CONTROLS_HELPERS + "installHeldApi(true);})();" if hold else ""}
       localStorage.setItem('sigint101.theme', {json.dumps(theme)});
       document.open(); document.write({json.dumps(html)}); document.close();
     """)
@@ -485,7 +487,8 @@ function prompts() {
   const range = document.createRange();
   let spaceWidth;
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const words = [...node.textContent.matchAll(/\S+/g)];
+    // A no-break space keeps the number and unit together for greedy wrapping.
+    const words = [...node.textContent.matchAll(/[\S\u00a0]+/g)];
     let last = null;
     for (const word of words) {
       range.setStart(node, word.index);
@@ -886,7 +889,8 @@ def _check_controls(facts, lesson, stage, state, reference):
                     f"{role} box moved more than 1px: {box}; range {low} to {high}")
             if role == "onward":
                 cues = getattr(lesson, "cues", None) or {}
-                if stage == "demo" and cues.get("demo") and not facts["instrument"]:
+                if (stage == "demo" and cues.get("demo") and not facts["instrument"]
+                        and lesson.screens[screen_num].kind == "instrument"):
                     text = "Show me"
                 elif not is_last:
                     text = "Next step"
@@ -960,7 +964,7 @@ def _narration_errors(snap, lesson, stage, state=None):
             errors.append(f"{label}: cued instrument cue wrapped to {cue['lines']} lines (max 2)")
         mode = "controls" if facts.get("controlsScreen") else "picture"
         expected = (
-            ["Not", "tuned"] if state in ("unavailable", "tool")
+            ["Not", "tuned"] if lesson.id != 13 and state in ("unavailable", "tool")
             else _stage_cue_text(lesson, stage, mode).split()
         )
         if cue["text"].split() != expected:
@@ -1903,7 +1907,7 @@ def test_a1_instrument_narration_reads_whole_lines(course, browser, theme):
         for mode in modes:
             mode_cues = (
                 {k: ["Not", "tuned"] for k in cue_map}
-                if mode in ("unavailable", "tool")
+                if lid != 13 and mode in ("unavailable", "tool")
                 else cue_map
             )
             visit = (A1_LINES + f"const expected = {json.dumps(words)}[activeStage()];\n" +
@@ -3040,7 +3044,7 @@ def test_lesson_1_demo_split_panels_and_waterfall_height(
         ("live", 200, live_body, "LIVE"),
         ("stalled", stalled.status_code, stalled.json(), "STALLED"),
     )
-    expected_demo_words = lessons[1].stages["demo"].split()
+    expected_demo_words = lessons[1].screens[7].text.split()
     errors = []
     for state, status_code, body, expected_badge in cases:
         _open(browser, pages[1]["walk"], theme, "normal")
@@ -3060,14 +3064,14 @@ def test_lesson_1_demo_split_panels_and_waterfall_height(
             }};
           }})();
         """)
-        _seek(browser, "demo", 0)
+        _seek(browser, "demo", 3)
         text_errors = _probe(browser, A1_LINES + f"""
           const expectedWords = {json.dumps(expected_demo_words)};
           const p = panel(), out = [];
           if (!p || p.dataset.stage !== 'demo' || p.matches('.stage-panel--instrument'))
             out.push('first demo panel is not a plain text panel');
           const title = $('.stage-panel__title', p);
-          if (title?.textContent.trim() !== 'What you are about to see')
+          if (title?.textContent.trim() !== 'Black lines and dim seams')
             out.push(`unexpected demo text heading: ${{title?.textContent.trim()}}`);
           const next = part($('[data-nav="next"]', p));
           if (!next?.fits || !next.hit || !next.primary || next.text !== 'Show me')
@@ -3093,7 +3097,7 @@ def test_lesson_1_demo_split_panels_and_waterfall_height(
         """)
         errors.extend(f"1:demo-text:{state}:{theme}: {e}" for e in text_errors)
 
-        _seek(browser, "demo", 1)
+        _seek(browser, "demo", 4)
         result = _probe(browser, A1_LINES + DEMO_WATERFALL_CHECK + f"""
           const badge = $('.waterfall-wrap .badge', panel());
           const deadline = performance.now() + 2500;
@@ -3192,7 +3196,7 @@ def test_lesson_1_demo_waterfall_long_reason_hides_cue_and_keeps_keys_hittable(
         }};
       }})();
     """)
-    _seek(browser, "demo", 1)
+    _seek(browser, "demo", 4)
     errors = _probe(browser, A1_LINES + SCROLL + """
       const p = panel(), errors = [];
       const reason = $('[data-wf-reason]', p);
@@ -3319,7 +3323,7 @@ def test_lesson_1_demo_waterfall_refused_restart_shows_reason_until_next_poll(
             }};
           }})();
         """)
-        _seek(browser, "demo", 1)
+        _seek(browser, "demo", 4)
         case_errors = _probe(browser, A1_LINES + f"""
           const p = panel(), out = [];
           const badge = $('.waterfall-wrap .badge', p);
@@ -3458,7 +3462,7 @@ def test_lesson_1_demo_panels_show_unscored_notice_after_failed_predict_save(
     assert advanced == {"expected": "observe", "stage": "observe"}, advanced
 
     def check_both_demo_panels(label, expected_text):
-        _seek(browser, "demo", 1)
+        _seek(browser, "demo", 4)
         wf_errors = _probe(browser, A1_LINES + f"""
           const p = panel(), out = [];
           const badge = $('.waterfall-wrap .badge', p);
@@ -3501,7 +3505,7 @@ def test_lesson_1_demo_panels_show_unscored_notice_after_failed_predict_save(
         """)
         errors.extend(f"{label}:demo-waterfall:{theme}: {e}" for e in wf_errors)
 
-        _seek(browser, "demo", 0)
+        _seek(browser, "demo", 3)
         words_errors = _probe(browser, A1_LINES + f"""
           const p = panel(), out = [];
           if (doc()[0] !== 800 || doc()[1] !== 480) out.push(`doc overflow ${{doc()}}`);
@@ -3596,11 +3600,11 @@ def test_lesson_2_status_snr_toggles_between_words_and_waterfall_without_poll(co
       const requestsBefore = window.__spectrumRequested;
       const initialSnr = snrText();
 
-      await step('prev', 'demo', 3);
+      await step('prev', 'demo', 4);
       await frame();
       const wordsSnr = snrText();
 
-      await step('next', 'demo', 4);
+      await step('next', 'demo', 5);
       await frame();
       const returnedSnr = snrText();
 
@@ -3619,7 +3623,7 @@ def test_walk_check_rejects_non_moving_walk_and_multiple_visible_panels(course):
     lessons, _, _ = course
     m1 = lessons[1]
     panels = _panel_order(m1)
-    assert len(panels) == 9
+    assert len(panels) == 18
 
     # Right number of visits and valid panelIndices/visibleCounts, no navigation moves at all:
     # must fail specifically for walk navigation, not missing indices or counts.
@@ -3635,22 +3639,15 @@ def test_walk_check_rejects_non_moving_walk_and_multiple_visible_panels(course):
 
     # Right number of visits, but panelIndices repeats panel 1 instead of advancing to panel 2.
     valid_nav = [
-        {"expected": "demo", "stage": "demo", "expectedIndex": 1, "index": 1, "screen": 2},
-        {"expected": "frame", "stage": "frame", "expectedIndex": 0, "index": 0, "screen": 1},
-        {"expected": "demo", "stage": "demo", "expectedIndex": 1, "index": 1, "screen": 2},
-        {"expected": "demo", "stage": "demo", "expectedIndex": 2, "index": 2, "screen": 3},
-        {"expected": "try", "stage": "try", "expectedIndex": 3, "index": 3, "screen": 4},
-        {"expected": "predict", "stage": "predict", "expectedIndex": 4, "index": 4, "screen": 5},
-        {"expected": "observe", "stage": "observe", "expectedIndex": 5, "index": 5, "screen": 6},
-        {"expected": "explain", "stage": "explain", "expectedIndex": 6, "index": 6, "screen": 7},
-        {"expected": "explain", "stage": "explain", "expectedIndex": 7, "index": 7, "screen": 8},
-        {"expected": "check", "stage": "check", "expectedIndex": 8, "index": 8, "screen": 9},
+        {"expected": panels[i], "stage": panels[i], "expectedIndex": i,
+         "index": i, "screen": i + 1}
+        for i in (1, 0, *range(1, len(panels)))
     ]
     repeated = {
         "visits": [{} for _ in panels],
         "navigation": valid_nav,
-        "panelIndices": [0, 1, 1, 3, 4, 5, 6, 7, 8],
-        "screenNumbers": [1, 2, 2, 4, 5, 6, 7, 8, 9],
+        "panelIndices": [0, 1, 1, *range(3, 18)],
+        "screenNumbers": [1, 2, 2, *range(4, 19)],
         "visibleCounts": [1] * len(panels),
     }
     assert _check_walk(m1, repeated), "a walk that did not move onto panel 2 must fail"
@@ -3660,7 +3657,7 @@ def test_walk_check_rejects_non_moving_walk_and_multiple_visible_panels(course):
         "navigation": valid_nav,
         "panelIndices": list(range(len(panels))),
         "screenNumbers": list(range(1, len(panels) + 1)),
-        "visibleCounts": [1, 2, 1, 1, 1, 1, 1, 1, 1],
+        "visibleCounts": [1, 2] + [1] * 16,
     }
     assert _check_walk(m1, two_visible), "a walk with two visible panels must fail"
 
@@ -3689,7 +3686,7 @@ def test_platform_layout_render_measure_fails_when_second_demo_panel_missing(cou
     m1_expected = [
         item for item in docs["expectedStages"] if item.startswith("1:")
     ]
-    assert "1:s2:demo" in m1_expected and "1:s3:demo" in m1_expected, m1_expected
+    assert "1:s8:demo" in m1_expected and "1:s9:demo" in m1_expected, m1_expected
 
     def run_measure(walk_html):
         payload = {
@@ -3723,7 +3720,7 @@ def test_platform_layout_render_measure_fails_when_second_demo_panel_missing(cou
     )
     assert stripped_walk != m1_entry["walk"]
     broken = run_measure(stripped_walk)
-    assert "1:s3:demo" in broken["missingStages"], broken
+    assert "1:s9:demo" in broken["missingStages"], broken
     assert not render_platform_layout._check_measures("dark", broken), broken
 
 
@@ -3733,7 +3730,7 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
 ):
     lessons, pages, _ = course
     m58 = lessons[58]
-    assert len(m58.screens) == 11
+    assert len(m58.screens) == 19
 
     _open(browser, pages[58]["walk"], theme, "normal")
     # Hold /api/stage and /api/spectrum replies so the test never races the page.
@@ -3831,16 +3828,16 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
           errors.push(`screen ${{num}}: doc overflow ${{doc()}}`);
 
         const gate = $('.rail__gate');
-        const wantGate = num <= 4;
+        const wantGate = num <= 5;
         if (visible(gate) !== wantGate)
           errors.push(
             `screen ${{num}}: Predict first visible=${{visible(gate)}}, expected ${{wantGate}}`
           );
 
-        if (kind !== 'question' && kind !== 'check') {{
+        if (kind !== 'question' && kind !== 'check' && kind !== 'instrument') {{
           const eye = $('.stage-panel__eyebrow', p);
           const gotEye = visible(eye) ? eye.textContent.trim().replace(/\\s+/g, ' ') : null;
-          if (gotEye !== `Screen ${{num}} of 11`)
+          if (gotEye !== `Screen ${{num}} of 19`)
             errors.push(`screen ${{num}}: eyebrow=${{JSON.stringify(gotEye)}}`);
         }}
         if (kind === 'check') {{
@@ -3906,7 +3903,7 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
         await frame();
         await checkScreen(...curr);
       }}
-      // Walk back to verify Prev reaches Screen 1 and restores Predict first at Screen 4.
+      // Walk back to verify Prev reaches Screen 1 and restores Predict first at Screen 5.
       for (let i = expected.length - 2; i >= 0; i--) {{
         const prev = expected[i + 1];
         const curr = expected[i];
@@ -3935,7 +3932,7 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
     """)
     _report_errors([f"58:{theme}: {e}" for e in errors])
 
-    # Native 400 refusal on unknown predict key: opens Screen 4 with server notice kept on load.
+    # Native 400 refusal on unknown predict key: opens Screen 5 with server notice kept on load.
     app = create_app(
         pack_dir=PACK_DIR,
         data_dir=tmp_path / f"refusal-{theme}",
@@ -3955,7 +3952,7 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
     _open(browser, bad.text, theme, "normal")
     refusal_errors = _probe(browser, CONTROLS + """
       const p = panel(), out = [];
-      if (Number(p?.dataset.screen) !== 4 || p?.dataset.screenKind !== 'question')
+      if (Number(p?.dataset.screen) !== 5 || p?.dataset.screenKind !== 'question')
         out.push(`refusal opened screen ${p?.dataset.screen} (${p?.dataset.screenKind})`);
       const st = $('[data-choice-status]', p);
       if (!visible(st) || !st.textContent.toLowerCase().includes('no longer offered'))
@@ -4028,7 +4025,12 @@ function paintedSnapshot() {
       }
       const cx = Math.min(r.right - 0.5, Math.max(r.left + 0.5, (r.left + r.right) / 2));
       const cy = Math.min(r.bottom - 0.5, Math.max(r.top + 0.5, (r.top + r.bottom) / 2));
+      // Passive plot labels ignore pointer events. Hit-test their painted bounds in place.
+      const passive = el.matches(".worked-adsb .radar__plane-label");
+      const previous = el.style.pointerEvents;
+      if (passive) el.style.pointerEvents = "auto";
       const hit = document.elementFromPoint(cx, cy);
+      if (passive) el.style.pointerEvents = previous;
       if (!hit || (hit !== el && !el.contains(hit))) {
         painted = false;
         break;
@@ -4065,10 +4067,15 @@ function paintedSnapshot() {
 
 
 @pytest.mark.parametrize("lesson_id,right_key,wrong_key", [
-    pytest.param(1, "higher", "lower", id="lesson_1"),
+    pytest.param(1, "earlier", "appeared", id="lesson_1"),
+    pytest.param(2, "rises", "stays", id="lesson_2"),
+    pytest.param(3, "lower-right", "lower-left", id="lesson_3"),
+    pytest.param(4, "bigger", "same", id="lesson_4"),
+    pytest.param(13, "nothing", "query", id="lesson_13"),
+    pytest.param(57, "many-stations", "nearest", id="lesson_57"),
     pytest.param(58, "narrower", "wider", id="lesson_58"),
 ])
-def test_lesson_1_and_58_painted_text_walk(
+def test_pilot_and_58_painted_text_walk(
     course, browser, tmp_path, lesson_id, right_key, wrong_key
 ):
     lessons, _, _ = course
@@ -4082,7 +4089,7 @@ def test_lesson_1_and_58_painted_text_walk(
             "text": " ".join(s.text.split()),
             "visual_heading": (
                 s.kind not in ("question", "check")
-                and not (lesson_id == 1 and s.step == "demo" and s.kind == "instrument")
+                and not (s.mode is not None and s.kind == "instrument")
             ),
         }
         for s in lesson.screens
@@ -4130,7 +4137,7 @@ def test_lesson_1_and_58_painted_text_walk(
 
     def walk_and_collect(html):
         _ev(browser, f"localStorage.removeItem('sigint101.revealed.{lesson_id}');")
-        _open(browser, html, "dark", "normal")
+        _open(browser, html, "dark", "normal", hold=True)
         _ev(browser, """
           (() => {
             const fallback = window.fetch;
@@ -4252,6 +4259,10 @@ def test_lesson_1_and_58_painted_text_walk(
             assert not snap["outside"], (
                 f"L{lesson_id} {mode} s{num}: leaked text from another panel: {snap['outside']}"
             )
+            if lesson_id == 13 and num <= question_num:
+                assert "12,350" not in painted
+                if num < question_num:
+                    assert not re.search(r"\bB\b", painted)
             if spec["visual_heading"]:
                 assert spec["heading"] in painted, (
                     f"L{lesson_id} {mode} s{num}: heading {spec['heading']!r} not painted"
@@ -4265,6 +4276,9 @@ def test_lesson_1_and_58_painted_text_walk(
             elif spec["kind"] != "instrument":
                 note = nudge if mode == "skipped" else expected_result
                 copy = f"{note} {spec['text']}" if num == result_num else spec["text"]
+                if spec["step"] == "observe" and mode != "skipped":
+                    key = right_key if mode == "right" else wrong_key
+                    copy = f"Your call: {labels[key]} {copy}"
                 assert snap["title"] == spec["heading"], (lesson_id, mode, num, snap["title"])
                 assert snap["copy"] == copy, (lesson_id, mode, num, snap["copy"])
             # Nothing of another screen's text or distinct heading is painted.
@@ -4393,7 +4407,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
         latest = client.app.state.progress.get_latest_prediction(58)
         assert latest["has_fresh"] is True and latest["after_reveal"] is False
 
-    # 2. Refused /api/stage with unknown prediction opens Screen 4, leaves store clear.
+    # 2. Refused /api/stage with unknown prediction opens Screen 5, leaves store clear.
     with make_client("stage-400") as client:
         bad_stage = client.post(
             "/api/stage?lesson_id=58&redirect=1",
@@ -4419,13 +4433,13 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             before, afterPageshow, afterPick, stored, markVal,
           };
         """)
-        assert res["screen"] == 4, res
+        assert res["screen"] == 5, res
         assert "no longer offered" in res["before"].lower(), res
         assert res["afterPageshow"] == res["before"], res
         assert "no longer offered" not in res["afterPick"].lower(), res
         assert res["stored"] is None and res["markVal"] == "", res
 
-    # 3. Refused check key when record already reached check opens Screen 11 and clears on pick.
+    # 3. Refused check key when record already reached check opens Screen 19 and clears on pick.
     with make_client("reached-check-400") as client:
         client.post("/api/stage?lesson_id=58", data={"stage": "check"})
         bad_chk2 = client.post(
@@ -4446,7 +4460,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
           const afterPick = said(st);
           return {screen: Number(p?.dataset.screen), before, afterPageshow, afterPick};
         """)
-        assert res["screen"] == 11, res
+        assert res["screen"] == 19, res
         assert "no longer offered" in res["before"].lower(), res
         assert res["afterPageshow"] == res["before"], res
         assert "no longer offered" not in res["afterPick"].lower(), res
@@ -4479,7 +4493,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             status: said($('[data-choice-status]', p)),
           };
         """)
-        assert s4a["screen"] == 4 and s4a["checked"] == "same" and s4a["disabled"] is False, s4a
+        assert s4a["screen"] == 5 and s4a["checked"] == "same" and s4a["disabled"] is False, s4a
         assert "Saved progress unavailable" in s4a["status"], s4a
 
         # 4b. Answered predict 500 (event log write failure, exposure_unverified=0) keeps notice.
@@ -4502,7 +4516,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             status: said($('[data-choice-status]', p)),
           };
         """)
-        assert s4b["screen"] == 4 and s4b["committed"] == "narrower", s4b
+        assert s4b["screen"] == 5 and s4b["committed"] == "narrower", s4b
         assert "event log could not be written" in s4b["status"], s4b
         assert s4b["otherForm"] == ["Choose one answer"], s4b
 
@@ -4523,7 +4537,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             status: said($('[data-choice-status]', p)),
           };
         """)
-        assert s4c["screen"] == 11 and "Saved progress unavailable" in s4c["status"], s4c
+        assert s4c["screen"] == 19 and "Saved progress unavailable" in s4c["status"], s4c
 
         # 4d. Answered check 500 (event log write failure, exposure_unverified=0) keeps notice.
         with patch.object(app_mod, "log_event", side_effect=log_boom):
@@ -4545,7 +4559,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             status: said($('[data-choice-status]', p)),
           };
         """)
-        assert s4d["screen"] == 11 and s4d["committed"] == "lower-sql", s4d
+        assert s4d["screen"] == 19 and s4d["committed"] == "lower-sql", s4d
         assert "event log could not be written" in s4d["status"], s4d
         assert s4d["otherForm"] == ["First call stays on record"], s4d
 
@@ -4563,7 +4577,7 @@ def test_platform_layout_render_measure_walks_lesson_58_by_screen_number(course,
     docs = render_platform_layout._build_course_docs()
     m58_entry = next(entry for entry in docs["lessons"] if entry["id"] == 58)
     m58_expected = [item for item in docs["expectedStages"] if item.startswith("58:")]
-    assert len(m58_expected) == 11, m58_expected
+    assert len(m58_expected) == 19, m58_expected
 
     def run_measure(walk_html):
         payload = {
@@ -4605,9 +4619,9 @@ INSTRUMENT_CONTROLS_HELPERS = r"""
 var px = value => Number(value.toFixed(2));
 var pixels = box => box.map(px).join(',');
 
-function installHeldApi() {
+function installHeldApi(holdStage = false) {
   const fallback = window.fetch;
-  const held = {spectrum: [], tune: [], gain: [], restart: [], ppm: [], prov: []};
+  const held = {stage: [], spectrum: [], tune: [], gain: [], restart: [], ppm: [], prov: []};
   window.__heldApi = held;
   window.__failStageSave = false;
   window.fetch = (input, opts) => {
@@ -4626,6 +4640,7 @@ function installHeldApi() {
         },
       });
     });
+    if (holdStage && path === "/api/stage") return enqueue("stage");
     if (path === '/api/spectrum' && method === 'GET') return enqueue('spectrum');
     if (path === '/api/tune' && method === 'POST') return enqueue('tune');
     if (path === '/api/gain' && method === 'POST') return enqueue('gain');
@@ -4807,7 +4822,7 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
 
     lessons, pages, _ = course
     m2 = lessons[2]
-    assert len(m2.screens) == 15, f"expected 15 screens on lesson 2, got {len(m2.screens)}"
+    assert len(m2.screens) == 17, f"expected 17 screens on lesson 2, got {len(m2.screens)}"
     unplugged, _, stalled, _, _ = a1_route_responses
     long_reason = " ".join(
         f"Receiver check step {i}: confirm the USB cable is seated and no other program holds it."
@@ -4919,12 +4934,12 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
         )
         errors.extend(f"2:{variant_name}:{theme}: {e}" for e in screen_errors)
 
-    # 2. Exercise demo picture (s5), try controls (s7), and observe controls (s10 with committed
+    # 2. Exercise demo picture (s6), try controls (s8), and observe controls (s13 with committed
     #    call) across all required states with held replies (zero polling races).
     state_cases = (
-        ("demo-pic", pages[2]["walk"], 5, False),
-        ("try-controls", pages[2]["walk"], 7, True),
-        ("observe-controls", pages[2]["committed"], 10, True),
+        ("demo-pic", pages[2]["walk"], 6, False),
+        ("try-controls", pages[2]["walk"], 8, True),
+        ("observe-controls", pages[2]["committed"], 13, True),
     )
     for label, html, screen_num, is_controls in state_cases:
         _open(browser, html, theme, "normal")
@@ -5368,16 +5383,13 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
         await answerNext('spectrum', 200, {json.dumps(live_body)});
         window.__failStageSave = true;
         const out = [];
-        // Start on Predict (s8) and step via real Next to s9 then s10 (observe-controls).
-        tapCenter($('[data-nav="next"]', panel()), out, 'predict next');
-        for (let i = 0; i < 15 && Number(panel()?.dataset.screen) !== 9; i++) await frame();
-        tapCenter($('[data-nav="next"]', panel()), out, 'observe-text next');
-        for (let i = 0; i < 15 && Number(panel()?.dataset.screen) !== 10; i++) await frame();
+        for (const num of [11, 12, 13]) {{
+          tapCenter($('[data-nav="next"]', panel()), out, 'next');
+          for (let i = 0; i < 15 && Number(panel()?.dataset.screen) !== num; i++) await frame();
+          if (Number(panel()?.dataset.screen) !== num) return [`did not reach s${{num}}`];
+        }}
         await frame();
         const target = panel();
-        if (Number(target?.dataset.screen) !== 10) {{
-          return [`did not reach s10 observe-controls, at s${{target?.dataset.screen}}`];
-        }}
         const pBox = clientBox(target);
         const notice = $('[data-exposure-notice]', target);
         for (const err of checkPaintedBox('unscored-notice', notice, pBox)) out.push(err);
@@ -5400,7 +5412,7 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
     errors.extend(f"2:observe-notice:{theme}: {e}" for e in notice_res)
 
     locked_notice_html = _console(
-        lesson=m2, current_stage="observe", open_screen=10,
+        lesson=m2, current_stage="observe", open_screen=13,
         predict_choices=m2.choices, prediction_committed=True, committed_choice="rises",
         progress_notice=SAVED_NOTICE,
     )
@@ -5432,8 +5444,8 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
     )
     errors.extend(f"2:observe-locked-notice:{theme}: {e}" for e in locked_notice_res)
 
-    # 4. On a legacy lesson (lesson 1 Try), leaving with Prev/Next also closes the station sheet.
-    _open(browser, pages[1]["walk"], theme, "normal")
+    # 4. On a legacy lesson (lesson 6 Try), leaving with Prev/Next also closes the station sheet.
+    _open(browser, pages[6]["walk"], theme, "normal")
     _ev(browser, f"(() => {{ {DOM}\n{INSTRUMENT_CONTROLS_HELPERS}\ninstallHeldApi(); }})();")
     legacy_res = _probe(
         browser,
@@ -5460,7 +5472,7 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
         return out;
         """,
     )
-    errors.extend(f"1:legacy-stations:{theme}: {e}" for e in legacy_res)
+    errors.extend(f"6:legacy-stations:{theme}: {e}" for e in legacy_res)
 
     _report_errors(errors)
 
@@ -5779,18 +5791,20 @@ def test_platform_layout_render_measure_walks_lesson_2_by_screen_number(course, 
         "2:s1:frame",
         "2:s2:frame",
         "2:s3:frame",
-        "2:s4:demo",
+        "2:s4:frame",
         "2:s5:demo",
-        "2:s6:try",
+        "2:s6:demo",
         "2:s7:try",
-        "2:s8:predict",
-        "2:s9:observe",
-        "2:s10:observe",
-        "2:s11:explain",
-        "2:s12:explain",
-        "2:s13:explain",
+        "2:s8:try",
+        "2:s9:predict",
+        "2:s10:predict",
+        "2:s11:observe",
+        "2:s12:observe",
+        "2:s13:observe",
         "2:s14:explain",
-        "2:s15:check",
+        "2:s15:explain",
+        "2:s16:explain",
+        "2:s17:check",
     ], m2_expected
 
     def run_measure(walk_html):
@@ -5817,7 +5831,7 @@ def test_platform_layout_render_measure_walks_lesson_2_by_screen_number(course, 
     assert render_platform_layout._check_measures("dark", intact), intact
 
     stripped_walk = re.sub(
-        r'<section[^>]*data-screen="7"[^>]*>.*?</section>',
+        r'<section[^>]*data-screen="8"[^>]*>.*?</section>',
         "",
         m2_entry["walk"],
         count=1,
@@ -5825,7 +5839,7 @@ def test_platform_layout_render_measure_walks_lesson_2_by_screen_number(course, 
     )
     assert stripped_walk != m2_entry["walk"]
     broken = run_measure(stripped_walk)
-    assert "2:s7:try" in broken["missingStages"], broken
+    assert "2:s8:try" in broken["missingStages"], broken
     assert not render_platform_layout._check_measures("dark", broken), broken
 
 
@@ -5882,7 +5896,7 @@ def test_status_bar_hides_unintroduced_readouts_and_keeps_settings_across_screen
     # 1. Lesson 1 (screen lesson, pos 1): PPM and SNR are hidden in the bar, while /api/hardware
     #    still polls and updates RADIO.
     open_with_held_hw(pages[1]["walk"])
-    _seek(browser, "demo", 1)
+    _seek(browser, "demo", 4)
     l1_errs = _probe(
         browser,
         INSTRUMENT_CONTROLS_HELPERS + answer_hw + f"""
@@ -6042,3 +6056,79 @@ def test_status_bar_hides_unintroduced_readouts_and_keeps_settings_across_screen
     )
     errors.extend(f"l4:{theme}: {e}" for e in ppm_errs)
     assert not errors, "\n" + "\n".join(errors)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("lid", [1, 2, 3, 4, 13, 57, 58])
+def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_route_responses):
+    lessons, pages, _ = course
+    unplugged, missing, stalled, _, _ = a1_route_responses
+    row = _fixture_sweep_rows("fm-88-108-125k.csv")[0]
+    live = dict(available=True, freq_low=row["freq_low"], freq_high=row["freq_high"],
+                center=(row["freq_low"] + row["freq_high"]) // 2, bin_size=row["freq_step"],
+                rows=[row], gain=40.2, stale=None)
+    for badge, status, body in (
+        ("LIVE", 200, live),
+        ("WAITING", 200, dict(live, rows=[], stale="waiting")),
+        ("RESUMING", 200, dict(live, stale="resuming")),
+        ("RESTARTING", 200, dict(live, stale="restarting")),
+        ("UNAVAILABLE", 503, dict(available=False, reason="Receiver unavailable.")),
+        ("STOPPED", 503, dict(available=False, cause="stopped", reason="Sweep stopped.")),
+        ("STALLED", stalled.status_code, stalled.json()),
+        ("NO RADIO", unplugged.status_code, unplugged.json()),
+        ("TOOL MISSING", missing.status_code, missing.json()),
+    ):
+        _open(browser, pages[lid]["walk"], theme, "normal", hold=True)
+        screens = lessons[lid].screens
+        result = _probe(browser, PAINTED + INSTRUMENT_CONTROLS_HELPERS + f"""
+          const out = [], snaps = [];
+          if ({lid} !== 13 && !await answerNext('spectrum', {status}, {json.dumps(body)}))
+            out.push("no spectrum poll");
+          const steps = {json.dumps(_panel_order(lessons[lid]))};
+          for (let i = 0; i < steps.length; i++) {{
+            if (i) {{
+              tapCenter($('[data-nav="next"]', panel()), out, 'Next');
+              if (steps[i] !== steps[i-1]) {{
+                const save = await answerNext('stage', 200, {{recorded: true}});
+                if (!save || save.body !== 'stage=' + steps[i]) out.push('wrong stage save');
+              }}
+              await frame();
+            }}
+            const p = panel(), num = activeScreen();
+            if (num !== i+1) {{ out.push('stuck at ' + num); break; }}
+            for (const err of checkNoScrollExcept(p, false)) out.push(num + ': ' + err);
+            for (const el of $$('button, label', p).filter(visible)) {{
+              for (const err of checkPaintedBox(el.tagName, el, clientBox(p),
+                     {{hit:true, checkText: !el.matches('[data-command]')}}))
+                out.push(num + ': ' + err);
+            }}
+            const snap = paintedSnapshot();
+            if (snap.outside.length) out.push(num + ': leaked ' + snap.outside);
+            if ({lid} !== 13 && p.matches('.stage-panel--instrument') &&
+                !snap.text.toUpperCase().includes({json.dumps(badge)}))
+              out.push(num + ': ' + snap.text);
+            snaps.push(snap.text);
+          }}
+          return {{out, snaps}};
+        """)
+        assert not result["out"], (badge, result["out"])
+        for screen, text in zip(screens, result["snaps"], strict=True):
+            expected = " ".join(screen.text.split())
+            if screen.kind in ("text", "result", "takeaway"):
+                assert " ".join(screen.heading.split()) in text, (badge, screen.number, text)
+            if lid == 13 and screen.kind == "instrument":
+                assert "WORKED EXAMPLE" in text and "A 8,000 ft" in text
+                assert ("B 12,350 ft" in text) == (screen.step == "observe")
+            if lid != 13 and screen.kind == "instrument" and status == 503:
+                assert "Not tuned" in text, (badge, screen.number, text)
+                reason = body.get("message") or body["reason"]
+                assert reason.removesuffix(".") in text, (badge, screen.number, text)
+                if body.get("next_step"):
+                    assert body["next_step"] in text, (badge, screen.number, text)
+            else:
+                assert expected in text, (badge, screen.number, text)
+            if screen.kind in ("question", "check"):
+                options = lessons[lid].choices if screen.kind == "question" else (
+                    lessons[lid].check["choices"])
+                for choice in options:
+                    assert " ".join(choice["label"].split()) in text

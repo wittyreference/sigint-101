@@ -2,14 +2,15 @@
 
 ## NEXT ACTION (resume here)
 **Version 2 (started 2026-12-23):** short screens instead of one full one, and texts for a reader who is good with computers
-and new to radio. **Next: the new texts of the seven pilot lessons 01, 02, 03, 04, 13, 57, 58 (branch `pilot-texts`), then two readers.**
+and new to radio. **Next: two readers try the seven pilot lessons 01, 02, 03, 04, 13, 57, 58, before any other lesson changes.**
 - Done: lesson 1's demo is two screens, first the words, then the waterfall at 276 px (#324).
 - Done: a lesson step can be several short screens, proved on lessons 58 and 1 (#325).
 - Done: a step with the radio is words, a picture to watch and a screen with the controls, proved on lesson 2 (#326, gate passed,
   7,420 tests).
-- Done with this change: a measured clock error stays through the lesson, the bar shows PPM and SNR only once their lessons have
-  explained them, and SNR is the shown PEAK minus the shown FLOOR.
-- Then two readers try the pilot before any other lesson changes. Nothing of version 2 has been seen on the reference Recon.
+- Done: a measured clock error stays through the lesson, the bar shows PPM and SNR only once their lessons have explained them,
+  and SNR is the shown PEAK minus the shown FLOOR (#327).
+- Done: the seven pilot lessons have their new texts, 16 to 19 short screens each.
+- Open: nothing of version 2 has been seen on a device.
 
 **Newest recorded deployment on the reference Recon: `6508196`, 2026-11-30**, for the
 learner capture re-run [owner] (`docs/audit/2026-11-27-hil/SUMMARY.md:78`). The rest of the

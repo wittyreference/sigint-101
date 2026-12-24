@@ -6,39 +6,56 @@ slug: ppm-error
 title: "The Number on the Dial"
 type: intro
 concept: >-
-  Your radio's frequency is off by a fixed share, counted in parts per million (ppm), so the
-  error in kHz grows as you tune higher.
+  A fixed share means more hertz at higher frequencies. Use the pilot to estimate sample timing and check this Recon’s dial separately.
 requires_tx: false
 hardware: [rtl-sdr]
 panels: [ppm]
 
+# _panels.html ppm and ppm.js ppmResultText: RAW, signed result and pilot tolerance.
+# Course receiver only: measurement in 67f06d1 and R828D clock exception in librtlsdr.c.
+# Scaling and 2 / 19000 in millionths are arithmetic inferences.
 stages:
-  frame: >-
-    Tonight you meet your radio's two small errors. The clock error: the radio's cheap timing
-    clock runs a little fast or slow. That clock sets when the radio measures the incoming wave;
-    each measurement is a sample. The tuning error: the dial has its own, separate error. Both
-    are a fixed share, counted in parts per million (ppm). You measure the clock error against
-    the pilot, a steady 19 kHz tone stereo FM stations send. Worked clock example:
-    [10 kHz tone: 1 Hz off] [20 kHz tone: 2 Hz off]. Same ppm, different error in Hz.
-  demo: >-
-    Stereo FM stations send a steady 19 kHz tone, the pilot. The CLOCK · PPM panel uses it to
-    estimate clock error. Ours was about +145 ppm off.
-  try: >-
-    Tune a strong FM station, tap Measure ppm, and read your clock-error number, not ours. No
-    clear pilot? It may be mono or too weak. No reading? Use Frame's clock example.
-  predict: >-
-    Say a radio's sampling clock shifts a 19 kHz tone by 3 Hz. In a worked case at 190 kHz, is
-    that fixed-ppm clock error in Hz SMALLER, about the SAME or BIGGER?
-  observe: >-
-    Read CLOCK · PPM if available. For the worked tone ten times higher, compare the radio's
-    sampling clock error in Hz. The panel value stays in ppm.
-  explain: >-
-    Bigger, ten times bigger. In the predict's worked case, 3 Hz at 19 kHz becomes 30 Hz at 190 kHz.
-    The dial has a separate scale error. Say its own error is 4 kHz at 80 MHz:
-    [80 MHz: 4 kHz off] [160 MHz: 8 kHz off]. Both errors scale with frequency, but the clock
-    reading does not give the dial's error. Takeaway: your panel's number is the error of the
-    clock that times the samples; the dial has its own, separate error. The course corrects
-    neither; the panel's "correction RAW" label says so.
+  frame: |-
+    ## A watch that gains time
+    Imagine your watch gains one second every hour. Each hour has 3,600 seconds. Whatever interval you time, the watch adds the same share of it, one part in 3,600. That’s a fixed share.
+
+    ## Counting in millionths
+    For a smaller error, imagine a watch that gains one second in a million seconds. Its error is one part per million. You’ll see parts per million written as ppm.
+
+    ## What the radio times
+    Each measurement the radio takes of an incoming wave is a sample. A clock sets the pace for taking samples. If that pace is off by a fixed share, a tone’s measured frequency is off by a fixed share too.
+
+    ## A tone to measure against
+    Stereo FM broadcasts carry separate left and right sound. They include a steady tone called the stereo pilot. Its expected frequency is 19 kHz. The Recon compares what it measures with that number.
+  demo: |-
+    ## Choose a strong station
+    Look for a stripe that stands out across several rows. Remember where it is. Color can help you find a strong signal. It can’t tell you whether the station carries a pilot.
+  try: |-
+    ## Measure the clock
+    Tune to a strong FM station. On CLOCK · PPM tap Measure ppm. Read the number together with its + or − sign. If you see “no clear pilot”, try another station.
+
+    ## Worked example · a signed reading
+    If you get no result, use +80 ppm. That’s 80 parts in a million above zero. A minus sign would put the estimate below zero.
+  predict: |-
+    ## Question
+    Suppose the clock makes a 19 kHz tone read 3 Hz off. With the same fixed share of error, would the error in Hz at 190 kHz be smaller, about the same or bigger?
+  observe: |-
+    ## Worked example · count the shares
+    190 kHz is ten lots of 19 kHz. Each lot contributes 3 Hz of error. Ten lots give you 30 Hz. The share in ppm stayed the same.
+
+    ## Read the small print
+    Look for “correction RAW”. RAW means the Recon leaves the readings uncorrected. Measuring the clock doesn’t change the dial. If you have a result, find the line about pilot tolerance, the allowed variation in the tone.
+  explain: |-
+    ## How close is the tone?
+    The panel says “pilot tolerance ±2 Hz (±105 ppm)”. A station may send its tone up to 2 Hz either side of 19,000 Hz. That’s about 105 parts per million. So a reading between −105 and +105 ppm could come entirely from the station.
+
+    ## Two clocks in this Recon
+    The panel estimates the error of the clock that times your samples. A second clock sets the frequency you tune to. On this radio, applying the sample estimate to the dial actually moved stations farther from their expected frequencies.
+
+cues:
+  demo: {picture: "Find a stripe that stays strong."}
+  try: {controls: "Tune a station. Tap Measure ppm."}
+  observe: {controls: "Find RAW on CLOCK · PPM."}
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}: the key is what the commit records, the label is what the
@@ -52,22 +69,33 @@ choices:
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: [bigger]
 verdict: >-
-  Bigger: a fixed ppm clock error gives ten times the Hz shift on a tone ten times higher.
+  Bigger. The same share of ten times the frequency gives ten times the error in Hz.
 
 # The post-lesson check: one new situation on this lesson's idea (a fixed share is more kHz
 # at a higher frequency), scored after the explain. Each chip's `why` is the
 # feedback for choosing it.
 check:
   prompt: >-
-    Say your dial reads a station 5 kHz high at 100 MHz. About how far off is it near 400 MHz?
+    The dial’s error is a fixed share too. Say it reads 5 kHz high at 100 MHz. About how far off is it near 400 MHz?
   choices:
     - key: five
-      label: About 5 kHz
+      label: About 5 kHz
       why: A fixed share of a frequency four times higher is four times as many kHz, not the same.
     - key: twenty
-      label: About 20 kHz
-      why: "If 100 MHz is 5 kHz off, 400 MHz is four times that: about 20 kHz."
+      label: About 20 kHz
+      why: "If 100 MHz is 5 kHz off, 400 MHz is four times that: about 20 kHz."
     - key: one
-      label: About 1 kHz
+      label: About 1 kHz
       why: The share stays fixed, so a higher frequency means more kHz, not fewer.
   answer: twenty
+
+sources:
+  - title: "FM stereo pilot and tolerance"
+    url: "https://www.law.cornell.edu/cfr/text/47/73.322"
+    read: "2026-12-24"
+  - title: "RTL-SDR correction units"
+    url: "https://raw.githubusercontent.com/osmocom/rtl-sdr/master/include/rtl-sdr.h"
+    read: "2026-12-24"
+  - title: "RTL-SDR clock choices and correction"
+    url: "https://raw.githubusercontent.com/osmocom/rtl-sdr/master/src/librtlsdr.c"
+    read: "2026-12-24"

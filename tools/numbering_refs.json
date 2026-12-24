@@ -6,14 +6,6 @@
       "template": "Unit {unit:cardputer} covers its setup in\n    full"
     },
     {
-      "file": "lesson_packs/13-adsb.yaml",
-      "template": "All of Unit {unit:modulation} you spent naming shapes"
-    },
-    {
-      "file": "lesson_packs/13-adsb.yaml",
-      "template": "in Unit {unit:modulation} a signal's value was its shape"
-    },
-    {
       "file": "lesson_packs/19-catch-the-catcher.yaml",
       "template": "in Unit {unit:orbic-rayhunter}. Rayhunter reads"
     },

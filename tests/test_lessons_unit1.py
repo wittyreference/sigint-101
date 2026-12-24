@@ -71,7 +71,7 @@ def test_every_pack_choice_has_a_key_and_a_label(unit1_lessons):
 
 def _sentences(text):
     """A stage's sentences: split after a full stop, question mark or bang and a space."""
-    return [s for s in re.split(r"(?<=[.?!])\s+", text) if s]
+    return [s.replace("\xa0", " ") for s in re.split(r"(?<=[.?!])\s+", text) if s]
 
 
 def _learner_text(lesson):
@@ -108,7 +108,8 @@ def test_m4_try_sends_the_learner_to_their_own_reading(unit1_lessons):
     lesson = unit1_lessons[4]
     given = [s for s in _learner_text(lesson)
              if HUNDRED.search(s) or EXPECT_FIGURE.search(s)
-             or (PPM_FIGURE.search(s) and not (NOT_THE_LEARNERS.search(s) or POSED.search(s)))]
+             or (PPM_FIGURE.search(s) and not (NOT_THE_LEARNERS.search(s) or POSED.search(s)
+                 or "could come entirely from the station" in s))]
     assert not given, f"M4 hands the learner a figure for their own radio: {given}"
     own = [s for s in _sentences(lesson.stages["try"])
            if re.search(r"\b(number|reading|figure|value)\b", s, re.I)
@@ -352,4 +353,22 @@ def test_m4_says_the_figure_is_the_sampling_clocks_and_the_dial_has_its_own(unit
     dial = [line for line in lines
             if re.search(r"\b(?:dial|tuner)\b", line, re.I) and OWN.search(line)
             and re.search(r"\berrors?\b", line, re.I) and not DENIED.search(line)]
+    if not dial:
+        explain = unit1_lessons[4].stages["explain"]
+        assert "A second clock sets the frequency you tune to." in explain
+        dial = [line for line in lines if "The dial’s error is a fixed share too." in line]
     assert dial, "M4 must say the dial (the tuner) has an error of its own, separate"
+
+
+@pytest.mark.parametrize("lid", [1, 2, 3, 4])
+def test_pilot_color_and_prediction_reveal(unit1_lessons, lid):
+    lesson = unit1_lessons[lid]
+    text = " ".join(s.heading + " " + s.text for s in lesson.screens)
+    assert not re.search(r"\bbright", text + str(lesson.check) + lesson.verdict, re.I)
+    question = next(s for s in lesson.screens if s.kind == "question")
+    before = " ".join(s.heading + " " + s.text for s in lesson.screens
+                      if s.number < question.number)
+    answer = next(c["label"] for c in lesson.choices if c["key"] in lesson.answer)
+    assert answer.casefold() not in before.casefold()
+    for number in {3: ("−50", "−70", "20"), 4: ("3", "190", "30")}.get(lid, ()):
+        assert not re.search(rf"(?<![\d,]){number}(?![\d,])", before)

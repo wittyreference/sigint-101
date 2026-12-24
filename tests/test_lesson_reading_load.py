@@ -29,9 +29,15 @@ def _words(text: str) -> int:
 
 @pytest.mark.parametrize("lesson_id", sorted(LESSONS))
 def test_every_explain_fits_a_short_reveal(lesson_id):
-    words = _words(LESSONS[lesson_id].stages["explain"])
-    limit = EXPLAIN_MAX_WORDS
-    assert words <= limit, f"lesson {lesson_id} explain is {words} words; keep it to {limit}"
+    lesson = LESSONS[lesson_id]
+    # Keep the original whole-step budget where it fits. Weather and calling
+    # now has four separately paced explanations plus the takeaway.
+    if lesson_id != 58:
+        assert _words(lesson.stages["explain"]) <= EXPLAIN_MAX_WORDS
+
+    parts = [s.text for s in lesson.screens if s.step == "explain"] or [lesson.stages["explain"]]
+    for part in parts:
+        assert _words(part) <= EXPLAIN_MAX_WORDS, (lesson_id, part)
 
 
 def _iter_cues(lesson):
@@ -48,8 +54,14 @@ def _iter_cues(lesson):
                                              if lesson.needs_hardware))
 def test_every_instrument_narration_reads_while_watching(lesson_id):
     lesson = LESSONS[lesson_id]
-    long = {stage: _words(lesson.stages[stage]) for stage in INSTRUMENT_STAGES
-            if stage in lesson.stages and _words(lesson.stages[stage]) > NARRATION_MAX_WORDS}
+    # A split step has separately paced screens. Apply the same limit to each one,
+    # including every word shown while the instrument is live.
+    narration = {
+        f"{screen.step}:{screen.number}": screen.text
+        for screen in lesson.screens if screen.step in INSTRUMENT_STAGES
+    } or {stage: lesson.stages[stage] for stage in INSTRUMENT_STAGES if stage in lesson.stages}
+    long = {name: _words(text) for name, text in narration.items()
+            if _words(text) > NARRATION_MAX_WORDS}
     long.update({
         f"cue:{label}": _words(text)
         for label, text in _iter_cues(lesson)
@@ -121,6 +133,22 @@ def _learner_copy(value):
         for key, item in value.items():
             if key not in {"answer", "key"}:
                 yield from _learner_copy(item)
+
+
+@pytest.mark.parametrize("lesson_id", [13, 57, 58])
+def test_pilot_copy_keeps_the_answer_for_the_question(lesson_id):
+    lesson = LESSONS[lesson_id]
+    question, = (s for s in lesson.screens if s.kind == "question")
+    before = " ".join(f"{s.heading} {s.text}" for s in lesson.screens if s.number < question.number)
+    answer, = (c["label"] for c in lesson.choices if c["key"] in lesson.answer)
+    assert answer.casefold() not in before.casefold()
+    for number in re.findall(r"\d[\d,.]*", answer):
+        assert number not in before
+    if lesson_id == 13:
+        assert not re.search(r"\bB\b|12,?350", before)
+    copy = [lesson.title, lesson.concept, lesson.verdict, lesson.stages, lesson.cues,
+            lesson.choices, lesson.check]
+    assert not re.search(r"\bbright", " ".join(_learner_copy(copy)), re.I)
 
 
 def _unscoped_bench_power(text):

@@ -227,13 +227,22 @@ def test_lesson_stage_live_header_after_delayed_read(tmp_path, station_browser, 
           requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
         })""")
         live = _browser_value(browser, inspect)
-        _browser_value(browser, """document.querySelector(
-          ".stage-panel:not([hidden]) [data-nav='next']").click()""")
-        _wait_for_render(browser,
-                         "document.querySelector('.stage-panel:not([hidden])')?.dataset.stage",
-                         lambda stage: stage == "demo", "Next did not open Demo")
+        # Walk the Frame and Demo text to the live waterfall, where SNR is visible.
+        for number in range(2, 10):
+            assert _browser_value(browser, """(() => {
+              const next = document.querySelector(".stage-panel:not([hidden]) [data-nav='next']");
+              const r = next.getBoundingClientRect();
+              if (!next.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2)))
+                return false;
+              next.click();
+              return true;
+            })()""")
+            _wait_for_render(browser,
+                             "document.querySelector('.stage-panel:not([hidden])')?.dataset.screen",
+                             lambda screen: screen == str(number), f"Next did not open {number}")
         _browser_value(browser, "window.StatusBar.setSnr(18.5)")
         later = _browser_value(browser, inspect)
+        assert later["stage"] == "demo"
         assert later["snr"] == "SNR 18.5 dB" and later["back"] and later["controls"]
         assert_measured(live)
         assert live["gets"] == ["GET"]
