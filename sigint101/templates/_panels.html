@@ -90,11 +90,11 @@
 {# Provenance panel (M3): the radio's account of itself and, led large, whether its reference level
    still matches the captured baseline — a dropped reference is the deaf-vs-empty signal. Driven
    live by prov.js; honest "no reference" when nothing reads. #}
-{% macro provenance(primary=true, interactive=true) %}
+{% macro provenance(primary=true, interactive=true, frequency=false) %}
                 <aside class="prov-panel" data-prov-panel aria-label="Provenance and baseline">
                   <div class="prov__title">PROVENANCE</div>
                   <div class="prov__verdict" data-prov-verdict>&mdash;</div>
-                  <div class="prov__ref">REF <b data-prov-ref>&mdash;</b> &middot; base <span data-prov-base>&mdash;</span></div>
+                  <div class="prov__ref">REF {% if frequency %}<span data-prov-frequency>&mdash;</span><br>{% endif %}<b data-prov-ref>&mdash;</b> &middot; base <span data-prov-base>&mdash;</span></div>
                   <div class="prov__meta">
                     <span>gain <b data-prov-gain>&mdash;</b></span>
                     <span>temp <b data-prov-temp>&mdash;</b></span>

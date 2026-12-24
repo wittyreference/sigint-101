@@ -138,7 +138,7 @@
             <div class="instrument__row">
               {{ panels.waterfall(tune_band, interactive=false, head_command=true) }}{%- if 'gain' in lesson.panels %}
               {{ panels.gain_meter(interactive=false) }}{%- endif %}{%- if 'provenance' in lesson.panels %}
-              {{ panels.provenance(primary=false, interactive=false) }}{%- endif %}{%- if 'ppm' in lesson.panels %}
+              {{ panels.provenance(primary=false, interactive=false, frequency=lesson.id == 3) }}{%- endif %}{%- if 'ppm' in lesson.panels %}
               {{ panels.ppm(primary=false, interactive=false, last=ppm_value|default(none)) }}{%- endif %}
             </div>
           </div>{%- endif %}
@@ -171,7 +171,7 @@
                 <button class="tune-btn" type="button" data-tune-step="1" aria-label="Tune up {{ ((step_hz|default(100000)) / 1000)|int }} kHz">+<span class="rack__adjust-label">Freq</span></button>
               </div>{%- if 'gain' in lesson.panels %}
               {{ panels.gain_meter(interactive=true) }}{%- endif %}{%- if 'provenance' in lesson.panels %}
-              {{ panels.provenance(primary=false) }}{%- endif %}{%- if 'ppm' in lesson.panels %}
+              {{ panels.provenance(primary=false, frequency=lesson.id == 3) }}{%- endif %}{%- if 'ppm' in lesson.panels %}
               {{ panels.ppm(primary=false, last=ppm_value|default(none)) }}{%- endif %}{%- if stage == 'observe' and not has_panel %}{%- if call_choice %}
               <div class="observe-call observe-call--controls">{{ instrument_call_prefix }} <b>{{ call_choice.label }}</b></div>{%- elif not prediction_committed %}
               <div class="observe-call observe-call--controls" data-unlocked-call{% if not unlocked_choice_obj %} hidden{% endif %}>Not locked in: <b data-unlocked-call-label>{{ unlocked_choice_obj.label if unlocked_choice_obj else '' }}</b></div>{%- endif %}{%- endif %}
@@ -779,7 +779,7 @@
                 {{ panels.gain_meter(interactive=stage != "demo") }}
                 {% endif %}
                 {% if 'provenance' in lesson.panels %}
-                {{ panels.provenance(primary=false) }}
+                {{ panels.provenance(primary=false, frequency=lesson.id == 3) }}
                 {% endif %}
                 {% if 'ppm' in lesson.panels %}
                 {{ panels.ppm(primary=false, last=ppm_value|default(none)) }}

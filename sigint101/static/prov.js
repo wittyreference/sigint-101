@@ -40,6 +40,9 @@
     var verdict = sel("[data-prov-verdict]");
     verdict.textContent = verdictLines(v.text).join("\n");
     verdict.className = "prov__verdict prov__verdict--" + v.kind;
+    var frequency = sel("[data-prov-frequency]");
+    if (frequency) frequency.textContent = Number.isFinite(p.ref_hz)
+      ? (p.ref_hz / 1e6) + "\u00a0MHz" : "—";
     sel("[data-prov-ref]").textContent = fmtDb(p.ref_db);
     sel("[data-prov-base]").textContent = b.has_baseline ? fmtDb(b.baseline_ref_db) : "—";
     sel("[data-prov-gain]").textContent = (p.gain === null || p.gain === undefined) ? "auto" : p.gain;
