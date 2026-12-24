@@ -2444,7 +2444,7 @@ def test_cued_demo_renders_words_before_instrument():
         assert screen.text in unescape(panel)
         assert "brighter means more power" not in panel
         assert "<canvas" not in panel
-    assert "Color shows received power" in m1_demos[2]
+    assert "Within a row, color shows power" in m1_demos[2]
     assert "<br>" in _sections(_console(lesson=packs[2]), "observe")[1]
     assert 'data-nav="prev"' in text_panel
     assert re.search(
