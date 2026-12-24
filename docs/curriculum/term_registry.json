@@ -3683,7 +3683,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "Tap Capture baseline",
+          "anchor": "Tap Capture baseline. No REF? Use −43 dB from the example.",
           "field": "text",
           "lesson": 3,
           "stage": "try"
