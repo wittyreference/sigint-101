@@ -20,23 +20,32 @@ tune:
 predict_kind: knowledge
 
 stages:
-  predict: >-
-    Weather Radio is voice FM, like your handheld's channels. On the same kHz scale, how does its
-    trace compare with broadcast FM? Lock it in.
+  predict: |-
+    ## What you know already
+    Broadcast FM carries music and speech. One station takes a block of the band that is 200 kHz wide.
+
+    ## What is new
+    The US weather service sends spoken forecasts all day on seven channels near 162 MHz. This is called Weather Radio. Your handheld can receive it, and so can the Recon.
+
+    ## Reading width
+    The picture will be zoomed in: it shows only 0.4 MHz instead of 20. A stripe looks wider when you zoom in. So don't trust your eye, read the kHz scale at both edges and subtract.
+
+    ## Question
+    Weather Radio is voice FM, like your handheld's channels. On the same kHz scale, how does its trace compare with broadcast FM? Lock it in.
   operate: >-
     In VFO, step 162.400–162.550 MHz by 25 kHz. On a 5RM, hold 0 about 3 seconds for presets. In
     VFO/MR, hold MONI or SK2 if quiet. Try 146.520 and 446.000 MHz.
   observe: >-
     The sweep is zoomed in. Compare widths in kHz. If audio and a trace line up, note the match. No
     trace? Think back to Predict and tap Next step.
-  explain: >-
-    Much narrower on the same frequency scale. "Two Shapes: AM vs FM" compared airband AM with
-    broadcast FM. Weather Radio voice FM uses less space than a 200 kHz broadcast FM channel. A 25
-    kHz gap is channel spacing, not the trace width. The sweep covers seven NOAA channel positions.
-    Only receivable signals appear, and a trace alone gives no station name. The UV-5RM manual
-    lists ten weather presets, including seven US NOAA channels. Wx-01 is 162.550 MHz and Wx-02 is
-    162.400 MHz. Monitor opens squelch in normal receive. For a direct radio-to-radio call, 146.520
-    MHz is on 2 m and 446.000 MHz is on 70 cm. Takeaway: compare traces in kHz.
+  explain: |-
+    Much narrower on the same frequency scale. "Two Shapes: AM vs FM" compared airband AM with broadcast FM. Weather Radio voice FM uses less space than a 200 kHz broadcast FM channel. A 25 kHz gap is channel spacing, not the trace width.
+
+    ## Weather presets
+    The sweep covers seven NOAA channel positions. Only receivable signals appear, and a trace alone gives no station name. The UV-5RM manual lists ten weather presets, including seven US NOAA channels. Wx-01 is 162.550 MHz and Wx-02 is 162.400 MHz.
+
+    ## Monitor and calling
+    Monitor opens squelch in normal receive. For a direct radio-to-radio call, 146.520 MHz is on 2 m and 446.000 MHz is on 70 cm. Takeaway: compare traces in kHz.
 
 choices:
   - {key: "narrower", label: "Much narrower trace"}

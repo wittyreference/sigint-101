@@ -213,6 +213,24 @@ class CarriesRadioState:
     settings: tuple[str, ...]
 
 
+# Screen kinds produced for any lesson that asks for screens (via `## ` headings or `cues`).
+SCREEN_KINDS = ("text", "picture", "instrument", "question", "result", "takeaway", "check")
+INSTRUMENT_STAGES = ("demo", "try", "operate", "observe")
+_INLINE_SCREEN_HEADING_RE = re.compile(r"(?<!^)(?<!#)## ")
+
+
+@dataclass(frozen=True)
+class Screen:
+    """One rendered screen in a lesson's ordered screen list."""
+
+    number: int
+    step: str
+    kind: str
+    heading: str
+    text: str
+    authored_heading: bool = False
+
+
 @dataclass(frozen=True)
 class Lesson:
     """One lesson, loaded from a YAML pack.
@@ -246,6 +264,15 @@ class Lesson:
     recordings: dict[str, str] = dataclass_field(default_factory=dict)
     visuals: dict[str, str] = dataclass_field(default_factory=dict)
     cues: dict[str, str] = dataclass_field(default_factory=dict)
+    screens: tuple[Screen, ...] = ()
+
+    @property
+    def predict_prompt(self) -> str:
+        """The question text of the predict stage (the `## Question` screen when split)."""
+        for screen in self.screens:
+            if screen.kind == "question":
+                return screen.text
+        return self.stages[COMMIT_STAGE]
 
     @property
     def uses_stage_recording(self) -> bool:
@@ -983,6 +1010,206 @@ def _parse_cues(
     return cues
 
 
+def _stage_heading(
+    stage: str,
+    *,
+    needs_hardware: bool,
+    kit_only: bool,
+    field_instrument: str | None,
+) -> str:
+    """Default display heading for `stage`, matching console.html's HEADINGS."""
+    if stage == "frame":
+        return "The setup"
+    if stage == "demo":
+        return "Watch it happen" if needs_hardware else "The idea"
+    if stage == "try":
+        return "Your turn" if needs_hardware else "Think it through"
+    if stage == "predict":
+        return "Predict first"
+    if stage == "operate":
+        if kit_only:
+            return "Operate the kit"
+        if needs_hardware or field_instrument:
+            return "Operate the radio"
+        return "Try it in hand"
+    if stage == "observe":
+        return "Observe"
+    if stage == "explain":
+        return "What happened" if needs_hardware else "Why it holds"
+    return "Check"
+
+
+def _split_stage_text(
+    raw_text: str,
+    stage: str,
+    default_heading: str,
+    ctx: str,
+) -> list[tuple[str, str, bool]] | None:
+    """Split a stage's raw text on `## ` heading lines into `(heading, body, explicit)` tuples.
+
+    Returns None when no line begins with `## `. Raises LessonError naming the lesson on an
+    empty heading or empty screen body.
+    """
+    lines = raw_text.splitlines()
+    for line in lines:
+        if _INLINE_SCREEN_HEADING_RE.search(line):
+            raise LessonError(
+                f"{ctx}: stage '{stage}' has '## ' in the middle of a line — "
+                "use '|-' instead of '>-' so headings keep their own lines"
+            )
+    if not any(line.startswith("## ") for line in lines):
+        return None
+
+    parts: list[tuple[str, str, bool]] = []
+    seen_heading = False
+    current_heading = ""
+    current_lines: list[str] = []
+
+    for line in lines:
+        if line.startswith("## "):
+            heading = line[3:].strip()
+            if not heading:
+                raise LessonError(f"{ctx}: stage '{stage}' has an empty screen heading")
+            if seen_heading:
+                body = "\n".join(current_lines).strip()
+                if not body:
+                    raise LessonError(
+                        f"{ctx}: stage '{stage}' screen '{current_heading}' has empty text"
+                    )
+                parts.append((current_heading, body, True))
+            else:
+                leading = "\n".join(current_lines).strip()
+                if leading:
+                    parts.append((default_heading, leading, False))
+            seen_heading = True
+            current_heading = heading
+            current_lines = []
+        else:
+            current_lines.append(line)
+
+    body = "\n".join(current_lines).strip()
+    if not body:
+        raise LessonError(f"{ctx}: stage '{stage}' screen '{current_heading}' has empty text")
+    parts.append((current_heading, body, True))
+    return parts
+
+
+def _parse_screens(
+    raw_stages: dict,
+    stages: dict[str, str],
+    required_stages: tuple[str, ...],
+    *,
+    concept: str,
+    hardware: list,
+    field_instrument: str | None,
+    visuals: dict[str, str],
+    cues: dict[str, str],
+    check: dict | None,
+    ctx: str,
+) -> tuple[Screen, ...]:
+    """Build the ordered screen list for a lesson that asks for screens (`## ` or `cues`).
+
+    Returns an empty tuple when no stage splits with `## ` and `cues` is empty so unsplit
+    lessons continue rendering through the unchanged legacy path.
+    """
+    needs_hardware = bool(hardware)
+    kit_only = needs_hardware and not field_instrument and "rtl-sdr" not in hardware
+    splits: dict[str, list[tuple[str, str, bool]] | None] = {}
+
+    for stage in required_stages:
+        default_heading = _stage_heading(
+            stage,
+            needs_hardware=needs_hardware,
+            kit_only=kit_only,
+            field_instrument=field_instrument,
+        )
+        parts = _split_stage_text(str(raw_stages[stage]), stage, default_heading, ctx)
+        if parts is not None:
+            has_instrument = (
+                stage in INSTRUMENT_STAGES
+                and (needs_hardware or (stage == "operate" and field_instrument is not None))
+            )
+            if has_instrument:
+                raise LessonError(
+                    f"{ctx}: stage '{stage}' has an instrument and cannot be split with '## '"
+                )
+            if stage == COMMIT_STAGE:
+                question_indices = [
+                    idx for idx, (heading, _, explicit) in enumerate(parts)
+                    if explicit and heading == "Question"
+                ]
+                if not question_indices:
+                    raise LessonError(
+                        f"{ctx}: split 'predict' must end with a '## Question' screen"
+                    )
+                if len(question_indices) > 1:
+                    raise LessonError(
+                        f"{ctx}: split 'predict' may have only one '## Question' screen"
+                    )
+                if question_indices[0] != len(parts) - 1:
+                    raise LessonError(
+                        f"{ctx}: '## Question' must be the last screen of 'predict'"
+                    )
+        splits[stage] = parts
+
+    if not cues and all(parts is None for parts in splits.values()):
+        return ()
+
+    built: list[Screen] = []
+
+    def add(
+        step: str, kind: str, heading: str, text: str, *, authored_heading: bool = False
+    ) -> None:
+        built.append(Screen(number=len(built) + 1, step=step, kind=kind,
+                            heading=heading, text=text, authored_heading=authored_heading))
+
+    for stage in required_stages:
+        default_heading = _stage_heading(
+            stage,
+            needs_hardware=needs_hardware,
+            kit_only=kit_only,
+            field_instrument=field_instrument,
+        )
+        parts = splits[stage]
+        if stage == "demo" and cues.get("demo"):
+            add("demo", "text", "What you are about to see", stages["demo"])
+            add("demo", "instrument", default_heading, cues["demo"])
+        elif stage in INSTRUMENT_STAGES and needs_hardware:
+            add(stage, "instrument", default_heading, stages[stage])
+        elif stage == COMMIT_STAGE:
+            if parts is not None:
+                for heading, body, explicit in parts[:-1]:
+                    add(COMMIT_STAGE, "text", heading, body, authored_heading=explicit)
+                q_heading, q_body, q_explicit = parts[-1]
+                add(COMMIT_STAGE, "question", q_heading, q_body, authored_heading=q_explicit)
+            else:
+                add(COMMIT_STAGE, "question", default_heading, stages[COMMIT_STAGE])
+        elif stage == "explain":
+            if parts is not None:
+                first_heading, first_body, first_explicit = parts[0]
+                add("explain", "result", first_heading, first_body,
+                    authored_heading=first_explicit)
+                for heading, body, explicit in parts[1:]:
+                    add("explain", "text", heading, body, authored_heading=explicit)
+            else:
+                add("explain", "result", default_heading, stages["explain"])
+            add("explain", "takeaway", "Takeaway", concept)
+        else:
+            has_visual = stage in visuals
+            if parts is not None:
+                for idx, (heading, body, explicit) in enumerate(parts):
+                    kind = "picture" if (idx == 0 and has_visual) else "text"
+                    add(stage, kind, heading, body, authored_heading=explicit)
+            else:
+                kind = "picture" if has_visual else "text"
+                add(stage, kind, default_heading, stages[stage])
+
+    if check is not None:
+        add(CHECK_STAGE, "check", "Check", check["prompt"])
+
+    return tuple(built)
+
+
 def parse_lesson(data: dict) -> Lesson:
     """Turn parsed YAML into a Lesson, refusing anything half-defined.
 
@@ -1071,6 +1298,21 @@ def parse_lesson(data: dict) -> Lesson:
     recordings = _parse_recordings(data, stage_names, ctx)
     visuals = _parse_visuals(data, required, hardware, panels, recordings, ctx)
     cues = _parse_cues(data, required, hardware, panels, recordings, visuals, ctx)
+    field_instrument = _parse_field_instrument(data, ctx)
+    concept = str(_require(data, "concept", ctx))
+    stages = {stage: str(stages_in[stage]).strip() for stage in required}
+    screens = _parse_screens(
+        stages_in,
+        stages,
+        required,
+        concept=concept,
+        hardware=hardware,
+        field_instrument=field_instrument,
+        visuals=visuals,
+        cues=cues,
+        check=check,
+        ctx=ctx,
+    )
 
     # Optional fields default to empty rather than None so the templates can iterate them
     # without guarding every one, and a pack can omit what it does not use. Only the stages
@@ -1079,11 +1321,11 @@ def parse_lesson(data: dict) -> Lesson:
         id=int(_require(data, "id", ctx)),
         slug=str(_require(data, "slug", ctx)),
         title=str(_require(data, "title", ctx)),
-        concept=str(_require(data, "concept", ctx)),
+        concept=concept,
         type=lesson_type,
         requires_tx=bool(data.get("requires_tx", False)),
         hardware=hardware,
-        stages={stage: str(stages_in[stage]).strip() for stage in required},
+        stages=stages,
         hints=list(hints),
         quiz=list(data.get("quiz", [])),
         artifact=str(data.get("artifact", "")),
@@ -1096,11 +1338,12 @@ def parse_lesson(data: dict) -> Lesson:
         predict_kind=predict_kind,
         sort=_parse_sort(data, ctx),
         band_map=_parse_band_map(data, ctx),
-        field_instrument=_parse_field_instrument(data, ctx),
+        field_instrument=field_instrument,
         carries_radio_state=_parse_carries_radio_state(data, ctx),
         recordings=recordings,
         visuals=visuals,
         cues=cues,
+        screens=screens,
     )
 
 

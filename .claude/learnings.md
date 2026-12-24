@@ -761,3 +761,20 @@ either. Each test leaned on something its host supplied.
 though the card reported zero overflow. The verdict, answer label, why and cite share the line budget.
 **How to apply.** Check the rendered feedback's line count as well as card overflow, and tap every
 choice. On a multi-answer card, let the why name both buckets and count misses by membership.
+
+## 2026-12-24: What a browser test sees, and when
+**Finding.** On a busy host several layout tests failed that were right about the page: they gave it two seconds to draw, or read a note that the next 900 ms poll had already replaced. Others passed
+on broken pages, because they read `textContent` of hidden elements, or asked whether a text contains the expected words and not whether it is them.
+**How to apply.**
+- Hold the page's requests in the test's `fetch` and answer them one by one. Then no reading depends on the host's speed (`test_lesson_1_demo_waterfall_refused_restart_shows_reason_until_next_poll`).
+- Read only what is painted, and compare a screen's title and copy as a whole. An extra word is as wrong as a missing one.
+- A theme for a test or a picture is set on `.app[data-theme]`, not only on the html element.
+
+## 2026-12-24: Comparing all lesson pages before and after a change
+**Finding.** Clock, record id and lesson 28's send permit differ on every load. Masked, two runs of the same code are equal, and a change's reach shows page by page.
+**How to apply.** Compare the tool with itself first. Don't store the pages' hashes in a test: every later change of a lesson would turn it red.
+
+## 2026-12-24: The waterfall's colours and marks
+**Finding.** The scale runs blue, green, yellow, red, so the strongest bin is darker than a weaker yellow one: colour shows power, brightness doesn't. The thin black lines are the unmeasured middle of
+each 2.5 MHz hop (`spectrum.py`, `parse_line`); the dim seams are the hops' edges, 4 to 5 dB lower in the recorded sweep. A newcomer asks about both.
+**How to apply.** Say "colour" in a lesson, and explain lines and seams before the first look. A short cue can be the resting text of a `data-tune-caption`: notes take its place while they last.

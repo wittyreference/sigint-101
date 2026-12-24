@@ -568,6 +568,9 @@ body {
   color: var(--warn);
   white-space: nowrap;
 }
+.rail__gate[hidden] {
+  display: none;
+}
 
 /* The lesson's tuning note (lesson-tuning.js): shown only while a slow restore is still running
    or after one was refused. Two short lines in the rail's height, the verdict over the reason,
@@ -993,6 +996,22 @@ body {
   grid-row: 3;
   grid-column: 1 / -1;
   align-self: stretch;
+}
+/* Opening text screens of a split predict keep the standard text-screen layout, title and eyebrow
+   rather than the question screen's tightened mono prompt layout. */
+.stage-panel[data-stage="predict"]:has(> .scroll-frame) {
+  padding: 7px var(--gutter) 3px;
+}
+.stage-panel[data-stage="predict"]:has(> .scroll-frame) > .stage-panel__eyebrow {
+  display: block;
+}
+.stage-panel[data-stage="predict"]:has(> .scroll-frame) > .stage-panel__title {
+  font-family: var(--font-display);
+  font-size: 25px;
+  line-height: 1.2;
+  text-wrap: balance;
+  text-shadow: var(--glow);
+  width: auto;
 }
 /* On observe, the learner's call shares the instrument title row. The rail names the step. */
 .observe-call {

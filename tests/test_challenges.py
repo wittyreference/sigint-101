@@ -444,7 +444,7 @@ def test_d16_active_and_expired_challenges_never_gate_lessons_rack_or_completion
 
         pred = client.post(
             "/api/predict?lesson_id=10",
-            data={"prediction": "fsk"},
+            data={"prediction": "shift"},
             follow_redirects=False,
         )
         assert pred.status_code == 303

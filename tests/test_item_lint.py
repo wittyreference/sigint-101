@@ -66,15 +66,31 @@ def lint_pack(raw: dict) -> list:
         findings.append(("single-key", f"answer {list(lesson.answer)} names "
                                        f"{len(lesson.answer)} keys and no multi_key_reason"))
 
-    measures = [("stem-length", _stem_too_long(lesson.stages["predict"])),
+    measures = [("stem-length", _stem_too_long(lesson.predict_prompt)),
                 ("chip-length", _chips_uneven(lesson.choices))]
     if lesson.check:
         measures += [("check-stem-length", _stem_too_long(lesson.check["prompt"])),
                      ("check-chip-length", _chips_uneven(lesson.check["choices"]))]
     findings += [(rule, detail) for rule, detail in measures if detail]
 
-    shown = set().union(*(content_words(lesson.stages[stage])
-                          for stage in GIVEAWAY_STAGES if stage in lesson.stages))
+    if lesson.screens:
+        before_question = []
+        for screen in lesson.screens:
+            if screen.kind == "question":
+                break
+            before_question.extend((screen.heading, screen.text))
+    else:
+        before_question = [
+            lesson.stages[stage] for stage in GIVEAWAY_STAGES if stage in lesson.stages
+        ]
+        before_question.extend(
+            text for stage, text in lesson.cues.items() if stage in GIVEAWAY_STAGES
+        )
+    shown = (
+        set().union(*(content_words(text) for text in before_question))
+        if before_question
+        else set()
+    )
     by_key = {choice["key"]: choice["label"] for choice in lesson.choices}
     for key in lesson.answer:
         leaked = sorted(content_words(by_key[key]) & shown)
@@ -195,6 +211,61 @@ def test_stopwords_in_the_key_never_count_as_a_giveaway():
     pack = _pack(choices=chips)
     pack["stages"] = {**pack["stages"], "demo": "It is what it is, all the way up."}
     assert lint_pack(pack) == []
+
+
+def test_split_predict_stem_length_reads_only_question_and_checks_openings_for_giveaways():
+    opening = "## Context\n" + " ".join(["context"] * 40) + "\n\n## Question\n"
+    short_question = "From middle to maximum, what does the noise floor do? Lock it in."
+    assert lint_pack(_with_stage("predict", opening + short_question)) == []
+
+    long_question = " ".join(["word"] * (STEM_MAX_WORDS + 1))
+    assert _rules(lint_pack(_with_stage("predict", opening + long_question))) == ["stem-length"]
+
+    leaky_opening = "## Context\nThe floor rises with the knob.\n\n## Question\n" + short_question
+    findings = lint_pack(_with_stage("predict", leaky_opening))
+    assert _rules(findings) == ["giveaway"]
+    assert "rises" in findings[0][1]
+
+    leaky_heading = (
+        "## Floor rises\nThe meter moves with the knob.\n\n## Question\n" + short_question
+    )
+    heading_findings = lint_pack(_with_stage("predict", leaky_heading))
+    assert _rules(heading_findings) == ["giveaway"]
+    assert "rises" in heading_findings[0][1]
+
+
+def test_giveaway_check_reads_cues_and_screen_headings_before_question():
+    # A cue shown on the waterfall demo screen before predict must trip giveaway.
+    cued = _pack(hardware=["rtl-sdr"], panels=[], cues={"demo": "Watch how the floor rises."})
+    cued_findings = lint_pack(cued)
+    assert _rules(cued_findings) == ["giveaway"]
+    assert "rises" in cued_findings[0][1]
+
+    # An authored screen heading on a split stage before predict (e.g. frame) must trip giveaway.
+    split_frame = _with_stage("frame", "## Floor rises\nWatch the meter on the band.")
+    frame_findings = lint_pack(split_frame)
+    assert _rules(frame_findings) == ["giveaway"]
+    assert "rises" in frame_findings[0][1]
+
+    # A cue or heading on a post-question screen (observe/explain) is after the commit, not a leak.
+    after_heading = _with_stage("explain", "## Floor rises\nGain lifts signal and noise together.")
+    assert lint_pack(after_heading) == []
+
+    # A default heading of a pre-question screen (e.g. "What you are about to see" on cued demo)
+    # is read by the giveaway check as a screen heading before the question.
+    default_heading_pack = _pack(
+        hardware=["rtl-sdr"],
+        panels=[],
+        cues={"demo": "Watch the top edge arrive."},
+        choices=[
+            {"key": "rises", "label": "About to see"},
+            {"key": "holds", "label": "Holds still"},
+            {"key": "sinks", "label": "Sinks lower"},
+        ],
+    )
+    default_findings = lint_pack(default_heading_pack)
+    assert _rules(default_findings) == ["giveaway"]
+    assert "see" in default_findings[0][1]
 
 
 # --- the post-lesson check, held to the same stem and chip rules ------------------------------

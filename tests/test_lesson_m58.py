@@ -342,3 +342,51 @@ def test_m58_cites_noaa_and_arrl_sources():
 
     assert any("weather.gov" in u for u in urls), f"missing weather.gov source: {urls!r}"
     assert any("arrl.org" in u for u in urls), f"missing arrl.org source: {urls!r}"
+
+
+def test_m58_splits_predict_opening_and_explain_into_screens():
+    lesson = _load_pack()
+    assert len(lesson.screens) == 11
+    assert [(s.number, s.step, s.kind) for s in lesson.screens] == [
+        (1, "predict", "text"),
+        (2, "predict", "text"),
+        (3, "predict", "text"),
+        (4, "predict", "question"),
+        (5, "operate", "instrument"),
+        (6, "observe", "instrument"),
+        (7, "explain", "result"),
+        (8, "explain", "text"),
+        (9, "explain", "text"),
+        (10, "explain", "takeaway"),
+        (11, "check", "check"),
+    ]
+    assert [(s.heading, s.text) for s in lesson.screens[:3]] == [
+        (
+            "What you know already",
+            "Broadcast FM carries music and speech. One station takes a block of the band "
+            "that is 200 kHz wide.",
+        ),
+        (
+            "What is new",
+            "The US weather service sends spoken forecasts all day on seven channels near "
+            "162 MHz. This is called Weather Radio. Your handheld can receive it, and so can "
+            "the Recon.",
+        ),
+        (
+            "Reading width",
+            "The picture will be zoomed in: it shows only 0.4 MHz instead of 20. A stripe "
+            "looks wider when you zoom in. So don't trust your eye, read the kHz scale at "
+            "both edges and subtract.",
+        ),
+    ]
+    assert lesson.screens[3].heading == "Question"
+    assert lesson.screens[3].text == (
+        "Weather Radio is voice FM, like your handheld's channels. On the same kHz scale, "
+        "how does its trace compare with broadcast FM? Lock it in."
+    )
+    assert lesson.screens[9].heading == "Takeaway"
+    assert lesson.screens[9].text == lesson.concept
+    # Raw pack uses literal blocks (`|-`) for split stages.
+    raw_text = PACK.read_text(encoding="utf-8")
+    assert "  predict: |-\n" in raw_text
+    assert "  explain: |-\n" in raw_text

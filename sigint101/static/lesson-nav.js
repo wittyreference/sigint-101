@@ -130,14 +130,17 @@
     var status = commit.parentElement.querySelector("[data-choice-status]");
     var committedChoice = form.getAttribute ? form.getAttribute("data-committed-choice") : null;
     var isPredictForm = !!(form.querySelector && form.querySelector('input[name="prediction"]'));
+    var hasServerNotice = !!(status && status.getAttribute &&
+      status.getAttribute("data-server-notice") === "1");
 
-    function syncChoice() {
+    function syncChoice(fromChange) {
       var checked = form.querySelector('input[type="radio"]:checked:not(:disabled)');
       var ready = !!checked;
       var readyText = (status.getAttribute && status.getAttribute("data-ready-text")) ||
         "Choice set. Ready to lock in.";
       var exposedReadyText = (status.getAttribute && status.getAttribute("data-exposed-ready-text")) ||
         readyText;
+      if (fromChange && !exposureUnverified) hasServerNotice = false;
       if (committedChoice) {
         var changed = ready && checked.value !== committedChoice;
         commit.disabled = !changed;
@@ -148,28 +151,28 @@
           syncUnlockedNotes(label);
         }
       }
-      if (!exposureUnverified) {
+      if (!exposureUnverified && !hasServerNotice) {
         var activeReady = (revealExposed && !committedChoice) ? exposedReadyText : readyText;
         status.textContent = ready ? activeReady : "Choose one answer";
       }
       return !commit.disabled;
     }
 
-    choiceSyncers.push(syncChoice);
-    form.addEventListener("change", syncChoice);
+    choiceSyncers.push(function () { syncChoice(false); });
+    form.addEventListener("change", function () { syncChoice(true); });
     form.addEventListener("submit", function (event) {
       syncRevealMark();
       if (event.submitter && event.submitter.formNoValidate) return; // Practice exam Skip / Next.
-      if (!syncChoice()) event.preventDefault();
+      if (!syncChoice(false)) event.preventDefault();
     });
     if (typeof window !== "undefined" && window && window.addEventListener) {
       window.addEventListener("pageshow", function () {
         syncRevealMark();
-        syncChoice();
+        syncChoice(false);
       });
     }
     syncRevealMark();
-    syncChoice();
+    syncChoice(false);
   });
 
   if (!stageEl) return;
@@ -183,6 +186,10 @@
   }
   var panels = Array.prototype.slice.call(document.querySelectorAll(".stage-panel"));
   var pips = Array.prototype.slice.call(document.querySelectorAll(".rail-pip"));
+  var railGate = document.querySelector(".rail__gate");
+  var usesScreens = panels.some(function (p) {
+    return !!(p.getAttribute && p.getAttribute("data-screen"));
+  });
   var order = pips.map(function (p) { return p.getAttribute("data-stage"); });
   var furthest = parseInt(stageEl.getAttribute("data-reached"), 10) || 0;
   var predictIndex = order.indexOf("predict");
@@ -271,6 +278,9 @@
     panels.forEach(function (p, i) { p.hidden = (i !== idx); });
     furthest = Math.max(furthest, current);
     paintRail(current);
+    if (railGate && usesScreens) {
+      railGate.hidden = isPostPredict(current, predictIndex);
+    }
     choiceSyncers.forEach(function (fn) { fn(); });
     var panel = panels[idx];
     var heading = panel && panel.querySelector
@@ -303,9 +313,12 @@
 
   function show(idx) {
     if (idx < 0 || idx >= panels.length) return;
+    var curIdx = openIndex();
+    var fromStage = curIdx >= 0 ? panels[curIdx].getAttribute("data-stage") : null;
     var stage = panels[idx].getAttribute("data-stage");
+    var sameStage = stage === fromStage;
     var current = order.indexOf(stage);
-    var enteringReveal = isPostPredict(current, predictIndex);
+    var enteringReveal = !sameStage && isPostPredict(current, predictIndex);
 
     if (enteringReveal && !revealExposed) {
       if (stepping) return;
@@ -341,7 +354,7 @@
       restoreSavingStatus();
     }
     revealPanel(idx, stage, current);
-    remember(stage);
+    if (!sameStage) remember(stage);
   }
 
   // Advance only after the server has recorded completion. Back stays available on a refusal.

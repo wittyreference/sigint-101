@@ -1279,7 +1279,12 @@ def test_captures_back_key_names_the_waterfall_it_returns_to(tmp_path):
 
 def _shown_stage(html):
     """The one stage panel rendered without `hidden`: where the lesson opens."""
-    return re.search(r'<section class="stage-panel[^"]*" data-stage="(\w+)">', html).group(1)
+    for tag in re.findall(r'<section class="stage-panel[^"]*"[^>]*>', html):
+        if not re.search(r"\bhidden\b", tag):
+            match = re.search(r'\bdata-stage="(\w+)"', tag)
+            if match:
+                return match.group(1)
+    raise AssertionError("no visible stage-panel section found")
 
 
 def _stage(client, lesson_id, stage):
@@ -1812,14 +1817,14 @@ def test_lesson_one_lock_in_after_store_reset_ignores_stale_reveal_marks(tmp_pat
         prediction = kiosk.post(
             "/api/predict?lesson_id=1",
             data={
-                "prediction": "narrower",
+                "prediction": "lower",
                 "revealed": "1",
                 "exposure_unverified": exposure[1] if exposure else "",
             },
             follow_redirects=False,
         )
         assert prediction.status_code == 303
-        assert progress.get_prediction(1) == "narrower", progress.get_latest_prediction(1)
+        assert progress.get_prediction(1) == "lower", progress.get_latest_prediction(1)
 
 
 def test_lesson_one_open_predict_form_after_store_reset_saves_fresh_prediction(tmp_path):
@@ -1867,12 +1872,12 @@ def test_lesson_one_open_predict_form_after_store_reset_saves_fresh_prediction(t
         assert progress.get_latest_prediction(1) is None
         prediction = kiosk.post(
             predict_url,
-            content=urlencode([*form.hidden, ("prediction", "narrower")]),
+            content=urlencode([*form.hidden, ("prediction", "lower")]),
             headers={"content-type": "application/x-www-form-urlencoded"},
             follow_redirects=False,
         )
         assert prediction.status_code == 303
-        assert progress.get_prediction(1) == "narrower", progress.get_latest_prediction(1)
+        assert progress.get_prediction(1) == "lower", progress.get_latest_prediction(1)
 
 
 def test_failed_log_event_preserves_fresh_prediction_and_recovers(tmp_path, monkeypatch):
@@ -5286,3 +5291,495 @@ def test_home_and_unit_routes_show_units_12_to_16_after_u11_and_preserve_shipped
                 _tile_words(inner, "code") for tag, inner in _grid_tiles(page.text)
                 if f'href="/lesson/{lesson_id}"' in tag
             ] == [code]
+
+
+# --- multi-screen lesson (M58) open-screen rules and stale-key refusal -------
+
+
+def _visible_screen_tags(html: str) -> list[str]:
+    openings = re.findall(r'<section\b[^>]*\bclass="[^"]*\bstage-panel\b[^"]*"[^>]*>', html)
+    return [tag for tag in openings if not re.search(r"\bhidden\b", tag)]
+
+
+def _visible_screen(html: str) -> tuple[int, str, str]:
+    visible = _visible_screen_tags(html)
+    assert len(visible) == 1, f"expected exactly 1 visible screen, got {len(visible)}: {visible}"
+    tag = visible[0]
+    num = re.search(r'\bdata-screen="(\d+)"', tag)
+    stage = re.search(r'\bdata-stage="([^"]+)"', tag)
+    kind = re.search(r'\bdata-screen-kind="([^"]+)"', tag)
+    assert num and stage and kind, f"visible screen missing screen attributes: {tag}"
+    return int(num.group(1)), stage.group(1), kind.group(1)
+
+
+def _shipped_client(tmp_path):
+    app = create_app(pack_dir=PACK_DIR, data_dir=tmp_path, probe=_absent)
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def test_split_lesson_opens_one_expected_screen_for_every_saved_and_fault_state(
+    tmp_path, monkeypatch
+):
+    import sqlite3
+
+    with _shipped_client(tmp_path) as client:
+        # 1. Nothing saved -> Screen 1 (first predict opening screen).
+        fresh = client.get("/lesson/58")
+        assert fresh.status_code == 200
+        assert _visible_screen(fresh.text) == (1, "predict", "text")
+        assert '<span class="rail__gate">Predict first' in fresh.text
+
+        # 2. ?unlocked= with nothing saved -> Screen 4 (predict question).
+        unlocked_fresh = client.get("/lesson/58?unlocked=narrower")
+        assert unlocked_fresh.status_code == 200
+        assert _visible_screen(unlocked_fresh.text) == (4, "predict", "question")
+        assert re.search(
+            r'<input type="radio" name="prediction" value="narrower"[^>]*checked',
+            unlocked_fresh.text,
+        )
+
+        # 3. Saved predict -> Screen 4 (always the question: what old records mean).
+        client.post("/api/stage?lesson_id=58", data={"stage": "predict"})
+        saved_predict = client.get("/lesson/58")
+        assert _visible_screen(saved_predict.text) == (4, "predict", "question")
+
+        # 4. Each step saved -> first screen of that step; Predict first hidden after question.
+        for step, expected in (
+            ("operate", (5, "operate", "instrument")),
+            ("observe", (6, "observe", "instrument")),
+            ("explain", (7, "explain", "result")),
+            ("check", (11, "check", "check")),
+        ):
+            client.post("/api/stage?lesson_id=58", data={"stage": step})
+            resp = client.get("/lesson/58")
+            assert _visible_screen(resp.text) == expected, step
+            assert '<span class="rail__gate" hidden>' in resp.text, step
+
+        # 5. Completed lesson -> still opens exactly one screen (saved step's first screen).
+        done = client.post("/api/complete?lesson_id=58")
+        assert done.status_code == 200
+        completed = client.get("/lesson/58")
+        assert _visible_screen(completed.text) == (11, "check", "check")
+
+    # 6. Fresh store: answered, answered-and-gone-back, skipped, failed read, failed save.
+    with _shipped_client(tmp_path / "answered") as client:
+        post = client.post(
+            "/api/predict?lesson_id=58",
+            data={"prediction": "narrower"},
+            follow_redirects=False,
+        )
+        assert post.status_code == 303
+        answered = client.get("/lesson/58")
+        assert _visible_screen(answered.text) == (5, "operate", "instrument")
+        assert "rail__gate" not in answered.text
+
+        # Answered and gone back -> Screen 4 (question, committed).
+        client.post("/api/stage?lesson_id=58", data={"stage": "predict"})
+        back = client.get("/lesson/58")
+        assert _visible_screen(back.text) == (4, "predict", "question")
+        assert "Update call" in back.text
+
+    with _shipped_client(tmp_path / "skipped") as client:
+        skip = client.post(
+            "/api/stage?lesson_id=58&redirect=1",
+            data={"stage": "operate", "prediction": "same"},
+            follow_redirects=False,
+        )
+        assert skip.status_code == 303
+        assert skip.headers["location"] == "/lesson/58?unlocked=same"
+        skipped = client.get(skip.headers["location"])
+        assert _visible_screen(skipped.text) == (5, "operate", "instrument")
+        assert '<span class="rail__gate" hidden>' in skipped.text
+
+    with _shipped_client(tmp_path / "faults") as client:
+        orig_get_stage = client.app.state.progress.get_effective_stage
+
+        def db_boom(*_args, **_kwargs):
+            raise sqlite3.OperationalError("database is locked")
+
+        # Failed read -> opens Screen 4 (question) in unscored mode.
+        monkeypatch.setattr(client.app.state.progress, "get_effective_stage", db_boom)
+        failed_read = client.get("/lesson/58")
+        assert failed_read.status_code == 200
+        assert _visible_screen(failed_read.text) == (4, "predict", "question")
+        assert 'data-exposure-unverified="1"' in failed_read.text
+        assert 'data-reveal-exposed="0"' in failed_read.text
+        monkeypatch.setattr(client.app.state.progress, "get_effective_stage", orig_get_stage)
+
+        # Failed predict save -> opens Screen 4 (question) with notice.
+        orig_rec_pred = client.app.state.progress.record_prediction
+        monkeypatch.setattr(client.app.state.progress, "record_prediction", db_boom)
+        failed_pred = client.post(
+            "/api/predict?lesson_id=58",
+            data={"prediction": "narrower"},
+            follow_redirects=False,
+        )
+        assert failed_pred.status_code == 503
+        assert _visible_screen(failed_pred.text) == (4, "predict", "question")
+        assert "Saved progress unavailable" in failed_pred.text
+        monkeypatch.setattr(client.app.state.progress, "record_prediction", orig_rec_pred)
+
+        # Saved answer whose stage couldn't be saved -> Screen 5 (first screen after question).
+        orig_rec_stage = client.app.state.progress.record_stage
+        monkeypatch.setattr(client.app.state.progress, "record_stage", db_boom)
+        failed_stage = client.post(
+            "/api/predict?lesson_id=58",
+            data={"prediction": "narrower"},
+            follow_redirects=False,
+        )
+        assert failed_stage.status_code == 503
+        assert _visible_screen(failed_stage.text) == (5, "operate", "instrument")
+        assert "Call saved, but stage progress could not be saved" in failed_stage.text
+        assert client.app.state.progress.get_prediction(58) == "narrower"
+        monkeypatch.setattr(client.app.state.progress, "record_stage", orig_rec_stage)
+
+
+def _stage_attr(html: str, name: str) -> str:
+    tag = re.search(r'<div\b[^>]*\bclass="[^"]*\bstage\b[^"]*"[^>]*>', html)
+    assert tag, "missing .stage container"
+    match = re.search(rf'\b{re.escape(name)}="([^"]*)"', tag.group(0))
+    assert match, f"missing {name} on .stage: {tag.group(0)}"
+    return match.group(1)
+
+
+def _reveal_mark_value(html: str) -> str:
+    tag = re.search(r'<input\b[^>]*\bdata-reveal-mark\b[^>]*>', html)
+    assert tag, "missing input[data-reveal-mark]"
+    match = re.search(r'\bvalue="([^"]*)"', tag.group(0))
+    assert match, f"missing value on reveal mark: {tag.group(0)}"
+    return match.group(1)
+
+
+def _assert_refusal_only_on(html: str, target: str) -> None:
+    """Assert refusal appears once, on target ('predict'|'check') only."""
+    phrase = "That answer is no longer offered"
+    assert html.count(phrase) == 1, f"expected refusal once, got {html.count(phrase)}"
+    q_match = re.search(
+        r'<section\b[^>]*data-screen-kind="question"[^>]*>.*?</section>', html, re.S
+    ) or re.search(
+        r'<section\b[^>]*data-stage="predict"[^>]*>.*?</section>', html, re.S
+    )
+    chk_match = re.search(
+        r'<section\b[^>]*data-stage="check"[^>]*>.*?</section>', html, re.S
+    )
+    assert q_match and chk_match
+    q_sec, chk_sec = q_match.group(0), chk_match.group(0)
+    if target == "predict":
+        assert phrase in q_sec and 'data-server-notice="1"' in q_sec
+        assert phrase not in chk_sec and 'data-server-notice="1"' not in chk_sec
+    else:
+        assert phrase in chk_sec and 'data-server-notice="1"' in chk_sec
+        assert phrase not in q_sec and 'data-server-notice="1"' not in q_sec
+    for exp in re.findall(r'<[^>]*data-exposure-notice[^>]*>.*?</[^>]+>', html, re.S):
+        assert phrase not in exp and "hidden" in exp
+
+
+@pytest.mark.parametrize("lesson_id,valid_predict,valid_check,after_predict,predict_idx", [
+    pytest.param(58, "narrower", "lower-sql", "operate", 0, id="split-lesson-58"),
+    pytest.param(2, "rises", "antenna", "observe", 3, id="unsplit-lesson-2"),
+])
+def test_native_and_json_posts_for_answer_skip_unknown_key_and_stale_check_key(
+    tmp_path, lesson_id, valid_predict, valid_check, after_predict, predict_idx
+):
+    # 1. Unknown predict key (native + JSON): changes nothing (no answer, no step, no exposure).
+    with _shipped_client(tmp_path / "unknown") as client:
+        native_bad = client.post(
+            f"/api/predict?lesson_id={lesson_id}",
+            data={"prediction": "retired-old-key"},
+            headers={"accept": "text/html"},
+            follow_redirects=False,
+        )
+        assert native_bad.status_code == 400
+        assert native_bad.headers["content-type"].startswith("text/html")
+        _assert_refusal_only_on(native_bad.text, "predict")
+        if lesson_id == 58:
+            assert _visible_screen(native_bad.text) == (4, "predict", "question")
+        else:
+            assert _shown_stage(native_bad.text) == "predict"
+        assert _stage_attr(native_bad.text, "data-reached") == str(predict_idx)
+        assert _stage_attr(native_bad.text, "data-reveal-exposed") == "0"
+        assert _reveal_mark_value(native_bad.text) == ""
+        assert client.app.state.progress.get_prediction(lesson_id) is None
+        assert client.app.state.progress.get_latest_prediction(lesson_id) is None
+        assert client.app.state.progress.get_stage(lesson_id) is None
+
+        json_bad = client.post(
+            f"/api/predict?lesson_id={lesson_id}",
+            json={"prediction": "retired-old-key"},
+            follow_redirects=False,
+        )
+        assert json_bad.status_code == 400
+        assert json_bad.json()["recorded"] is False
+        assert "retired-old-key" in json_bad.json()["reason"]
+        assert client.app.state.progress.get_prediction(lesson_id) is None
+        assert client.app.state.progress.get_stage(lesson_id) is None
+
+        # 1b. Other button of the same old form (/api/stage with retired prediction key).
+        stage_native_bad = client.post(
+            f"/api/stage?lesson_id={lesson_id}&redirect=1",
+            data={"stage": after_predict, "prediction": "retired-old-key"},
+            headers={"accept": "text/html"},
+            follow_redirects=False,
+        )
+        assert stage_native_bad.status_code == 400
+        assert stage_native_bad.headers["content-type"].startswith("text/html")
+        _assert_refusal_only_on(stage_native_bad.text, "predict")
+        if lesson_id == 58:
+            assert _visible_screen(stage_native_bad.text) == (4, "predict", "question")
+        else:
+            assert _shown_stage(stage_native_bad.text) == "predict"
+        assert _stage_attr(stage_native_bad.text, "data-reached") == str(predict_idx)
+        assert _stage_attr(stage_native_bad.text, "data-reveal-exposed") == "0"
+        assert _reveal_mark_value(stage_native_bad.text) == ""
+        assert client.app.state.progress.get_prediction(lesson_id) is None
+        assert client.app.state.progress.get_stage(lesson_id) is None
+        assert lesson_id not in client.app.state.reveal_exposed_lessons
+
+        stage_json_bad = client.post(
+            f"/api/stage?lesson_id={lesson_id}",
+            json={"stage": after_predict, "prediction": "retired-old-key"},
+            follow_redirects=False,
+        )
+        assert stage_json_bad.status_code == 400
+        assert stage_json_bad.json()["recorded"] is False
+        assert "retired-old-key" in stage_json_bad.json()["reason"]
+        assert client.app.state.progress.get_stage(lesson_id) is None
+
+        # 2. Stale check key on a fresh record (native + JSON): opens where the record stands,
+        # raises neither reached nor reveal exposure, and leaves a fresh prediction scored.
+        native_stale_check = client.post(
+            f"/api/check?lesson_id={lesson_id}",
+            data={"choice": "retired-check-key"},
+            headers={"accept": "text/html"},
+            follow_redirects=False,
+        )
+        assert native_stale_check.status_code == 400
+        assert native_stale_check.headers["content-type"].startswith("text/html")
+        _assert_refusal_only_on(native_stale_check.text, "check")
+        if lesson_id == 58:
+            assert _visible_screen(native_stale_check.text) == (1, "predict", "text")
+        else:
+            assert _shown_stage(native_stale_check.text) == "frame"
+        assert _stage_attr(native_stale_check.text, "data-reached") == "0"
+        assert _stage_attr(native_stale_check.text, "data-reveal-exposed") == "0"
+        assert _reveal_mark_value(native_stale_check.text) == ""
+        assert client.app.state.progress.get_check(lesson_id) is None
+        assert client.app.state.progress.get_stage(lesson_id) is None
+        assert lesson_id not in client.app.state.reveal_exposed_lessons
+
+        json_stale_check = client.post(
+            f"/api/check?lesson_id={lesson_id}",
+            json={"choice": "retired-check-key"},
+            follow_redirects=False,
+        )
+        assert json_stale_check.status_code == 400
+        assert json_stale_check.json()["recorded"] is False
+        assert client.app.state.progress.get_check(lesson_id) is None
+        assert client.app.state.progress.get_stage(lesson_id) is None
+
+        # A fresh prediction right after all three refusals still counts as fresh and scored.
+        after_refusals = client.post(
+            f"/api/predict?lesson_id={lesson_id}",
+            data={
+                "prediction": valid_predict,
+                "exposure_unverified": _reveal_mark_value(native_stale_check.text),
+            },
+            follow_redirects=False,
+        )
+        assert after_refusals.status_code == 303
+        latest = client.app.state.progress.get_latest_prediction(lesson_id)
+        assert latest is not None and latest["choice"] == valid_predict
+        assert latest["has_fresh"] is True and latest["after_reveal"] is False
+
+    # 2b. Stale check key only opens the check when the record already reached the check.
+    with _shipped_client(tmp_path / "stale-check-by-progress") as client:
+        client.post(f"/api/stage?lesson_id={lesson_id}", data={"stage": "predict"})
+        at_predict = client.post(
+            f"/api/check?lesson_id={lesson_id}",
+            data={"choice": "retired-check-key"},
+            headers={"accept": "text/html"},
+            follow_redirects=False,
+        )
+        assert at_predict.status_code == 400
+        _assert_refusal_only_on(at_predict.text, "check")
+        if lesson_id == 58:
+            assert _visible_screen(at_predict.text) == (4, "predict", "question")
+        else:
+            assert _shown_stage(at_predict.text) == "predict"
+        assert _stage_attr(at_predict.text, "data-reached") == str(predict_idx)
+        assert _stage_attr(at_predict.text, "data-reveal-exposed") == "0"
+
+        client.post(f"/api/stage?lesson_id={lesson_id}", data={"stage": "check"})
+        at_check = client.post(
+            f"/api/check?lesson_id={lesson_id}",
+            data={"choice": "retired-check-key"},
+            headers={"accept": "text/html"},
+            follow_redirects=False,
+        )
+        assert at_check.status_code == 400
+        _assert_refusal_only_on(at_check.text, "check")
+        if lesson_id == 58:
+            assert _visible_screen(at_check.text) == (11, "check", "check")
+        else:
+            assert _shown_stage(at_check.text) == "check"
+
+    # 3. Valid native answer, valid JSON answer, and native + JSON skip (empty prediction).
+    with _shipped_client(tmp_path / "native-ok") as client:
+        ans = client.post(
+            f"/api/predict?lesson_id={lesson_id}",
+            data={"prediction": valid_predict},
+            follow_redirects=False,
+        )
+        assert ans.status_code == 303
+        assert client.app.state.progress.get_prediction(lesson_id) == valid_predict
+        assert client.app.state.progress.get_stage(lesson_id)["stage"] == after_predict
+
+        chk = client.post(
+            f"/api/check?lesson_id={lesson_id}",
+            data={"choice": valid_check},
+            follow_redirects=False,
+        )
+        assert chk.status_code == 303
+        assert client.app.state.progress.get_check(lesson_id)["choice"] == valid_check
+        assert client.app.state.progress.get_stage(lesson_id)["stage"] == "check"
+
+    with _shipped_client(tmp_path / "json-ok") as client:
+        ans = client.post(
+            f"/api/predict?lesson_id={lesson_id}",
+            json={"prediction": valid_predict},
+            follow_redirects=False,
+        )
+        assert ans.status_code == 303
+        assert client.app.state.progress.get_prediction(lesson_id) == valid_predict
+        assert client.app.state.progress.get_stage(lesson_id)["stage"] == after_predict
+
+    with _shipped_client(tmp_path / "skip-native") as client:
+        sk = client.post(
+            f"/api/stage?lesson_id={lesson_id}&redirect=1",
+            data={"stage": after_predict, "prediction": ""},
+            follow_redirects=False,
+        )
+        assert sk.status_code == 303
+        assert client.app.state.progress.get_prediction(lesson_id) is None
+        assert client.app.state.progress.get_stage(lesson_id)["stage"] == after_predict
+
+    with _shipped_client(tmp_path / "skip-json") as client:
+        sk = client.post(
+            f"/api/stage?lesson_id={lesson_id}",
+            json={"stage": after_predict, "prediction": ""},
+            follow_redirects=False,
+        )
+        assert sk.status_code == 200
+        assert sk.json()["recorded"] is True
+        assert sk.json()["stage"] == after_predict
+        assert sk.json()["reveal_exposed"] is True
+        assert client.app.state.progress.get_prediction(lesson_id) is None
+        assert client.app.state.progress.get_stage(lesson_id)["stage"] == after_predict
+
+
+@pytest.mark.parametrize("lesson_id,question_screen,predict_idx,valid_predict", [
+    pytest.param(1, 5, 3, "higher", id="lesson-1"),
+    pytest.param(58, 4, 0, "narrower", id="lesson-58"),
+])
+def test_saved_predict_gives_data_reached_at_predict_not_beyond_on_1_and_58(
+    tmp_path, lesson_id, question_screen, predict_idx, valid_predict
+):
+    with _shipped_client(tmp_path) as client:
+        saved = client.post(f"/api/stage?lesson_id={lesson_id}", data={"stage": "predict"})
+        assert saved.status_code == 200
+        assert saved.json()["furthest"] == predict_idx
+        assert saved.json()["reveal_exposed"] is False
+
+        page = client.get(f"/lesson/{lesson_id}")
+        assert page.status_code == 200
+        assert _visible_screen(page.text) == (question_screen, "predict", "question")
+        assert _stage_attr(page.text, "data-reached") == str(predict_idx)
+        assert _stage_attr(page.text, "data-reveal-exposed") == "0"
+        assert _reveal_mark_value(page.text) == ""
+
+        pred = client.post(
+            f"/api/predict?lesson_id={lesson_id}",
+            data={"prediction": valid_predict},
+            follow_redirects=False,
+        )
+        assert pred.status_code == 303
+        latest = client.app.state.progress.get_latest_prediction(lesson_id)
+        assert latest["has_fresh"] is True and latest["after_reveal"] is False
+
+
+def test_failed_save_keeps_chosen_chip_and_notice_and_58_complete_leads_where_course_says(
+    tmp_path, monkeypatch
+):
+    import sqlite3
+
+    from sigint101.app import _after_complete_href
+
+    with _shipped_client(tmp_path) as client:
+        expected_next = _after_complete_href(58, client.app.state.lessons)
+        assert expected_next == "/lesson/59"
+
+        # Unanswered check Complete button leads to the next lesson in the course, not Home.
+        initial = client.get("/lesson/58")
+        assert initial.status_code == 200
+        chk_unanswered = re.search(
+            r'<section\b[^>]*data-screen-kind="check"[^>]*>.*?</section>', initial.text, re.S
+        ).group(0)
+        assert f'data-next-href="{expected_next}"' in chk_unanswered
+        assert 'data-next-href="/"' not in chk_unanswered
+
+        # Failed predict save (503) keeps the chosen non-first chip and server notice.
+        def db_boom(*_args, **_kwargs):
+            raise sqlite3.OperationalError("database is locked")
+
+        orig_rec_pred = client.app.state.progress.record_prediction
+        monkeypatch.setattr(client.app.state.progress, "record_prediction", db_boom)
+        failed_pred = client.post(
+            "/api/predict?lesson_id=58",
+            data={"prediction": "same"},
+            follow_redirects=False,
+        )
+        assert failed_pred.status_code == 503
+        assert _visible_screen(failed_pred.text) == (4, "predict", "question")
+        assert re.search(
+            r'<input type="radio" name="prediction" value="same"[^>]*checked',
+            failed_pred.text,
+        )
+        q_sec = re.search(
+            r'<section\b[^>]*data-screen-kind="question"[^>]*>.*?</section>',
+            failed_pred.text, re.S,
+        ).group(0)
+        assert 'data-server-notice="1"' in q_sec
+        assert "Saved progress unavailable" in q_sec
+        monkeypatch.setattr(client.app.state.progress, "record_prediction", orig_rec_pred)
+
+        # Failed check save (503, unanswered) keeps server notice on check form.
+        orig_rec_chk = client.app.state.progress.record_check
+        monkeypatch.setattr(client.app.state.progress, "record_check", db_boom)
+        failed_chk = client.post(
+            "/api/check?lesson_id=58",
+            data={"choice": "lower-sql"},
+            follow_redirects=False,
+        )
+        assert failed_chk.status_code == 503
+        assert _visible_screen(failed_chk.text) == (11, "check", "check")
+        chk_sec = re.search(
+            r'<section\b[^>]*data-screen-kind="check"[^>]*>.*?</section>',
+            failed_chk.text, re.S,
+        ).group(0)
+        assert 'data-server-notice="1"' in chk_sec
+        assert "Saved progress unavailable" in chk_sec
+        monkeypatch.setattr(client.app.state.progress, "record_check", orig_rec_chk)
+
+        # Answered check Complete button ALSO leads to the next lesson in the course, not Home.
+        ok_chk = client.post(
+            "/api/check?lesson_id=58",
+            data={"choice": "lower-sql"},
+            follow_redirects=False,
+        )
+        assert ok_chk.status_code == 303
+        after_chk = client.get("/lesson/58")
+        chk_answered = re.search(
+            r'<section\b[^>]*data-screen-kind="check"[^>]*>.*?</section>', after_chk.text, re.S
+        ).group(0)
+        assert f'data-next-href="{expected_next}"' in chk_answered
+        assert 'data-next-href="/"' not in chk_answered

@@ -792,7 +792,7 @@ def test_acknowledged_learning_and_assets_are_synced_before_success(tmp_path, mo
     app = create_app(data_dir=gen_dir, probe=_absent, managed=True)
     with TestClient(app) as client:
         calls.clear()
-        pred = client.post("/api/predict?lesson_id=1", data={"prediction": "a"},
+        pred = client.post("/api/predict?lesson_id=1", data={"prediction": "higher"},
                            follow_redirects=False)
         assert pred.status_code == 303
         assert ("file", "events.jsonl") in calls
@@ -1321,7 +1321,7 @@ def test_events_dir_synced_after_unfenced_create_or_rotation(tmp_path, monkeypat
         assert calls == []
         assert (gen_dir / "events.jsonl").is_file()
 
-        pred = client.post("/api/predict?lesson_id=1", data={"prediction": "a"},
+        pred = client.post("/api/predict?lesson_id=1", data={"prediction": "higher"},
                            follow_redirects=False)
         assert pred.status_code == 303
         assert ("file", "events.jsonl") in calls
@@ -1398,7 +1398,7 @@ def test_legacy_baseline_differs_from_managed_contract(tmp_path, monkeypatch):
     with TestClient(app) as client:
         assert app.state.progress._conn.execute("PRAGMA synchronous").fetchone()[0] == 2
         assert app.state.exam_store._conn.execute("PRAGMA synchronous").fetchone()[0] == 2
-        pred = client.post("/api/predict?lesson_id=1", data={"prediction": "a"},
+        pred = client.post("/api/predict?lesson_id=1", data={"prediction": "higher"},
                            follow_redirects=False)
         assert pred.status_code == 303
         comp = client.post("/api/complete?lesson_id=1")
@@ -1414,7 +1414,7 @@ def test_legacy_event_log_oserror_not_rewritten_as_sync_error(tmp_path, monkeypa
     app = create_app(data_dir=legacy_dir, probe=_absent)
     with TestClient(app, raise_server_exceptions=False) as client:
         assert client.post(
-            "/api/predict?lesson_id=1", data={"prediction": "a"}, follow_redirects=False
+            "/api/predict?lesson_id=1", data={"prediction": "higher"}, follow_redirects=False
         ).status_code == 303
 
         def boom(*_args, **_kwargs):

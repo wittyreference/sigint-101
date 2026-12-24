@@ -2,9 +2,13 @@
 
 ## NEXT ACTION (resume here)
 **Version 2 (started 2026-12-23):** short screens instead of one full one, and texts for a reader who is good with computers
-and new to radio. First change: lesson 1's demo is two screens of the same step, first the words, then the waterfall at 276 px
-instead of 92. A lesson file asks for it with `cues.demo`; saved progress and the scripts are unchanged. Not yet seen with a live
-signal on the reference Recon. Next: the pilot, seven lessons complete, then two readers before any other lesson changes.
+and new to radio. **Next: the 13 tests that the gate found red on the pilot's first part (#325).**
+- Done: lesson 1's demo is two screens, first the words, then the waterfall at 276 px (#324, gate passed, 7,332 tests).
+- Open: #325 draws a lesson step as several short screens, proved on lessons 58 and 1. Reviewed; the gate on 4e342265 had
+  7,362 passed and 13 failed, among them layout, theme and event-log tests that no order of the build named.
+- In work: a picture and a controls screen for steps with the radio (branch `pilot-instruments`), proved on lesson 2.
+- Ready: the texts of the seven pilot lessons 01, 02, 03, 04, 13, 57, 58 (branch `pilot-drafts`, `docs/curriculum/v2-pilot/`).
+- Then two readers try the pilot before any other lesson changes. Nothing of version 2 has been seen on the reference Recon.
 
 **Newest recorded deployment on the reference Recon: `6508196`, 2026-11-30**, for the
 learner capture re-run [owner] (`docs/audit/2026-11-27-hil/SUMMARY.md:78`). The rest of the

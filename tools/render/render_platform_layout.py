@@ -69,15 +69,17 @@ def _build_course_docs():
             progress = app.state.progress
             for lid, lesson in lessons.items():
                 order = list(lesson.stage_order)
-                cues = getattr(lesson, "cues", None) or {}
-                for st in order:
-                    expected_stages.append(f"{lid}:{st}")
-                    if st == "demo" and cues.get("demo"):
-                        expected_stages.append(f"{lid}:{st}#2")
+                if lesson.screens:
+                    for screen in lesson.screens:
+                        expected_stages.append(f"{lid}:s{screen.number}:{screen.step}")
+                else:
+                    for st in order:
+                        expected_stages.append(f"{lid}:{st}")
                 walk_html = client.get(f"/lesson/{lid}").text
                 entry = {
                     "id": lid,
                     "order": order,
+                    "screenCount": len(lesson.screens),
                     "hardware": bool(lesson.needs_hardware),
                     "hasCheck": bool(lesson.check),
                     "predictChoices": len(lesson.choices),
@@ -406,14 +408,24 @@ async function measurePlatformLayout(expectedTheme) {
     for (const lesson of payload.lessons) {
       const {win, doc} = await loadDoc(lesson.walk, 'normal');
       const panels = [...doc.querySelectorAll('.stage-panel')];
-      const stageCounts = {};
+      let prevScreenNum = 0;
       for (const target of panels) {
         const stage = target.dataset.stage;
-        const occ = (stageCounts[stage] = (stageCounts[stage] || 0) + 1);
+        const screenNum = target.dataset.screen ? Number(target.dataset.screen) : null;
+        const kind = target.dataset.screenKind || null;
         panels.forEach(p => { p.hidden = (p !== target); });
         await Promise.resolve();
-        seenStages.add(occ === 1 ? `${lesson.id}:${stage}` : `${lesson.id}:${stage}#${occ}`);
-        if (stage === 'predict' || stage === 'check') {
+        if (screenNum !== null) {
+          if (screenNum !== prevScreenNum + 1) continue;
+          prevScreenNum = screenNum;
+          seenStages.add(`${lesson.id}:s${screenNum}:${stage}`);
+        } else {
+          seenStages.add(`${lesson.id}:${stage}`);
+        }
+        const isPrompt = kind !== null
+          ? (kind === 'question' || kind === 'check')
+          : (stage === 'predict' || stage === 'check');
+        if (isPrompt) {
           const count = stage === 'check' ? lesson.checkChoices : lesson.predictChoices;
           const pr = checkPrompt(win, doc, target, stage, count, false);
           if (!pr.greedy) greedyPrompts = false;
@@ -431,7 +443,10 @@ async function measurePlatformLayout(expectedTheme) {
         ] : []),
       ]) {
         const parsed = parser.parseFromString(lesson[docKey], 'text/html');
-        const nextPanel = parsed.querySelector(`.stage-panel[data-stage="${stage}"]`);
+        const nextPanel = stage === 'predict'
+          ? (parsed.querySelector('.stage-panel[data-screen-kind="question"]') ||
+             parsed.querySelector('.stage-panel[data-stage="predict"]'))
+          : parsed.querySelector(`.stage-panel[data-stage="${stage}"]`);
         if (!nextPanel || !stageWrap) continue;
         const imported = doc.importNode(nextPanel, true);
         imported.hidden = false;

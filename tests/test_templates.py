@@ -2407,7 +2407,7 @@ def test_cued_demo_renders_two_sibling_panels_for_lesson_1_and_one_for_lesson_2(
     assert not re.search(r"<section\b[^>]*\bhidden\b", text_panel)
     assert "stage-panel--instrument" not in text_panel.split(">", 1)[0]
     assert ">What you are about to see</h1>" in text_panel
-    assert "Step 2 of 7 &middot; DEMO" in text_panel
+    assert "Screen 2 of 9" in text_panel
     assert "<canvas" not in text_panel
     text_notice = re.search(
         r'<p\b[^>]*\bclass="exposure-notice"[^>]*\bdata-exposure-notice\b[^>]*>(.*?)</p>',
@@ -2654,3 +2654,201 @@ def test_tilegrid_renders_distinct_monochrome_glyphs_for_all_registered_units():
     assert not fallback_names, f"unit glyphs use the fallback circle: {fallback_names}"
     assert len(set(glyphs.values())) == len(EXPECTED_UNIT_GLYPHS)
     assert [u.glyph for u in CURRICULUM_UNITS] == list(EXPECTED_UNIT_GLYPHS)
+
+
+def test_split_lesson_58_renders_11_screens_with_eyebrows_controls_result_and_takeaway():
+    m58 = load_lessons(REAL_PACKS)[58]
+    html = _console(
+        lesson=m58,
+        current_stage="predict",
+        open_screen=1,
+        prediction_committed=True,
+        committed_choice="narrower",
+        predict_choices=m58.choices,
+        progress_notice="Saved progress unavailable — reading in unscored mode",
+    )
+    sections = re.findall(r'<section\b[^>]*class="[^"]*\bstage-panel\b[^"]*"[^>]*>.*?</section>',
+                          html, re.S)
+    assert len(sections) == 11
+
+    for idx, section in enumerate(sections, start=1):
+        opening = section.split(">", 1)[0]
+        assert f'data-screen="{idx}"' in opening
+        eyebrow = re.search(r'<div class="stage-panel__eyebrow">(.*?)</div>', section, re.S)
+        assert eyebrow and " ".join(eyebrow.group(1).split()) == f"Screen {idx} of 11"
+        # Prev is missing only on Screen 1; present on Screens 2..11 (including Question screen 4).
+        if idx == 1:
+            assert 'data-nav="prev"' not in section
+        else:
+            assert 'data-nav="prev"' in section
+        # Complete lesson and its status stand only on the last screen (Screen 11).
+        if idx == 11:
+            assert "data-complete" in section
+            assert "data-complete-status" in section
+        else:
+            assert "data-complete" not in section
+            assert "data-complete-status" not in section
+
+    # Opening screens (1..3): Next is type="button", not a form submit.
+    for idx in (1, 2, 3):
+        next_btn = re.search(r'<button\b[^>]*data-nav="next"[^>]*>', sections[idx - 1])
+        assert next_btn and 'type="button"' in next_btn[0]
+        assert "formaction=" not in next_btn[0]
+
+    # Question screen (4): keeps Lock it in submit and native formaction Next step.
+    q_panel = sections[3]
+    assert 'data-screen-kind="question"' in q_panel.split(">", 1)[0]
+    assert 'action="/lesson/1/commit"' in q_panel
+    assert 'formaction="/api/stage?lesson_id=58&amp;redirect=1"' in q_panel
+
+    # Result and notices stand once on Screen 7; takeaway concept stands only on Screen 10.
+    explain_panels = sections[6:10]
+    assert len(explain_panels) == 4
+    assert 'class="verdict"' in explain_panels[0]
+    assert "data-exposure-notice" in explain_panels[0]
+    assert m58.concept not in explain_panels[0]
+    for later in explain_panels[1:]:
+        assert 'class="verdict"' not in later
+        assert "data-explain-nudge" not in later
+        assert "data-exposure-notice" not in later
+    assert m58.concept not in explain_panels[1]
+    assert m58.concept not in explain_panels[2]
+    assert m58.concept in explain_panels[3]
+    assert ">Takeaway</h1>" in explain_panels[3]
+    assert html.count(m58.concept) == 1
+
+
+def test_split_lesson_without_check_puts_complete_only_on_takeaway():
+    lesson = parse_lesson({
+        "id": 98,
+        "slug": "split-no-check",
+        "title": "Split Without Check",
+        "type": "consolidation",
+        "concept": "TAKEAWAY_ONLY_LAST",
+        "hardware": [],
+        "stages": {
+            "predict": "## Warmup\nRead first.\n\n## Question\nPick one?",
+            "operate": "Try it.",
+            "observe": "Note it.",
+            "explain": "First explain part.\n\n## Details\nSecond explain part.",
+        },
+        "choices": [{"key": "a", "label": "Alpha"}, {"key": "b", "label": "Beta"}],
+        "answer": ["a"],
+        "verdict": "Alpha holds.",
+    })
+    html = _console(lesson=lesson, current_stage="predict", open_screen=1,
+                    predict_choices=lesson.choices)
+    sections = re.findall(r'<section\b[^>]*class="[^"]*\bstage-panel\b[^"]*"[^>]*>.*?</section>',
+                          html, re.S)
+    assert len(sections) == 7
+    for idx, section in enumerate(sections, start=1):
+        if idx == 7:
+            assert 'data-screen-kind="takeaway"' in section.split(">", 1)[0]
+            assert "data-complete" in section
+            assert "data-complete-status" in section
+        else:
+            assert "data-complete" not in section
+            assert "data-complete-status" not in section
+
+
+def test_split_observe_keeps_authored_headings_and_only_usual_heading_turns_into_check_your_call():
+    lesson = parse_lesson({
+        "id": 99,
+        "slug": "split-observe-headings",
+        "title": "Split Observe Headings",
+        "type": "consolidation",
+        "concept": "Check authored observe headings.",
+        "hardware": [],
+        "stages": {
+            "predict": "## Warmup\nContext.\n\n## Question\nPick one?",
+            "operate": "Try it.",
+            "observe": (
+                "First observe line with usual heading.\n\n"
+                "## Look closely\n"
+                "Second observe line with authored heading.\n\n"
+                "## Observe\n"
+                "Third observe line with authored Observe heading."
+            ),
+            "explain": "Because alpha.",
+        },
+        "choices": [{"key": "a", "label": "Alpha"}, {"key": "b", "label": "Beta"}],
+        "answer": ["a"],
+        "verdict": "Alpha holds.",
+    })
+
+    def observe_h1s(**kwargs):
+        html = _console(lesson=lesson, current_stage="observe", predict_choices=lesson.choices,
+                        **kwargs)
+        panels = re.findall(
+            r'<section\b[^>]*data-stage="observe"[^>]*>.*?</section>', html, re.S
+        )
+        assert len(panels) == 3
+        return [re.search(r'<h1\b[^>]*>.*?</h1>', p, re.S).group(0) for p in panels]
+
+    # Uncommitted, no unlocked choice: only the usual-heading screen carries data-observe-heading.
+    plain = observe_h1s(prediction_committed=False)
+    assert "data-observe-heading" in plain[0] and ">Observe</h1>" in plain[0]
+    assert "data-observe-heading" not in plain[1] and ">Look closely</h1>" in plain[1]
+    assert "data-observe-heading" not in plain[2] and ">Observe</h1>" in plain[2]
+
+    # Unlocked choice: only the usual-heading screen turns into "Check your call".
+    unlocked = observe_h1s(prediction_committed=False, unlocked_choice="a")
+    assert "data-observe-heading" in unlocked[0] and ">Check your call</h1>" in unlocked[0]
+    assert "data-observe-heading" not in unlocked[1] and ">Look closely</h1>" in unlocked[1]
+    assert "data-observe-heading" not in unlocked[2] and ">Observe</h1>" in unlocked[2]
+
+    # Committed choice: only the usual-heading screen turns into "Check your call".
+    committed = observe_h1s(prediction_committed=True, committed_choice="a")
+    assert "data-observe-heading" not in committed[0] and ">Check your call</h1>" in committed[0]
+    assert "data-observe-heading" not in committed[1] and ">Look closely</h1>" in committed[1]
+    assert "data-observe-heading" not in committed[2] and ">Observe</h1>" in committed[2]
+
+
+def test_refusal_notice_stands_only_on_its_own_form_while_failed_save_stays_in_notices():
+    m58 = load_lessons(REAL_PACKS)[58]
+    refusal = "That answer is no longer offered — choose one of the options shown."
+
+    # Refused predict key: appears once, only on the predict question form.
+    pred_html = _console(
+        lesson=m58, current_stage="predict", open_screen=4,
+        predict_choices=m58.choices, predict_notice=refusal,
+    )
+    assert pred_html.count(refusal) == 1
+    q_sec = re.search(
+        r'<section\b[^>]*data-screen-kind="question"[^>]*>.*?</section>', pred_html, re.S
+    ).group(0)
+    chk_sec = re.search(
+        r'<section\b[^>]*data-screen-kind="check"[^>]*>.*?</section>', pred_html, re.S
+    ).group(0)
+    assert refusal in q_sec and 'data-server-notice="1"' in q_sec
+    assert refusal not in chk_sec and 'data-server-notice="1"' not in chk_sec
+    for exp in re.findall(r'<[^>]*data-exposure-notice[^>]*>.*?</[^>]+>', pred_html, re.S):
+        assert refusal not in exp and "hidden" in exp
+
+    # Refused check key: appears once, only on the check form.
+    chk_html = _console(
+        lesson=m58, current_stage="check", open_screen=11,
+        predict_choices=m58.choices, check_notice=refusal,
+    )
+    assert chk_html.count(refusal) == 1
+    q_sec2 = re.search(
+        r'<section\b[^>]*data-screen-kind="question"[^>]*>.*?</section>', chk_html, re.S
+    ).group(0)
+    chk_sec2 = re.search(
+        r'<section\b[^>]*data-screen-kind="check"[^>]*>.*?</section>', chk_html, re.S
+    ).group(0)
+    assert refusal in chk_sec2 and 'data-server-notice="1"' in chk_sec2
+    assert refusal not in q_sec2 and 'data-server-notice="1"' not in q_sec2
+    for exp in re.findall(r'<[^>]*data-exposure-notice[^>]*>.*?</[^>]+>', chk_html, re.S):
+        assert refusal not in exp and "hidden" in exp
+
+    # Failed save notice (progress_notice): still stands in exposure notices and form statuses.
+    failed = "Saved progress unavailable — reading in unscored mode"
+    fail_html = _console(
+        lesson=m58, current_stage="predict", open_screen=4,
+        predict_choices=m58.choices, progress_notice=failed,
+    )
+    assert fail_html.count(failed) > 1
+    assert any(failed in exp for exp in re.findall(
+        r'<[^>]*data-exposure-notice[^>]*>.*?</[^>]+>', fail_html, re.S
+    ))

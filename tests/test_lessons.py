@@ -927,3 +927,318 @@ def test_empty_and_list_cues_yaml_are_refused(tmp_path, cues_yaml):
     pack.write_text(base + "\n" + cues_yaml, encoding="utf-8")
     with pytest.raises(LessonError, match=r"lesson 29\b"):
         load_lesson_file(pack)
+
+
+# --- multi-screen lessons (`## ` splits and `cues`) --------------------------
+
+
+def test_unsplit_lesson_without_cues_has_no_screens():
+    plain_intro = parse_lesson(_intro(hardware=["rtl-sdr"], panels=[]))
+    assert plain_intro.screens == ()
+
+    plain_cons = parse_lesson(_consolidation(hardware=["rtl-sdr"], panels=[]))
+    assert plain_cons.screens == ()
+
+
+def test_cued_lesson_builds_one_ordered_screen_list_with_two_demo_screens_and_takeaway():
+    cue_text = "Watch the top edge. A new row arrives about once a second."
+    check = {
+        "prompt": "What happened?",
+        "choices": [
+            {"key": "a", "label": "Alpha", "why": "Because alpha."},
+            {"key": "b", "label": "Beta", "why": "Because beta."},
+        ],
+        "answer": "a",
+    }
+    lesson = parse_lesson(
+        _intro(
+            id=1,
+            hardware=["rtl-sdr"],
+            panels=[],
+            cues={"demo": cue_text},
+            check=check,
+        )
+    )
+    assert [(s.number, s.step, s.kind, s.heading) for s in lesson.screens] == [
+        (1, "frame", "text", "The setup"),
+        (2, "demo", "text", "What you are about to see"),
+        (3, "demo", "instrument", "Watch it happen"),
+        (4, "try", "instrument", "Your turn"),
+        (5, "predict", "question", "Predict first"),
+        (6, "observe", "instrument", "Observe"),
+        (7, "explain", "result", "What happened"),
+        (8, "explain", "takeaway", "Takeaway"),
+        (9, "check", "check", "Check"),
+    ]
+    assert lesson.screens[2].text == cue_text
+    assert lesson.screens[7].text == lesson.concept
+    assert lesson.screens[8].text == check["prompt"]
+
+
+def test_split_consolidation_lesson_builds_screens_and_keeps_raw_stage_text():
+    raw_predict = (
+        "## First fact\n"
+        "Broadcast FM is 200 kHz wide.\n\n"
+        "## Second fact\n"
+        "Weather Radio sits near 162 MHz.\n\n"
+        "## Question\n"
+        "How does its trace compare with broadcast FM?"
+    )
+    raw_explain = (
+        "Much narrower on the same scale.\n\n"
+        "## Presets\n"
+        "Seven US NOAA channels sit 25 kHz apart.\n\n"
+        "## Calling\n"
+        "Calling channels are 146.520 and 446.000 MHz."
+    )
+    check = {
+        "prompt": "A weak signal is quiet. What helps?",
+        "choices": [
+            {"key": "sql", "label": "Lower squelch", "why": "Opens weak audio."},
+            {"key": "ptt", "label": "Press PTT", "why": "Transmits instead."},
+        ],
+        "answer": "sql",
+    }
+    raw = _consolidation(
+        id=58,
+        hardware=["rtl-sdr", "baofeng"],
+        panels=[],
+        concept="Seven NOAA channels plus two calling channels.",
+        check=check,
+    )
+    raw["stages"] = {
+        **raw["stages"],
+        "predict": raw_predict,
+        "explain": raw_explain,
+    }
+    lesson = parse_lesson(raw)
+
+    assert lesson.stages["predict"] == raw_predict
+    assert lesson.stages["explain"] == raw_explain
+    assert [(s.number, s.step, s.kind, s.heading) for s in lesson.screens] == [
+        (1, "predict", "text", "First fact"),
+        (2, "predict", "text", "Second fact"),
+        (3, "predict", "question", "Question"),
+        (4, "operate", "instrument", "Operate the radio"),
+        (5, "observe", "instrument", "Observe"),
+        (6, "explain", "result", "What happened"),
+        (7, "explain", "text", "Presets"),
+        (8, "explain", "text", "Calling"),
+        (9, "explain", "takeaway", "Takeaway"),
+        (10, "check", "check", "Check"),
+    ]
+    assert lesson.screens[0].text == "Broadcast FM is 200 kHz wide."
+    assert lesson.screens[2].text == "How does its trace compare with broadcast FM?"
+    assert lesson.screens[5].text == "Much narrower on the same scale."
+    assert lesson.screens[8].text == "Seven NOAA channels plus two calling channels."
+
+
+def test_text_before_first_heading_and_no_hardware_splits_and_picture_kind():
+    raw = _intro(
+        id=41,
+        hardware=[],
+        panels=[],
+        visuals={"frame": "am-fm-rows", "demo": "mixer-difference"},
+        concept="Carry this idea.",
+    )
+    raw["stages"] = {
+        "frame": "Opening line before heading.\n\n## Second frame\nMore frame prose.",
+        "demo": "## Part A\nDemo part A.\n\n## Part B\nDemo part B.",
+        "try": "Lead in try.\n\n## Check step\nTry step two.",
+        "predict": "Lead before question.\n\n## Question\nWhich happens next?",
+        "observe": "## Look closely\nObserve part one.",
+        "explain": "## Why\nBecause of mixing.",
+    }
+    lesson = parse_lesson(raw)
+
+    assert [(s.number, s.step, s.kind, s.heading) for s in lesson.screens] == [
+        (1, "frame", "picture", "The setup"),
+        (2, "frame", "text", "Second frame"),
+        (3, "demo", "picture", "Part A"),
+        (4, "demo", "text", "Part B"),
+        (5, "try", "text", "Think it through"),
+        (6, "try", "text", "Check step"),
+        (7, "predict", "text", "Predict first"),
+        (8, "predict", "question", "Question"),
+        (9, "observe", "text", "Look closely"),
+        (10, "explain", "result", "Why"),
+        (11, "explain", "takeaway", "Takeaway"),
+    ]
+    assert lesson.screens[0].text == "Opening line before heading."
+    assert lesson.screens[6].text == "Lead before question."
+    assert lesson.screens[7].text == "Which happens next?"
+
+
+@pytest.mark.parametrize("raw", [
+    pytest.param(
+        {**_intro(id=70, hardware=[]), "stages": {
+            **_intro()["stages"], "frame": "## \nBody text.",
+        }},
+        id="empty-heading-at-start",
+    ),
+    pytest.param(
+        {**_intro(id=71, hardware=[]), "stages": {
+            **_intro()["stages"], "explain": "Lead text.\n\n##    \nBody text.",
+        }},
+        id="whitespace-only-heading",
+    ),
+    pytest.param(
+        {**_intro(id=72, hardware=[]), "stages": {
+            **_intro()["stages"], "explain": "Lead text.\n## ",
+        }},
+        id="empty-heading-at-end",
+    ),
+    pytest.param(
+        {**_intro(id=73, hardware=[]), "stages": {
+            **_intro()["stages"], "frame": "## First\n\n## Second\nBody text.",
+        }},
+        id="empty-part-between-headings",
+    ),
+    pytest.param(
+        {**_intro(id=74, hardware=[]), "stages": {
+            **_intro()["stages"], "explain": "## First\nBody text.\n\n## Second\n   ",
+        }},
+        id="empty-part-at-end",
+    ),
+    pytest.param(
+        {**_consolidation(id=75, hardware=["rtl-sdr"]), "stages": {
+            **_consolidation()["stages"],
+            "predict": "## Setup\nBackground.\n\n## Almost\nForgot the question heading.",
+        }},
+        id="split-predict-missing-question",
+    ),
+    pytest.param(
+        {**_consolidation(id=76, hardware=["rtl-sdr"]), "stages": {
+            **_consolidation()["stages"],
+            "predict": "## Question\nFirst question.\n\n## Question\nSecond question.",
+        }},
+        id="split-predict-second-question",
+    ),
+    pytest.param(
+        {**_consolidation(id=77, hardware=["rtl-sdr"]), "stages": {
+            **_consolidation()["stages"],
+            "predict": "## Question\nThe question.\n\n## After\nExtra text after question.",
+        }},
+        id="split-predict-question-not-last",
+    ),
+    pytest.param(
+        {**_consolidation(id=78, hardware=["rtl-sdr"]), "stages": {
+            **_consolidation()["stages"],
+            "predict": "## Setup\nBackground.\n\n## Question\n   \n",
+        }},
+        id="split-predict-empty-question-part",
+    ),
+    pytest.param(
+        {**_intro(id=79, hardware=["rtl-sdr"]), "stages": {
+            **_intro()["stages"], "demo": "## One\nWatch.\n\n## Two\nMore.",
+        }},
+        id="split-instrument-demo",
+    ),
+    pytest.param(
+        {**_intro(id=80, hardware=["rtl-sdr"]), "stages": {
+            **_intro()["stages"], "try": "## One\nTune.\n\n## Two\nMore.",
+        }},
+        id="split-instrument-try",
+    ),
+    pytest.param(
+        {**_consolidation(id=81, hardware=["rtl-sdr"]), "stages": {
+            **_consolidation()["stages"], "operate": "## One\nStep.\n\n## Two\nMore.",
+        }},
+        id="split-instrument-operate",
+    ),
+    pytest.param(
+        {**_consolidation(id=82, hardware=["rtl-sdr"]), "stages": {
+            **_consolidation()["stages"], "observe": "## One\nLook.\n\n## Two\nMore.",
+        }},
+        id="split-instrument-observe",
+    ),
+    pytest.param(
+        {**_consolidation(id=83, hardware=[], field_instrument="ism"), "stages": {
+            **_consolidation()["stages"], "operate": "## One\nRun.\n\n## Two\nMore.",
+        }},
+        id="split-field-instrument-operate",
+    ),
+    pytest.param(
+        {**_intro(id=84, hardware=["rtl-sdr"], panels=[], cues={"demo": "Watch."}), "stages": {
+            **_intro()["stages"], "demo": "## One\nWatch.\n\n## Two\nMore.",
+        }},
+        id="split-cued-instrument-demo",
+    ),
+])
+def test_invalid_screen_splits_raise_lesson_error_naming_the_lesson(raw):
+    with pytest.raises(LessonError, match=rf"lesson {raw['id']}\b"):
+        parse_lesson(raw)
+
+
+def test_split_observe_marks_authored_headings_distinct_from_usual_heading():
+    # Leading prose before the first '##' keeps the step's usual heading (authored_heading=False),
+    # while every '##' heading — even one literally titled 'Observe' — is authored.
+    raw = _intro(id=85, hardware=[], panels=[])
+    raw["stages"] = {
+        **raw["stages"],
+        "observe": (
+            "Lead text before heading.\n\n"
+            "## Look closely\n"
+            "Authored screen text.\n\n"
+            "## Observe\n"
+            "Authored screen literally titled Observe."
+        ),
+    }
+    lesson = parse_lesson(raw)
+    obs = [s for s in lesson.screens if s.step == "observe"]
+    assert [(s.heading, s.authored_heading) for s in obs] == [
+        ("Observe", False),
+        ("Look closely", True),
+        ("Observe", True),
+    ]
+
+    # An unsplit observe step on a screen-list lesson also carries the usual heading.
+    unsplit_obs = _consolidation(id=86, hardware=[], panels=[])
+    unsplit_obs["stages"] = {
+        **unsplit_obs["stages"],
+        "predict": "## Warmup\nContext.\n\n## Question\nPick one?",
+    }
+    lesson2 = parse_lesson(unsplit_obs)
+    obs2 = [s for s in lesson2.screens if s.step == "observe"]
+    assert [(s.heading, s.authored_heading) for s in obs2] == [("Observe", False)]
+
+
+@pytest.mark.parametrize("stage,yaml_block", [
+    pytest.param(
+        "explain",
+        "  explain: >-\n    First line.\n    ## Folded heading\n    Body text.\n",
+        id="folded-explain-after-lead",
+    ),
+    pytest.param(
+        "predict",
+        "  predict: >-\n    ## Setup\n    Context.\n    ## Question\n    Pick one?\n",
+        id="folded-predict-two-headings",
+    ),
+    pytest.param(
+        "frame",
+        "  frame: >-\n    Opening line.\n    ## Part two\n    More text.\n",
+        id="folded-frame",
+    ),
+])
+def test_folded_text_with_headings_is_refused_naming_lesson_step_and_pipe_dash(
+    tmp_path, stage, yaml_block
+):
+    base = _intro(id=87, hardware=[], panels=[])
+    base["stages"].pop(stage)
+    text = yaml.safe_dump(base, sort_keys=False)
+    # Append the folded stage under stages:
+    lines = text.splitlines()
+    idx = lines.index("stages:")
+    insert_at = idx + 1
+    while insert_at < len(lines) and (lines[insert_at].startswith("  ") or not lines[insert_at]):
+        insert_at += 1
+    lines.insert(insert_at, yaml_block.rstrip("\n"))
+    pack = tmp_path / f"87-folded-{stage}.yaml"
+    pack.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    with pytest.raises(LessonError) as excinfo:
+        load_lesson_file(pack)
+    msg = str(excinfo.value)
+    assert "lesson 87" in msg
+    assert stage in msg
+    assert "|-" in msg

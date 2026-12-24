@@ -3,13 +3,21 @@
 
 import json
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
 
 from sigint101.app import PACK_DIR
 from sigint101.lessons import load_lessons
-from tests.test_platform_layout import THEMES, _open, _probe, _report_errors, _seek
+from tests.test_platform_layout import (
+    THEMES,
+    _open,
+    _panel_order,
+    _probe,
+    _report_errors,
+    _seek,
+)
 from tests.test_platform_layout import browser as browser
 from tests.test_platform_layout import course as course
 
@@ -281,12 +289,18 @@ FLAGGED_SCREENS = (
 
 @pytest.mark.slow
 def test_no_flagged_token_breaks_across_lines_at_800x480(course, browser):
-    _, pages, _ = course
+    lessons, pages, _ = course
     offenders = []
+    found = Counter()
+    screens = [
+        (*flagged, occ)
+        for flagged in FLAGGED_SCREENS
+        for occ in range(_panel_order(lessons[flagged[0]]).count(flagged[2]))
+    ]
     for theme in THEMES:
-        for lid, state, stage, tokens in FLAGGED_SCREENS:
+        for lid, state, stage, tokens, occ in screens:
             _open(browser, pages[lid][state], theme)
-            _seek(browser, stage)
+            _seek(browser, stage, occ)
             specs = [{"token": tok, "pattern": _token_pattern(tok)} for tok in tokens]
             snap = _probe(
                 browser,
@@ -322,13 +336,12 @@ def test_no_flagged_token_breaks_across_lines_at_800x480(course, browser):
                 """,
             )
             for tok in tokens:
-                assert snap["found"][tok] > 0, (
-                    f"L{lid} {stage} ({state}, {theme}): token {tok!r} not found"
-                )
+                found[f"L{lid} {stage} ({state}, {theme}): token {tok!r}"] += snap["found"][tok]
             for hit in snap["splits"]:
                 offenders.append(
                     f"({lid}, {stage!r}, {state!r}, {theme!r}, {hit['token']!r}, {hit['tops']})"
                 )
+    offenders.extend(f"{where} not found" for where, count in found.items() if not count)
     _report_errors(offenders)
 
 
