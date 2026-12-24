@@ -6066,10 +6066,11 @@ def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_r
     row = _fixture_sweep_rows("fm-88-108-125k.csv")[0]
     live = dict(available=True, freq_low=row["freq_low"], freq_high=row["freq_high"],
                 center=(row["freq_low"] + row["freq_high"]) // 2, bin_size=row["freq_step"],
-                rows=[row], gain=40.2, stale=None)
+                rows=[row], command="rtl_power -f 88M:108M:125k -i 1", gain=40.2, stale=None)
     for badge, status, body in (
         ("LIVE", 200, live),
-        ("WAITING", 200, dict(live, rows=[], stale="waiting")),
+        ("WAITING", 200, dict(live, rows=[], stale="waiting",
+                              freq_low=162275000, freq_high=162675000, center=162475000)),
         ("RESUMING", 200, dict(live, stale="resuming")),
         ("RESTARTING", 200, dict(live, stale="restarting")),
         ("UNAVAILABLE", 503, dict(available=False, reason="Receiver unavailable.")),
@@ -6084,6 +6085,10 @@ def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_r
           const out = [], snaps = [];
           if ({lid} !== 13 && !await answerNext('spectrum', {status}, {json.dumps(body)}))
             out.push("no spectrum poll");
+          if ({lid} === 3) await answerNext('prov', 200, {{
+            provenance: {{ref_hz:106500000, ref_db:-100, gain:49.6, soc_temp_c:65}},
+            baseline: {{has_baseline:true, baseline_ref_db:-100, degraded:false}},
+          }});
           const steps = {json.dumps(_panel_order(lessons[lid]))};
           for (let i = 0; i < steps.length; i++) {{
             if (i) {{
@@ -6107,6 +6112,61 @@ def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_r
             if ({lid} !== 13 && p.matches('.stage-panel--instrument') &&
                 !snap.text.toUpperCase().includes({json.dumps(badge)}))
               out.push(num + ': ' + snap.text);
+            const cue = $('.stage-foot__cue', p);
+            if (visible(cue)) {{
+              out.push(...checkPaintedBox('cue', cue, clientBox(p)));
+              if (new Set(lineRects(cue).map(l => Math.round(l.box[1]))).size > 2)
+                out.push('long cue ' + num);
+            }}
+            const wrap = $('.stage-panel--demo-waterfall .waterfall-wrap', p);
+            if (visible(wrap)) {{
+              const canvas = rect($('canvas', wrap)), axis = rect($('.waterfall__axis', wrap));
+              const band = [canvas[0], canvas[3], canvas[2], axis[1]];
+              const badge = $('.badge', wrap), cmd = $('[data-command]', wrap);
+              out.push(...checkPaintedBox('badge', badge, band));
+              if (visible(cmd)) {{
+                out.push(...checkPaintedBox('strip', cmd, band, {{hit:true, checkText:false}}));
+                if (overlaps(rect(cmd), rect(badge))) out.push('strip covers badge');
+                tapCenter(cmd, out, 'open command');
+                await frame();
+                out.push(...checkPaintedBox('command', cmd, clientBox(wrap), {{hit:true}}));
+                if (cmd.scrollHeight > cmd.clientHeight + 1) out.push('command scrolls');
+                tapCenter(cmd, out, 'close command');
+                await frame();
+              }} else if ({json.dumps(badge)} === 'LIVE') out.push('missing command');
+              const reason = $('[data-wf-reason]', wrap);
+              if (visible(reason) && overlaps(rect(reason), rect(badge)))
+                out.push('reason overlap');
+            }}
+            const ref = $('.prov__ref', p);
+            if (visible(ref)) {{
+              out.push(...checkPaintedBox('reference', ref, clientBox($('.prov-panel', p))));
+              if (!snap.text.includes('REF 106.5 MHz') || !snap.text.includes('-100.0 dB'))
+                out.push('reference ' + snap.text);
+            }}
+            const plot = $('.worked-adsb .radar__plot', p);
+            if (visible(plot)) {{
+              const labels = $$('.radar__plane-label', plot).filter(visible);
+              const dots = $$('.radar__plane', plot).filter(visible);
+              const [x,y,r,b] = rect(plot), mx = (x+r)/2, my = (y+b)/2;
+              if (dots.length !== labels.length) out.push('report count');
+              labels.forEach((el,j) => {{
+                const a = rect(el), d = rect(dots[j]);
+                if (j ? a[2]+2 > d[0] || d[2] >= mx || Math.min(a[1],d[1]) <= my
+                      : d[2]+2 > a[0] || d[0] <= mx || Math.max(a[3],d[3]) >= my)
+                  out.push('report gap or quadrant ' + [a,d]);
+                for (const other of [...dots,...labels,...$$('.radar__compass',plot)])
+                  if (el !== other && overlaps(a,rect(other))) out.push('report collision');
+                out.push(...checkPaintedBox('report', el, clientBox($('.radar__scope',p))));
+              }});
+            }}
+            if (visible($('.decoder__sealed',p)) && !snap.text.includes('dump1090 · 1090 MHz'))
+              out.push('sealed scope ' + snap.text);
+            if ({lid} === 58 && {json.dumps(badge)} === 'WAITING' &&
+                visible($('canvas.waterfall',p))) {{
+              for (const hz of ['162.275','162.475','162.675'])
+                if (!snap.text.includes(hz + ' MHz')) out.push('narrow axis ' + snap.text);
+            }}
             snaps.push(snap.text);
           }}
           return {{out, snaps}};

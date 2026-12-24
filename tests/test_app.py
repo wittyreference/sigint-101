@@ -3622,14 +3622,15 @@ def _assert_target_sweep_axis(
         f"unexpected frozen axis markup: {parts!r}"
     )
     texts = tuple(" ".join(unescape(body).split()) for _, body in parts)
-    expected_low = f"{low_hz / 1_000_000:.1f} MHz"
+    digits = 3 if high_hz - low_hz < 1_000_000 else 1
+    expected_low = f"{low_hz / 1_000_000:.{digits}f} MHz"
     expected_mid = f"Target {center_hz / 1_000_000:.3f} MHz"
-    expected_high = f"{high_hz / 1_000_000:.1f} MHz"
-    assert re.fullmatch(r"\d+\.\d MHz", texts[0]) and texts[0] == expected_low, (
+    expected_high = f"{high_hz / 1_000_000:.{digits}f} MHz"
+    assert re.fullmatch(r"\d+\.\d{1,3} MHz", texts[0]) and texts[0] == expected_low, (
         f"left edge {texts[0]!r} != {expected_low!r}"
     )
     assert texts[1] == expected_mid, f"middle tick {texts[1]!r} != {expected_mid!r}"
-    assert re.fullmatch(r"\d+\.\d MHz", texts[2]) and texts[2] == expected_high, (
+    assert re.fullmatch(r"\d+\.\d{1,3} MHz", texts[2]) and texts[2] == expected_high, (
         f"right edge {texts[2]!r} != {expected_high!r}"
     )
 

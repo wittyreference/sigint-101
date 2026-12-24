@@ -31,8 +31,7 @@ def test_m1_has_all_six_intro_stages_non_empty():
     # catch at load rather than in front of the learner. Unit 1 pilots the post-lesson check,
     # which walks last, after the six.
     lesson = load_lesson_file(PACK)
-    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain",
-                                  "check")
+    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain", "check")
     for stage in REQUIRED_STAGES["intro"]:
         assert lesson.stages[stage].strip(), f"stage {stage!r} must carry real teaching text"
 
@@ -115,40 +114,39 @@ def test_m1_screens_and_answers():
 def test_m1_frame_copy():
     assert load_lesson_file(PACK).stages["frame"] == (
         "## Your radio\n"
-        "The Recon is the computer and radio you’re using. Its receiver picks up radio "
-        "waves through an antenna. Software does much of the work of reading them. That’s "
-        "a software-defined radio (SDR). The one inside is an RTL-SDR.\n"
+        "The Recon is the computer and radio you’re using. Its receiver picks up radio waves "
+        "through an antenna. Software does much of the work of reading them. That’s a "
+        "software-defined radio (SDR). The one inside is an RTL-SDR.\n"
         "\n"
         "## Counting waves\n"
-        "A wave repeats. Its frequency tells you how many times per second. One repeat "
-        "per second is one hertz (Hz). A thousand Hz makes one kHz. A million Hz makes "
-        "one MHz.\n"
+        "A wave repeats. Its frequency tells you how many times per second. One repeat per "
+        "second is one hertz (Hz). A thousand Hz makes one kHz. A million Hz makes one MHz.\n"
         "\n"
         "## Bands and FM\n"
-        "A band is a stretch of frequencies. FM is short for frequency modulation. It "
-        "carries sound by varying a wave’s frequency.\n"
+        "A band is a stretch of frequencies. FM is short for frequency modulation. It carries "
+        "sound by varying a wave’s frequency.\n"
         "\n"
         "## From left to right\n"
-        "The US FM broadcast band runs from 88\xa0MHz on the left to 108\xa0MHz on the right. "
-        "The width you see, called the span, is 20\xa0MHz."
+        "You’ll soon see a picture of the US FM broadcast band. It runs from 88\xa0MHz on the "
+        "left to 108\xa0MHz on the right. That width, called the span, is 20\xa0MHz."
     )
 
 
 def test_m1_demo_copy():
     assert load_lesson_file(PACK).stages["demo"] == (
         "## How to read a row\n"
-        "Each little block across the picture covers a narrow slice of frequencies called "
-        "a bin. One pass across the band, called a sweep, fills one row.\n"
+        "Each little block across the picture covers a narrow slice of frequencies called a "
+        "bin. One pass across the band, called a sweep, fills one row.\n"
         "\n"
         "## Where time goes\n"
-        "This moving picture is a waterfall. Each new row goes on top and pushes older "
-        "rows down. Pick a spot across the top. Follow that column down to look back in "
+        "The picture moves. It’s called a waterfall. Each new row goes on top and pushes "
+        "older rows down. Pick a spot across the top. Follow that column down to look back in "
         "time at the same frequency.\n"
         "\n"
         "## What the colors mean\n"
-        "Color shows received power, or signal strength. From weak to strong, look for "
-        "blue, green, yellow, then red. In the red-night theme, read dark red to light red. A "
-        "stripe that stands out from the background noise could be a station.\n"
+        "Within a row, color shows power, or signal strength. Dark blue is weak. Then come "
+        "turquoise, green, yellow and red. In the red-night theme, read dark red to light "
+        "red. A stripe that stands out from the background noise could be a station.\n"
         "\n"
         "## Black lines and dim seams\n"
         "The radio scans the band in eight pieces of 2.5 MHz. A thin black line marks the "
@@ -160,9 +158,9 @@ def test_m1_demo_copy():
 def test_m1_try_copy():
     assert load_lesson_file(PACK).stages["try"] == (
         "## Read two frequencies\n"
-        "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, "
-        "then tap another stripe and read again. If you see fewer than two stripes, tap two "
-        "other places. Without a radio the dial stays put, so read on."
+        "Tap the middle of a stripe. The dial below the picture shows its frequency in MHz. "
+        "Read it, then tap another stripe and read again. If you see fewer than two stripes, "
+        "tap two other places. Without a radio the dial stays put, so read on."
     )
 
 
@@ -178,12 +176,13 @@ def test_m1_observe_copy():
     assert load_lesson_file(PACK).stages["observe"] == (
         "## Worked example · one column\n"
         "Imagine five rows and read them from the bottom up: three with a red stripe, then "
-        "two with only blue background at that spot. The stripe was there earlier. The last two "
-        "sweeps show no signal standing out there.\n"
+        "two with only blue background at that spot. The stripe was there earlier. The last "
+        "two sweeps show no signal standing out there.\n"
         "\n"
         "## Follow a live column\n"
-        "Pick a stripe or a patch of background. Watch the top of that column for two "
-        "more rows. What stayed the same? What changed?"
+        "Pick a stripe or a patch of background. Watch the top of that column for two more "
+        "rows. What stayed the same? What changed? No picture? Use the five rows from the "
+        "example."
     )
 
 
@@ -218,8 +217,10 @@ def test_m1_check_asks_about_the_time_axis():
     whys = {
         "gap": "Those rows show only noise. The waterfall alone cannot say why.",
         "moved": "A detectable move to another frequency would put a stripe beside the old column.",
-        "weaker": ("A weaker signal can fade into noise. This picture shows no detectable stripe "
-                   "in those rows."),
+        "weaker": (
+            "A weaker signal can fade into noise. This picture shows no detectable stripe "
+            "in those rows."
+        ),
     }
     for choice in check["choices"]:
         why = choice["why"]

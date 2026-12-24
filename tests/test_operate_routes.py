@@ -3468,3 +3468,17 @@ def test_a_claims_first_wait_on_a_restore_is_refused_at_its_deadline(tmp_path, m
         assert answer.status_code == 503
         assert answer.json()["reason"] == radio_control.TUNING_REASON
         assert spawned == []
+
+
+def test_lesson_three_carries_gain_only_after_two(tmp_path):
+    with _client(tmp_path, probe=_present, pack_dir=LESSON_PACKS,
+                 sweeper_factory=_sweeper) as client:
+        _entry(client, 3, 1000)
+        assert client.app.state.sweeper.gain is None
+        _entry(client, 2, 1100)
+        assert client.post("/api/gain", json={
+            "gain": 20.7, "epoch": _epoch(client), "at": 1200,
+        }).is_success
+        assert _complete(client, 2, 1300).is_success
+        _entry(client, 3, 1400)
+        assert client.app.state.sweeper.gain == 20.7

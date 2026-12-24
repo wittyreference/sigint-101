@@ -34,29 +34,42 @@ QUIET_BAND = re.compile(
     rf"\b{BAND}\b.*\b(?:is|are|was|['’]s|be|really|truly|genuinely)\b.*\b{QUIET}\b"
     rf"|\b(?:means?|proves?|shows?|confirms?|guarantees?)\b.*\b{QUIET}\s+{BAND}\b"
     r"|\b(?:quiet|silence|emptiness|empty)\b.*\b(?:is|are|['’]s)\b.*\b(?:real|genuine|true)\b",
-    re.I)
+    re.I,
+)
 RADIO = r"(?:radio|receiver|instrument)"
 HEALTHY_RADIO = re.compile(
     rf"\b{RADIO}\b.*\b(?:is|are|['’]s|stays?|remains?)\b.*\b(?:healthy|fine|ok|okay|good|sound"
     r"|well|alive|working)\b"
     rf"|\b(?:means?|proves?|shows?|confirms?|guarantees?)\b.*\b(?:healthy|working|sound)\s+{RADIO}\b"
-    rf"|\b{RADIO}\b.*\b(?:works?|hears?|receives?)\b", re.I)
-SETTLED = re.compile(r"\b(?:settle[sd]?|resolve[sd]?|decide[sd]?|answer(?:s|ed)?|prove[sd]?"
-                     r"|confirm(?:s|ed)?)\s+(?:it|the\s+(?:question|matter|doubt))\b"
-                     r"|\bis\s+(?:the\s+)?proof\b", re.I)
+    rf"|\b{RADIO}\b.*\b(?:works?|hears?|receives?)\b",
+    re.I,
+)
+SETTLED = re.compile(
+    r"\b(?:settle[sd]?|resolve[sd]?|decide[sd]?|answer(?:s|ed)?|prove[sd]?"
+    r"|confirm(?:s|ed)?)\s+(?:it|the\s+(?:question|matter|doubt))\b"
+    r"|\bis\s+(?:the\s+)?proof\b",
+    re.I,
+)
 
 # What keeps a clause from stating the claim: a hedge on the quiet band (more likely, likelier,
 # probably, not proven); a frequency the radio's hearing is limited to (at or on that, its or this
 # frequency or channel, the reference's or the station's, the reference frequency, "that one
 # frequency", "there" but not "there is", or the station or reference it hears); a negation; or a
 # clause that only supposes (if, unless, whether, when, while).
-HEDGE = re.compile(r"\b(?:more likely|likelier|likely|probabl[ey]|maybe|perhaps|may|might"
-                   r"|unproven|not proven|not proof)\b", re.I)
-AT_FREQUENCY = (r"\b(?:at|on)\s+(?:that|its|this|the\s+(?:reference|station)(?:['’]s)?"
-                r"|the\s+same)\s+(?:(?:one|same|single)\s+)?(?:frequency|channel)\b")
+HEDGE = re.compile(
+    r"\b(?:more likely|likelier|likely|probabl[ey]|maybe|perhaps|may|might"
+    r"|unproven|not proven|not proof)\b",
+    re.I,
+)
+AT_FREQUENCY = (
+    r"\b(?:at|on)\s+(?:that|its|this|the\s+(?:reference|station)(?:['’]s)?"
+    r"|the\s+same)\s+(?:(?:one|same|single)\s+)?(?:frequency|channel)\b"
+)
 THERE = r"\bthere\b(?!\s+(?:is|are|was|were)\b|['’]s\b)"
-HEARS_THE_STATION = (r"\b(?:hears?|receives?)\s+(?:that|the|your|its)\s+(?:\w+\s+)?"
-                     r"(?:station|reference)\b")
+HEARS_THE_STATION = (
+    r"\b(?:hears?|receives?)\s+(?:that|the|your|its)\s+(?:\w+\s+)?"
+    r"(?:station|reference)\b"
+)
 AT_THAT_FREQUENCY = re.compile(f"{AT_FREQUENCY}|{THERE}|{HEARS_THE_STATION}", re.I)
 NEGATION = re.compile(r"\b(?:not|never|no|nor|neither|nothing|cannot)\b|n['’]t\b", re.I)
 SUPPOSES = re.compile(r"^(?:if|unless|whether|when|while)\b", re.I)
@@ -65,7 +78,9 @@ SUPPOSES = re.compile(r"^(?:if|unless|whether|when|while)\b", re.I)
 # same limits as above), and a quiet band is only more likely real.
 HEARS_AT_THAT_FREQUENCY = re.compile(
     rf"\b(?:hears?|receives?|works?)\b[^,;:.]*?{AT_FREQUENCY}|\bhears?\s+{THERE}"
-    rf"|{HEARS_THE_STATION}", re.I)
+    rf"|{HEARS_THE_STATION}",
+    re.I,
+)
 QUIET_WORD = re.compile(r"\b(?:quiet|empty|silence|silent|emptiness|blank)\b", re.I)
 
 # The ruling's other half: a station at its level shows the chain works "at that frequency and at
@@ -88,14 +103,19 @@ def _sentences(text):
 def _clauses(sentence):
     """A sentence's clauses: split at a comma, semicolon, colon, dash or bracket, and at "so",
     "but", "though" or "and"."""
-    return [c.strip() for c in re.split(r"[,;:—–()]|\s(?:so|but|though|and)\s", sentence)
-            if c.strip()]
+    return [
+        c.strip() for c in re.split(r"[,;:—–()]|\s(?:so|but|though|and)\s", sentence) if c.strip()
+    ]
 
 
 def _learner_texts(lesson):
     """Every text the learner reads in M3: concept, stages, verdict, chips, check and its whys."""
-    texts = [lesson.concept, *lesson.stages.values(), lesson.verdict,
-             *(choice["label"] for choice in lesson.choices)]
+    texts = [
+        lesson.concept,
+        *lesson.stages.values(),
+        lesson.verdict,
+        *(choice["label"] for choice in lesson.choices),
+    ]
     if lesson.check:
         texts.append(lesson.check["prompt"])
         for choice in lesson.check["choices"]:
@@ -106,8 +126,11 @@ def _learner_texts(lesson):
 def _about_the_reference(text):
     """A text's sentences that speak of the reference, and each sentence after one of them."""
     sentences = _sentences(text)
-    return [s for i, s in enumerate(sentences)
-            if ANCHOR.search(s) or (i > 0 and ANCHOR.search(sentences[i - 1]))]
+    return [
+        s
+        for i, s in enumerate(sentences)
+        if ANCHOR.search(s) or (i > 0 and ANCHOR.search(sentences[i - 1]))
+    ]
 
 
 def _states_the_claim(clause):
@@ -123,10 +146,17 @@ def _states_the_claim(clause):
 
 def test_m3_never_says_a_steady_reference_proves_the_band_quiet_or_the_radio_healthy():
     lesson = load_lesson_file(PACK)
-    claims = [clause for text in _learner_texts(lesson) for sentence in _about_the_reference(text)
-              for clause in _clauses(sentence) if _states_the_claim(clause)]
-    assert not claims, ("M3 says a reference at its baseline proves the band quiet, the radio "
-                        f"healthy or the question settled: {claims}")
+    claims = [
+        clause
+        for text in _learner_texts(lesson)
+        for sentence in _about_the_reference(text)
+        for clause in _clauses(sentence)
+        if _states_the_claim(clause)
+    ]
+    assert not claims, (
+        "M3 says a reference at its baseline proves the band quiet, the radio "
+        f"healthy or the question settled: {claims}"
+    )
 
 
 def test_m3_explain_limits_evidence_to_reference_frequency():
@@ -152,31 +182,48 @@ def test_m3_explain_limits_evidence_to_reference_frequency():
 # "can't hear it as well" passes). A clause with a negation before or within those words ("a drop
 # is not deafness", "the radio is not dead") passes, and so does one that only supposes deafness
 # ahead of any drop it names ("if the radio goes deaf, ...").
-DROP = re.compile(r"\b(?:drop(?:s|ped|ping)?|fall(?:s|en|ing)?|fell|sinks?|sank|sunk"
-                  r"|slip(?:s|ped|ping)?|dip(?:s|ped|ping)?|sag(?:s|ged|ging)?"
-                  r"|fad(?:e|es|ed|ing)|vanish(?:es|ed|ing)?|disappear(?:s|ed|ing)?"
-                  r"|los(?:t|es?|ing)|lower|weaker|fainter|down)\b"
-                  r"|\b(?:under|below)\s+(?:its|the|your)\s+baseline\b", re.I)
+DROP = re.compile(
+    r"\b(?:drop(?:s|ped|ping)?|fall(?:s|en|ing)?|fell|sinks?|sank|sunk"
+    r"|slip(?:s|ped|ping)?|dip(?:s|ped|ping)?|sag(?:s|ged|ging)?"
+    r"|fad(?:e|es|ed|ing)|vanish(?:es|ed|ing)?|disappear(?:s|ed|ing)?"
+    r"|los(?:t|es?|ing)|lower|weaker|fainter|down)\b"
+    r"|\b(?:under|below)\s+(?:its|the|your)\s+baseline\b",
+    re.I,
+)
 HEAR = r"(?:hear\w*|catch\w*|caught|pick\w*\s+up|receiv\w*)"
-NONE_HEARD = (r"(?:(?:almost|next\s+to|nearly)\s+)?"
-              r"(?:nothing|none|no(?!\s+(?:better|more|worse|less|louder|clearer)\b))")
+NONE_HEARD = (
+    r"(?:(?:almost|next\s+to|nearly)\s+)?"
+    r"(?:nothing|none|no(?!\s+(?:better|more|worse|less|louder|clearer)\b))"
+)
 CHAIN = r"(?:radio|receiver|front\s+end|instrument|antenna|cable|chain|tuner|dongle)"
 NO_USE = r"(?:dead|silent|mute|useless)"
-DEAF = re.compile(rf"\bdeaf\w*|\bblind\w*|\b{HEAR}\s+{NONE_HEARD}\b"
-                  r"|\blos(?:t|es?|ing)\s+(?:all\s+)?(?:its\s+|your\s+|the\s+)?hearing\b"
-                  rf"|\b{CHAIN}\b.*\b{NO_USE}\b|\b{NO_USE}\s+{CHAIN}\b", re.I)
-NEGATED_HEAR = re.compile(r"(?:\b(?:cannot|never|not|no\s+longer|unable\s+to)|n['’]t)"
-                          rf"\s+(?:\w+\s+)?{HEAR}(?P<rest>.*)", re.I)
-DEGREE = re.compile(r"\b(?:as|so|well|much|clearly|nearly|quite|very|weak\w*|faint\w*"
-                    r"|strong\w*|full\w*|better|more|worse|less|louder|clearer)\b", re.I)
+DEAF = re.compile(
+    rf"\bdeaf\w*|\bblind\w*|\b{HEAR}\s+{NONE_HEARD}\b"
+    r"|\blos(?:t|es?|ing)\s+(?:all\s+)?(?:its\s+|your\s+|the\s+)?hearing\b"
+    rf"|\b{CHAIN}\b.*\b{NO_USE}\b|\b{NO_USE}\s+{CHAIN}\b",
+    re.I,
+)
+NEGATED_HEAR = re.compile(
+    r"(?:\b(?:cannot|never|not|no\s+longer|unable\s+to)|n['’]t)"
+    rf"\s+(?:\w+\s+)?{HEAR}(?P<rest>.*)",
+    re.I,
+)
+DEGREE = re.compile(
+    r"\b(?:as|so|well|much|clearly|nearly|quite|very|weak\w*|faint\w*"
+    r"|strong\w*|full\w*|better|more|worse|less|louder|clearer)\b",
+    re.I,
+)
 NOT = re.compile(r"\b(?:not|never|nor|neither|cannot)\b|n['’]t\b", re.I)
 
 
 def _about_a_drop(text):
     """A text's sentences that speak of the reference dropping, and each sentence after one."""
     sentences = _sentences(text)
-    return [s for i, s in enumerate(sentences)
-            if DROP.search(s) or (i > 0 and DROP.search(sentences[i - 1]))]
+    return [
+        s
+        for i, s in enumerate(sentences)
+        if DROP.search(s) or (i > 0 and DROP.search(sentences[i - 1]))
+    ]
 
 
 def _calls_the_radio_deaf(clause):
@@ -199,8 +246,12 @@ def _calls_the_radio_deaf(clause):
 def test_m3_explain_never_calls_a_dropped_reference_a_deaf_radio():
     explain = load_lesson_file(PACK).stages["explain"]
     assert "20\xa0dB below" in explain
-    claims = [clause for sentence in _sentences(explain) for clause in _clauses(sentence)
-              if _calls_the_radio_deaf(clause)]
+    claims = [
+        clause
+        for sentence in _sentences(explain)
+        for clause in _clauses(sentence)
+        if _calls_the_radio_deaf(clause)
+    ]
     assert not claims, f"M3's explain calls a dropped reference a deaf radio: {claims}"
 
 
@@ -210,8 +261,7 @@ def test_m3_explain_never_calls_a_dropped_reference_a_deaf_radio():
 # hears nothing. So nothing the check shows (its prompt, chips and whys) calls the drop deafness,
 # and the scored chip says the radio hears worse. The explain's own test above reads the same
 # wordings (DEAF); here every clause of the check is read, since all of it speaks of the drop.
-HEARS_WORSE = re.compile(
-    r"\bReception is weaker\b", re.I)
+HEARS_WORSE = re.compile(r"\bReception is weaker\b", re.I)
 
 
 def _check_texts(lesson):
@@ -223,8 +273,13 @@ def _check_texts(lesson):
 
 def test_m3_check_never_calls_a_15_db_drop_deafness():
     lesson = load_lesson_file(PACK)
-    claims = [clause for text in _check_texts(lesson) for sentence in _sentences(text)
-              for clause in _clauses(sentence) if _calls_the_radio_deaf(clause)]
+    claims = [
+        clause
+        for text in _check_texts(lesson)
+        for sentence in _sentences(text)
+        for clause in _clauses(sentence)
+        if _calls_the_radio_deaf(clause)
+    ]
     assert not claims, f"M3's check calls a dropped reference a deaf radio: {claims}"
 
 
@@ -233,7 +288,8 @@ def test_m3_check_scores_the_chip_that_says_the_radio_hears_worse():
     scored = [c for c in lesson.check["choices"] if c["key"] in lesson.check["answer"]]
     assert len(scored) == 1
     assert HEARS_WORSE.search(scored[0]["label"]), (
-        f"the scored chip must say the radio hears worse: {scored[0]['label']!r}")
+        f"the scored chip must say the radio hears worse: {scored[0]['label']!r}"
+    )
 
 
 def test_m3_screens_and_answers():
@@ -289,11 +345,11 @@ def test_m3_screens_and_answers():
     }
     assert lesson.cues == {
         "demo": {"picture": "Look: every row fills the scale."},
-        "try": {"controls": "Tap Capture baseline. Read base."},
-        "observe": {"controls": "Shorten the ANT500. Compare REF."},
+        "try": {"controls": "Tap Capture baseline. No REF? Use −43\xa0dB from the example."},
+        "observe": {"controls": "Shorten the ANT500. Compare REF. No REF? Use the example."},
     }
     assert lesson.verdict == (
-        "The right setup hears the station worse. Its reading fell 20\xa0dB below base."
+        "The right one gets less power from the station. Its reading fell 20\xa0dB below base."
     )
     assert lesson.concept == (
         "Compare a known station with its baseline before you trust an empty picture. A "
@@ -304,19 +360,19 @@ def test_m3_screens_and_answers():
 def test_m3_frame_copy():
     assert load_lesson_file(PACK).stages["frame"] == (
         "## One station to check\n"
-        "A reference is a station you normally hear well and use for comparison. Your "
-        "Recon already has one set up. On PROVENANCE, the panel that records your setup, "
-        "REF shows the power in the bin nearest that station’s frequency.\n"
+        "A reference is a station you normally hear well and use for comparison. Your Recon "
+        "already has one set up. On PROVENANCE, the panel that records your setup, REF shows "
+        "the power in the bin nearest that station’s frequency.\n"
         "\n"
         "## Which frequency counts\n"
-        "REF uses 106.5\xa0MHz by default. Your Recon may be set up for a different "
-        "reference. Tapping another stripe changes the dial. REF keeps checking its own "
-        "frequency as long as it’s in view.\n"
+        "The panel shows the frequency REF uses. It’s 106.5\xa0MHz unless your Recon is set "
+        "up for another station. Tapping another stripe changes the dial. REF keeps checking "
+        "its own frequency as long as it’s in view.\n"
         "\n"
         "## A reading to keep\n"
         "A baseline is a reading saved when you know the setup works. The panel calls it "
-        "base. Use the same receiver, reference, gain, bin width and span to compare a "
-        "new reading with it."
+        "base. Use the same receiver, reference, gain, bin width and span to compare a new "
+        "reading with it."
     )
 
 
@@ -332,31 +388,31 @@ def test_m3_demo_copy():
 def test_m3_try_copy():
     assert load_lesson_file(PACK).stages["try"] == (
         "## Save the starting level\n"
-        "Extend the ANT500 fully. Check that a stripe stands out at the frequency REF "
-        "uses. Then tap Capture baseline and read REF and base side by side. Leave the "
-        "dial and gain alone.\n"
+        "Extend the ANT500 fully. Check that a stripe stands out at the frequency the panel "
+        "shows for REF. Then tap Capture baseline and read REF and base side by side.\n"
         "\n"
         "## Worked example · no reading\n"
-        "If REF shows a dash, or no stripe stands out there, skip the capture. Imagine "
-        "you saved −43\xa0dB with the antenna extended. The panel now reads REF −43\xa0dB · "
-        "base −43\xa0dB."
+        "If REF shows a dash, or no stripe stands out there, skip the capture. Imagine you "
+        "saved −43\xa0dB with the antenna extended. The panel now reads REF −43\xa0dB · base "
+        "−43\xa0dB."
     )
 
 
 def test_m3_predict_copy():
     assert load_lesson_file(PACK).stages["predict"] == (
         "## Question\n"
-        "Two setups draw pictures in much the same colors. The known station hasn’t "
-        "changed. Left: REF −50\xa0dB, base −50\xa0dB. Right: REF −70\xa0dB, base "
-        "−50\xa0dB. Which setup hears that station worse?"
+        "Two setups use the same receiver settings and the same station. Their pictures show "
+        "much the same colors. Left: REF −50\xa0dB, base −50\xa0dB. Right: REF −70\xa0dB, "
+        "base −50\xa0dB. Which one gets less power from the station?"
     )
 
 
 def test_m3_observe_copy():
     assert load_lesson_file(PACK).stages["observe"] == (
         "## Shorten the antenna\n"
-        "Note REF. Collapse the ANT500 to its shortest and wait for fresh rows. Compare "
-        "REF with base. Extend it fully again. Does REF return to its starting level?\n"
+        "Note REF. Collapse the ANT500 to its shortest and wait for fresh rows. Compare REF "
+        "with base. Extend it fully again. Does REF return to its starting level? If gain "
+        "reads auto, the radio may turn itself up and hide part of the dip.\n"
         "\n"
         "## Worked example · antenna shortened\n"
         "If REF is missing, use these readings. With base at −43\xa0dB, REF goes from −43 to "
@@ -409,14 +465,17 @@ def test_m3_check_compares_reference_with_baseline():
     whys = {choice["key"]: _collapse(choice["why"]) for choice in check["choices"]}
     assert whys == {
         "deaf": "The unchanged signal reads 15 dB lower. That shows weaker reception, "
-                "not which part is at fault.",
+        "not which part is at fault.",
         "quiet": "A quiet FM stretch alone would not explain an unchanged reference station "
-                 "reading lower.",
+        "reading lower.",
         "unknown": "The waterfall alone can't tell, but your FM reference against base shows "
-                   "weaker reception.",
+        "weaker reception.",
     }
-    assert not any(_calls_the_radio_deaf(clause) for sentence in _sentences(whys["deaf"])
-                   for clause in _clauses(sentence))
+    assert not any(
+        _calls_the_radio_deaf(clause)
+        for sentence in _sentences(whys["deaf"])
+        for clause in _clauses(sentence)
+    )
 
 
 def test_m3_observe_never_says_dark():

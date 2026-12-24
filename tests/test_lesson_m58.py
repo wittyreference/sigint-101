@@ -159,7 +159,8 @@ def _check_m58_claims(
     for freq in ("162.400", "162.550", "146.520", "446.000"):
         if freq not in full:
             issues.append(f"missing required national frequency {freq} MHz")
-    unexpected = sorted(set(_MHZ_NUMBER_RE.findall(full)) - ALLOWED_NATIONAL_MHZ)
+    frequencies = full.replace("162.275 to 162.675", "")
+    unexpected = sorted(set(_MHZ_NUMBER_RE.findall(frequencies)) - ALLOWED_NATIONAL_MHZ)
     if unexpected:
         issues.append(f"non-national or unexpected MHz frequency named: {unexpected}")
 
@@ -168,23 +169,29 @@ def _check_m58_claims(
         or re.search(r"channel centers just 25\s+kHz apart.*narrower stripe", explain)
     ):
         issues.append("explain must separate 25 kHz channel spacing from trace width")
-    if not _WEATHER_HOLD_RE.search(operate):
+    listening = observe if "Tune the handheld to it" in observe else operate
+    if not _WEATHER_HOLD_RE.search(listening):
         issues.append(
-            f"operate must teach holding {WEATHER_HOLD_KEY} about {WEATHER_HOLD_SECONDS}s "
+            f"listening step must teach holding {WEATHER_HOLD_KEY} about {WEATHER_HOLD_SECONDS}s "
             "for 5RM presets"
         )
     if not (
-        _MONITOR_VFO_MR_RE.search(operate)
+        _MONITOR_VFO_MR_RE.search(listening)
+        or ("press VFO/MR once" in listening and "Hold MONI (UV-5R) or SK2 (5RM)" in listening)
         or ("use VFO/MR to type" in operate and "Hold MONI (UV-5R) or SK2 (5RM)" in operate)
     ):
         issues.append(
-            f"operate must scope {CLASSIC_MONITOR_KEY}/{RM_MONITOR_KEY} to normal VFO/MR receive"
+            f"listening must scope {CLASSIC_MONITOR_KEY}/{RM_MONITOR_KEY} to normal VFO/MR receive"
         )
-    if not (_MONITOR_NORMAL_RX_RE.search(explain) or "open that gate and listen" in operate):
+    if not (_MONITOR_NORMAL_RX_RE.search(explain) or "open that gate and listen" in listening):
         issues.append("explain must state Monitor opens squelch in normal receive")
     if "Wx-" in explain:
         _check_preset_details(explain, issues)
-    if not (_ONLY_RECEIVABLE_RE.search(explain) or "Use it if nothing stands out" in operate):
+    if not (
+        _ONLY_RECEIVABLE_RE.search(explain)
+        or "Use it if nothing stands out" in operate
+        or ("No stripe? An example follows" in operate and "Nothing stands out?" in observe)
+    ):
         issues.append("provide a fallback for no signal")
     return issues
 
@@ -246,8 +253,8 @@ def test_m58_pack_is_a_valid_consolidation_lesson():
 
     assert lesson.check is not None
     check_keys = [c["key"] for c in lesson.check["choices"]]
-    assert check_keys == ["raise-sql", "lower-sql", "press-ptt"]
-    assert lesson.check["answer"] == "lower-sql"
+    assert check_keys == ["ten", "forty", "two-hundred"]
+    assert lesson.check["answer"] == "forty"
     assert check_keys.index(lesson.check["answer"]) == 1  # position B
     for choice in lesson.check["choices"]:
         assert choice["why"].strip() and "\n" not in choice["why"]
@@ -388,18 +395,17 @@ def test_m58_cites_noaa_and_arrl_sources():
 def test_m58_screens_and_answers():
     lesson = load_lesson_file(PACK)
     assert [(s.step, s.kind, s.heading) for s in lesson.screens] == [
-        ("predict", "text", "A familiar width"),
+        ("predict", "text", "A width to measure with"),
         ("predict", "text", "Where to find forecasts"),
         ("predict", "text", "Read the zoomed picture"),
         ("predict", "text", "Measure against half the picture"),
         ("predict", "question", "Question"),
         ("operate", "text", "Find the seven positions"),
-        ("operate", "text", "Choose a frequency"),
-        ("operate", "text", "Listen with the gate open"),
-        ("operate", "text", "Worked example · an empty picture"),
         ("operate", "instrument", "Operate the radio"),
+        ("observe", "text", "Tune the handheld to it"),
+        ("observe", "text", "Listen with the gate open"),
         ("observe", "text", "Compare with half the picture"),
-        ("observe", "text", "Worked example · compare widths"),
+        ("observe", "text", "Worked example · an empty picture"),
         ("observe", "instrument", "Observe"),
         ("explain", "result", "Why expect a narrow stripe?"),
         ("explain", "text", "Worked example · FM voice"),
@@ -409,91 +415,55 @@ def test_m58_screens_and_answers():
         ("check", "check", "Check"),
     ]
     assert [s.text for s in lesson.screens] == [
-        (
-            "A channel is a slot on the dial. In the US broadcast FM band, each channel gets "
-            "200\xa0kHz. Use that width as your ruler. You only need the Recon for this "
-            "comparison."
-        ),
-        (
-            "NOAA Weather Radio is a US service that broadcasts weather forecasts. It has "
-            "seven channels from 162.400 to 162.550\xa0MHz. The first two channel centers are "
-            "162.400 and 162.425\xa0MHz. Think about fitting separate signals around those "
-            "centers."
-        ),
-        (
-            "Zooming in makes a stripe look wider. Here the full picture spans 0.400\xa0MHz, or "
-            "400\xa0kHz. Half represents 200\xa0kHz."
-        ),
-        (
-            "The width of a stripe, also called a trace, is the distance between its edges. "
-            "Compare it with half the picture: that’s 200\xa0kHz. A tenth of that half would be "
-            "20\xa0kHz. The edges are soft, so expect a rough number."
-        ),
-        (
-            "On the same kHz scale, how wide would you expect a Weather Radio stripe to look "
-            "beside a 200\xa0kHz broadcast FM channel?"
-        ),
-        (
-            "On the Recon, start at the middle, 162.475\xa0MHz. Tap − three times to reach "
-            "162.400\xa0MHz. Each step is 25\xa0kHz. Tap "
-            "+ six times to reach 162.550\xa0MHz. Return "
-            "to the middle with three taps on −."
-        ),
-        (
-            "On the Recon, look for a stripe near one of those positions and remember which. "
-            "If a UV-5R still plays broadcast FM, tap CALL to leave it, then use VFO/MR to "
-            "type six digits, like 162475. On a 5RM, hold 0 for about 3\xa0seconds for its "
-            "weather channels."
-        ),
-        (
-            "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 "
-            "(5RM) to open that gate and listen for a voice. With just the Recon, follow the "
-            "stripe through several rows."
-        ),
-        (
-            "Imagine a stripe that fills one twentieth of a 400\xa0kHz picture. Divide 400 by 20 "
-            "to get 20\xa0kHz. This is practice with a made-up stripe. Use it if nothing stands "
-            "out."
-        ),
+        "Here a channel is a slot on the dial, not a saved frequency. In the US broadcast FM "
+        "band, each channel gets 200\xa0kHz. Use that width as your ruler. You only need the "
+        "Recon for this comparison.",
+        "NOAA Weather Radio is a US service that broadcasts weather forecasts. It has seven "
+        "channels from 162.400 to 162.550\xa0MHz. The first two channel centers are 162.400 "
+        "and 162.425\xa0MHz. Think about fitting separate signals around those centers.",
+        "The next pictures are zoomed in for you. They run from 162.275 to 162.675\xa0MHz. "
+        "That’s 0.400\xa0MHz, or 400\xa0kHz, so half the picture is 200\xa0kHz. Zooming in "
+        "makes a stripe look wider. Its width in kHz stays the same.",
+        "The width of a stripe, also called a trace, is the distance between its edges. "
+        "Compare it with half the picture, 200\xa0kHz. A stripe that fills a quarter of that "
+        "half is 50\xa0kHz wide. The edges are soft, so expect a rough number.",
+        "On the same kHz scale, how wide would you expect a Weather Radio stripe to look "
+        "beside a 200\xa0kHz broadcast FM channel?",
+        "The dial starts on the middle channel, 162.475\xa0MHz. Each tap moves it by 25\xa0"
+        "kHz. Tap − three times to reach 162.400\xa0MHz, then + six times to reach 162.550\xa0"
+        "MHz. On the way, look for a stripe at one of the seven positions and remember its "
+        "frequency. No stripe? An example follows.",
         "From 162.475\xa0MHz tap − 3 times.",
-        (
-            "Find both edges of one stripe in a row. What part of half the picture does it "
-            "fill? Turn that part of 200\xa0kHz into a number. If the edges are hard to see, use "
-            "the worked example."
-        ),
-        (
-            "The invented 20\xa0kHz stripe would fit ten times across "
-            "a 200\xa0kHz channel. Use the "
-            "same comparison for your own estimate if you have one."
-        ),
+        "If a UV-5R still plays broadcast FM, tap CALL to leave it. If a channel number shows "
+        "at the right, press VFO/MR once. Then type your stripe’s frequency, like 162475. On "
+        "a 5RM, hold 0 for 3 seconds for its weather channels, then hold # for 3 seconds to "
+        "scan. It stops on an active one.",
+        "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) "
+        "to open that gate and listen for a voice. With just the Recon, follow the stripe "
+        "through several rows.",
+        "Find both edges of one stripe in a row. What part of half the picture does it fill? "
+        "Turn that part of 200\xa0kHz into a number. If the edges are hard to see, use the "
+        "worked example.",
+        "Nothing stands out? Imagine a stripe that fills one twentieth of a 400\xa0kHz "
+        "picture. Divide 400 by 20 to get 20\xa0kHz. Ten of those would fit side by side in a "
+        "200\xa0kHz channel. The stripe is made up for practice.",
         "Compare a stripe with half a row.",
-        (
-            "NOAA lists seven channel centers just 25\xa0kHz apart. "
-            "A 200\xa0kHz signal centered on "
-            "the middle one would stretch past both end channels. That makes a much narrower "
-            "stripe a reasonable prediction on the Recon."
-        ),
-        (
-            "The US Federal Communications Commission gives a worked example of 16\xa0kHz for FM "
-            "voice communication. That’s less than a tenth of a 200\xa0kHz broadcast channel. It "
-            "illustrates the scale. It gives no exact width for Weather Radio."
-        ),
-        (
-            "On the UV-5R, menu 0 is SQL. It runs from 0 to 9. A lower number lets weaker "
-            "signals through, and at 0 the gate stays open. With a high number the speaker "
-            "can stay quiet although the Recon shows a stripe."
-        ),
-        (
-            "Simplex means talking directly from radio to radio on one frequency. The ARRL, "
-            "the US association of radio amateurs, lists 146.520\xa0MHz for simplex calls and "
-            "446.000\xa0MHz as a national simplex frequency. Try listening there with your "
-            "handheld."
-        ),
-        (
-            "Compare stripe widths in kHz at the same scale. Measure across one stripe for "
-            "width and between neighboring channel centers for spacing."
-        ),
-        "A weak weather trace shows up. The handheld is tuned there but quiet. What helps?",
+        "NOAA lists seven channel centers just 25\xa0kHz apart. A 200\xa0kHz signal centered "
+        "on the middle one would stretch past both end channels. That makes a much narrower "
+        "stripe a reasonable prediction on the Recon.",
+        "The US Federal Communications Commission gives a worked example of 16\xa0kHz for FM "
+        "voice communication. That’s less than a tenth of a 200\xa0kHz broadcast channel. It "
+        "illustrates the scale. It gives no exact width for Weather Radio.",
+        "On both handhelds, menu 0 is SQL. It runs from 0 to 9. A lower number lets weaker "
+        "signals through, and at 0 the gate stays open. With a high number the speaker can "
+        "stay quiet although the Recon shows a stripe.",
+        "Simplex means talking directly from radio to radio on one frequency. The ARRL, the "
+        "US association of radio amateurs, lists 146.520\xa0MHz for simplex calls and "
+        "446.000\xa0MHz as a national simplex frequency. Try listening there with your "
+        "handheld.",
+        "Compare stripe widths in kHz at the same scale. Measure across one stripe for width "
+        "and between neighboring channel centers for spacing.",
+        "A picture spans 400\xa0kHz. One stripe fills a tenth of it. How wide is that stripe?",
     ]
     assert lesson.choices == [
         {"key": "narrower", "label": "Much narrower trace"},
@@ -506,24 +476,24 @@ def test_m58_screens_and_answers():
         == "Expect a much narrower trace, or stripe. The channel centers are close together."
     )
     assert lesson.check == {
-        "prompt": ("A weak weather trace shows up. The handheld is tuned there but quiet. "
-                   "What helps?"),
+        "prompt": "A picture spans 400\xa0kHz. One stripe fills a tenth of it. How wide is "
+        "that stripe?",
         "choices": [
             {
-                "key": "raise-sql",
-                "label": "Raise squelch to 9",
-                "why": "Tighter squelch can mute even more weak signals.",
+                "key": "ten",
+                "label": "About 10\xa0kHz",
+                "why": "A stripe of 10\xa0kHz would fill only a fortieth of this picture.",
             },
             {
-                "key": "lower-sql",
-                "label": "Lower SQL or hold MONI",
-                "why": "Lower SQL or hold MONI to listen for weak audio.",
+                "key": "forty",
+                "label": "About 40\xa0kHz",
+                "why": "Take the same share of the span: a tenth of 400\xa0kHz is 40\xa0kHz.",
             },
             {
-                "key": "press-ptt",
-                "label": "Press Push-to-talk",
-                "why": "Push-to-talk requests transmission. It cannot improve reception.",
+                "key": "two-hundred",
+                "label": "About 200\xa0kHz",
+                "why": "A stripe of 200\xa0kHz would fill half of this picture.",
             },
         ],
-        "answer": "lower-sql",
+        "answer": "forty",
     }
