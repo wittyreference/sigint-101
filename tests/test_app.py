@@ -3714,7 +3714,13 @@ def test_frozen_predict_axis_matches_shipped_sweep_plan(tmp_path, lesson_id):
         assert 'data-nav="next"' in predict
 
         # Live stage keeps its tuning target, data-tune attributes, and any declared overlays.
-        observe = _section(resp.text, "observe")
+        observe_sections = re.findall(
+            r'<section[^>]*data-stage="observe"[^>]*>.*?</section>', resp.text, re.S
+        )
+        observe = next(
+            (s for s in observe_sections if "stage-panel--instrument" in s.split(">", 1)[0]),
+            _section(resp.text, "observe"),
+        )
         assert '<canvas class="waterfall"' in observe
         expected_dial = (
             f"{lesson.tune['center_hz'] / 1_000_000:.3f}" if lesson.tune else "100.300"
