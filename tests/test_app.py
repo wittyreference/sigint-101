@@ -5789,3 +5789,62 @@ def test_failed_save_keeps_chosen_chip_and_notice_and_58_complete_leads_where_co
         ).group(0)
         assert f'data-next-href="{expected_next}"' in chk_answered
         assert 'data-next-href="/"' not in chk_answered
+
+
+def test_status_bar_hides_ppm_before_lesson_4_and_snr_before_lesson_2_on_screen_lessons(tmp_path):
+    """Screen lessons hide PPM before course lesson 4 and SNR before course lesson 2.
+
+    Non-screen lessons and screen lessons at or after lesson 4 are untouched.
+    """
+    def ppm_tag(html):
+        m = re.search(r'<span class="readout readout--ppm"[^>]*>', html)
+        assert m, "status bar must keep [data-status-ppm] on the page for hardware polling"
+        assert "data-status-ppm" in m.group(0)
+        return m.group(0)
+
+    app = create_app(pack_dir=PACK_DIR, data_dir=tmp_path / "real", probe=_absent)
+    with TestClient(app) as client:
+        l1 = client.get("/lesson/1").text
+        assert " hidden" in ppm_tag(l1)
+        assert "data-hide-snr" in l1
+
+        l2 = client.get("/lesson/2").text
+        assert " hidden" in ppm_tag(l2)
+        assert "data-hide-snr" not in l2
+
+        l58 = client.get("/lesson/58").text
+        assert " hidden" not in ppm_tag(l58)
+        assert "data-hide-snr" not in l58
+
+        # Non-screen lessons are untouched even before lesson 4.
+        for non_screen_id in (3, 4):
+            html = client.get(f"/lesson/{non_screen_id}").text
+            assert " hidden" not in ppm_tag(html), non_screen_id
+            assert "data-hide-snr" not in html, non_screen_id
+
+    # Synthetic screen lessons at course positions 3 and 4 verify the exact lesson-4 boundary.
+    pack_dir = tmp_path / "synthetic"
+    pack_dir.mkdir()
+    for lid in (3, 4):
+        (pack_dir / f"{lid:02d}-screen-boundary.yaml").write_text(
+            f"id: {lid}\nslug: boundary-{lid}\ntitle: Boundary {lid}\n"
+            f"concept: Boundary concept {lid}\ntype: consolidation\nhardware: [rtl-sdr]\n"
+            "stages:\n"
+            "  predict: \"## Setup\\nLook first.\\n\\n## Question\\nWhat happens?\"\n"
+            "  operate: Operate text\n"
+            "  observe: Observe text\n"
+            "  explain: Explain text\n"
+            "choices:\n"
+            "  - {key: a, label: Choice A}\n"
+            "  - {key: b, label: Choice B}\n",
+            encoding="utf-8",
+        )
+    syn_app = create_app(pack_dir=pack_dir, data_dir=tmp_path / "syn-data", probe=_absent)
+    with TestClient(syn_app) as client:
+        l3 = client.get("/lesson/3").text
+        assert " hidden" in ppm_tag(l3), "lesson 3 (pos 3 < 4) must hide PPM"
+        assert "data-hide-snr" not in l3, "lesson 3 (pos 3 >= 2) must show SNR"
+
+        l4 = client.get("/lesson/4").text
+        assert " hidden" not in ppm_tag(l4), "lesson 4 (pos 4 >= 4) must show PPM"
+        assert "data-hide-snr" not in l4, "lesson 4 (pos 4 >= 2) must show SNR"

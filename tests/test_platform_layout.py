@@ -2113,14 +2113,33 @@ def _a1_use_route_response(browser, response):
       (() => {{
         const fallback = window.fetch, path = {json.dumps(response.request.url.path)};
         const data = {json.dumps(response.json())};
+        let handed = 0;
+        let waiters = [];
+        window.a1ReplyCount = () => handed;
+        window.awaitA1Reply = (since = 0) => {{
+          if (handed > since) return Promise.resolve();
+          return new Promise(resolve => waiters.push({{since, resolve}}));
+        }};
         window.fetch = (input, opts) => {{
           const requested = new URL(input.url || input, location.href).pathname;
           const method = opts?.method || input.method || 'GET';
           if (requested !== path || method !== 'GET') return fallback(input, opts);
           layoutRequests.push([method, requested]);
-          return Promise.resolve(new Response(JSON.stringify(data), {{
+          const resp = new Response(JSON.stringify(data), {{
             status: {response.status_code}, headers: {{'Content-Type': 'application/json'}},
-          }}));
+          }});
+          const origJson = resp.json.bind(resp);
+          resp.json = () => origJson().then(value => {{
+            handed += 1;
+            const pending = waiters;
+            waiters = [];
+            for (const w of pending) {{
+              if (handed > w.since) w.resolve();
+              else waiters.push(w);
+            }}
+            return value;
+          }});
+          return Promise.resolve(resp);
         }};
         window.layoutRefusal = () => DecoderPanel.refusalText(DecoderPanel.downState(data));
       }})();
@@ -2229,17 +2248,21 @@ A1_WATERFALL_REFUSAL = """
 const p = panel(), errors = [];
 if (!p.matches('.stage-panel--instrument')) return null;
 const rdsSweep = $('[data-rds-mode-toggle][data-mode="rds"]', p);
+const before = a1ReplyCount();
 if (rdsSweep && useRdsSweep) rdsSweep.click();
 const wraps = $$('.waterfall-wrap', p).filter(visible);
 if (!wraps.length && (!rdsSweep || useRdsSweep))
   return ['missing waterfall (0px)'];
+if (wraps.length) {
+  await awaitA1Reply(rdsSweep && useRdsSweep ? before : 0);
+  await frame();
+  await frame();
+}
 for (const wrap of wraps) {
   const reason = $('[data-wf-reason]', wrap), badge = $('.badge', wrap);
-  const ready = () => visible(reason) && reason.textContent.trim() === layoutRefusal() &&
+  const ready = visible(reason) && reason.textContent.trim() === layoutRefusal() &&
     visible(badge) && badge.textContent.trim() === expectedBadge;
-  const deadline = performance.now() + 2000;
-  while (!ready() && performance.now() < deadline) await frame();
-  if (!ready()) {
+  if (!ready) {
     errors.push(`production refusal missing: ${badge?.textContent.trim()}, ${h(rect(wrap))}px row`);
     continue;
   }
@@ -3522,7 +3545,7 @@ def test_lesson_1_demo_panels_show_unscored_notice_after_failed_predict_save(
     _report_errors(errors)
 
 
-def test_lesson_1_status_snr_toggles_between_words_and_waterfall_without_poll(course, browser):
+def test_lesson_2_status_snr_toggles_between_words_and_waterfall_without_poll(course, browser):
     _, pages, _ = course
     live_sweep = {
         "freq_low": 87_500_000, "freq_high": 108_000_000,
@@ -3536,22 +3559,26 @@ def test_lesson_1_status_snr_toggles_between_words_and_waterfall_without_poll(co
             "floor_db": -109.9, "peak_db": -99.9, "snr_db": 10.0,
         }],
     }
-    _open(browser, pages[1]["walk"], "dark", "normal")
+    _open(browser, pages[2]["walk"], "dark", "normal")
     _ev(browser, f"""
       (() => {{
         const fallback = window.fetch;
-        window.__spectrumResolved = 0;
-        window.__freezeSpectrum = false;
+        window.__spectrumRequested = 0;
+        window.__heldSpectrum = [];
         const liveBody = {json.dumps(live_body)};
         window.fetch = (input, opts) => {{
           const path = new URL(input.url || input, location.href).pathname;
           const method = opts?.method || input.method || 'GET';
           if (path === '/api/spectrum' && method === 'GET') {{
-            if (window.__freezeSpectrum) return new Promise(() => {{}});
-            window.__spectrumResolved += 1;
-            return Promise.resolve(new Response(JSON.stringify(liveBody), {{
-              status: 200, headers: {{'Content-Type': 'application/json'}},
-            }}));
+            window.__spectrumRequested += 1;
+            if (window.__spectrumRequested === 1) {{
+              return Promise.resolve(new Response(JSON.stringify(liveBody), {{
+                status: 200, headers: {{'Content-Type': 'application/json'}},
+              }}));
+            }}
+            // Hold subsequent polls in flight so no timer poll can fire while stepping, while
+            // still counting every request the page sends.
+            return new Promise(resolve => window.__heldSpectrum.push(resolve));
           }}
           return fallback(input, opts);
         }};
@@ -3563,29 +3590,29 @@ def test_lesson_1_status_snr_toggles_between_words_and_waterfall_without_poll(co
         const readout = $('.readout--snr');
         return visible(readout) ? readout.textContent.trim() : null;
       };
-      const deadline = performance.now() + 2500;
-      while (snrText() !== 'SNR 10.0 dB' && performance.now() < deadline) await frame();
-      window.__freezeSpectrum = true;
-      const pollsBefore = window.__spectrumResolved;
+      // Wait for poll #1 to paint SNR and poll #2 to be in flight (so the poll timer is parked).
+      while (window.__heldSpectrum.length < 1) await frame();
+      await frame();
+      const requestsBefore = window.__spectrumRequested;
       const initialSnr = snrText();
 
-      await step('prev', 'demo', 1);
+      await step('prev', 'demo', 3);
       await frame();
       const wordsSnr = snrText();
 
-      await step('next', 'demo', 2);
+      await step('next', 'demo', 4);
       await frame();
       const returnedSnr = snrText();
 
       return {
         initialSnr, wordsSnr, returnedSnr,
-        pollsBefore, pollsAfter: window.__spectrumResolved,
+        requestsBefore, requestsAfter: window.__spectrumRequested,
       };
     """)
     assert result["initialSnr"] == "SNR 10.0 dB", result
     assert result["wordsSnr"] is None, result
     assert result["returnedSnr"] == "SNR 10.0 dB", result
-    assert result["pollsAfter"] == result["pollsBefore"], result
+    assert result["requestsAfter"] == result["requestsBefore"], result
 
 
 def test_walk_check_rejects_non_moving_walk_and_multiple_visible_panels(course):
@@ -3594,9 +3621,17 @@ def test_walk_check_rejects_non_moving_walk_and_multiple_visible_panels(course):
     panels = _panel_order(m1)
     assert len(panels) == 9
 
-    # Right number of visits, no navigation moves at all.
-    stuck = {"visits": [{} for _ in panels], "navigation": []}
-    assert _check_walk(m1, stuck), "a walk with the right visit count and no moves must fail"
+    # Right number of visits and valid panelIndices/visibleCounts, no navigation moves at all:
+    # must fail specifically for walk navigation, not missing indices or counts.
+    stuck = {
+        "visits": [{} for _ in panels],
+        "navigation": [],
+        "panelIndices": list(range(len(panels))),
+        "screenNumbers": list(range(1, len(panels) + 1)),
+        "visibleCounts": [1] * len(panels),
+    }
+    stuck_faults = _check_walk(m1, stuck)
+    assert len(stuck_faults) == 1 and "walk navigation" in stuck_faults[0], stuck_faults
 
     # Right number of visits, but panelIndices repeats panel 1 instead of advancing to panel 2.
     valid_nav = [
@@ -5792,3 +5827,218 @@ def test_platform_layout_render_measure_walks_lesson_2_by_screen_number(course, 
     broken = run_measure(stripped_walk)
     assert "2:s7:try" in broken["missingStages"], broken
     assert not render_platform_layout._check_measures("dark", broken), broken
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_status_bar_hides_unintroduced_readouts_and_keeps_settings_across_screens(
+    course, browser, theme
+):
+    from sigint101.lessons import parse_lesson
+    from tests.test_templates import _console
+
+    _, pages, _ = course
+    sweep = {
+        "freq_low": 99_600_000, "freq_high": 101_600_000,
+        "center": 100_600_000, "bin_size": 25_000,
+    }
+    rounding_row_1 = {
+        **sweep, "freq_step": 25_000, "ts": "1",
+        "dbm": [-11.86, 16.36], "floor_db": -11.86, "peak_db": 16.36, "snr_db": 28.22,
+    }
+    rounding_row_2 = {
+        **sweep, "freq_step": 25_000, "ts": "2",
+        "dbm": [-11.86, 16.86], "floor_db": -11.86, "peak_db": 16.86, "snr_db": 28.72,
+    }
+    body_1 = {
+        **sweep, "available": True, "command": "rtl_power -f 99.6M:101.6M:25k -i 1",
+        "gain": 28.0, "stale": None, "rows": [rounding_row_1],
+    }
+    body_2 = {**body_1, "rows": [rounding_row_1, rounding_row_2]}
+
+    errors = []
+
+    def open_with_held_hw(html):
+        # Hold /api/hardware from page load (before status-bar.js runs its initial poll) so
+        # the test answers the first poll deterministically with zero 5 s timer wait.
+        hw_hook = (
+            "<script>(function(){const fb=window.fetch;window.__hwHeld=[];"
+            "window.fetch=(i,o)=>{const p=new URL(i.url||i,location.href).pathname;"
+            "if(p==='/api/hardware')return new Promise(r=>window.__hwHeld.push("
+            "(st,b)=>r(new Response(JSON.stringify(b),{status:st,"
+            "headers:{'Content-Type':'application/json'}}))));return fb(i,o);};})();</script>"
+        )
+        _open(browser, html.replace("<head>", "<head>" + hw_hook, 1), theme, "normal")
+        _ev(browser, f"(() => {{ {DOM}\n{INSTRUMENT_CONTROLS_HELPERS}\ninstallHeldApi(); }})();")
+
+    answer_hw = """
+        const answerHw = async (status, payload) => {
+          while (!window.__hwHeld.length) await frame();
+          window.__hwHeld.shift()(status, payload);
+          await frame();
+          await frame();
+        };
+    """
+
+    # 1. Lesson 1 (screen lesson, pos 1): PPM and SNR are hidden in the bar, while /api/hardware
+    #    still polls and updates RADIO.
+    open_with_held_hw(pages[1]["walk"])
+    _seek(browser, "demo", 1)
+    l1_errs = _probe(
+        browser,
+        INSTRUMENT_CONTROLS_HELPERS + answer_hw + f"""
+        const out = [];
+        await answerHw(200, {{state: 'present', ppm: 14.2}});
+        await answerNext('spectrum', 200, {json.dumps(body_1)});
+        const radio = $('[data-status-radio]');
+        const ppm = $('[data-status-ppm]');
+        const snr = $('.readout--snr');
+        if (!visible(radio) || radio.textContent.trim() !== 'RADIO') {{
+          out.push(`l1: RADIO did not update (${{radio?.textContent.trim()}})`);
+        }}
+        if (!ppm) out.push('l1: [data-status-ppm] removed from DOM');
+        else if (visible(ppm)) out.push('l1: PPM readout is visible on lesson 1');
+        if (visible(snr)) out.push(`l1: SNR readout is visible on lesson 1 (${{snr.textContent}})`);
+        return out;
+        """,
+    )
+    errors.extend(f"l1:{theme}: {e}" for e in l1_errs)
+
+    # 2. Lesson 2 (screen lesson, pos 2): PPM stays hidden while RADIO polls, SNR is visible and
+    #    matches shown PEAK - shown FLOOR on both meter and bar, and settings stay across screens.
+    open_with_held_hw(pages[2]["walk"])
+    _seek(browser, "demo", 1)
+    l2_errs = _probe(
+        browser,
+        INSTRUMENT_CONTROLS_HELPERS + answer_hw + f"""
+        const out = [];
+        await answerHw(200, {{state: 'present', ppm: 14.2}});
+        await answerNext('spectrum', 200, {json.dumps(body_1)});
+        const radio = $('[data-status-radio]');
+        const ppm = $('[data-status-ppm]');
+        const snr = $('.readout--snr');
+        if (!visible(radio) || radio.textContent.trim() !== 'RADIO') {{
+          out.push(`l2: RADIO did not update (${{radio?.textContent.trim()}})`);
+        }}
+        if (!ppm) out.push('l2: [data-status-ppm] removed from DOM');
+        else if (visible(ppm)) out.push('l2: PPM readout is visible on lesson 2');
+        if (!visible(snr) || snr.textContent.trim() !== 'SNR 28.3 dB') {{
+          out.push(`l2 sweep 1: expected bar 'SNR 28.3 dB', got ${{snr?.textContent.trim()}}`);
+        }}
+        const pic = panel();
+        const peak1 = $('[data-gain-peak-v]', pic).textContent.trim();
+        const floor1 = $('[data-gain-floor-v]', pic).textContent.trim();
+        const gap1 = $('[data-gain-gap-v]', pic).textContent.trim();
+        if (peak1 !== '16.4 dB' || floor1 !== '-11.9 dB' || gap1 !== '28.3 dB') {{
+          out.push(`l2 sweep 1 meter: ${{peak1}} / ${{floor1}} / ${{gap1}}`);
+        }}
+
+        // Second sweep eases peak to 16.46 -> 16.5; meter and bar both show 28.4 dB.
+        await answerNext('spectrum', 200, {json.dumps(body_2)});
+        const peak2 = $('[data-gain-peak-v]', pic).textContent.trim();
+        const floor2 = $('[data-gain-floor-v]', pic).textContent.trim();
+        const gap2 = $('[data-gain-gap-v]', pic).textContent.trim();
+        if (peak2 !== '16.5 dB' || floor2 !== '-11.9 dB' || gap2 !== '28.4 dB') {{
+          out.push(`l2 sweep 2 meter: ${{peak2}} / ${{floor2}} / ${{gap2}}`);
+        }}
+        const snr2 = $('.readout--snr');
+        if (!visible(snr2) || snr2.textContent.trim() !== 'SNR 28.4 dB') {{
+          out.push(`l2 sweep 2: expected bar 'SNR 28.4 dB', got ${{snr2?.textContent.trim()}}`);
+        }}
+
+        // Set gain and frequency on try controls; verify observe controls and demo picture keep
+        // them without scrolling .instrument.
+        const tryCtrl = $('.stage-panel--controls[data-stage="try"]');
+        const obsCtrl = $('.stage-panel--controls[data-stage="observe"]');
+        $$('.stage-panel').forEach(p => {{ p.hidden = (p !== tryCtrl); }});
+        await frame();
+        tapCenter($('[data-gain-step="1"]', tryCtrl), out, 'l2 try gain +');
+        await answerNext('gain', 200, {{set: true, gain: 33.8}});
+        tapCenter($('[data-tune-step="1"]', tryCtrl), out, 'l2 try freq +');
+        await answerNext('tune', 200, {{
+          ok: true, low: 99_700_000, high: 101_700_000, bin_size: 25_000, center: 100_700_000,
+        }});
+        $$('.stage-panel').forEach(p => {{ p.hidden = (p !== obsCtrl); }});
+        await frame();
+        const obsGain = $('[data-gain-value]', obsCtrl).textContent.trim();
+        const obsFreq = $('[data-freq]', obsCtrl).getAttribute('data-tuned-hz');
+        const picGain = $('[data-gain-value]', pic).textContent.trim();
+        if (obsGain !== '33.8 dB' || picGain !== '33.8 dB') {{
+          out.push(`l2 gain stay: obs=${{obsGain}}, pic=${{picGain}}`);
+        }}
+        if (obsFreq !== '100700000') {{
+          out.push(`l2 freq stay: obs=${{obsFreq}}`);
+        }}
+        for (const err of checkNoScrollExcept(obsCtrl, false)) out.push(`l2 obs: ${{err}}`);
+        return out;
+        """,
+    )
+    errors.extend(f"l2:{theme}: {e}" for e in l2_errs)
+
+    # 3. PPM result on a multi-screen controls lesson (id 4, pos 4 >= 4): PPM is visible in the bar,
+    #    and measuring on try reaches demo picture and observe controls alike.
+    ppm_lesson = parse_lesson({
+        "id": 4,
+        "slug": "ppm-stay",
+        "title": "Clock Error",
+        "concept": "Every clock drifts.",
+        "type": "intro",
+        "hardware": ["rtl-sdr"],
+        "panels": ["ppm"],
+        "stages": {
+            "frame": "## Setup\nRead the clock.",
+            "demo": "## Watch\nWatch the clock.",
+            "try": "## Try\nMeasure once.",
+            "predict": "Does it drift?",
+            "observe": "## Check\nCheck again.",
+            "explain": "## Why\nCrystals drift.\n\n## Takeaway\nMeasure it.",
+        },
+        "cues": {
+            "demo": {"picture": "Read the clock panel."},
+            "try": {"controls": "Tune strong, then tap Measure ppm."},
+            "observe": {"controls": "Compare clock error on a strong signal."},
+        },
+        "choices": [{"key": "a", "label": "Yes"}, {"key": "b", "label": "No"}],
+    })
+    ppm_html = _console(
+        lesson=ppm_lesson, current_stage="try", predict_choices=ppm_lesson.choices,
+        prediction_committed=True, committed_choice="a",
+        bar_hide_ppm=False, bar_hide_snr=False,
+    )
+    open_with_held_hw(ppm_html)
+    ppm_errs = _probe(
+        browser,
+        INSTRUMENT_CONTROLS_HELPERS + answer_hw + f"""
+        const out = [];
+        await answerHw(200, {{state: 'present', ppm: 12.3}});
+        await answerNext('spectrum', 200, {json.dumps(body_1)});
+        if (!visible($('[data-status-ppm]'))) out.push('l4: PPM readout not visible in bar');
+        const tryCtrl = $('.stage-panel--controls[data-stage="try"]');
+        const pic = $('.stage-panel--demo-waterfall');
+        const obsCtrl = $('.stage-panel--controls[data-stage="observe"]');
+        $$('.stage-panel').forEach(p => {{ p.hidden = (p !== tryCtrl); }});
+        await frame();
+        tapCenter($('[data-ppm-measure]', tryCtrl), out, 'l4 ppm measure');
+        await answerNext('ppm', 200, {{
+          ppm: 12.3, pilot_ratio_db: 24.5, resolution_ppm: 1.2,
+        }});
+        for (const [label, target] of [['pic', pic], ['obs', obsCtrl]]) {{
+          $$('.stage-panel').forEach(p => {{ p.hidden = (p !== target); }});
+          await frame();
+          const res = $('[data-ppm-result]', target);
+          const det = $('[data-ppm-detail]', target);
+          if (res.textContent.trim() !== '+12.3 ppm') {{
+            out.push(`l4 ${{label}}: expected '+12.3 ppm', got ${{res.textContent.trim()}}`);
+          }}
+          if (!det.textContent.includes('pilot 24.5 dB')) {{
+            out.push(`l4 ${{label}}: detail missing pilot (${{det.textContent.trim()}})`);
+          }}
+          for (const err of checkPaintedBox(`l4 ${{label}} res`, res, clientBox(target))) {{
+            out.push(err);
+          }}
+          for (const err of checkNoScrollExcept(target, false)) out.push(`l4 ${{label}}: ${{err}}`);
+        }}
+        return out;
+        """,
+    )
+    errors.extend(f"l4:{theme}: {e}" for e in ppm_errs)
+    assert not errors, "\n" + "\n".join(errors)
