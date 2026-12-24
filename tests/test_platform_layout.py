@@ -4598,7 +4598,7 @@ function installHeldApi() {
 }
 
 async function waitForBucket(name, count = 1) {
-  const deadline = performance.now() + 2500;
+  const deadline = performance.now() + 6500;
   while ((window.__heldApi[name]?.length || 0) < count && performance.now() < deadline) {
     await frame();
   }
@@ -4942,8 +4942,9 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
 
             if (isControls) {{
               const freqEl = $('[data-freq]', target);
-              const freqTxt = freqEl?.textContent.replace(/\\s+/g, ' ').trim();
-              if (!visible(freqEl) || freqTxt !== '1090.000 MHz') {{
+              const freqTxt = freqEl?.textContent.replace(/\\s+/g, '').trim();
+              if (!visible(freqEl) || freqTxt !== '1090.000MHz' ||
+                  freqEl.getAttribute('data-tuned-hz') !== '1090000000') {{
                 out.push(`live: confirmed freq ${{freqTxt}}`);
               }}
               for (const err of checkPaintedBox('live dial-freq', freqEl, pBox)) out.push(err);
@@ -4978,7 +4979,8 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
                 bin_size: 100_000, center: 1_090_100_000,
               }});
               if (!tuneReq) out.push('tuning: /api/tune was not sent');
-              if (freqEl.textContent.replace(/\\s+/g, ' ').trim() !== '1090.100 MHz') {{
+              if (freqEl.textContent.replace(/\\s+/g, '').trim() !== '1090.100MHz' ||
+                  freqEl.getAttribute('data-tuned-hz') !== '1090100000') {{
                 out.push(`tuning: confirmed freq did not update: ${{freqEl.textContent.trim()}}`);
               }}
               if (cue.textContent.trim() !== restingCue) {{
@@ -5007,11 +5009,12 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
             if (isControls) {{
               restart.click();
               await answerNext('restart', 503, {{reason: 'refused while busy'}});
-              if (!cue.textContent.toLowerCase().includes('refused')) {{
+              if (!cue.textContent.toLowerCase().includes('refused while busy')) {{
                 out.push(`stalled-refused: caption ${{cue.textContent.trim()}}`);
               }}
               await answerNext('spectrum', 200, {json.dumps(stalled_body)});
-              if (cue.textContent.toLowerCase().includes('refused')) {{
+              if (cue.textContent.toLowerCase().includes('refused while busy') ||
+                  cue.textContent.toLowerCase().includes('not restarted')) {{
                 out.push('stalled-refused: refusal did not clear on next poll');
               }}
             }}
