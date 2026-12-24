@@ -703,6 +703,10 @@ def test_operate_headings_cover_text_instrument_and_field():
         assert not re.search(r"\bhidden\b", opening), (
             f"operate section is hidden for lesson {lesson.id} ({lesson.slug})"
         )
+        if lesson.id == 58:
+            assert "Find the seven positions" in section
+            section = _sections(html, "operate")[-1]
+            assert 'data-screen-kind="instrument"' in section
         heading = re.search(r"<h1[^>]*>(.*?)</h1>", section, re.S)
         assert heading, f"missing <h1> in operate section for lesson {lesson.id} ({lesson.slug})"
         return " ".join(unescape(heading.group(1)).split())
@@ -2583,6 +2587,11 @@ def test_lesson_instrument_captions_leave_activity_to_the_status_badge():
                     assert not stage_captions, (
                         f"lesson {lid} {stage} shows a recording and must not carry a dial caption"
                     )
+                    continue
+                if lid == 13:
+                    assert not stage_captions and "tune__dial" not in section
+                    if 'data-screen-kind="instrument"' in section:
+                        assert "WORKED EXAMPLE" in section
                     continue
                 has_live_stage = True
                 if "tune__dial" in section:

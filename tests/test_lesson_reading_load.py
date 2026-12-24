@@ -131,6 +131,22 @@ def _learner_copy(value):
                 yield from _learner_copy(item)
 
 
+@pytest.mark.parametrize("lesson_id", [13, 57, 58])
+def test_pilot_copy_keeps_the_answer_for_the_question(lesson_id):
+    lesson = LESSONS[lesson_id]
+    question, = (s for s in lesson.screens if s.kind == "question")
+    before = " ".join(f"{s.heading} {s.text}" for s in lesson.screens if s.number < question.number)
+    answer, = (c["label"] for c in lesson.choices if c["key"] in lesson.answer)
+    assert answer.casefold() not in before.casefold()
+    for number in re.findall(r"\d[\d,.]*", answer):
+        assert number not in before
+    if lesson_id == 13:
+        assert not re.search(r"\bB\b|12,?350", before)
+    copy = [lesson.title, lesson.concept, lesson.verdict, lesson.stages, lesson.cues,
+            lesson.choices, lesson.check]
+    assert not re.search(r"\bbright", " ".join(_learner_copy(copy)), re.I)
+
+
 def _unscoped_bench_power(text):
     for clause in re.split(r"[.!?;()]", text):
         if (re.search(r"\b(?:8|eight)\s*dBm\b", clause, re.IGNORECASE)

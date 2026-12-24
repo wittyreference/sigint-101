@@ -181,7 +181,9 @@ def test_registry_rows(row_id):
     path = Path(__file__).resolve().parents[1] / "docs" / "curriculum" / "term_registry.json"
     registry = json.loads(path.read_text(encoding="utf-8"))
     if row_id == "items-uses":
-        for item, terms in {"8.predict": ["am", "ptt"], "15.predict": ["pager-framing"]}.items():
+        for item, terms in {
+            "8.predict": ["am", "transmit-key"], "15.predict": ["pager-framing"]
+        }.items():
             assert registry["items"][item]["uses"] == terms, item
         return
     terms = registry["terms"]

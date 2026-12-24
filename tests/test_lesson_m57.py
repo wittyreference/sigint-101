@@ -527,10 +527,3 @@ def test_m57_screens_and_answers():
         ],
         "answer": "vfo-mr",
     }
-    question = next(s for s in lesson.screens if s.kind == "question")
-    before = " ".join(f"{s.heading} {s.text}" for s in lesson.screens if s.number < question.number)
-    answer = next(c["label"] for c in lesson.choices if c["key"] in lesson.answer)
-    assert answer.lower() not in before.lower()
-    for number in re.findall(r"\d[\d,.]*", answer):
-        assert number not in before
-    assert not re.search(r"\bbright", " ".join(t for _, t in _learner_texts(lesson)), re.I)

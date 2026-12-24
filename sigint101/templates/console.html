@@ -1072,8 +1072,6 @@
      tap-to-tune retune the live sweep) in /static/waterfall.js, which alone paints the canvas — a
      placeholder spectrogram would be invented signal, which the RF honesty invariant forbids.
      Keyboard scrolling is shared across screens — see /static/scroll-keys.js (loaded in base). -->
-<!-- Stage navigation: Next and Previous; each step is remembered server-side so a
-     reload resumes in place, and Complete leads on to the next lesson or back to the unit. -->
 {% if lesson.id == 13 and lesson.uses_adsb %}
 <script>
   // Navigation can reveal the observation without a reload, including after a skipped call.
@@ -1103,6 +1101,8 @@
     plotReport();
   })();
 </script>
-{% endif %}
+{% endif -%}
+<!-- Stage navigation: Next and Previous; each step is remembered server-side so a
+     reload resumes in place, and Complete leads on to the next lesson or back to the unit. -->
 <script src="/static/lesson-nav.js"></script>
 {% endblock %}

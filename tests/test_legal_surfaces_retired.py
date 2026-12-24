@@ -77,7 +77,8 @@ def test_b_m13_predict_offers_only_technical_choices():
     assert not any(re.search(r"\blicen[cs]e\b", choice["label"], re.I)
                    for choice in lesson.choices)
     assert set(lesson.answer) <= {choice["key"] for choice in lesson.choices}
-    assert re.search(r"open|published|standard", lesson.verdict, re.I)
+    assert "Nothing extra" in lesson.verdict
+    assert "Anyone can read them because the data is sent unscrambled" in lesson.stages["explain"]
     _assert_neutral(" ".join((lesson.concept, lesson.verdict, *lesson.stages.values())))
 
 

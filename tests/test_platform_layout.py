@@ -2,6 +2,7 @@
 # ABOUTME: Drives isolated lesson routes and rendered controls without running any radio tool.
 
 import json
+import re
 import shutil
 import sqlite3
 import threading
@@ -3896,7 +3897,7 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
     """)
     _report_errors([f"58:{theme}: {e}" for e in errors])
 
-    # Native 400 refusal on unknown predict key: opens Screen 4 with server notice kept on load.
+    # Native 400 refusal on unknown predict key: opens Screen 5 with server notice kept on load.
     app = create_app(
         pack_dir=PACK_DIR,
         data_dir=tmp_path / f"refusal-{theme}",
@@ -4101,7 +4102,7 @@ def test_pilot_and_58_painted_text_walk(
 
     def walk_and_collect(html):
         _ev(browser, f"localStorage.removeItem('sigint101.revealed.{lesson_id}');")
-        _open(browser, html, "dark", "normal")
+        _open(browser, html, "dark", "normal", hold=True)
         _ev(browser, """
           (() => {
             const fallback = window.fetch;
@@ -4223,6 +4224,10 @@ def test_pilot_and_58_painted_text_walk(
             assert not snap["outside"], (
                 f"L{lesson_id} {mode} s{num}: leaked text from another panel: {snap['outside']}"
             )
+            if lesson_id == 13 and num <= question_num:
+                assert "12,350" not in painted
+                if num < question_num:
+                    assert not re.search(r"\bB\b", painted)
             if spec["visual_heading"]:
                 assert spec["heading"] in painted, (
                     f"L{lesson_id} {mode} s{num}: heading {spec['heading']!r} not painted"
@@ -5848,6 +5853,7 @@ def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_r
                 out.push(num + ': ' + err);
             }}
             const snap = paintedSnapshot();
+            if (snap.outside.length) out.push(num + ': leaked ' + snap.outside);
             if ({lid} !== 13 && p.matches('.stage-panel--instrument') &&
                 !snap.text.toUpperCase().includes({json.dumps(badge)}))
               out.push(num + ': ' + snap.text);
@@ -5858,6 +5864,8 @@ def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_r
         assert not result["out"], (badge, result["out"])
         for screen, text in zip(screens, result["snaps"], strict=True):
             expected = " ".join(screen.text.split())
+            if screen.kind in ("text", "result", "takeaway"):
+                assert " ".join(screen.heading.split()) in text, (badge, screen.number, text)
             if lid == 13 and screen.kind == "instrument":
                 assert "WORKED EXAMPLE" in text and "A 8,000 ft" in text
                 assert ("B 12,350 ft" in text) == (screen.step == "observe")

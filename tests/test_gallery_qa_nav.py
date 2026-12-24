@@ -393,6 +393,10 @@ def test_operate_heading_names_the_kit_on_non_sdr_stages(tmp_path):
             resp = client.get(f"/lesson/{lid}")
             assert resp.status_code == 200
             operate = _section(resp.text, "operate")
+            if lid == 58:
+                assert "Find the seven positions" in operate
+                operate = _sections(resp.text, "operate")[-1]
+                assert 'data-screen-kind="instrument"' in operate
             heading = re.search(r"<h1[^>]*>(.*?)</h1>", operate, re.S)
             actual = _clean_text(heading.group(1)) if heading else None
             if actual != expected:

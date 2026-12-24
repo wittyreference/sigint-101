@@ -85,12 +85,14 @@ ITEMS = {
     "L58": Item(
         pack=58,
         teaching=(
-            (57, "frame", "Broadcast FM takes a 200\u00a0kHz block of the band. Voice FM, the kind "
-             "your handheld talks on, is thinner: a small slice of that block."),
+            (58, "predict", "In the US broadcast FM band, each channel gets 200\u00a0kHz."),
+            (58, "predict", "The first two channel centers are 162.400 and 162.425\u00a0MHz."),
+            (58, "predict", "The width of a stripe, also called a trace, is the distance "
+             "between its edges."),
         ),
         stem=(
-            "Weather Radio is voice FM, like your handheld's channels. On the same kHz scale, "
-            "how does its trace compare with broadcast FM? Lock it in."
+            "On the same kHz scale, how wide would you expect a Weather Radio stripe to look "
+            "beside a 200\u00a0kHz broadcast FM channel?"
         ),
     ),
     "L59": Item(
@@ -266,6 +268,11 @@ def test_added_teaching_precedes_the_predict(packs, item_id):
         assert pack_id in packs
         lesson = packs[pack_id]
         assert stage in lesson.stage_order
+        if stage == "predict" and pack_id == item.pack:
+            question, = (s for s in lesson.screens if s.kind == "question")
+            assert any(s.step == stage and s.kind == "text" and s.number < question.number
+                       and text in s.text for s in lesson.screens)
+            continue
         assert stage not in {"predict", "observe", "explain"}
         if pack_id == item.pack:
             assert lesson.stage_order.index(stage) < lesson.stage_order.index("predict")

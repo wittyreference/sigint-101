@@ -10,7 +10,6 @@ import yaml
 
 from sigint101.lessons import REQUIRED_STAGES, load_lesson_file
 from tests.test_instrument_fit import wrapped_lines
-from tests.test_voice import _learner_texts
 
 PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "13-adsb.yaml"
 
@@ -265,10 +264,3 @@ def test_m13_screens_and_answers():
     assert lesson.answer == ("nothing",)
     assert lesson.verdict == "Nothing extra. The decoder can read B’s reports just as it read A’s."
     assert lesson.check is None
-    question = next(s for s in lesson.screens if s.kind == "question")
-    before = " ".join(f"{s.heading} {s.text}" for s in lesson.screens if s.number < question.number)
-    answer = next(c["label"] for c in lesson.choices if c["key"] in lesson.answer)
-    assert answer.lower() not in before.lower()
-    for number in re.findall(r"\d[\d,.]*", answer):
-        assert number not in before
-    assert not re.search(r"\bbright", " ".join(t for _, t in _learner_texts(lesson)), re.I)
