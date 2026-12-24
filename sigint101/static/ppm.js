@@ -26,40 +26,55 @@
 
   var HARDWARE_MS = 5000;
   var measureButtons = [];
+  var views = panels.map(function (panel) {
+    return {
+      result: panel.querySelector("[data-ppm-result]"),
+      detail: panel.querySelector("[data-ppm-detail]"),
+    };
+  });
+
+  function showAll(text, className, detailText) {
+    views.forEach(function (view) {
+      if (view.result) {
+        view.result.textContent = text;
+        view.result.className = className;
+      }
+      if (view.detail) {
+        view.detail.textContent = detailText;
+        view.detail.scrollTop = 0;
+      }
+    });
+  }
+
+  function setButtonsDisabled(disabled) {
+    measureButtons.forEach(function (entry) { entry.btn.disabled = disabled; });
+  }
 
   panels.forEach(function (panel) {
     var btn = panel.querySelector("[data-ppm-measure]");
     if (!btn) return;
-    var result = panel.querySelector("[data-ppm-result]");
-    var detail = panel.querySelector("[data-ppm-detail]");
     measureButtons.push({ btn: btn, initialClass: btn.className });
 
     btn.addEventListener("click", function () {
       // Measure the station the learner has tuned to — a strong stereo one carries the pilot.
-      var freqEl = panel.closest(".instrument").querySelector("[data-freq]");
+      var instrument = panel.closest(".instrument");
+      var freqEl = instrument && instrument.querySelector("[data-freq]");
       var hz = measureHz(freqEl && freqEl.getAttribute("data-tuned-hz"),
                          btn.getAttribute("data-ppm-hz"));
-      btn.disabled = true;
-      result.textContent = "measuring… (~8s)";
-      result.className = "ppm__result";
-      detail.textContent = "capturing the pilot at " + (hz / 1e6).toFixed(1) + " MHz";
-      detail.scrollTop = 0;
+      setButtonsDisabled(true);
+      showAll("measuring… (~8s)", "ppm__result",
+              "capturing the pilot at " + (hz / 1e6).toFixed(1) + " MHz");
       fetch("/api/ppm/measure?hz=" + hz, { method: "POST" })
         .then(function (r) { return r.json(); })
         .then(function (body) {
           var v = ppmResultText(body);
-          result.textContent = v.text;
-          result.className = "ppm__result ppm__result--" + v.kind;
-          detail.textContent = v.detail;
-          detail.scrollTop = 0;
+          showAll(v.text, "ppm__result ppm__result--" + v.kind, v.detail);
         })
         .catch(function () {
-          result.textContent = "measure failed";
-          result.className = "ppm__result ppm__result--na";
-          detail.textContent = "lost contact with the console";
-          detail.scrollTop = 0;
+          showAll("measure failed", "ppm__result ppm__result--na",
+                  "lost contact with the console");
         })
-        .then(function () { btn.disabled = false; });
+        .then(function () { setButtonsDisabled(false); });
     });
   });
 

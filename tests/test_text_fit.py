@@ -331,7 +331,7 @@ LIVE_FETCH = r"""
       station: {ps: 'TEST FM', radiotext: sample.radiotext}},
     'GET /api/spectrum': {...sweep, available: true, command: 'Layout sample', gain: sample.db,
       rows: [{...sweep, ts: 1, dbm: [floorDb, peakDb], floor_db: floorDb, peak_db: peakDb,
-        snr_db: sample.db}]},
+        snr_db: peakDb - floorDb}]},
     'GET /api/replay/recordings': {recordings: [{stem: sample.stem, instrument: 'ism'}]},
     'POST /api/replay/ism/start': replay,
     'GET /api/replay/ism': replay,
@@ -453,11 +453,13 @@ if ($('[data-rds-panel]', scope)) {
 const gain = $('[data-gain-value]', scope);
 if (gain) {
   const db = sample.db.toFixed(1) + ' dB';
-  checks.gain = () => text(gain) === db && text($('.readout--snr')) === 'SNR ' + db;
+  const floorDb = sample.floor ?? -109.9;
+  const snrDb = (-99.9 - floorDb).toFixed(1) + ' dB';
+  checks.gain = () => text(gain) === db && text($('.readout--snr')) === 'SNR ' + snrDb;
   if ($('[data-gain-meter]', scope)) {
     checks.meter = () => text($('[data-gain-peak-v]', scope)) === '-99.9 dB' &&
-      text($('[data-gain-floor-v]', scope)) === '-109.9 dB' &&
-      text($('[data-gain-gap-v]', scope)) === '10.0 dB';
+      text($('[data-gain-floor-v]', scope)) === floorDb.toFixed(1) + ' dB' &&
+      text($('[data-gain-gap-v]', scope)) === snrDb;
   }
 }
 const replayKey = $('[data-replay-toggle]', scope);
@@ -487,7 +489,10 @@ def _live_text(browser, lessons, pages, other_pages, theme, offenders):
         stem = max(stems, key=len, default=RACK_STEM)
         levels = (-99.9, -199.9) if "data-gain-value" in html else (-99.9,)
         for db in levels:
-            payload = json.dumps(dict(callsigns=CALLSIGNS, radiotext=RADIOTEXT, stem=stem, db=db))
+            floor = -99.9 - abs(db)
+            payload = json.dumps(
+                dict(callsigns=CALLSIGNS, radiotext=RADIOTEXT, stem=stem, db=db, floor=floor)
+            )
             script = f"<script>{LIVE_FETCH}({payload});</script>"
             _open(browser, html.replace("<head>", "<head>" + script, 1), theme)
             visit = MEASURE + f"const sample = {payload};\n" + LIVE_VISIT

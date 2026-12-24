@@ -411,6 +411,13 @@ body {
   white-space: nowrap;
 }
 
+/* .readout sets display: inline-flex, which beats the UA [hidden] rule otherwise;
+   [data-hide-snr] keeps SNR hidden across status-bar.js removals and recreations. */
+.readout[hidden],
+.statusbar__readouts[data-hide-snr] .readout--snr {
+  display: none;
+}
+
 .readout--radio {
   grid-area: radio;
   font-size: 14px;
