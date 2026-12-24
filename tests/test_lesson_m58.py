@@ -433,10 +433,10 @@ def test_m58_screens_and_answers():
         "MHz. On the way, look for a stripe at one of the seven positions and remember its "
         "frequency. No stripe? An example follows.",
         "From 162.475\xa0MHz tap − 3 times.",
-        "If a UV-5R still plays broadcast FM, tap CALL to leave it. If a channel number shows "
-        "at the right, press VFO/MR once. Then type your stripe’s frequency, like 162475. On "
-        "a 5RM, hold 0 for 3 seconds for its weather channels, then hold # for 3 seconds to "
-        "scan. It stops on an active one.",
+        "If it still plays broadcast FM, leave with CALL (UV-5R) or SK1 (5RM). If a UV-5R "
+        "shows a channel number at the right, press VFO/MR once, then type your stripe’s "
+        "frequency, like 162475. On a 5RM, hold 0 for 3 seconds for its weather channels, "
+        "then hold # for 3 seconds to scan. It stops on an active one.",
         "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) "
         "to open that gate and listen for a voice. With just the Recon, follow the stripe "
         "through several rows.",

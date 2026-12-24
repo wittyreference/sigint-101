@@ -355,8 +355,8 @@ def test_m3_observe_copy():
     assert load_lesson_file(PACK).stages["observe"] == (
         "## Shorten the antenna\n"
         "Note REF. Collapse the ANT500 to its shortest and wait for fresh rows. Compare REF "
-        "with base. Extend it fully again. Does REF return to its starting level? If gain "
-        "reads auto, the radio may turn itself up and hide part of the dip.\n"
+        "with base. Extend it fully again. Does REF return to its starting level? The "
+        "gain stays at 20.7\xa0dB here, so the radio can’t turn itself up and hide the dip.\n"
         "\n"
         "## Worked example · antenna shortened\n"
         "If REF is missing, use these readings. With base at −43\xa0dB, REF goes from −43 to "

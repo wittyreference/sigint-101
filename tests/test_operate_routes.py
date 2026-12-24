@@ -1384,11 +1384,13 @@ def test_entry_resets_gain_for_every_loaded_pack(tmp_path):
             _entry(client, lid, at + 30)
             assert _sweep_plan(state.sweeper) == plan, f"M{lid} inherited the old sweep plan"
             _decoder_homes(state)
-            if state.sweeper.gain is not None:
+            if state.sweeper.gain != state.lessons[lid].sweep_gain:
                 leaked[lid] = state.sweeper.gain
         assert state.progress.get_stage(1) == saved
         assert not state.sstv.running and not _events(tmp_path, "sstv_start")
         assert leaked == {}, "entered lessons inherited a previous gain"
+        assert {lid: lesson.sweep_gain for lid, lesson in state.lessons.items()
+                if lesson.sweep_gain is not None} == {3: 20.7}, "the rest start on AUTO"
 
 
 def _carry_packs(folder, setting):
@@ -3470,15 +3472,29 @@ def test_a_claims_first_wait_on_a_restore_is_refused_at_its_deadline(tmp_path, m
         assert spawned == []
 
 
-def test_lesson_three_carries_gain_only_after_two(tmp_path):
+def test_lesson_three_holds_its_gain_through_every_reload(tmp_path):
+    # An answer, a skip or a reload opens the lesson page again, and each opening puts the radio
+    # back. The baseline the learner captured counts only for the gain it was taken with.
     with _client(tmp_path, probe=_present, pack_dir=LESSON_PACKS,
                  sweeper_factory=_sweeper) as client:
+        def gain():
+            return client.app.state.sweeper.gain
+
         _entry(client, 3, 1000)
-        assert client.app.state.sweeper.gain is None
-        _entry(client, 2, 1100)
+        assert gain() == 20.7, "opened alone"
+        client.post("/api/predict?lesson_id=3", data={"prediction": "lower-right"})
+        _entry(client, 3, 1100)
+        assert gain() == 20.7, "after the answer opened the page again"
+
+        _entry(client, 2, 1200)
+        assert gain() is None, "lesson 2 starts on AUTO"
         assert client.post("/api/gain", json={
-            "gain": 20.7, "epoch": _epoch(client), "at": 1200,
+            "gain": 28.0, "epoch": _epoch(client), "at": 1300,
         }).is_success
-        assert _complete(client, 2, 1300).is_success
-        _entry(client, 3, 1400)
-        assert client.app.state.sweeper.gain == 20.7
+        assert _complete(client, 2, 1400).is_success
+        _entry(client, 3, 1500)
+        assert gain() == 20.7, "after lesson 2, whatever it was left on"
+
+        assert _complete(client, 3, 1600).is_success
+        _entry(client, 4, 1700)
+        assert gain() is None, "the next lesson starts on AUTO again"

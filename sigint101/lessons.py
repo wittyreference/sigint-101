@@ -22,6 +22,7 @@ from .spectrum import (
     TUNER_MAX_HZ,
     TUNER_MIN_HZ,
     TuneError,
+    validate_gain,
     validate_span,
 )
 
@@ -268,6 +269,7 @@ class Lesson:
     band_map: dict | None = None
     field_instrument: str | None = None
     carries_radio_state: CarriesRadioState | None = None
+    sweep_gain: float | None = None
     recordings: dict[str, str] = dataclass_field(default_factory=dict)
     visuals: dict[str, str] = dataclass_field(default_factory=dict)
     cues: dict[str, dict[str, str]] = dataclass_field(default_factory=dict)
@@ -617,6 +619,19 @@ def _parse_tune(data: dict, ctx: str) -> dict | None:
             raise LessonError(f"{ctx}: 'tune.bin_hz' {bin_hz} Hz: {exc}") from exc
     return {"center_hz": center, "span_hz": span, "step_hz": step, "bin_hz": bin_hz,
             "low_hz": low, "high_hz": high}
+
+
+def _parse_sweep_gain(data: dict, ctx: str) -> float | None:
+    """Validate the optional gain in dB that the lesson's sweep starts with; none means AUTO."""
+    raw = data.get("sweep_gain")
+    if raw is None:
+        return None
+    if type(raw) not in (int, float):
+        raise LessonError(f"{ctx}: 'sweep_gain' must be a number in dB, got {raw!r}")
+    try:
+        return validate_gain(raw)
+    except TuneError as exc:
+        raise LessonError(f"{ctx}: 'sweep_gain': {exc}") from exc
 
 
 def _parse_carries_radio_state(data: dict, ctx: str) -> CarriesRadioState | None:
@@ -1481,6 +1496,7 @@ def parse_lesson(data: dict) -> Lesson:
         band_map=_parse_band_map(data, ctx),
         field_instrument=field_instrument,
         carries_radio_state=_parse_carries_radio_state(data, ctx),
+        sweep_gain=_parse_sweep_gain(data, ctx),
         recordings=recordings,
         visuals=visuals,
         cues=cues,

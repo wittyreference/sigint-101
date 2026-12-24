@@ -10,10 +10,8 @@ concept: >-
 requires_tx: false
 hardware: [rtl-sdr]
 panels: [provenance]
-# Lesson 2 ends on a fixed gain: on AUTO the radio could turn itself up and hide the dip.
-carries_radio_state:
-  from_lesson: 2
-  settings: [sweep_gain]
+# On AUTO the radio could turn itself up and hide the dip. A baseline counts only for its gain.
+sweep_gain: 20.7
 
 # provenance.py: configured_reference_hz, reference_level_db and SETUP_KEYS.
 # _panels.html provenance, prov.js and waterfall.js drawRow supply labels and scaling.
@@ -44,7 +42,7 @@ stages:
     Two setups use the same receiver settings and the same station. Their pictures show much the same colors. Left: REF −50 dB, base −50 dB. Right: REF −70 dB, base −50 dB. Which one gets less power from the station?
   observe: |-
     ## Shorten the antenna
-    Note REF. Collapse the ANT500 to its shortest and wait for fresh rows. Compare REF with base. Extend it fully again. Does REF return to its starting level? If gain reads auto, the radio may turn itself up and hide part of the dip.
+    Note REF. Collapse the ANT500 to its shortest and wait for fresh rows. Compare REF with base. Extend it fully again. Does REF return to its starting level? The gain stays at 20.7 dB here, so the radio can’t turn itself up and hide the dip.
 
     ## Worked example · antenna shortened
     If REF is missing, use these readings. With base at −43 dB, REF goes from −43 to −51 dB and back to −43 dB. The dip is 8 dB. How far did base move?
