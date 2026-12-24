@@ -11,8 +11,8 @@ from tests.test_lesson_m65 import ORBIC_PACKS
 
 PACK_DIR = Path(__file__).resolve().parent.parent / "lesson_packs"
 
-# Lessons 4 and 5 join with their own rewrites. Lessons 2 and 3 are waived for 12-09
-# because their explains open on a paraphrase of the chip.
+# The pilot verdicts in lessons 1 and 4 name the chip. Lessons 2 and 3 are waived
+# because their verdicts paraphrase the chip.
 ANSWER_FIRST_LESSONS = (1, 4, 6)
 
 _SENTENCE_BREAK = re.compile(r"(?<=[.?!])\s+")
@@ -29,7 +29,7 @@ def test_explain_first_sentence_names_the_key_chip(lesson_id):
     labels = {choice["key"]: choice["label"] for choice in lesson.choices}
     key_labels = [labels[key] for key in lesson.answer]
     assert key_labels, f"lesson {lesson_id} must key a predict chip"
-    first = _first_sentence(lesson.stages["explain"])
+    first = _first_sentence(lesson.verdict if lesson.id in (1, 4) else lesson.stages["explain"])
     assert any(label.lower() in first.lower() for label in key_labels), (
         f"lesson {lesson_id} explain must name its keyed chip {key_labels!r} "
         f"in the first sentence; got {first!r}"

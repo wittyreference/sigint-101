@@ -272,8 +272,8 @@
               </div>
 {% endmacro %}
 
-{# ---- Static worked ADS-B radar scope (M13): three made-up planes on the standard scope grid with
-   a key/query legend; no data-adsb-* poll hooks so adsb.js stays idle and never starts dump1090. ---- #}
+{# ---- Worked ADS-B scope (M13). The first report is always visible. The observation adds
+   the second report without live poll hooks or starting dump1090. ---- #}
 {% macro adsb_worked_example() %}
               <div class="decoder radar worked-adsb" data-adsb-worked-example aria-label="Worked example ADS-B radar scope">
                 <div class="decoder__head">
@@ -293,8 +293,6 @@
                       <circle class="radar__me" cx="100" cy="100" r="2.5"/>
                       <g class="radar__dots">
                         <circle class="radar__plane" cx="130" cy="70" r="3.2"/>
-                        <circle class="radar__plane" cx="52" cy="140" r="3.2"/>
-                        <circle class="radar__plane" cx="46" cy="46" r="3.2"/>
                       </g>
                     </svg>
                     <span class="radar__compass radar__compass--n">N</span>
@@ -302,16 +300,10 @@
                     <span class="radar__compass radar__compass--s">S</span>
                     <span class="radar__compass radar__compass--w">W</span>
                     <div class="radar__labels">
-                      <span class="radar__plane-label radar__plane-label--left" style="left:65%;top:35%">A</span>
-                      <span class="radar__plane-label worked-adsb__label--wrap" style="left:26%;top:62%">B 12,345 ft</span>
-                      <span class="radar__plane-label" style="left:23%;top:26%">C</span>
+                      <span class="radar__plane-label radar__plane-label--left" style="left:65%;top:35%">A 8,000&nbsp;ft</span>
                     </div>
                   </div>
                   <div class="radar__ring-label">rings 10 &middot; 20 &middot; 30 nm</div>
-                </div>
-                <div class="worked-adsb__legend" data-adsb-legend>
-                  <span>KEY: unlocks scrambled data</span>
-                  <span>QUERY: asks a target to reply</span>
                 </div>
               </div>
 {% endmacro %}

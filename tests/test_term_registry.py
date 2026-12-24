@@ -35,7 +35,74 @@ RETIRED_TERM_GAP_IDS = {
 }
 CONSOLE = "sigint101/templates/console.html"
 APT_IMAGE = "sigint101/static/apt/noaa19-apt-2021-06-18.jpg"
-TEACHING_SEEDS = {"clock-error", "row-rate", "fft", "pixel-energy", "usb-client"}
+PILOT_TERMS = {
+    "recon": (1, 1),
+    "receiver": (1, 1),
+    "antenna": (1, 1),
+    "sdr": (1, 1),
+    "rtl-sdr": (1, 1),
+    "frequency": (1, 2),
+    "hz": (1, 2),
+    "khz": (1, 2),
+    "mhz": (1, 2),
+    "band": (1, 3),
+    "fm": (1, 3),
+    "span": (1, 4),
+    "bin": (1, 5),
+    "sweep": (1, 5),
+    "waterfall": (1, 6),
+    "received-power": (1, 7),
+    "stripe": (1, 7),
+    "tune": (1, 10),
+    "ant500": (2, 1),
+    "front-end": (2, 1),
+    "gain": (2, 1),
+    "db": (2, 2),
+    "noise-floor": (2, 3),
+    "floor": (2, 3),
+    "peak": (2, 3),
+    "snr": (2, 4),
+    "overload": (2, 9),
+    "reference": (3, 1),
+    "provenance": (3, 1),
+    "ref": (3, 1),
+    "baseline": (3, 3),
+    "base": (3, 3),
+    "fixed-share": (4, 1),
+    "ppm": (4, 2),
+    "sample": (4, 3),
+    "stereo-pilot": (4, 4),
+    "raw": (4, 12),
+    "pilot-tolerance": (4, 12),
+    "decoder": (13, 1),
+    "dump1090": (13, 1),
+    "traffic-scope": (13, 1),
+    "nautical-mile": (13, 2),
+    "bearing": (13, 3),
+    "ft": (13, 6),
+    "decryption-key": (13, 8),
+    "radar-query": (13, 8),
+    "adsb": (13, 13),
+    "mode-s": (13, 14),
+    "callsign": (13, 15),
+    "aircraft-address": (13, 15),
+    "uv-5r": (57, 2),
+    "channel": (57, 3),
+    "vfo-mr": (57, 3),
+    "ab": (57, 4),
+    "dual-watch": (57, 4),
+    "squelch": (57, 15),
+    "sql": (57, 15),
+    "ptt": (57, 1),
+    "noaa-weather-radio": (58, 2),
+    "trace": (58, 4),
+    "moni": (58, 8),
+    "simplex": (58, 17),
+    "pixel": (1, 5),
+}
+TEACHING_SEEDS = set(PILOT_TERMS) | {
+    "clock-error", "sweep", "fft", "received-power", "usb-client", "broadcast-in-clear",
+}
 IN_HAND = {
     "cardputer-display": ("cardputer", r"\b(cardputer|screen|display|fresh phrase|meshtastic)\b"),
     "baofeng-display": ("baofeng", r"\b(baofeng|handheld|screen|display|vfo|mr|moni|sk2|fm)\b"),
@@ -248,12 +315,18 @@ class Shows:
         except (LessonError, TypeError, ValueError) as exc:
             raise AssertionError(pack.witness("schema", pack.at("stages"), str(exc))) from exc
 
-    def rendered(self, pack, stage):
+    def rendered(self, pack, stage, anchor):
         lesson, page = self.screens(pack.id)
         matches = re.findall(
             rf'<section[^>]+data-stage="{re.escape(stage)}"[^>]*>.*?</section>', page, re.S
         )
-        return lesson, "\n".join(matches)
+        # In a split step the learner must see the words before or beside the display.
+        # A later panel cannot supply evidence for an earlier, unrelated screen.
+        for index, section in enumerate(matches):
+            words = _match_text(unescape(re.sub(r"<[^>]*>", " ", section)))
+            if anchor in words:
+                return lesson, "\n".join(matches[index:index + 2])
+        return lesson, ""
 
     def show_error(self, show, loc):
         kind, parts = show.get("kind"), show.get("parts")
@@ -265,13 +338,26 @@ class Shows:
             return f"kit cannot supply {', '.join(unavailable)}"
         if not isinstance(kind, str):
             return "no screen or object kind is declared"
-        lesson, screen = self.rendered(pack, stage)
-        text = _match_text(unescape(re.sub(r"<[^>]*>", " ", screen)))
         anchor = _match_text(loc.text)[loc.x[-1] : loc.end]
+        lesson, screen = self.rendered(pack, stage, anchor)
+        text = _match_text(unescape(re.sub(r"<[^>]*>", " ", screen)))
         # Feedback is conditional on a Check answer, but cannot teach before that Check.
         if not loc.field.startswith("why:") and anchor not in text:
             return f"{CONSOLE}: {loc.field} anchor is not rendered on this stage"
         family, _, key = kind.partition(":")
+        if kind == "handheld":
+            if ("baofeng" in lesson.hardware and _available("baofeng", pack, self.manifest)
+                    and re.search(r"\b(uv-5r|handheld|ptt|a/b|tdr|vfo/mr|moni|channel)\b", anchor)):
+                return None
+            return "missing handheld control or display"
+        if kind == "example":
+            # A concrete example on a teaching screen can show a relationship or a value.
+            if lesson.screens and any(
+                s.step == stage and s.kind in {"text", "result"} and anchor in _match_text(s.text)
+                for s in lesson.screens
+            ):
+                return None
+            return "missing example on the named teaching screen"
         if family == "object":
             aliases = self.manifest.get("aliases", {}).get(key, [key.replace("-", " ")])
             if key == "cardputer-lora-cap":
@@ -432,6 +518,13 @@ def _collect_terms(registry, packs, order, manifest, exists):
             for rule, detail in problems:
                 consumer(rule, term, detail)
             for role, loc in evidence.items():
+                # Split Predict steps can teach before the question within the same step.
+                if stage == "predict" and loc.pack.id == pack.id and loc.stage == stage:
+                    screens = shows.parsed(pack).screens
+                    anchor = _match_text(loc.text)[loc.x[-1]:loc.end]
+                    if any(s.step == stage and s.kind == "text" and anchor in _match_text(s.text)
+                           for s in screens):
+                        continue
                 if loc.x[:2] >= (order.index(pack.id), pack.stage_order.index(stage)):
                     consumer(
                         "order", term, f"{role} must precede its use; evidence is {loc.description}"
@@ -700,6 +793,15 @@ def _term_controls():
     resolved, problem = _locate(demo, packs, order)
     assert resolved, problem
     assert not displays.show_error({"kind": "worked_picture", "parts": []}, resolved)
+    words = '<section data-stage="demo"><p>Look at the GO signal.</p></section>'
+    picture = '<section data-stage="demo"><img src="/static/course.png"></section>'
+    spacer = '<section data-stage="demo">Another screen.</section>'
+    for page, valid in ((words + picture, True), (picture + words, False),
+                        (words + spacer + picture, False)):
+        probe = Shows(manifest, packs, assets.__contains__)
+        probe.env.loader = DictLoader({"console.html": page})
+        error = probe.show_error({"kind": "worked_picture", "parts": []}, resolved)
+        assert (error is None) == valid, page
     assets.remove("sigint101/static/course.png")
     assert displays.show_error({"kind": "worked_picture", "parts": []}, resolved)
 
@@ -758,3 +860,47 @@ def _read_registry():
             )
             assert isinstance(same["case"], str), f"{at}.same_case.case: must be text"
     return data
+
+
+def test_term_pilot_reading_order():
+    from sigint101.lessons import load_lessons
+
+    lessons = load_lessons(ROOT / "lesson_packs")
+    terms = _read_registry()["terms"]
+    assert PILOT_TERMS.keys() <= terms.keys()
+    pending = set(terms)
+    for lid in (1, 2, 3, 4, 13, 57, 58):
+        lesson = lessons[lid]
+        for screen in lesson.screens:
+            words = [screen.heading, screen.text]
+            if screen.mode:
+                words.append(lesson.cues[screen.step][screen.mode])
+            if screen.kind == "question":
+                words.extend(c["label"] for c in lesson.choices)
+            if screen.kind == "result":
+                words.append(lesson.verdict)
+            if screen.kind == "check":
+                words.append(lesson.check["prompt"])
+                for choice in lesson.check["choices"]:
+                    words.extend([choice["label"], choice["why"]])
+            for term in sorted(pending):
+                where = f"lesson {lid} screen {screen.number} {term}"
+                if PILOT_TERMS.get(term) == (lid, screen.number):
+                    assert term in terms, where
+                    definition = terms[term]["define"]
+                    assert (definition["lesson"], definition["stage"]) == (lid, screen.step), where
+                    assert _match_text(definition["anchor"]) in _match_text(screen.text), where
+                    assert terms[term]["show"], where
+                    pending.remove(term)
+                else:
+                    copy = " ".join(words)
+                    # The FM expansion is taught as a phrase. Capture baseline is a
+                    # different control from the PortaPack Capture application.
+                    if term == "modulation":
+                        copy = copy.replace("frequency modulation", "")
+                    if term == "portapack-capture":
+                        copy = re.sub(r"\b[Cc]apture baseline\b|skip the capture", "", copy)
+                    for alias in terms[term]["aliases"]:
+                        pattern = rf"(?<!\w){re.escape(alias)}(?!\w)"
+                        assert not re.search(pattern, copy, re.I), where
+    assert not pending.intersection(PILOT_TERMS)
