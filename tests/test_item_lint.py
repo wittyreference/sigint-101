@@ -327,14 +327,11 @@ def _unwaived(name: str) -> list:
 
 @pytest.mark.parametrize("name", sorted(PACKS))
 def test_every_shipped_predict_passes_the_lint(name):
-    # The reviewed pilot names the printed keys verbatim. "See" is a verb in
-    # the instructions and "trace" names the thing being compared. Pin the
-    # exact reports so any further overlap or change of labels still fails.
+    # "Once" describes the handheld's single receiver and "trace" names the thing
+    # being compared. Pin each overlap so any change of labels still fails.
     expected = {
         57: [
-            ("check-chip-length", "chip lengths [6, 3, 18] spread past 2x: "
-             "['VFO/MR', 'A/B', 'Push-to-talk (PTT)']"),
-            ("giveaway", "key chip 'See many stations' shares ['see'] with frame/demo/try"),
+            ("giveaway", "key chip 'Many stations at once' shares ['once'] with frame/demo/try"),
         ],
         58: [
             ("giveaway", "key chip 'Much narrower trace' shares ['trace'] with frame/demo/try"),

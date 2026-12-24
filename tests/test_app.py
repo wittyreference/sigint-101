@@ -5364,9 +5364,9 @@ def test_split_lesson_opens_one_expected_screen_for_every_saved_and_fault_state(
         # 4. Each step saved -> first screen of that step; Predict first hidden after question.
         for step, expected in (
             ("operate", (6, "operate", "text")),
-            ("observe", (11, "observe", "text")),
-            ("explain", (14, "explain", "result")),
-            ("check", (19, "check", "check")),
+            ("observe", (8, "observe", "text")),
+            ("explain", (13, "explain", "result")),
+            ("check", (18, "check", "check")),
         ):
             client.post("/api/stage?lesson_id=58", data={"stage": step})
             resp = client.get("/lesson/58")
@@ -5377,7 +5377,7 @@ def test_split_lesson_opens_one_expected_screen_for_every_saved_and_fault_state(
         done = client.post("/api/complete?lesson_id=58")
         assert done.status_code == 200
         completed = client.get("/lesson/58")
-        assert _visible_screen(completed.text) == (19, "check", "check")
+        assert _visible_screen(completed.text) == (18, "check", "check")
 
     # 6. Fresh store: answered, answered-and-gone-back, skipped, failed read, failed save.
     with _shipped_client(tmp_path / "answered") as client:
@@ -5493,7 +5493,7 @@ def _assert_refusal_only_on(html: str, target: str) -> None:
 
 
 @pytest.mark.parametrize("lesson_id,valid_predict,valid_check,after_predict,predict_idx", [
-    pytest.param(58, "narrower", "lower-sql", "operate", 0, id="split-lesson-58"),
+    pytest.param(58, "narrower", "forty", "operate", 0, id="split-lesson-58"),
     pytest.param(2, "rises", "back-down", "observe", 3, id="split-lesson-2"),
 ])
 def test_native_and_json_posts_for_answer_skip_unknown_key_and_stale_check_key(
@@ -5637,7 +5637,7 @@ def test_native_and_json_posts_for_answer_skip_unknown_key_and_stale_check_key(
         assert at_check.status_code == 400
         _assert_refusal_only_on(at_check.text, "check")
         if lesson_id == 58:
-            assert _visible_screen(at_check.text) == (19, "check", "check")
+            assert _visible_screen(at_check.text) == (18, "check", "check")
         else:
             assert _shown_stage(at_check.text) == "check"
 
@@ -5775,11 +5775,11 @@ def test_failed_save_keeps_chosen_chip_and_notice_and_58_complete_leads_where_co
         monkeypatch.setattr(client.app.state.progress, "record_check", db_boom)
         failed_chk = client.post(
             "/api/check?lesson_id=58",
-            data={"choice": "lower-sql"},
+            data={"choice": "forty"},
             follow_redirects=False,
         )
         assert failed_chk.status_code == 503
-        assert _visible_screen(failed_chk.text) == (19, "check", "check")
+        assert _visible_screen(failed_chk.text) == (18, "check", "check")
         chk_sec = re.search(
             r'<section\b[^>]*data-screen-kind="check"[^>]*>.*?</section>',
             failed_chk.text, re.S,
@@ -5791,7 +5791,7 @@ def test_failed_save_keeps_chosen_chip_and_notice_and_58_complete_leads_where_co
         # Answered check Complete button ALSO leads to the next lesson in the course, not Home.
         ok_chk = client.post(
             "/api/check?lesson_id=58",
-            data={"choice": "lower-sql"},
+            data={"choice": "forty"},
             follow_redirects=False,
         )
         assert ok_chk.status_code == 303

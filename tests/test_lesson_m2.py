@@ -28,52 +28,36 @@ PACK = Path(__file__).resolve().parent.parent / "lesson_packs" / "02-gain-and-sn
 # more often than not, often, commonly, as a rule, a rule of thumb, in most cases, tends to,
 # likely, probably. BEST is the optimum: the best, optimal, ideal or winning setting, the sweet
 # spot, the widest, biggest, largest or greatest gap.
-MIDDLE = (
-    r"(?:\bmid[- ]?(?:scale|range|way|point|dial|gain|setting|travel)\b|\bmid\b(?![-'’])"
-    r"|\bmiddle\b(?!\s+of\s+(?:the\s+|your\s+)?(?:screen|waterfall|band|span|meter|display"
-    r"|panel)\b)|\bhalf[- ]?(?:way|scale|gain|travel)\b"
-    r"|\bcent(?:re|er)\s+of\s+the\s+(?:range|scale|dial|knob|travel)\b)"
-)
-USUAL = (
-    r"(?:\busual(?:ly)?\b|\b(?:almost|nearly)\s+always\b|\balways\b|\btypical(?:ly)?\b"
-    r"|\bgeneral(?:ly)?\b|\bnormal(?:ly)?\b|\bmostly\b|\bmost\s+(?:often|of\s+the\s+time)\b"
-    r"|\bmore\s+often\s+than\s+not\b|\boften\b|\bcommon(?:ly)?\b|\bas\s+a\s+rule\b"
-    r"|\brule\s+of\s+thumb\b|\bin\s+most\s+cases\b|\btends?\s+to\b|\blikely\b|\bprobably\b)"
-)
-BEST = (
-    r"(?:\bbest\b|\boptim(?:al|um)\b|\bideal\b|\bsweet\s+spot\b|\bwins?\b"
-    r"|\b(?:widest|biggest|largest|greatest)\b)"
-)
+MIDDLE = (r"(?:\bmid[- ]?(?:scale|range|way|point|dial|gain|setting|travel)\b|\bmid\b(?![-'’])"
+          r"|\bmiddle\b(?!\s+of\s+(?:the\s+|your\s+)?(?:screen|waterfall|band|span|meter|display"
+          r"|panel)\b)|\bhalf[- ]?(?:way|scale|gain|travel)\b"
+          r"|\bcent(?:re|er)\s+of\s+the\s+(?:range|scale|dial|knob|travel)\b)")
+USUAL = (r"(?:\busual(?:ly)?\b|\b(?:almost|nearly)\s+always\b|\balways\b|\btypical(?:ly)?\b"
+         r"|\bgeneral(?:ly)?\b|\bnormal(?:ly)?\b|\bmostly\b|\bmost\s+(?:often|of\s+the\s+time)\b"
+         r"|\bmore\s+often\s+than\s+not\b|\boften\b|\bcommon(?:ly)?\b|\bas\s+a\s+rule\b"
+         r"|\brule\s+of\s+thumb\b|\bin\s+most\s+cases\b|\btends?\s+to\b|\blikely\b|\bprobably\b)")
+BEST = (r"(?:\bbest\b|\boptim(?:al|um)\b|\bideal\b|\bsweet\s+spot\b|\bwins?\b"
+        r"|\b(?:widest|biggest|largest|greatest)\b)")
 
 # A negation within three words before a word, with no comma between, or right after it ("the
 # middle is not", "the middle isn't"), takes the claim back: "not always mid-scale", "instead of
 # the usual middle". "No rule, though it's usually mid-scale" keeps it.
-NEG = (
-    r"(?:\b(?:not|never|no|rarely|seldom|hardly|unlike)\b|n['’]t\b|\binstead\s+of\b"
-    r"|\brather\s+than\b)"
-)
+NEG = (r"(?:\b(?:not|never|no|rarely|seldom|hardly|unlike)\b|n['’]t\b|\binstead\s+of\b"
+       r"|\brather\s+than\b)")
 NEG_BEFORE = re.compile(rf"{NEG}(?:\s+[\w'’-]+){{0,3}}\s*$", re.I)
-NEG_AFTER = re.compile(
-    r"^(?:\s+(?!(?:and|or|but)\b)[\w'’-]+)?\s+(?:(?:is|are|was|were|does|do"
-    r"|did|may|might|can|could|will|would|should)\s+)?(?:not|never|rarely"
-    r"|seldom)\b|^(?:\s+(?!(?:and|or|but)\b)[\w'’-]+)?\s+[a-z]+n['’]t\b",
-    re.I,
-)
+NEG_AFTER = re.compile(r"^(?:\s+(?!(?:and|or|but)\b)[\w'’-]+)?\s+(?:(?:is|are|was|were|does|do"
+                       r"|did|may|might|can|could|will|would|should)\s+)?(?:not|never|rarely"
+                       r"|seldom)\b|^(?:\s+(?!(?:and|or|but)\b)[\w'’-]+)?\s+[a-z]+n['’]t\b", re.I)
 
 # The claim, read in three ways.
 # 1. In any line, a habit word next to the middle, with only words of place between them ("usually
 #    mid-scale", "almost always somewhere in the middle", "often sits around the middle"), or the
 #    middle with a habit word that closes the clause ("mid-scale, more often than not").
-FILLER = (
-    r"(?:is|are|was|be|it['’]s|that['’]s|sits?|lies|falls?|lands?|ends|up|found|at|in|on"
-    r"|around|about|near|close|somewhere|roughly|right|just|to|the|a)"
-)
+FILLER = (r"(?:is|are|was|be|it['’]s|that['’]s|sits?|lies|falls?|lands?|ends|up|found|at|in|on"
+          r"|around|about|near|close|somewhere|roughly|right|just|to|the|a)")
 SEP = r"[\s,—–]+"
-HABIT_AT_MIDDLE = re.compile(
-    rf"{USUAL}{SEP}(?:\b{FILLER}\b{SEP}){{0,5}}{MIDDLE}"
-    rf"|{MIDDLE}{SEP}(?:\b{FILLER}\b{SEP})?{USUAL}\s*(?:[.;:!?)]|$)",
-    re.I,
-)
+HABIT_AT_MIDDLE = re.compile(rf"{USUAL}{SEP}(?:\b{FILLER}\b{SEP}){{0,5}}{MIDDLE}"
+                             rf"|{MIDDLE}{SEP}(?:\b{FILLER}\b{SEP})?{USUAL}\s*(?:[.;:!?)]|$)", re.I)
 # 2. In any line, one clause with a habit word, the optimum and the middle ("the gap is usually
 #    widest mid-scale"). A clause that opens with "where", "which", a habit word or a bare place
 #    ("mid-scale", "that's the middle") is read with the clause before it.
@@ -83,24 +67,15 @@ HABIT_AT_MIDDLE = re.compile(
 #    there ("set gain mid-scale"), unless the clause makes it a condition or a possibility ("on a
 #    busy band", "if", "may", "can").
 INSTRUCTION_STAGES = ("try", "predict", "observe")
-OPENS_ONTO_THE_LAST = re.compile(
-    rf"^(?:where|which|wherever|whichever)\b|^{USUAL}"
-    rf"|^(?:\b{FILLER}\b\s+|{USUAL}\s+)*{MIDDLE}[\s.;:!?]*$",
-    re.I,
-)
-CONDITION = re.compile(
-    r"\b(?:if|when|whenever|unless|may|might|can|could)\b"
-    r"|\b(?:on|in)\s+(?:a|the)\s+(?:busy|crowded|loud|noisy|quiet|strong)\b"
-    r"|\b(?:near|with|beside)\s+(?:a\s+)?strong\b",
-    re.I,
-)
-ORDER = re.compile(
-    r"^(?:(?:so|then|just|and|now|always)\s+)?(?:set|leave|keep|park|put|run|hold"
-    r"|choose|pick|aim)\s+(?:the\s+|your\s+)?(?:gain|it|knob|dial)\b"
-    r"(?:\s+(?:at|in|to|on|around|about|near|somewhere|roughly|close|right|the|a"
-    rf"|for)\b)*\s+{MIDDLE}",
-    re.I,
-)
+OPENS_ONTO_THE_LAST = re.compile(rf"^(?:where|which|wherever|whichever)\b|^{USUAL}"
+                                 rf"|^(?:\b{FILLER}\b\s+|{USUAL}\s+)*{MIDDLE}[\s.;:!?]*$", re.I)
+CONDITION = re.compile(r"\b(?:if|when|whenever|unless|may|might|can|could)\b"
+                       r"|\b(?:on|in)\s+(?:a|the)\s+(?:busy|crowded|loud|noisy|quiet|strong)\b"
+                       r"|\b(?:near|with|beside)\s+(?:a\s+)?strong\b", re.I)
+ORDER = re.compile(r"^(?:(?:so|then|just|and|now|always)\s+)?(?:set|leave|keep|park|put|run|hold"
+                   r"|choose|pick|aim)\s+(?:the\s+|your\s+)?(?:gain|it|knob|dial)\b"
+                   r"(?:\s+(?:at|in|to|on|around|about|near|somewhere|roughly|close|right|the|a"
+                   rf"|for)\b)*\s+{MIDDLE}", re.I)
 
 # The rule itself stays: the explain must still tell the learner to set the gain by the gap. One
 # of its sentences names the gain (or a setting, or the knob), the gap (or the SNR, the floor or
@@ -108,11 +83,8 @@ ORDER = re.compile(
 # that stops growing, or a floor that rises faster than the peak.
 GAIN = re.compile(r"\b(?:gain|setting|knob)\b", re.I)
 GAP = re.compile(r"\b(?:gap|snr|floor|peak)\b", re.I)
-GUIDE = re.compile(
-    r"\b(?:widest|biggest|largest|greatest|best)\b"
-    r"|\bstops?\s+(?:growing|widening|opening)\b|\bfaster\s+than\b",
-    re.I,
-)
+GUIDE = re.compile(r"\b(?:widest|biggest|largest|greatest|best)\b"
+                   r"|\bstops?\s+(?:growing|widening|opening)\b|\bfaster\s+than\b", re.I)
 
 
 def _sentences(text):
@@ -122,12 +94,8 @@ def _sentences(text):
 
 def _learner_lines(lesson):
     """Every text a lesson shows: title, concept, stages, cues, verdict, chips, and check."""
-    lines = [
-        ("title", lesson.title),
-        ("concept", lesson.concept),
-        *lesson.stages.items(),
-        ("verdict", lesson.verdict),
-    ]
+    lines = [("title", lesson.title), ("concept", lesson.concept), *lesson.stages.items(),
+             ("verdict", lesson.verdict)]
     for stage, modes in (getattr(lesson, "cues", None) or {}).items():
         if isinstance(modes, dict):
             lines += [(stage, text) for text in modes.values()]
@@ -136,11 +104,8 @@ def _learner_lines(lesson):
     lines += [("chip", choice["label"]) for choice in lesson.choices]
     if lesson.check:
         lines.append(("check", lesson.check["prompt"]))
-        lines += [
-            ("check", choice[field])
-            for choice in lesson.check["choices"]
-            for field in ("label", "why")
-        ]
+        lines += [("check", choice[field]) for choice in lesson.check["choices"]
+                  for field in ("label", "why")]
     return lines
 
 
@@ -161,10 +126,8 @@ def _clauses(sentence):
 
 def _affirmed(pattern, text):
     """Whether the pattern occurs in the text once with no negation just before or after it."""
-    return any(
-        not NEG_BEFORE.search(text[: m.start()]) and not NEG_AFTER.search(text[m.end() :])
-        for m in re.finditer(pattern, text, re.I)
-    )
+    return any(not NEG_BEFORE.search(text[:m.start()]) and not NEG_AFTER.search(text[m.end():])
+               for m in re.finditer(pattern, text, re.I))
 
 
 def _places_the_best_gain(where, clause):
@@ -174,9 +137,8 @@ def _places_the_best_gain(where, clause):
         return True
     if where in INSTRUCTION_STAGES or CONDITION.search(clause):
         return False
-    return bool(
-        (re.search(BEST, clause, re.I) and _affirmed(MIDDLE, clause)) or ORDER.search(clause)
-    )
+    return bool((re.search(BEST, clause, re.I) and _affirmed(MIDDLE, clause))
+                or ORDER.search(clause))
 
 
 def _usual_place_claims(lesson):
@@ -184,17 +146,12 @@ def _usual_place_claims(lesson):
     claims = []
     for where, text in _learner_lines(lesson):
         for sentence in _sentences(text):
-            if any(
-                not NEG_BEFORE.search(sentence[: m.start()])
-                for m in HABIT_AT_MIDDLE.finditer(sentence)
-            ):
+            if any(not NEG_BEFORE.search(sentence[:m.start()])
+                   for m in HABIT_AT_MIDDLE.finditer(sentence)):
                 claims.append(f"{where}: {sentence}")
                 continue
-            claims += [
-                f"{where}: {clause}"
-                for clause in _clauses(sentence)
-                if _places_the_best_gain(where, clause)
-            ]
+            claims += [f"{where}: {clause}" for clause in _clauses(sentence)
+                       if _places_the_best_gain(where, clause)]
     return claims
 
 
@@ -230,47 +187,29 @@ def test_m2_takeaway_sets_gain_by_the_gap():
 #    more gain";
 # 4. gain that widens, fixes, helps, buys or does neither, nothing or none: "more gain fixes
 #    neither", "more gain does nothing for the gap".
-GAINS = (
-    r"\b(?:(?:the|any|more|extra|higher|added|additional|further|excess|surplus|too\s+much)"
-    r"\s+)*gain\b(?:\s+knob\b)?"
-    r"|\b(?:turning|cranking|raising|pushing|winding)\s+(?:up\s+)?(?:the\s+|your\s+)?gain\b"
-    r"(?:\s+(?:up|higher)\b)?"
-)
-WIDEN = (
-    r"(?:widen|grow|open|improve|raise|increase|lift|boost|help|stretch|enlarge|expand|fix"
-    r"|cure|solve|mend)\w*"
-)
+GAINS = (r"\b(?:(?:the|any|more|extra|higher|added|additional|further|excess|surplus|too\s+much)"
+         r"\s+)*gain\b(?:\s+knob\b)?"
+         r"|\b(?:turning|cranking|raising|pushing|winding)\s+(?:up\s+)?(?:the\s+|your\s+)?gain\b"
+         r"(?:\s+(?:up|higher)\b)?")
+WIDEN = (r"(?:widen|grow|open|improve|raise|increase|lift|boost|help|stretch|enlarge|expand|fix"
+         r"|cure|solve|mend)\w*")
 GIVE = r"(?:make|give|buy|bring|add|win|get|earn)\w*"
 GAP_WORD = r"(?:gap|snr|signal[- ]to[- ]noise|margin|wider|bigger|larger|it|that|this)"
-WONT = (
-    r"(?:(?:can|will|does|would|could)\s+)?never|can['’]?t|cannot|can\s+not|won['’]t"
-    r"|will\s+not|doesn['’]t|does\s+not|didn['’]t|did\s+not|wouldn['’]t|couldn['’]t"
-    r"|(?:is\s+not|isn['’]t)\s+going\s+to"
-)
+WONT = (r"(?:(?:can|will|does|would|could)\s+)?never|can['’]?t|cannot|can\s+not|won['’]t"
+        r"|will\s+not|doesn['’]t|does\s+not|didn['’]t|did\s+not|wouldn['’]t|couldn['’]t"
+        r"|(?:is\s+not|isn['’]t)\s+going\s+to")
 UP_TO_FIVE_WORDS = r"(?:,?\s+[\w'’-]+){0,5}?,?"
 REFUSALS = (
-    re.compile(
-        rf"(?:\b(?:never|not|nor)\b|\brather\s+than\b|\binstead\s+of\b)"
-        rf"(?:\s+(?:comes?|coming))?(?:\s+(?:from|by|through|with|via))?\s+(?:{GAINS})"
-        r"|\bno\s+(?:(?:more|extra|added|additional|further|amount\s+of)\s+)+gain\b",
-        re.I,
-    ),
-    re.compile(
-        rf"(?:{GAINS}){UP_TO_FIVE_WORDS}\s+(?:{WONT})(?:\s+(?:ever|really|actually|truly))?"
-        rf"(?:\s+{WIDEN}|\s+{GIVE}(?:\s+[\w'’-]+){{0,3}}?\s+{GAP_WORD}\b"
-        r"|(?=\s*(?:[.;:!?)—–]|$)))",
-        re.I,
-    ),
-    re.compile(
-        r"(?:\b(?:never|not|cannot|neither|nothing|none)\b|n['’]t\b)[^.;:,—–]*?"
-        rf"\b(?:with|from|by|through|via)\s+(?:{GAINS})",
-        re.I,
-    ),
-    re.compile(
-        rf"(?:{GAINS}){UP_TO_FIVE_WORDS}\s+(?:{WIDEN}|{GIVE}|do|does|did)(?:\s+you)?"
-        r"\s+(?:neither|nothing|none)\b",
-        re.I,
-    ),
+    re.compile(rf"(?:\b(?:never|not|nor)\b|\brather\s+than\b|\binstead\s+of\b)"
+               rf"(?:\s+(?:comes?|coming))?(?:\s+(?:from|by|through|with|via))?\s+(?:{GAINS})"
+               r"|\bno\s+(?:(?:more|extra|added|additional|further|amount\s+of)\s+)+gain\b", re.I),
+    re.compile(rf"(?:{GAINS}){UP_TO_FIVE_WORDS}\s+(?:{WONT})(?:\s+(?:ever|really|actually|truly))?"
+               rf"(?:\s+{WIDEN}|\s+{GIVE}(?:\s+[\w'’-]+){{0,3}}?\s+{GAP_WORD}\b"
+               r"|(?=\s*(?:[.;:!?)—–]|$)))", re.I),
+    re.compile(r"(?:\b(?:never|not|cannot|neither|nothing|none)\b|n['’]t\b)[^.;:,—–]*?"
+               rf"\b(?:with|from|by|through|via)\s+(?:{GAINS})", re.I),
+    re.compile(rf"(?:{GAINS}){UP_TO_FIVE_WORDS}\s+(?:{WIDEN}|{GIVE}|do|does|did)(?:\s+you)?"
+               r"\s+(?:neither|nothing|none)\b", re.I),
 )
 
 # A refusal holds when it is tied to the widest gap. Its sentence says where: past, beyond or after
@@ -281,17 +220,14 @@ REFUSALS = (
 # the widest, by "it", "that" or "this" ("set gain wherever your meter shows the widest gap; ... no
 # more gain will widen it"). A check's chips and whys answer its prompt, so a prompt that already
 # puts the gain at the widest gap ties them too ("your gain is already where the gap was widest").
-SCOPE = re.compile(
-    r"\b(?:past|beyond|after)\s+(?:(?:that|this|the|its|a|some|your)\s+)?"
-    r"(?:point|setting|spot|it|there|here|that|this|widest|best|peak|top|optimum"
-    r"|maximum)\b|\bonce\b|\balready\b|\bany\s+(?:further|more|wider)\b(?!\s+gain)"
-    r"|\bfurther\b(?!\s+gain)|\bfrom\s+(?:there|here|th(?:at|is)\s+point|then\s+on)\b"
-    r"|\bat\s+(?:that|this|the|its|your)\s+(?:very\s+)?(?:point|widest|best|top|peak"
-    r"|optimum|maximum)\b|\b(?:wider|bigger|larger|greater)\s+(?:gap\s+)?than\s+"
-    r"(?:that|this|it|the\s+widest)\b"
-    r"|\b(?:excess|surplus|too\s+much)\s+gain\b",
-    re.I,
-)
+SCOPE = re.compile(r"\b(?:past|beyond|after)\s+(?:(?:that|this|the|its|a|some|your)\s+)?"
+                   r"(?:point|setting|spot|it|there|here|that|this|widest|best|peak|top|optimum"
+                   r"|maximum)\b|\bonce\b|\balready\b|\bany\s+(?:further|more|wider)\b(?!\s+gain)"
+                   r"|\bfurther\b(?!\s+gain)|\bfrom\s+(?:there|here|th(?:at|is)\s+point|then\s+on)\b"
+                   r"|\bat\s+(?:that|this|the|its|your)\s+(?:very\s+)?(?:point|widest|best|top|peak"
+                   r"|optimum|maximum)\b|\b(?:wider|bigger|larger|greater)\s+(?:gap\s+)?than\s+"
+                   r"(?:that|this|it|the\s+widest)\b"
+                   r"|\b(?:excess|surplus|too\s+much)\s+gain\b", re.I)
 WIDEST = re.compile(r"\b(?:widest|biggest|largest|greatest|best)\b", re.I)
 IT_OBJECT = re.compile(rf"^[^,.;:!?—–]*?\b(?:{WIDEN}|{GIVE})\s+(?:it|that|this)\b", re.I)
 
@@ -306,9 +242,8 @@ def _tied(sentence, refusal, prompt=""):
     just named as the widest, or by the check prompt the sentence answers."""
     if SCOPE.search(sentence) or (SCOPE.search(prompt) and WIDEST.search(prompt)):
         return True
-    return bool(
-        WIDEST.search(sentence[: refusal.start()]) and IT_OBJECT.search(sentence[refusal.start() :])
-    )
+    return bool(WIDEST.search(sentence[:refusal.start()])
+                and IT_OBJECT.search(sentence[refusal.start():]))
 
 
 def _untied_refusals(lesson):
@@ -317,10 +252,8 @@ def _untied_refusals(lesson):
     claims = []
     for where, text in _learner_lines(lesson):
         for sentence in _sentences(text):
-            if any(
-                not _tied(sentence, m, prompt if where == "check" else "")
-                for m in _refusals(sentence)
-            ):
+            if any(not _tied(sentence, m, prompt if where == "check" else "")
+                   for m in _refusals(sentence)):
                 claims.append(f"{where}: {sentence}")
     return claims
 
@@ -345,11 +278,8 @@ def test_m2_explain_follows_gain_through_overload():
 # for the same refusals, which must be tied to the widest gap in the same ways, and its explain
 # must still say that past that point more gain fixes neither.
 M7_PACK = PACK.parent / "07-build-and-aim.yaml"
-NARROWS = re.compile(
-    rf"(?:{GAINS})[^.;:]*?\b(?:narrow\w*|shr[iu]nk\w*|clos(?:e|es|ed|ing)|hurt\w*"
-    r"|costs?|costing|los(?:e|es|ing))\b",
-    re.I,
-)
+NARROWS = re.compile(rf"(?:{GAINS})[^.;:]*?\b(?:narrow\w*|shr[iu]nk\w*|clos(?:e|es|ed|ing)|hurt\w*"
+                     r"|costs?|costing|los(?:e|es|ing))\b", re.I)
 
 
 def test_m7_refuses_more_gain_a_fix_only_past_the_widest_gap():
@@ -359,11 +289,8 @@ def test_m7_refuses_more_gain_a_fix_only_past_the_widest_gap():
 
 def test_m7_explain_still_says_more_gain_past_the_widest_gap_fixes_neither():
     explain = load_lesson_file(M7_PACK).stages["explain"]
-    lines = [
-        s
-        for s in _sentences(explain)
-        if any(_tied(s, m) for m in _refusals(s)) or (SCOPE.search(s) and NARROWS.search(s))
-    ]
+    lines = [s for s in _sentences(explain)
+             if any(_tied(s, m) for m in _refusals(s)) or (SCOPE.search(s) and NARROWS.search(s))]
     assert lines, "M7's explain must still say that past the widest gap more gain fixes neither"
 
 

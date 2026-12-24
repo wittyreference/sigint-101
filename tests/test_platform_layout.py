@@ -2919,8 +2919,8 @@ function checkDemoWaterfallPanel(expectedState) {
     const canvasBox = rect(canvas);
     if (!inside(canvasBox, wrapInner) ||
         Math.abs(w(canvasBox) - w(wrapInner)) > 1.5 ||
-        Math.abs(h(canvasBox) - h(wrapInner)) > 1.5) {
-      errors.push(`canvas [${pixels(canvasBox)}]px does not fill waterfall box ` +
+        Math.abs(h(canvasBox) + 68 - h(wrapInner)) > 1.5) {
+      errors.push(`canvas [${pixels(canvasBox)}]px should leave a 68px band in ` +
                   `[${pixels(wrapInner)}]px`);
     }
   }
@@ -3730,7 +3730,7 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
 ):
     lessons, pages, _ = course
     m58 = lessons[58]
-    assert len(m58.screens) == 19
+    assert len(m58.screens) == 18
 
     _open(browser, pages[58]["walk"], theme, "normal")
     # Hold /api/stage and /api/spectrum replies so the test never races the page.
@@ -3837,7 +3837,7 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
         if (kind !== 'question' && kind !== 'check' && kind !== 'instrument') {{
           const eye = $('.stage-panel__eyebrow', p);
           const gotEye = visible(eye) ? eye.textContent.trim().replace(/\\s+/g, ' ') : null;
-          if (gotEye !== `Screen ${{num}} of 19`)
+          if (gotEye !== `Screen ${{num}} of 18`)
             errors.push(`screen ${{num}}: eyebrow=${{JSON.stringify(gotEye)}}`);
         }}
         if (kind === 'check') {{
@@ -4439,7 +4439,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
         assert "no longer offered" not in res["afterPick"].lower(), res
         assert res["stored"] is None and res["markVal"] == "", res
 
-    # 3. Refused check key when record already reached check opens Screen 19 and clears on pick.
+    # 3. Refused check key when record already reached check opens Screen 18 and clears on pick.
     with make_client("reached-check-400") as client:
         client.post("/api/stage?lesson_id=58", data={"stage": "check"})
         bad_chk2 = client.post(
@@ -4456,11 +4456,11 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
           const before = said(st);
           window.dispatchEvent(new Event('pageshow'));
           const afterPageshow = said(st);
-          choose('lower-sql');
+          choose('forty');
           const afterPick = said(st);
           return {screen: Number(p?.dataset.screen), before, afterPageshow, afterPick};
         """)
-        assert res["screen"] == 19, res
+        assert res["screen"] == 18, res
         assert "no longer offered" in res["before"].lower(), res
         assert res["afterPageshow"] == res["before"], res
         assert "no longer offered" not in res["afterPick"].lower(), res
@@ -4524,7 +4524,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
         with patch.object(client.app.state.progress, "record_check", side_effect=db_boom):
             r_chk_503 = client.post(
                 "/api/check?lesson_id=58",
-                data={"choice": "lower-sql"},
+                data={"choice": "forty"},
                 follow_redirects=False,
             )
         assert r_chk_503.status_code == 503
@@ -4537,13 +4537,13 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             status: said($('[data-choice-status]', p)),
           };
         """)
-        assert s4c["screen"] == 19 and "Saved progress unavailable" in s4c["status"], s4c
+        assert s4c["screen"] == 18 and "Saved progress unavailable" in s4c["status"], s4c
 
         # 4d. Answered check 500 (event log write failure, exposure_unverified=0) keeps notice.
         with patch.object(app_mod, "log_event", side_effect=log_boom):
             r_chk_500 = client.post(
                 "/api/check?lesson_id=58",
-                data={"choice": "lower-sql"},
+                data={"choice": "forty"},
                 follow_redirects=False,
             )
         assert r_chk_500.status_code == 500
@@ -4559,7 +4559,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             status: said($('[data-choice-status]', p)),
           };
         """)
-        assert s4d["screen"] == 19 and s4d["committed"] == "lower-sql", s4d
+        assert s4d["screen"] == 18 and s4d["committed"] == "forty", s4d
         assert "event log could not be written" in s4d["status"], s4d
         assert s4d["otherForm"] == ["First call stays on record"], s4d
 
@@ -4577,7 +4577,7 @@ def test_platform_layout_render_measure_walks_lesson_58_by_screen_number(course,
     docs = render_platform_layout._build_course_docs()
     m58_entry = next(entry for entry in docs["lessons"] if entry["id"] == 58)
     m58_expected = [item for item in docs["expectedStages"] if item.startswith("58:")]
-    assert len(m58_expected) == 19, m58_expected
+    assert len(m58_expected) == 18, m58_expected
 
     def run_measure(walk_html):
         payload = {

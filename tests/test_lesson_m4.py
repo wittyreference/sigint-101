@@ -227,6 +227,8 @@ def test_m4_check_is_posed_in_dial_numbers():
         texts.append((f"{choice['key']}.label", choice["label"]))
         texts.append((f"{choice['key']}.why", choice["why"]))
     ppm_hits = [
-        (where, match.group(0)) for where, text in texts for match in _PPM.finditer(_collapse(text))
+        (where, match.group(0))
+        for where, text in texts
+        for match in _PPM.finditer(_collapse(text))
     ]
     assert not ppm_hits, f"M4 check must not mention ppm: {ppm_hits}"

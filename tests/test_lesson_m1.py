@@ -31,7 +31,8 @@ def test_m1_has_all_six_intro_stages_non_empty():
     # catch at load rather than in front of the learner. Unit 1 pilots the post-lesson check,
     # which walks last, after the six.
     lesson = load_lesson_file(PACK)
-    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain", "check")
+    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain",
+                                  "check")
     for stage in REQUIRED_STAGES["intro"]:
         assert lesson.stages[stage].strip(), f"stage {stage!r} must carry real teaching text"
 
@@ -149,7 +150,7 @@ def test_m1_demo_copy():
         "red. A stripe that stands out from the background noise could be a station.\n"
         "\n"
         "## Black lines and dim seams\n"
-        "The radio scans the band in eight pieces of 2.5 MHz. A thin black line marks the "
+        "The radio scans the band in eight pieces of 2.5\xa0MHz. A thin black line marks the "
         "middle of a piece, where there’s no reading. A dim seam marks an edge, where the "
         "radio hears less. Neither means that a frequency is quiet."
     )
@@ -217,10 +218,8 @@ def test_m1_check_asks_about_the_time_axis():
     whys = {
         "gap": "Those rows show only noise. The waterfall alone cannot say why.",
         "moved": "A detectable move to another frequency would put a stripe beside the old column.",
-        "weaker": (
-            "A weaker signal can fade into noise. This picture shows no detectable stripe "
-            "in those rows."
-        ),
+        "weaker": ("A weaker signal can fade into noise. This picture shows no detectable stripe "
+                   "in those rows."),
     }
     for choice in check["choices"]:
         why = choice["why"]
