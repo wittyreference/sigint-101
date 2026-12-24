@@ -1168,3 +1168,77 @@ def test_text_before_first_heading_and_no_hardware_splits_and_picture_kind():
 def test_invalid_screen_splits_raise_lesson_error_naming_the_lesson(raw):
     with pytest.raises(LessonError, match=rf"lesson {raw['id']}\b"):
         parse_lesson(raw)
+
+
+def test_split_observe_marks_authored_headings_distinct_from_usual_heading():
+    # Leading prose before the first '##' keeps the step's usual heading (authored_heading=False),
+    # while every '##' heading — even one literally titled 'Observe' — is authored.
+    raw = _intro(id=85, hardware=[], panels=[])
+    raw["stages"] = {
+        **raw["stages"],
+        "observe": (
+            "Lead text before heading.\n\n"
+            "## Look closely\n"
+            "Authored screen text.\n\n"
+            "## Observe\n"
+            "Authored screen literally titled Observe."
+        ),
+    }
+    lesson = parse_lesson(raw)
+    obs = [s for s in lesson.screens if s.step == "observe"]
+    assert [(s.heading, s.authored_heading) for s in obs] == [
+        ("Observe", False),
+        ("Look closely", True),
+        ("Observe", True),
+    ]
+
+    # An unsplit observe step on a screen-list lesson also carries the usual heading.
+    unsplit_obs = _consolidation(id=86, hardware=[], panels=[])
+    unsplit_obs["stages"] = {
+        **unsplit_obs["stages"],
+        "predict": "## Warmup\nContext.\n\n## Question\nPick one?",
+    }
+    lesson2 = parse_lesson(unsplit_obs)
+    obs2 = [s for s in lesson2.screens if s.step == "observe"]
+    assert [(s.heading, s.authored_heading) for s in obs2] == [("Observe", False)]
+
+
+@pytest.mark.parametrize("stage,yaml_block", [
+    pytest.param(
+        "explain",
+        "  explain: >-\n    First line.\n    ## Folded heading\n    Body text.\n",
+        id="folded-explain-after-lead",
+    ),
+    pytest.param(
+        "predict",
+        "  predict: >-\n    ## Setup\n    Context.\n    ## Question\n    Pick one?\n",
+        id="folded-predict-two-headings",
+    ),
+    pytest.param(
+        "frame",
+        "  frame: >-\n    Opening line.\n    ## Part two\n    More text.\n",
+        id="folded-frame",
+    ),
+])
+def test_folded_text_with_headings_is_refused_naming_lesson_step_and_pipe_dash(
+    tmp_path, stage, yaml_block
+):
+    base = _intro(id=87, hardware=[], panels=[])
+    base["stages"].pop(stage)
+    text = yaml.safe_dump(base, sort_keys=False)
+    # Append the folded stage under stages:
+    lines = text.splitlines()
+    idx = lines.index("stages:")
+    insert_at = idx + 1
+    while insert_at < len(lines) and (lines[insert_at].startswith("  ") or not lines[insert_at]):
+        insert_at += 1
+    lines.insert(insert_at, yaml_block.rstrip("\n"))
+    pack = tmp_path / f"87-folded-{stage}.yaml"
+    pack.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    with pytest.raises(LessonError) as excinfo:
+        load_lesson_file(pack)
+    msg = str(excinfo.value)
+    assert "lesson 87" in msg
+    assert stage in msg
+    assert "|-" in msg

@@ -1472,3 +1472,126 @@ test("server refusal notice on data-choice-status is not overwritten by syncChoi
   assert.equal(submit.disabled, false);
   assert.equal(status.textContent, "Not locked in — Next step skips your call");
 });
+
+test("server notice survives load and pageshow on predict and check, answered and not, and clears on chip pick", () => {
+  const REFUSAL = "That answer is no longer offered — choose one of the options shown.";
+  const SAVE_FAIL = "Saved progress unavailable — reading in unscored mode";
+
+  for (const kind of ["predict", "check"]) {
+    for (const answered of [false, true]) {
+      for (const isFailure of [false, true]) {
+        const noticeText = isFailure ? SAVE_FAIL : REFUSAL;
+        const readyText = answered
+          ? (kind === "predict" ? "First call stays on record" : "First answer stays on record.")
+          : (kind === "predict"
+            ? "Not locked in — Next step skips your call"
+            : "Choice set. Ready to commit.");
+        const submit = { disabled: true, classList: { contains: n => n === "btn-commit" } };
+        const status = {
+          textContent: noticeText,
+          getAttribute: k => ({
+            "data-server-notice": "1",
+            "data-ready-text": readyText,
+          }[k] ?? null),
+        };
+        submit.parentElement = { querySelector: s => s === "[data-choice-status]" ? status : null };
+        let checkedVal = answered ? "first" : (isFailure && kind === "predict" ? "second" : null);
+        const makeRadio = val => ({
+          value: val,
+          closest: () => ({ querySelector: () => ({ textContent: "Choice " + val }) }),
+        });
+        const handlers = {};
+        const pageshowHandlers = [];
+        const form = {
+          elements: [submit],
+          getAttribute: k => (k === "data-committed-choice" && answered) ? "first" : null,
+          querySelector: s => {
+            if (s === 'input[name="prediction"]') return kind === "predict" ? makeRadio("first") : null;
+            if (s === 'input[type="radio"]:checked:not(:disabled)') {
+              return checkedVal ? makeRadio(checkedVal) : null;
+            }
+            return null;
+          },
+          addEventListener: (ev, fn) => { handlers[ev] = fn; },
+        };
+        runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
+          window: { addEventListener: (ev, fn) => { if (ev === "pageshow") pageshowHandlers.push(fn); } },
+          document: {
+            querySelector: s => s === ".stage"
+              ? {
+                getAttribute: k => ({
+                  "data-lesson-id": "58",
+                  "data-reached": "0",
+                  "data-reveal-exposed": "0",
+                  "data-exposure-unverified": isFailure ? "1" : "0",
+                }[k] ?? null),
+              }
+              : null,
+            querySelectorAll: s => ({
+              "form[data-choice-commit]": [form],
+            }[s] || []),
+          },
+          fetch: () => Promise.resolve({ ok: true, status: 200 }),
+        });
+
+        // Notice survives initial script run and bfcache pageshow in all four states.
+        const tag = `${kind}/${answered ? "answered" : "unanswered"}/${isFailure ? "503" : "400"}`;
+        assert.equal(status.textContent, noticeText, `${tag}: load overwrote server notice`);
+        pageshowHandlers.forEach(fn => fn());
+        assert.equal(status.textContent, noticeText, `${tag}: pageshow overwrote server notice`);
+        if (isFailure && kind === "predict" && !answered) {
+          assert.equal(submit.disabled, false, "failed predict save keeps chosen chip ready");
+        }
+
+        // Picking a chip clears a 400 refusal notice; a 503 exposure-unverified notice stays.
+        checkedVal = "second";
+        handlers.change();
+        assert.equal(submit.disabled, false, `${tag}: picking a chip enables commit`);
+        if (isFailure) {
+          assert.equal(status.textContent, SAVE_FAIL, `${tag}: 503 notice stays`);
+        } else {
+          assert.equal(status.textContent, readyText, `${tag}: 400 refusal clears on chip pick`);
+        }
+      }
+    }
+  }
+});
+
+test("split observe updates only data-observe-heading and leaves authored headings alone", () => {
+  const usualHeading = { textContent: "Observe" };
+  const authoredHeading = { textContent: "Look closely" };
+  const submit = { disabled: true, classList: { contains: n => n === "btn-commit" } };
+  const status = { textContent: "Choose one answer", getAttribute: () => null };
+  submit.parentElement = { querySelector: s => s === "[data-choice-status]" ? status : null };
+  const radio = {
+    checked: false,
+    value: "a",
+    closest: () => ({ querySelector: () => ({ textContent: "Alpha" }) }),
+  };
+  const handlers = {};
+  const form = {
+    elements: [submit],
+    getAttribute: () => null,
+    querySelector: s => {
+      if (s === 'input[name="prediction"]') return radio;
+      if (s === 'input[type="radio"]:checked:not(:disabled)') return radio.checked ? radio : null;
+      return null;
+    },
+    addEventListener: (ev, fn) => { handlers[ev] = fn; },
+  };
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
+    window: { addEventListener: () => {} },
+    document: {
+      querySelector: () => null,
+      querySelectorAll: s => ({
+        "form[data-choice-commit]": [form],
+        "[data-observe-heading]": [usualHeading],
+      }[s] || []),
+    },
+  });
+
+  radio.checked = true;
+  handlers.change();
+  assert.equal(usualHeading.textContent, "Check your call");
+  assert.equal(authoredHeading.textContent, "Look closely");
+});

@@ -3682,16 +3682,25 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
         const fallback = window.fetch;
         window.__heldStage = [];
         window.__stagePosts = [];
+        window.__stageAborted = 0;
         window.fetch = (input, opts) => {
           const path = new URL(input.url || input, location.href).pathname;
           const method = opts?.method || input.method || 'GET';
           if (path === '/api/stage' && method === 'POST') {
             window.__stagePosts.push(opts?.body || '');
+            const entry = {body: opts?.body || '', aborted: false, resolve: null};
+            if (opts?.signal) {
+              opts.signal.addEventListener('abort', () => {
+                entry.aborted = true;
+                window.__stageAborted += 1;
+              });
+            }
             return new Promise(resolve => {
-              window.__heldStage.push(() => resolve(new Response(
+              entry.resolve = () => resolve(new Response(
                 JSON.stringify({recorded: true}),
                 {status: 200, headers: {'Content-Type': 'application/json'}},
-              )));
+              ));
+              window.__heldStage.push(entry);
             });
           }
           if (path === '/api/spectrum' && method === 'GET') {
@@ -3703,11 +3712,46 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
     """)
 
     expected = [(s.number, s.step, s.kind) for s in m58.screens]
+    expected_posts = [
+        "stage=operate", "stage=observe", "stage=explain", "stage=check",
+        "stage=explain", "stage=observe", "stage=operate", "stage=predict",
+    ]
     errors = _probe(browser, CONTROLS + SCROLL + f"""
       const expected = {json.dumps(expected)};
+      const expectedPosts = {json.dumps(expected_posts)};
       const errors = [];
-      const answerHeld = () => {{
-        while (window.__heldStage.length) window.__heldStage.shift()();
+      const answerOneHeld = (wantStage, prevScreen, mustWait) => {{
+        if (wantStage === null) {{
+          if (window.__heldStage.length !== 0)
+            errors.push(`same-step move posted unexpectedly: ${{window.__heldStage.length}}`);
+          return;
+        }}
+        if (window.__heldStage.length !== 1) {{
+          const n = window.__heldStage.length;
+          errors.push(`expected 1 held save for ${{wantStage}}, got ${{n}}`);
+          return;
+        }}
+        if (mustWait && Number(panel()?.dataset.screen) !== prevScreen) {{
+          errors.push(`reveal advanced before ${{wantStage}} reply arrived`);
+        }}
+        const entry = window.__heldStage.shift();
+        if (entry.body !== `stage=${{wantStage}}`)
+          errors.push(`expected stage=${{wantStage}}, got ${{entry.body}}`);
+        if (entry.aborted)
+          errors.push(`stage=${{wantStage}} timed out before reply was answered`);
+        entry.resolve();
+      }};
+      const checkExposureVerified = num => {{
+        for (const el of $$('[data-exposure-notice]')) {{
+          if (visible(el) || el.textContent.trim()) {{
+            const txt = JSON.stringify(el.textContent);
+            errors.push(`screen ${{num}}: unexpected exposure notice ${{txt}}`);
+          }}
+        }}
+        for (const el of $$('[data-choice-status]')) {{
+          if (el.textContent.toLowerCase().includes('unavailable'))
+            errors.push(`screen ${{num}}: unscored status ${{JSON.stringify(el.textContent)}}`);
+        }}
       }};
       const checkScreen = async (num, stepName, kind) => {{
         const openPanels = $$('.stage-panel:not([hidden])');
@@ -3738,6 +3782,14 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
           const gotEye = visible(eye) ? eye.textContent.trim().replace(/\\s+/g, ' ') : null;
           if (gotEye !== `Screen ${{num}} of 11`)
             errors.push(`screen ${{num}}: eyebrow=${{JSON.stringify(gotEye)}}`);
+        }}
+        if (kind === 'check') {{
+          const doneBtn = $('[data-complete]', p);
+          const href = doneBtn?.getAttribute('data-next-href');
+          if (href !== '/lesson/59') {{
+            const got = JSON.stringify(href);
+            errors.push(`screen ${{num}}: Complete leads to ${{got}}, expected /lesson/59`);
+          }}
         }}
 
         // Non-instrument screens must fit without scrolling at 800x480.
@@ -3776,35 +3828,49 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
               errors.push(`screen ${{num}}: ${{boxes[i][0]}} overlaps ${{boxes[j][0]}}`);
           }}
         }}
+        checkExposureVerified(num);
       }};
 
       await checkScreen(...expected[0]);
       for (let i = 1; i < expected.length; i++) {{
+        const prev = expected[i - 1];
+        const curr = expected[i];
         const nextBtn = $('[data-nav="next"]', panel());
         if (!nextBtn) {{ errors.push(`screen ${{i}}: missing Next`); break; }}
         nextBtn.click();
-        await frame();
-        answerHeld();
-        for (let t = 0; t < 10 && Number(panel()?.dataset.screen) !== expected[i][0]; t++) {{
+        answerOneHeld(curr[1] !== prev[1] ? curr[1] : null, prev[0],
+                      prev[1] === 'predict' && curr[1] === 'operate');
+        for (let t = 0; t < 10 && Number(panel()?.dataset.screen) !== curr[0]; t++) {{
           await frame();
         }}
         await frame();
-        await checkScreen(...expected[i]);
+        await checkScreen(...curr);
       }}
       // Walk back to verify Prev reaches Screen 1 and restores Predict first at Screen 4.
       for (let i = expected.length - 2; i >= 0; i--) {{
+        const prev = expected[i + 1];
+        const curr = expected[i];
         const prevBtn = $('[data-nav="prev"]', panel());
         if (!prevBtn) {{ errors.push(`screen ${{i + 2}}: missing Prev`); break; }}
         prevBtn.click();
-        await frame();
-        answerHeld();
-        for (let t = 0; t < 10 && Number(panel()?.dataset.screen) !== expected[i][0]; t++) {{
+        answerOneHeld(curr[1] !== prev[1] ? curr[1] : null, prev[0], false);
+        for (let t = 0; t < 10 && Number(panel()?.dataset.screen) !== curr[0]; t++) {{
           await frame();
         }}
         await frame();
-        if (Number(panel()?.dataset.screen) !== expected[i][0])
-          errors.push(`back to screen ${{expected[i][0]}}: landed on ${{panel()?.dataset.screen}}`);
+        if (Number(panel()?.dataset.screen) !== curr[0])
+          errors.push(`back to screen ${{curr[0]}}: landed on ${{panel()?.dataset.screen}}`);
+        checkExposureVerified(curr[0]);
       }}
+      const gotPosts = JSON.stringify(window.__stagePosts);
+      const wantPosts = JSON.stringify(expectedPosts);
+      if (gotPosts !== wantPosts) {{
+        errors.push(`stage posts=${{gotPosts}}, expected ${{wantPosts}}`);
+      }}
+      if (window.__stageAborted !== 0)
+        errors.push(`stage save timed out ${{window.__stageAborted}} time(s)`);
+      if (window.__heldStage.length !== 0)
+        errors.push(`unanswered held stage replies: ${{window.__heldStage.length}}`);
       return errors;
     """)
     _report_errors([f"58:{theme}: {e}" for e in errors])
@@ -3844,6 +3910,552 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
       return out;
     """)
     _report_errors([f"58:refusal:{theme}: {e}" for e in refusal_errors])
+
+
+PAINTED = """
+function isPaintedElement(el) {
+  if (!el || el.nodeType !== 1) return false;
+  if (getComputedStyle(el).visibility !== 'visible') return false;
+  for (let a = el; a && a.nodeType === 1; a = a.parentElement) {
+    if (a.hidden) return false;
+    const cs = getComputedStyle(a);
+    if (cs.display === 'none') return false;
+    if (parseFloat(cs.opacity) <= 0) return false;
+    if (cs.clip === 'rect(0px, 0px, 0px, 0px)') return false;
+    if (cs.clipPath && cs.clipPath.includes('inset(50%)')) return false;
+    const box = a.getBoundingClientRect();
+    if (cs.overflow === 'hidden' && box.width <= 1 && box.height <= 1) return false;
+  }
+  return true;
+}
+function paintedSnapshot() {
+  const stage = $('.stage');
+  const active = panel();
+  const scroller = active ? $('.stage-panel__body', active) : null;
+  const savedScroll = scroller ? scroller.scrollTop : 0;
+  const walker = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  const activeChunks = [];
+  const outsideChunks = [];
+  const nonChipChunks = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const raw = node.textContent;
+    if (!raw || !raw.trim()) continue;
+    const el = node.parentElement;
+    if (!isPaintedElement(el)) continue;
+    const nodeScroller = el.closest('.stage-panel__body');
+    const canScroll = nodeScroller && nodeScroller.scrollHeight > nodeScroller.clientHeight + 2;
+    range.selectNodeContents(node);
+    const initialRects = [...range.getClientRects()].filter(r => r.width > 0.5 && r.height > 0.5);
+    if (!initialRects.length) continue;
+    let painted = true;
+    for (let idx = 0; idx < initialRects.length; idx++) {
+      let r = [...range.getClientRects()].filter(x => x.width > 0.5 && x.height > 0.5)[idx];
+      if (!r) { painted = false; break; }
+      if (canScroll) {
+        const sbox = nodeScroller.getBoundingClientRect();
+        if (r.top < sbox.top + 1 || r.bottom > sbox.bottom - 1) {
+          nodeScroller.scrollTop += r.top - sbox.top - 4;
+          nodeScroller.dispatchEvent(new Event('scroll'));
+          r = [...range.getClientRects()].filter(x => x.width > 0.5 && x.height > 0.5)[idx];
+        }
+      }
+      if (!r || r.left < -0.5 || r.right > innerWidth + 0.5 ||
+          r.top < -0.5 || r.bottom > innerHeight + 0.5) {
+        painted = false;
+        break;
+      }
+      const cx = Math.min(r.right - 0.5, Math.max(r.left + 0.5, (r.left + r.right) / 2));
+      const cy = Math.min(r.bottom - 0.5, Math.max(r.top + 0.5, (r.top + r.bottom) / 2));
+      const hit = document.elementFromPoint(cx, cy);
+      if (!hit || (hit !== el && !el.contains(hit))) {
+        painted = false;
+        break;
+      }
+    }
+    if (!painted) continue;
+    const text = raw.replace(/\\s+/g, ' ').trim();
+    if (active && active.contains(el)) {
+      activeChunks.push(text);
+      if (!el.closest('.predict-chips')) nonChipChunks.push(text);
+    } else {
+      const owner = el.closest('.stage-panel')?.dataset.screen || '?';
+      outsideChunks.push(`s${owner}:${text}`);
+    }
+  }
+  if (scroller) {
+    scroller.scrollTop = savedScroll;
+    scroller.dispatchEvent(new Event('scroll'));
+  }
+  return {
+    screen: active ? Number(active.dataset.screen) : null,
+    step: active ? active.dataset.stage : null,
+    kind: active ? active.dataset.screenKind : null,
+    text: activeChunks.join(' ').replace(/\\s+/g, ' ').trim(),
+    nonChipText: nonChipChunks.join(' ').replace(/\\s+/g, ' ').trim(),
+    outside: outsideChunks,
+  };
+}
+"""
+
+
+@pytest.mark.parametrize("lesson_id,right_key,wrong_key", [
+    pytest.param(1, "higher", "lower", id="lesson_1"),
+    pytest.param(58, "narrower", "wider", id="lesson_58"),
+])
+def test_lesson_1_and_58_painted_text_walk(
+    course, browser, tmp_path, lesson_id, right_key, wrong_key
+):
+    lessons, _, _ = course
+    lesson = lessons[lesson_id]
+    screens = [
+        {
+            "number": s.number,
+            "step": s.step,
+            "kind": s.kind,
+            "heading": " ".join(s.heading.split()),
+            "text": " ".join(s.text.split()),
+            "visual_heading": (
+                s.kind not in ("question", "check")
+                and not (lesson_id == 1 and s.step == "demo" and s.kind == "instrument")
+            ),
+        }
+        for s in lesson.screens
+    ]
+    question_num = next(s["number"] for s in screens if s["kind"] == "question")
+    result_num = next(s["number"] for s in screens if s["kind"] == "result")
+    takeaway_num = next(s["number"] for s in screens if s["kind"] == "takeaway")
+    labels = {c["key"]: c["label"] for c in lesson.choices}
+    answer_label = labels[lesson.answer[0]]
+    verdict = " ".join(lesson.verdict.split())
+    concept = " ".join(lesson.concept.split())
+    nudge = "No prediction logged — predicting first helps it stick."
+
+    def render_state(mode):
+        data = tmp_path / f"walk-{lesson_id}-{mode}"
+        app = create_app(
+            pack_dir=PACK_DIR,
+            data_dir=data,
+            probe=lambda: RadioProbe(False, "lsusb", "painted walk"),
+            list_devices=lambda: (),
+            battery_gauge=NoGauge(),
+            power_notice_path=data / "power-notice",
+        )
+        with TestClient(app) as client:
+            if mode == "right":
+                r = client.post(
+                    f"/api/predict?lesson_id={lesson_id}",
+                    data={"prediction": right_key},
+                    follow_redirects=False,
+                )
+                assert r.status_code == 303
+            elif mode == "wrong":
+                r = client.post(
+                    f"/api/predict?lesson_id={lesson_id}",
+                    data={"prediction": wrong_key},
+                    follow_redirects=False,
+                )
+                assert r.status_code == 303
+            if mode in ("right", "wrong"):
+                client.post(
+                    f"/api/stage?lesson_id={lesson_id}",
+                    data={"stage": lesson.stage_order[0]},
+                )
+            return client.get(f"/lesson/{lesson_id}").text
+
+    def walk_and_collect(html):
+        _ev(browser, f"localStorage.removeItem('sigint101.revealed.{lesson_id}');")
+        _open(browser, html, "dark", "normal")
+        _ev(browser, """
+          (() => {
+            const fallback = window.fetch;
+            window.__heldStage = [];
+            window.__stagePosts = [];
+            window.__stageAborted = 0;
+            window.fetch = (input, opts) => {
+              const path = new URL(input.url || input, location.href).pathname;
+              const method = opts?.method || input.method || 'GET';
+              if (path === '/api/stage' && method === 'POST') {
+                window.__stagePosts.push(opts?.body || '');
+                const entry = {body: opts?.body || '', aborted: false, resolve: null};
+                if (opts?.signal) {
+                  opts.signal.addEventListener('abort', () => {
+                    entry.aborted = true;
+                    window.__stageAborted += 1;
+                  });
+                }
+                return new Promise(resolve => {
+                  entry.resolve = () => resolve(new Response(
+                    JSON.stringify({recorded: true}),
+                    {status: 200, headers: {'Content-Type': 'application/json'}},
+                  ));
+                  window.__heldStage.push(entry);
+                });
+              }
+              if (path === '/api/spectrum' && method === 'GET') {
+                return new Promise(() => {});
+              }
+              return fallback(input, opts);
+            };
+          })();
+        """)
+        return _probe(browser, PAINTED + f"""
+          const total = {len(screens)};
+          const snaps = [];
+          const errors = [];
+          // If saved state opened past Screen 1 (e.g. saved predict opens on Question), rewind
+          // to Screen 1 first so the forward walk covers every screen 1..N in order.
+          while (Number(panel()?.dataset.screen) > 1) {{
+            const prevBtn = $('[data-nav="prev"]', panel());
+            if (!prevBtn) {{ errors.push('cannot rewind to Screen 1'); break; }}
+            const target = Number(panel().dataset.screen) - 1;
+            prevBtn.click();
+            while (window.__heldStage.length) window.__heldStage.shift().resolve();
+            for (let t = 0; t < 10 && Number(panel()?.dataset.screen) !== target; t++) {{
+              await frame();
+            }}
+            await frame();
+          }}
+          window.__stagePosts = [];
+          window.__stageAborted = 0;
+          snaps.push(paintedSnapshot());
+          for (let i = 1; i < total; i++) {{
+            const prevStep = panel()?.dataset.stage;
+            const nextBtn = $('[data-nav="next"]', panel());
+            if (!nextBtn) {{ errors.push(`missing Next at step ${{i}}`); break; }}
+            nextBtn.click();
+            if (window.__heldStage.length > 1)
+              errors.push(`step ${{i}}: held ${{window.__heldStage.length}} replies at once`);
+            while (window.__heldStage.length) {{
+              const entry = window.__heldStage.shift();
+              if (entry.aborted) errors.push(`step ${{i}}: ${{entry.body}} timed out`);
+              entry.resolve();
+            }}
+            for (let t = 0; t < 10 && Number(panel()?.dataset.screen) !== i + 1; t++) {{
+              await frame();
+            }}
+            await frame();
+            snaps.push(paintedSnapshot());
+          }}
+          return {{
+            snaps,
+            errors,
+            posts: window.__stagePosts,
+            aborted: window.__stageAborted,
+            exposureVisible: $$('[data-exposure-notice]').filter(visible).length,
+          }};
+        """)
+
+    # Expected forward step transitions for a lesson's screen list.
+    expected_forward_posts = [
+        f"stage={screens[i]['step']}"
+        for i in range(1, len(screens))
+        if screens[i]["step"] != screens[i - 1]["step"]
+    ]
+
+    for mode in ("skipped", "right", "wrong"):
+        res = walk_and_collect(render_state(mode))
+        assert not res["errors"], (lesson_id, mode, res["errors"])
+        assert res["aborted"] == 0, (lesson_id, mode)
+        assert res["exposureVisible"] == 0, (lesson_id, mode)
+        assert res["posts"] == expected_forward_posts, (lesson_id, mode, res["posts"])
+        snaps = res["snaps"]
+        assert len(snaps) == len(screens), (lesson_id, mode, len(snaps))
+
+        expected_result = (
+            f"Your call: {labels[right_key]} · In fact: {answer_label}"
+            if mode == "right"
+            else (
+                f"Your call: {labels[wrong_key]} · In fact: {answer_label}"
+                if mode == "wrong"
+                else None
+            )
+        )
+
+        for snap, spec in zip(snaps, screens):
+            num = spec["number"]
+            painted = snap["text"]
+            assert snap["screen"] == num, (lesson_id, mode, snap)
+            assert not snap["outside"], (
+                f"L{lesson_id} {mode} s{num}: leaked text from another panel: {snap['outside']}"
+            )
+            if spec["visual_heading"]:
+                assert spec["heading"] in painted, (
+                    f"L{lesson_id} {mode} s{num}: heading {spec['heading']!r} not painted"
+                )
+            assert spec["text"] in painted, (
+                f"L{lesson_id} {mode} s{num}: full text not painted"
+            )
+            # Nothing of another screen's text or distinct heading is painted.
+            for other in screens:
+                if other["number"] == num:
+                    continue
+                assert other["text"] not in painted, (
+                    f"L{lesson_id} {mode} s{num}: painted other screen s{other['number']} text"
+                )
+                if (
+                    other["visual_heading"]
+                    and other["heading"] != spec["heading"]
+                    and other["heading"].lower() not in spec["text"].lower()
+                ):
+                    assert other["heading"] not in painted, (
+                        f"L{lesson_id} {mode} s{num}: painted other heading {other['heading']!r}"
+                    )
+
+            # Before the question is left: answer label and verdict appear nowhere.
+            if mode == "skipped" and num < question_num:
+                assert answer_label.lower() not in painted.lower(), (
+                    f"L{lesson_id} s{num}: answer label {answer_label!r} appeared before question"
+                )
+                assert verdict.lower() not in painted.lower(), (
+                    f"L{lesson_id} s{num}: verdict appeared before question"
+                )
+                assert "in fact:" not in painted.lower(), (
+                    f"L{lesson_id} s{num}: 'In fact:' appeared before question"
+                )
+            if mode == "skipped" and num == question_num:
+                assert verdict.lower() not in painted.lower(), (
+                    f"L{lesson_id} s{num}: verdict appeared on question screen"
+                )
+                assert "in fact:" not in painted.lower(), (
+                    f"L{lesson_id} s{num}: 'In fact:' appeared on question screen"
+                )
+                if lesson_id == 58:
+                    assert answer_label.lower() not in snap["nonChipText"].lower(), (
+                        f"L58 s{num}: answer label appeared outside choice chips"
+                    )
+
+            # Result line or no-prediction note stands once and only on first What happened.
+            if num == result_num:
+                if mode == "skipped":
+                    assert painted.count(nudge) == 1, (lesson_id, mode, num, painted)
+                    assert "In fact:" not in painted, (lesson_id, mode, num)
+                else:
+                    assert painted.count(expected_result) == 1, (
+                        f"L{lesson_id} {mode} s{num}: missing {expected_result!r} in {painted!r}"
+                    )
+                    assert nudge not in painted, (lesson_id, mode, num)
+            else:
+                assert "In fact:" not in painted, (lesson_id, mode, num)
+                assert nudge not in painted, (lesson_id, mode, num)
+                if expected_result:
+                    assert expected_result not in painted, (lesson_id, mode, num)
+
+            # Takeaway only on its own screen.
+            if num == takeaway_num:
+                assert painted.count(concept) == 1, (lesson_id, mode, num)
+            else:
+                assert concept not in painted, (
+                    f"L{lesson_id} {mode} s{num}: takeaway leaked onto s{num}"
+                )
+
+
+def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
+    """Learner-side browser proof of check/stage/predict refusals and failed-save notices."""
+    import sigint101.app as app_mod
+
+    def make_client(name):
+        data = tmp_path / name
+        app = create_app(
+            pack_dir=PACK_DIR,
+            data_dir=data,
+            probe=lambda: RadioProbe(False, "lsusb", "browser refusal"),
+            list_devices=lambda: (),
+            battery_gauge=NoGauge(),
+            power_notice_path=data / "power-notice",
+        )
+        return TestClient(app, raise_server_exceptions=False)
+
+    # 1. Refused check key on a fresh record writes no browser reveal mark and opens Screen 1.
+    with make_client("fresh-check-400") as client:
+        bad_chk = client.post(
+            "/api/check?lesson_id=58",
+            data={"choice": "retired-check-key"},
+            headers={"accept": "text/html"},
+            follow_redirects=False,
+        )
+        assert bad_chk.status_code == 400
+        _ev(browser, "localStorage.removeItem('sigint101.revealed.58');")
+        _open(browser, bad_chk.text, "dark", "normal")
+        snap = _probe(browser, """
+          const p = panel();
+          const mark = $('input[data-reveal-mark]');
+          return {
+            screen: Number(p?.dataset.screen),
+            reached: $('.stage')?.dataset.reached,
+            exposed: $('.stage')?.dataset.revealExposed,
+            markVal: mark ? mark.value : null,
+            stored: localStorage.getItem('sigint101.revealed.58'),
+            visibleExposure: $$('[data-exposure-notice]').filter(visible).map(e => e.textContent),
+          };
+        """)
+        assert snap == {
+            "screen": 1,
+            "reached": "0",
+            "exposed": "0",
+            "markVal": "",
+            "stored": None,
+            "visibleExposure": [],
+        }, snap
+        # Fresh prediction afterwards carrying the page's reveal mark is still scored fresh.
+        fresh = client.post(
+            "/api/predict?lesson_id=58",
+            data={"prediction": "narrower", "exposure_unverified": snap["markVal"]},
+            follow_redirects=False,
+        )
+        assert fresh.status_code == 303
+        latest = client.app.state.progress.get_latest_prediction(58)
+        assert latest["has_fresh"] is True and latest["after_reveal"] is False
+
+    # 2. Refused /api/stage with unknown prediction opens Screen 4, leaves store clear.
+    with make_client("stage-400") as client:
+        bad_stage = client.post(
+            "/api/stage?lesson_id=58&redirect=1",
+            data={"stage": "operate", "prediction": "retired-old-key"},
+            headers={"accept": "text/html"},
+            follow_redirects=False,
+        )
+        assert bad_stage.status_code == 400
+        _ev(browser, "localStorage.removeItem('sigint101.revealed.58');")
+        _open(browser, bad_stage.text, "dark", "normal")
+        res = _probe(browser, """
+          const p = panel();
+          const st = $('[data-choice-status]', p);
+          const before = st?.textContent.trim();
+          window.dispatchEvent(new Event('pageshow'));
+          const afterPageshow = st?.textContent.trim();
+          const stored = localStorage.getItem('sigint101.revealed.58');
+          const markVal = $('input[data-reveal-mark]')?.value;
+          choose('narrower');
+          const afterPick = st?.textContent.trim();
+          return {
+            screen: Number(p?.dataset.screen),
+            before, afterPageshow, afterPick, stored, markVal,
+          };
+        """)
+        assert res["screen"] == 4, res
+        assert "no longer offered" in res["before"].lower(), res
+        assert res["afterPageshow"] == res["before"], res
+        assert "no longer offered" not in res["afterPick"].lower(), res
+        assert res["stored"] is None and res["markVal"] == "", res
+
+    # 3. Refused check key when record already reached check opens Screen 11 and clears on pick.
+    with make_client("reached-check-400") as client:
+        client.post("/api/stage?lesson_id=58", data={"stage": "check"})
+        bad_chk2 = client.post(
+            "/api/check?lesson_id=58",
+            data={"choice": "retired-check-key"},
+            headers={"accept": "text/html"},
+            follow_redirects=False,
+        )
+        assert bad_chk2.status_code == 400
+        _open(browser, bad_chk2.text, "dark", "normal")
+        res = _probe(browser, """
+          const p = panel();
+          const st = $('[data-choice-status]', p);
+          const before = st?.textContent.trim();
+          window.dispatchEvent(new Event('pageshow'));
+          const afterPageshow = st?.textContent.trim();
+          choose('lower-sql');
+          const afterPick = st?.textContent.trim();
+          return {screen: Number(p?.dataset.screen), before, afterPageshow, afterPick};
+        """)
+        assert res["screen"] == 11, res
+        assert "no longer offered" in res["before"].lower(), res
+        assert res["afterPageshow"] == res["before"], res
+        assert "no longer offered" not in res["afterPick"].lower(), res
+
+    # 4. Failed saves keep chosen chip (predict 503) and keep server notice across script load
+    # and pageshow on predict and check, answered and not.
+    def db_boom(*_args, **_kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    def log_boom(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    with make_client("failed-saves") as client:
+        # 4a. Unanswered predict 503 keeps chosen non-first chip ('same') and notice.
+        with patch.object(client.app.state.progress, "record_prediction", side_effect=db_boom):
+            r_pred_503 = client.post(
+                "/api/predict?lesson_id=58",
+                data={"prediction": "same"},
+                follow_redirects=False,
+            )
+        assert r_pred_503.status_code == 503
+        _open(browser, r_pred_503.text, "dark", "normal")
+        s4a = _probe(browser, """
+          const p = panel();
+          window.dispatchEvent(new Event('pageshow'));
+          return {
+            screen: Number(p?.dataset.screen),
+            checked: $('input[name="prediction"]:checked', p)?.value,
+            disabled: $('.btn-commit', p)?.disabled,
+            status: $('[data-choice-status]', p)?.textContent.trim(),
+          };
+        """)
+        assert s4a["screen"] == 4 and s4a["checked"] == "same" and s4a["disabled"] is False, s4a
+        assert "Saved progress unavailable" in s4a["status"], s4a
+
+        # 4b. Answered predict 500 (event log write failure, exposure_unverified=0) keeps notice.
+        with patch.object(app_mod, "log_event", side_effect=log_boom):
+            r_pred_500 = client.post(
+                "/api/predict?lesson_id=58",
+                data={"prediction": "narrower"},
+                follow_redirects=False,
+            )
+        assert r_pred_500.status_code == 500
+        _open(browser, r_pred_500.text, "dark", "normal")
+        s4b = _probe(browser, """
+          const p = panel();
+          window.dispatchEvent(new Event('pageshow'));
+          return {
+            screen: Number(p?.dataset.screen),
+            committed: $('form', p)?.dataset.committedChoice,
+            status: $('[data-choice-status]', p)?.textContent.trim(),
+          };
+        """)
+        assert s4b["screen"] == 4 and s4b["committed"] == "narrower", s4b
+        assert "event log could not be written" in s4b["status"], s4b
+
+        # 4c. Unanswered check 503 keeps notice.
+        with patch.object(client.app.state.progress, "record_check", side_effect=db_boom):
+            r_chk_503 = client.post(
+                "/api/check?lesson_id=58",
+                data={"choice": "lower-sql"},
+                follow_redirects=False,
+            )
+        assert r_chk_503.status_code == 503
+        _open(browser, r_chk_503.text, "dark", "normal")
+        s4c = _probe(browser, """
+          const p = panel();
+          window.dispatchEvent(new Event('pageshow'));
+          return {
+            screen: Number(p?.dataset.screen),
+            status: $('[data-choice-status]', p)?.textContent.trim(),
+          };
+        """)
+        assert s4c["screen"] == 11 and "Saved progress unavailable" in s4c["status"], s4c
+
+        # 4d. Answered check 500 (event log write failure, exposure_unverified=0) keeps notice.
+        with patch.object(app_mod, "log_event", side_effect=log_boom):
+            r_chk_500 = client.post(
+                "/api/check?lesson_id=58",
+                data={"choice": "lower-sql"},
+                follow_redirects=False,
+            )
+        assert r_chk_500.status_code == 500
+        _open(browser, r_chk_500.text, "dark", "normal")
+        s4d = _probe(browser, """
+          const p = panel();
+          window.dispatchEvent(new Event('pageshow'));
+          return {
+            screen: Number(p?.dataset.screen),
+            committed: $('form', p)?.dataset.committedChoice,
+            status: $('[data-choice-status]', p)?.textContent.trim(),
+          };
+        """)
+        assert s4d["screen"] == 11 and s4d["committed"] == "lower-sql", s4d
+        assert "event log could not be written" in s4d["status"], s4d
 
 
 def test_platform_layout_render_measure_walks_lesson_58_by_screen_number(course, browser):

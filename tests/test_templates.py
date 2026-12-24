@@ -2749,3 +2749,106 @@ def test_split_lesson_without_check_puts_complete_only_on_takeaway():
         else:
             assert "data-complete" not in section
             assert "data-complete-status" not in section
+
+
+def test_split_observe_keeps_authored_headings_and_only_usual_heading_turns_into_check_your_call():
+    lesson = parse_lesson({
+        "id": 99,
+        "slug": "split-observe-headings",
+        "title": "Split Observe Headings",
+        "type": "consolidation",
+        "concept": "Check authored observe headings.",
+        "hardware": [],
+        "stages": {
+            "predict": "## Warmup\nContext.\n\n## Question\nPick one?",
+            "operate": "Try it.",
+            "observe": (
+                "First observe line with usual heading.\n\n"
+                "## Look closely\n"
+                "Second observe line with authored heading.\n\n"
+                "## Observe\n"
+                "Third observe line with authored Observe heading."
+            ),
+            "explain": "Because alpha.",
+        },
+        "choices": [{"key": "a", "label": "Alpha"}, {"key": "b", "label": "Beta"}],
+        "answer": ["a"],
+        "verdict": "Alpha holds.",
+    })
+
+    def observe_h1s(**kwargs):
+        html = _console(lesson=lesson, current_stage="observe", predict_choices=lesson.choices,
+                        **kwargs)
+        panels = re.findall(
+            r'<section\b[^>]*data-stage="observe"[^>]*>.*?</section>', html, re.S
+        )
+        assert len(panels) == 3
+        return [re.search(r'<h1\b[^>]*>.*?</h1>', p, re.S).group(0) for p in panels]
+
+    # Uncommitted, no unlocked choice: only the usual-heading screen carries data-observe-heading.
+    plain = observe_h1s(prediction_committed=False)
+    assert "data-observe-heading" in plain[0] and ">Observe</h1>" in plain[0]
+    assert "data-observe-heading" not in plain[1] and ">Look closely</h1>" in plain[1]
+    assert "data-observe-heading" not in plain[2] and ">Observe</h1>" in plain[2]
+
+    # Unlocked choice: only the usual-heading screen turns into "Check your call".
+    unlocked = observe_h1s(prediction_committed=False, unlocked_choice="a")
+    assert "data-observe-heading" in unlocked[0] and ">Check your call</h1>" in unlocked[0]
+    assert "data-observe-heading" not in unlocked[1] and ">Look closely</h1>" in unlocked[1]
+    assert "data-observe-heading" not in unlocked[2] and ">Observe</h1>" in unlocked[2]
+
+    # Committed choice: only the usual-heading screen turns into "Check your call".
+    committed = observe_h1s(prediction_committed=True, committed_choice="a")
+    assert "data-observe-heading" not in committed[0] and ">Check your call</h1>" in committed[0]
+    assert "data-observe-heading" not in committed[1] and ">Look closely</h1>" in committed[1]
+    assert "data-observe-heading" not in committed[2] and ">Observe</h1>" in committed[2]
+
+
+def test_refusal_notice_stands_only_on_its_own_form_while_failed_save_stays_in_notices():
+    m58 = load_lessons(REAL_PACKS)[58]
+    refusal = "That answer is no longer offered — choose one of the options shown."
+
+    # Refused predict key: appears once, only on the predict question form.
+    pred_html = _console(
+        lesson=m58, current_stage="predict", open_screen=4,
+        predict_choices=m58.choices, predict_notice=refusal,
+    )
+    assert pred_html.count(refusal) == 1
+    q_sec = re.search(
+        r'<section\b[^>]*data-screen-kind="question"[^>]*>.*?</section>', pred_html, re.S
+    ).group(0)
+    chk_sec = re.search(
+        r'<section\b[^>]*data-screen-kind="check"[^>]*>.*?</section>', pred_html, re.S
+    ).group(0)
+    assert refusal in q_sec and 'data-server-notice="1"' in q_sec
+    assert refusal not in chk_sec and 'data-server-notice="1"' not in chk_sec
+    for exp in re.findall(r'<[^>]*data-exposure-notice[^>]*>.*?</[^>]+>', pred_html, re.S):
+        assert refusal not in exp and "hidden" in exp
+
+    # Refused check key: appears once, only on the check form.
+    chk_html = _console(
+        lesson=m58, current_stage="check", open_screen=11,
+        predict_choices=m58.choices, check_notice=refusal,
+    )
+    assert chk_html.count(refusal) == 1
+    q_sec2 = re.search(
+        r'<section\b[^>]*data-screen-kind="question"[^>]*>.*?</section>', chk_html, re.S
+    ).group(0)
+    chk_sec2 = re.search(
+        r'<section\b[^>]*data-screen-kind="check"[^>]*>.*?</section>', chk_html, re.S
+    ).group(0)
+    assert refusal in chk_sec2 and 'data-server-notice="1"' in chk_sec2
+    assert refusal not in q_sec2 and 'data-server-notice="1"' not in q_sec2
+    for exp in re.findall(r'<[^>]*data-exposure-notice[^>]*>.*?</[^>]+>', chk_html, re.S):
+        assert refusal not in exp and "hidden" in exp
+
+    # Failed save notice (progress_notice): still stands in exposure notices and form statuses.
+    failed = "Saved progress unavailable — reading in unscored mode"
+    fail_html = _console(
+        lesson=m58, current_stage="predict", open_screen=4,
+        predict_choices=m58.choices, progress_notice=failed,
+    )
+    assert fail_html.count(failed) > 1
+    assert any(failed in exp for exp in re.findall(
+        r'<[^>]*data-exposure-notice[^>]*>.*?</[^>]+>', fail_html, re.S
+    ))

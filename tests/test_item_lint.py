@@ -217,6 +217,47 @@ def test_split_predict_stem_length_reads_only_question_and_checks_openings_for_g
     assert _rules(findings) == ["giveaway"]
     assert "rises" in findings[0][1]
 
+    leaky_heading = (
+        "## Floor rises\nThe meter moves with the knob.\n\n## Question\n" + short_question
+    )
+    heading_findings = lint_pack(_with_stage("predict", leaky_heading))
+    assert _rules(heading_findings) == ["giveaway"]
+    assert "rises" in heading_findings[0][1]
+
+
+def test_giveaway_check_reads_cues_and_screen_headings_before_question():
+    # A cue shown on the waterfall demo screen before predict must trip giveaway.
+    cued = _pack(hardware=["rtl-sdr"], panels=[], cues={"demo": "Watch how the floor rises."})
+    cued_findings = lint_pack(cued)
+    assert _rules(cued_findings) == ["giveaway"]
+    assert "rises" in cued_findings[0][1]
+
+    # An authored screen heading on a split stage before predict (e.g. frame) must trip giveaway.
+    split_frame = _with_stage("frame", "## Floor rises\nWatch the meter on the band.")
+    frame_findings = lint_pack(split_frame)
+    assert _rules(frame_findings) == ["giveaway"]
+    assert "rises" in frame_findings[0][1]
+
+    # A cue or heading on a post-question screen (observe/explain) is after the commit, not a leak.
+    after_heading = _with_stage("explain", "## Floor rises\nGain lifts signal and noise together.")
+    assert lint_pack(after_heading) == []
+
+    # A default heading of a pre-question screen (e.g. "What you are about to see" on cued demo)
+    # is read by the giveaway check as a screen heading before the question.
+    default_heading_pack = _pack(
+        hardware=["rtl-sdr"],
+        panels=[],
+        cues={"demo": "Watch the top edge arrive."},
+        choices=[
+            {"key": "rises", "label": "About to see"},
+            {"key": "holds", "label": "Holds still"},
+            {"key": "sinks", "label": "Sinks lower"},
+        ],
+    )
+    default_findings = lint_pack(default_heading_pack)
+    assert _rules(default_findings) == ["giveaway"]
+    assert "see" in default_findings[0][1]
+
 
 # --- the post-lesson check, held to the same stem and chip rules ------------------------------
 # A check is scored, so its prompt and chips meet the predict's bar. Its single key is the loader's
