@@ -19,7 +19,7 @@ from sigint101.lessons import REVEAL_LABELS, load_lessons
 from sigint101.lora import LoRaListener, LoRaUnavailable
 from sigint101.rds import configured_rds_hz
 from sigint101.spectrum import Sweeper
-from tests.test_templates import _section
+from tests.test_templates import _section, _sections
 
 WORD_JOINER = "\u2060"
 FROZEN_WATERFALL_IDS = {1, 2, 3, 4, 6, 7, 8, 9, 50, 51, 57, 58, 61}
@@ -73,6 +73,15 @@ def _axis_parts(section_html: str) -> list[tuple[str, str]]:
     assert match, "missing .waterfall__axis"
     parts = re.findall(r"<(span|b)\b[^>]*>(.*?)</\1>", match.group(1), re.S)
     return [(tag, _clean_text(body)) for tag, body in parts]
+
+
+def _question_section(html: str) -> str:
+    """The predict panel that asks: the last one, after any text screens that lead up to it."""
+    sections = _sections(html, "predict")
+    assert sections, "missing predict panel"
+    for lead_up in sections[:-1]:
+        assert "waterfall__" not in lead_up, "a text screen before the question draws a strip"
+    return sections[-1]
 
 
 def _eyebrow_text(html: str) -> str:
@@ -153,7 +162,7 @@ def test_predict_strip_shows_only_on_the_kept_lessons(tmp_path):
         for lid in sorted(lessons):
             resp = client.get(f"/lesson/{lid}")
             assert resp.status_code == 200
-            predict = _section(resp.text, "predict")
+            predict = _question_section(resp.text)
             if "waterfall__sealed" not in predict:
                 continue
             frozen_ids.add(lid)
@@ -194,7 +203,7 @@ def test_tuned_strip_names_the_target_at_dial_precision(tmp_path):
 
             resp = client.get(f"/lesson/{lid}")
             assert resp.status_code == 200
-            parts = _axis_parts(_section(resp.text, "predict"))
+            parts = _axis_parts(_question_section(resp.text))
             tags = [tag for tag, _ in parts]
             texts = [text for _, text in parts]
             if tags != ["span", "b", "span"]:

@@ -245,6 +245,8 @@ def test_glow_is_kept_only_on_short_display_titles():
     allowed = {
         ".statusbar__title",
         ".stage-panel__title",
+        # The short heading of a text screen before the question; the question itself has no glow.
+        '.stage-panel[data-stage="predict"]:has(> .scroll-frame) > .stage-panel__title',
         ".tile__name",
         ".exam-cta__title",
         ".error-screen__code",

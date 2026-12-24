@@ -279,7 +279,7 @@ def test_new_predict_matches_exact_values(packs, item_id):
     item = ITEMS[item_id]
     assert item.pack in packs and "predict" in packs[item.pack].stage_order
     lesson = packs[item.pack]
-    assert lesson.stages["predict"] == item.stem
+    assert lesson.predict_prompt == item.stem
     if item.choices:
         assert tuple((choice["key"], choice["label"]) for choice in lesson.choices) == item.choices
         assert lesson.answer == item.answer

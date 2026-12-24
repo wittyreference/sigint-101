@@ -865,38 +865,46 @@ def test_a2_rail_gate_clears_the_last_pip(course, browser, theme):
     for lid, lesson in lessons.items():
         _open(browser, pages[lid]["walk"], theme)
         seen_counts: dict[str, int] = {}
+        predict_at = lesson.stage_order.index("predict")
         for stage in _panel_order(lesson):
             occ = seen_counts.get(stage, 0)
             seen_counts[stage] = occ + 1
             _seek(browser, stage, occ)
+            # A lesson with a screen list takes "Predict first" away once the question is behind.
+            gone = bool(lesson.screens) and lesson.stage_order.index(stage) > predict_at
             issues = _probe(
                 browser,
+                f"const gone = {json.dumps(gone)};\n"
                 r"""
                 const out = [];
                 const rail = $('.rail');
                 const gate = $('.rail__gate', rail);
                 const pips = $$('.rail-pip', rail);
-                if (!rail || !gate || !visible(gate) || !pips.length) {
+                if (!rail || !gate || !pips.length || (!gone && !visible(gate))) {
                   return ['missing-rail-or-gate (0px)'];
                 }
-                const rBox = clientBox(rail);
-                const gBox = rect(gate);
-                if (!inside(gBox, rBox)) {
-                  const over = Math.max(
-                    rBox[0] - gBox[0], rBox[1] - gBox[1], gBox[2] - rBox[2], gBox[3] - rBox[3]
-                  );
-                  out.push(`gate-outside-rail (overflow=${over.toFixed(1)}px)`);
-                }
-                if (!inside(gBox, view)) {
-                  const over = Math.max(
-                    view[0] - gBox[0], view[1] - gBox[1], gBox[2] - view[2], gBox[3] - view[3]
-                  );
-                  out.push(`gate-outside-screen (overflow=${over.toFixed(1)}px)`);
-                }
-                const lastBox = rect(pips.at(-1));
-                const gap = gBox[0] - lastBox[2];
-                if (gap < 16 - 0.5) {
-                  out.push(`gate-gap-too-small (gap=${gap.toFixed(1)}px)`);
+                if (gone) {
+                  if (visible(gate)) out.push('gate-shown-after-the-question (0px)');
+                } else {
+                  const rBox = clientBox(rail);
+                  const gBox = rect(gate);
+                  if (!inside(gBox, rBox)) {
+                    const over = Math.max(
+                      rBox[0] - gBox[0], rBox[1] - gBox[1], gBox[2] - rBox[2], gBox[3] - rBox[3]
+                    );
+                    out.push(`gate-outside-rail (overflow=${over.toFixed(1)}px)`);
+                  }
+                  if (!inside(gBox, view)) {
+                    const over = Math.max(
+                      view[0] - gBox[0], view[1] - gBox[1], gBox[2] - view[2], gBox[3] - view[3]
+                    );
+                    out.push(`gate-outside-screen (overflow=${over.toFixed(1)}px)`);
+                  }
+                  const lastBox = rect(pips.at(-1));
+                  const gap = gBox[0] - lastBox[2];
+                  if (gap < 16 - 0.5) {
+                    out.push(`gate-gap-too-small (gap=${gap.toFixed(1)}px)`);
+                  }
                 }
                 const boxes = pips.map(rect);
                 for (let i = 0; i < pips.length; i++) {
