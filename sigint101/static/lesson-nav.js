@@ -298,13 +298,13 @@
   }
 
   function savePlace() {
-    if (inFlight || !unsaved) return;
+    if (inFlight || !unsaved || leaving) return;
     var sent = place;
     unsaved = false;
     send(sent, newController(), function (ok) {
       if (!ok) unsaved = true;
       showPlaceNotice(!ok);
-      if (firstLook) firstLook.start();
+      if (firstLook && !leaving) firstLook.start();
       else if (ok || place !== sent) savePlace();
     });
   }
@@ -347,7 +347,8 @@
     window.addEventListener("pageshow", function (event) {
       leaving = false;
       // A page kept in memory shows its old step again.
-      if (event && event.persisted && place !== null) remember(place);
+      var shown = panels[openIndex()];
+      if (event && event.persisted && shown) remember(shown.getAttribute("data-stage"));
     });
   }
 

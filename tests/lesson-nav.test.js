@@ -1821,3 +1821,22 @@ test("a place is not saved over an answer that was just sent", async () => {
   page.fire("pagehide");
   assert.deepEqual(page.sent(), ["demo"], "the server moves on by itself after an answer");
 });
+
+test("a save answered after the answer was sent is followed by no other", async () => {
+  const page = savePage();
+  page.move.next(); page.move.next();
+  page.submit();
+  await page.posts[0].answer(true);
+  page.fire("pagehide");
+  assert.deepEqual(page.sent(), ["demo"], "the place from before the answer stays unsaid");
+});
+
+test("a page shown again saves its step also when the learner never left it", () => {
+  const page = savePage();
+  page.fire("pageshow", { persisted: false });
+  assert.deepEqual(page.sent(), [], "a page loaded for the first time saves nothing");
+  page.submit();
+  page.fire("pagehide");
+  page.fire("pageshow", { persisted: true });
+  assert.deepEqual(page.sent(), ["frame"]);
+});
