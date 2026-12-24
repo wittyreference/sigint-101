@@ -512,6 +512,12 @@ test("the badge reads live with the passes painted while the newest row is a rea
                    { text: "live · 57", kind: "live", title: "live sweep" });
 });
 
+test("the badge drops the count before it grows into the command strip", () => {
+  assert.equal(panel.sweepBadge(FM_BODY, 9999).text, "live · 9999");
+  assert.deepEqual(panel.sweepBadge(FM_BODY, 10000),
+                   { text: "live", kind: "live", title: "live sweep" });
+});
+
 test("before the first pass the badge reads waiting", () => {
   const badge = panel.sweepBadge(FM_BODY, 0);
   assert.deepEqual([badge.text, badge.kind], ["waiting", "sample"]);

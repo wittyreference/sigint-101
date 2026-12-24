@@ -363,7 +363,8 @@
                title: "sweeping " + formatMHz(body.freq_low) + "–" + formatMHz(body.freq_high) +
                       ", waiting for the first pass" };
     }
-    return { text: "live · " + total, kind: "live", title: "live sweep" };
+    // Five digits would touch the command strip beside the badge.
+    return { text: total > 9999 ? "live" : "live · " + total, kind: "live", title: "live sweep" };
   }
 
   // The meter's note in place of a floor and a peak, or its own empty line with no note. Lesson 2's

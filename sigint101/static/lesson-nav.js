@@ -85,6 +85,7 @@
   var predictionCommitted = !!(stageEl && stageEl.getAttribute("data-prediction-committed") === "1");
   var SAVE_TIMEOUT_MS = 3000;
   var choiceSyncers = [];
+  var leaving = false;   // an answer or a finished lesson was sent: the server moves on by itself
 
   function syncRevealMark() {
     if (!lessonId) return false;
@@ -164,6 +165,7 @@
       syncRevealMark();
       if (event.submitter && event.submitter.formNoValidate) return; // Practice exam Skip / Next.
       if (!syncChoice(false)) event.preventDefault();
+      else leaving = true;
     });
     if (typeof window !== "undefined" && window && window.addEventListener) {
       window.addEventListener("pageshow", function () {
@@ -228,43 +230,125 @@
     });
   }
 
-  // The server keeps the place so a reload or a kiosk restart resumes here. Returns a promise
-  // resolving to true iff the stage save succeeded. Optional timeoutMs aborts a stalled save.
-  function remember(stage, options) {
-    if (!lessonId) return Promise.resolve(false);
-    var timeoutMs = options && options.timeoutMs;
-    var controller = (options && options.controller) ||
-      (timeoutMs && typeof AbortController !== "undefined" ? new AbortController() : null);
+  // The server keeps the place so a reload or a kiosk restart resumes here. It keeps the last one
+  // it was told, so one save is out at a time and the next tells only the newest place, with how
+  // far the learner went if that is further on. A place that could not be saved goes with the
+  // next step.
+  var PLACE_NOTICE = "Place not saved — trying again with the next step";
+  var place = null;                 // the step shown
+  var unsaved = false;              // the server hasn't been told of it yet
+  var savedFurthest = furthest;
+  var inFlight = false;
+  var firstLook = null;             // the save a reveal waits for: {start, cancel}
+  var firstLookOver = false;
+
+  function showPlaceNotice(on) {
+    if (exposureUnverified) return;   // that notice stays
+    document.querySelectorAll("[data-exposure-notice]").forEach(function (el) {
+      if (on) el.textContent = PLACE_NOTICE;
+      if (on || el.textContent === PLACE_NOTICE) el.hidden = !on;
+    });
+  }
+
+  function newController() {
+    return typeof AbortController !== "undefined" ? new AbortController() : null;
+  }
+
+  function postStage(stage, controller) {
+    var further = furthest > savedFurthest && furthest > order.indexOf(stage);
+    var fetchOpts = {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "stage=" + encodeURIComponent(stage) +
+        (further ? "&furthest=" + encodeURIComponent(order[furthest]) : ""),
+      keepalive: true
+    };
+    if (controller && controller.signal) fetchOpts.signal = controller.signal;
+    return fetch("/api/stage?lesson_id=" + encodeURIComponent(lessonId), fetchOpts);
+  }
+
+  // Sends one save and calls done(ok) once: recorded, refused, or no answer in time. Returns a
+  // function that gives it up.
+  function send(stage, controller, done) {
+    var told = Math.max(furthest, order.indexOf(stage));
+    var over = false;
     var timer = null;
-    var settled = false;
+    function settle(ok) {
+      if (over) return;
+      over = true;
+      if (timer !== null && typeof clearTimeout === "function") clearTimeout(timer);
+      inFlight = false;
+      if (ok) savedFurthest = Math.max(savedFurthest, told);
+      done(ok);
+    }
+    function giveUp() {
+      if (controller && !over) {
+        try { controller.abort(); } catch (_) { /* ignore */ }
+      }
+      settle(false);
+    }
+    inFlight = true;
+    if (typeof setTimeout === "function") timer = setTimeout(giveUp, SAVE_TIMEOUT_MS);
+    postStage(stage, controller).then(function (response) {
+      settle(!!(response && response.ok));
+    }, function () {
+      settle(false);
+    });
+    return giveUp;
+  }
+
+  function savePlace() {
+    if (inFlight || !unsaved || leaving) return;
+    var sent = place;
+    unsaved = false;
+    send(sent, newController(), function (ok) {
+      if (!ok) unsaved = true;
+      showPlaceNotice(!ok);
+      if (firstLook && !leaving) firstLook.start();
+      else if (ok || place !== sent) savePlace();
+    });
+  }
+
+  function remember(stage) {
+    if (!lessonId) return;
+    place = stage;
+    unsaved = true;
+    savePlace();
+  }
+
+  // Resolves to true iff the server has recorded the stage, within SAVE_TIMEOUT_MS from now.
+  function saveFirstLook(stage) {
+    if (!lessonId) return Promise.resolve(false);
     return new Promise(function (resolve) {
-      function finish(ok) {
-        if (settled) return;
-        settled = true;
+      var giveUp = null;
+      var timer = null;
+      function end(ok) {
+        if (!firstLook) return;
+        firstLook = null;
         if (timer !== null && typeof clearTimeout === "function") clearTimeout(timer);
+        if (giveUp) giveUp();
         resolve(ok);
       }
-      if (timeoutMs && typeof setTimeout === "function") {
-        timer = setTimeout(function () {
-          if (controller) {
-            try { controller.abort(); } catch (_) { /* ignore */ }
-          }
-          finish(false);
-        }, timeoutMs);
-      }
-      var fetchOpts = {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: "stage=" + encodeURIComponent(stage),
-        keepalive: true
+      firstLook = {
+        start: function () { giveUp = send(stage, newController(), end); },
+        cancel: function () { end(false); }
       };
-      if (controller && controller.signal) fetchOpts.signal = controller.signal;
-      fetch("/api/stage?lesson_id=" + encodeURIComponent(lessonId), fetchOpts)
-        .then(function (response) {
-          finish(!!(response && response.ok));
-        }, function () {
-          finish(false);
-        });
+      if (typeof setTimeout === "function") timer = setTimeout(firstLook.cancel, SAVE_TIMEOUT_MS);
+      if (!inFlight) firstLook.start();
+    });
+  }
+
+  if (typeof window !== "undefined" && window && window.addEventListener) {
+    window.addEventListener("pagehide", function () {
+      if (!unsaved || leaving) return;
+      unsaved = false;
+      postStage(place, null).catch(function () { /* the page is gone */ });
+    });
+    window.addEventListener("pageshow", function (event) {
+      leaving = false;
+      // A page kept in memory shows its old step again.
+      var shown = panels[openIndex()];
+      if (event && event.persisted && shown) remember(shown.getAttribute("data-stage"));
     });
   }
 
@@ -302,7 +386,6 @@
 
   var stepping = false;
   var stepToken = 0;
-  var pendingController = null;
   var savedStatuses = [];
 
   function setSavingStatus() {
@@ -331,20 +414,22 @@
     var current = order.indexOf(stage);
     var enteringReveal = !sameStage && isPostPredict(current, predictIndex);
 
-    if (enteringReveal && !revealExposed) {
-      if (stepping) return;
+    if (enteringReveal && !revealExposed && !firstLookOver) {
+      if (stepping || leaving) return;
       stepping = true;
       var myToken = ++stepToken;
-      pendingController = typeof AbortController !== "undefined" ? new AbortController() : null;
       setSavingStatus();
-      remember(stage, { timeoutMs: SAVE_TIMEOUT_MS, controller: pendingController })
+      saveFirstLook(stage)
         .then(function (ok) {
           if (myToken !== stepToken) return;
           stepping = false;
-          pendingController = null;
+          firstLookOver = true;
+          place = stage;
+          unsaved = !ok;
           if (ok) {
             revealExposed = true;
             restoreSavingStatus();
+            showPlaceNotice(false);
           } else {
             savedStatuses = [];
             exposureUnverified = true;
@@ -355,17 +440,16 @@
       return;
     }
 
+    var cancelled = stepping;
     if (stepping) {
       stepToken++;
       stepping = false;
-      if (pendingController) {
-        try { pendingController.abort(); } catch (_) { /* ignore */ }
-        pendingController = null;
-      }
+      if (firstLook) firstLook.cancel();
       restoreSavingStatus();
     }
     revealPanel(idx, stage, current);
-    if (!sameStage) remember(stage);
+    // A cancelled reveal may have reached the server all the same.
+    if (!sameStage || cancelled) remember(stage);
   }
 
   // Advance only after the server has recorded completion. Back stays available on a refusal.
@@ -375,6 +459,8 @@
     var next = btn.getAttribute("data-next-href") || "/";
 
     function failed() {
+      leaving = false;
+      savePlace();
       if (status) status.textContent = "Progress couldn't be saved";
       btn.textContent = "Retry save";
       btn.disabled = false;
@@ -382,6 +468,7 @@
 
     if (!lessonId) { failed(); return; }
     btn.disabled = true;
+    leaving = true;
     if (status) status.textContent = "";
     var clock = typeof window !== "undefined" && window ? window.ActionClock : null;
     var stamp = clock && clock.stamp ? clock.stamp() : null;

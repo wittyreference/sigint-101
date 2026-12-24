@@ -244,6 +244,17 @@ def _wait_for(check, timeout=10.0):
     return False
 
 
+def _has_open(pid, path):
+    """Whether the process has `path` open. A file it closes while we look isn't the one."""
+    for fd in os.listdir(f"/proc/{pid}/fd"):
+        try:
+            if os.readlink(f"/proc/{pid}/fd/{fd}") == str(path):
+                return True
+        except FileNotFoundError:
+            pass
+    return False
+
+
 def _alive(pid):
     try:
         os.kill(pid, 0)
@@ -657,9 +668,7 @@ class _Deploy:
         try:
             self.sleeper.first_pid()
             self.kiosk, self.signals = _fake_kiosk(box)
-            assert _wait_for(lambda: any(
-                os.path.realpath(f"/proc/{self.kiosk.pid}/fd/{fd}") == str(_lock(box))
-                for fd in os.listdir(f"/proc/{self.kiosk.pid}/fd")))
+            assert _wait_for(lambda: _has_open(self.kiosk.pid, _lock(box)))
             self.sleeper.hold.unlink()  # sleeps from here on end the session
             self.result = box.run(_install(box))
         except BaseException:
