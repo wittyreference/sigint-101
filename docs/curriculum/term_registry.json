@@ -312,9 +312,10 @@
     },
     "58.check": {
       "uses": [
-        "squelch",
-        "sql",
-        "moni"
+        "span",
+        "khz",
+        "stripe",
+        "trace"
       ]
     },
     "58.predict": {
@@ -2585,13 +2586,13 @@
         "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice.",
         "field": "text",
         "lesson": 58,
-        "stage": "operate"
+        "stage": "observe"
       },
       "introduce": {
         "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice.",
         "field": "text",
         "lesson": 58,
-        "stage": "operate"
+        "stage": "observe"
       },
       "show": {
         "kind": "handheld",
@@ -2599,7 +2600,7 @@
           "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice.",
           "field": "text",
           "lesson": 58,
-          "stage": "operate"
+          "stage": "observe"
         },
         "parts": [
           "baofeng"
@@ -3971,7 +3972,7 @@
           "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice. With just the Recon, follow the stripe through several rows.",
           "field": "text",
           "lesson": 58,
-          "stage": "operate"
+          "stage": "observe"
         },
         "parts": [
           "baofeng"
@@ -4000,7 +4001,7 @@
           "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice. With just the Recon, follow the stripe through several rows.",
           "field": "text",
           "lesson": 58,
-          "stage": "operate"
+          "stage": "observe"
         },
         "parts": [
           "baofeng"
@@ -4257,7 +4258,7 @@
       "show": {
         "kind": "example",
         "locator": {
-          "anchor": "The width of a stripe, also called a trace, is the distance between its edges. Compare it with half the picture: that’s 200 kHz. A tenth of that half would be 20 kHz. The edges are soft, so expect a rough number.",
+          "anchor": "The width of a stripe, also called a trace, is the distance between its edges. Compare it with half the picture, 200 kHz. A stripe that fills a quarter of that half is 50 kHz wide. The edges are soft, so expect a rough number.",
           "field": "text",
           "lesson": 58,
           "stage": "predict"
