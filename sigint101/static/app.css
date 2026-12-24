@@ -5685,8 +5685,12 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   inset: 14px;
 }
 .worked-adsb .radar__plane-label {
+  transform: translate(9px, -50%);
   padding: 1px 2px;
   background: var(--surface);
+}
+.worked-adsb .radar__plane-label--left {
+  transform: translate(calc(-100% - 9px), -50%);
 }
 .worked-adsb .radar__grid circle,
 .worked-adsb .radar__grid line {

@@ -1092,8 +1092,8 @@
       dot.setAttribute('cy', 140);
       scope.querySelector('.radar__dots').append(dot);
       const caption = document.createElement('span');
-      caption.className = 'radar__plane-label';
-      caption.style.cssText = 'left:26%;top:62%';
+      caption.className = 'radar__plane-label radar__plane-label--left';
+      caption.style.cssText = 'left:26%;top:70%';
       caption.textContent = label[1];
       scope.querySelector('.radar__labels').append(caption);
     }
