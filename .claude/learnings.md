@@ -803,7 +803,7 @@ the order. Use `_sections`, `_question_section`, `_panel_order` and `lesson.pred
 
 ## 2026-12-24: The lesson's words and the controls screen
 **Finding.** The controls screen hides panel headings (GAIN, CLOCK · PPM), and from AUTO one tap on + Gain goes to 0 dB. Texts that named a heading, or said "one tap up", sent the learner to nothing or the wrong way.
-**How to apply.** Name what is printed on the button, and play each instruction from the state in which the lesson starts (`LESSON_RADIO_BASELINE`: AUTO, unless the pack has `carries_radio_state`).
+**How to apply.** Name what is printed on the button, and play each instruction from the state in which the lesson starts (`LESSON_RADIO_BASELINE`: AUTO, unless the pack has `sweep_gain` or `carries_radio_state`).
 
 ## 2026-12-24: A question is one line of text
 **Finding.** The question is printed as one heading, so line breaks in the pack vanish and a small table runs together.
@@ -812,3 +812,15 @@ the order. Use `_sections`, `_question_section`, `_panel_order` and `lesson.pred
 ## 2026-12-24: Pictures that show what a finger never sees
 **Finding.** A scripted `click()` makes the browser draw the keyboard frame around each heading; a press or a touch doesn't. For a day the pictures showed boxes the course doesn't have.
 **How to apply.** Take pictures and test layout with real presses (`Input.dispatchMouseEvent`). A server left from an earlier run answers on the same port with the old code: check that yours came up.
+
+## 2026-12-24: What a lesson carries over is gone at the next reload
+**Finding.** `carries_radio_state` counts for the first opening only. An answer or a skip opens the page again, the radio goes back to the lesson's own start, and a baseline captured before no longer counts, since it belongs to its gain. A test with one opening stayed green.
+**How to apply.** A setting that must hold through a lesson belongs to its pack (`sweep_gain`). Test it through answer, reload and the lesson after.
+
+## 2026-12-24: A clean merge can leave an old answer key in a test
+**Finding.** Two branches merged without a conflict there, but a test of one still posted answers the other had retired.
+**How to apply.** After a merge, search tests/ for every key and sentence the other branch retired, then run the test files both touched.
+
+## 2026-12-24: Looking at another process's open files
+**Finding.** `os.path.realpath` on `/proc/PID/fd/N` raises when the file closes between its two looks. It failed a gate once in several runs.
+**How to apply.** Use `os.readlink` and take FileNotFoundError as "not this one".
