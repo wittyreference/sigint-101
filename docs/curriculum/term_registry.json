@@ -1423,13 +1423,13 @@
         "front end"
       ],
       "define": {
-        "anchor": "the first part of the receiver",
+        "anchor": "first section, called the front end",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "The front end",
+        "anchor": "The receiver’s first section",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
@@ -1472,24 +1472,24 @@
         "gain"
       ],
       "define": {
-        "anchor": "an amplifier that lifts everything, noise too",
+        "anchor": "how much all of that is boosted",
         "field": "text",
         "lesson": 2,
-        "stage": "demo"
+        "stage": "frame"
       },
       "introduce": {
-        "anchor": "Gain is an amplifier",
+        "anchor": "Gain sets",
         "field": "text",
         "lesson": 2,
-        "stage": "demo"
+        "stage": "frame"
       },
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Use −/+ for low and middle gain",
+          "anchor": "FLOOR reads −68",
           "field": "text",
           "lesson": 2,
-          "stage": "try"
+          "stage": "demo"
         },
         "parts": [
           "recon-sdr",
@@ -2034,7 +2034,7 @@
         "floor"
       ],
       "define": {
-        "anchor": "faint background hiss, seen as dim speckle on the waterfall",
+        "anchor": "estimates the background level",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
@@ -2048,7 +2048,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "FLOOR is the noise floor",
+          "anchor": "FLOOR reads −68",
           "field": "text",
           "lesson": 2,
           "stage": "demo"
@@ -2140,16 +2140,16 @@
         "overload"
       ],
       "define": {
-        "anchor": "a strong signal and too much gain push it past its limit, making false copies",
+        "anchor": "the front end can get more than it can handle. That’s called overload",
         "field": "text",
         "lesson": 2,
-        "stage": "frame"
+        "stage": "predict"
       },
       "introduce": {
-        "anchor": "Overload",
+        "anchor": "At high gain",
         "field": "text",
         "lesson": 2,
-        "stage": "frame"
+        "stage": "predict"
       },
       "show": {
         "kind": "worked_picture",
@@ -2835,13 +2835,13 @@
         "signal-to-noise ratio"
       ],
       "define": {
-        "anchor": "gap between peak and noise floor is SNR, or signal-to-noise ratio",
+        "anchor": "Subtract FLOOR from PEAK",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "is SNR",
+        "anchor": "SNR means",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
@@ -2849,7 +2849,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "PEAK minus FLOOR",
+          "anchor": "so SNR reads",
           "field": "text",
           "lesson": 2,
           "stage": "demo"

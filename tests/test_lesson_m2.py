@@ -330,13 +330,13 @@ def test_m2_screens_and_answers():
     ]
     assert lesson.answer == ("rises",)
     assert lesson.check == {
-        "prompt": "You raise GAIN one step. FLOOR rises by 6 dB, but PEAK rises by only 2 "
+        "prompt": "You raise GAIN one step. FLOOR rises by 6\xa0dB, but PEAK rises by only 2\xa0"
         "dB. What should you do next?",
         "choices": [
             {
                 "key": "further-up",
                 "label": "Raise GAIN again",
-                "why": "The gap just shrank by 4 dB. More gain would likely shrink it further.",
+                "why": "The gap just shrank by 4\xa0dB. More gain would likely shrink it further.",
             },
             {
                 "key": "back-down",
@@ -376,7 +376,7 @@ def test_m2_frame_copy():
         "\n"
         "## Reading power levels\n"
         "The GAIN meter uses decibels (dB) to compare power. Higher numbers mean more "
-        "power, even below zero. From −62 to −52 is a rise of 10 dB. That means ten times "
+        "power, even below zero. From −62 to −52 is a rise of 10\xa0dB. That means ten times "
         "the power.\n"
         "\n"
         "## Two marks on the meter\n"
@@ -393,8 +393,8 @@ def test_m2_frame_copy():
 def test_m2_demo_copy():
     assert load_lesson_file(PACK).stages["demo"] == (
         "## Worked example · one setting\n"
-        "FLOOR reads −68 dB and PEAK reads −54 dB. Count up from −68 to −54. That’s 14 "
-        "dB, so SNR reads 14 dB. Look for a stripe that might account for PEAK on the "
+        "FLOOR reads −68\xa0dB and PEAK reads −54\xa0dB. Count up from −68 to −54. That’s 14\xa0"
+        "dB, so SNR reads 14\xa0dB. Look for a stripe that might account for PEAK on the "
         "next picture."
     )
 
@@ -431,8 +431,8 @@ def test_m2_observe_copy():
         "## Worked example · two settings\n"
         "If the meter is empty, compare these readings.\n"
         "\n"
-        "Before\u2003FLOOR −68\u2003PEAK −54\u2003SNR 14 dB\n"
-        "After\u2003 FLOOR −64\u2003PEAK −50\u2003SNR 14 dB\n"
+        "Before\u2003FLOOR −68\u2003PEAK −54\u2003SNR 14\xa0dB\n"
+        "After\u2003 FLOOR −64\u2003PEAK −50\u2003SNR 14\xa0dB\n"
         "\n"
         "Which marks moved? Did the gap change?"
     )
