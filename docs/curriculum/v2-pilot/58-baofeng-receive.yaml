@@ -1,0 +1,124 @@
+# ABOUTME: Lesson pack M58 "Listening: Weather and Calling" — consolidation lesson on NOAA Weather
+# ABOUTME: Radio FM width in kHz, national simplex frequencies, and Monitor/squelch use.
+
+id: 58
+slug: baofeng-receive
+title: "Listening: Weather and Calling"
+type: consolidation
+concept: >-
+  Compare stripe widths in kHz at the same scale. Measure across one stripe for width and between neighboring channel centers for spacing.
+requires_tx: false
+hardware: [rtl-sdr, baofeng]
+panels: []
+tune:
+  center_hz: 162475000
+  span_hz: 400000
+  step_hz: 25000
+  bin_hz: 5000
+predict_kind: knowledge
+
+# console.html tune strip, tune above and waterfall.js bandRequest, formatTuneMHz and tapToHz define the scale.
+# Narrower is an inference from NOAA spacing and the FCC voice example.
+# The invented stripe is arithmetic practice, not a Weather Radio specification.
+stages:
+  predict: |-
+    ## A familiar width
+    A channel is a slot on the dial. In the US broadcast FM band, each channel gets 200 kHz. Use that width as your ruler. You only need the Recon for this comparison.
+
+    ## Where to find forecasts
+    NOAA Weather Radio is a US service that broadcasts weather forecasts. It has seven channels from 162.400 to 162.550 MHz. The first two channel centers are 162.400 and 162.425 MHz. Think about fitting separate signals around those centers.
+
+    ## Read the zoomed picture
+    Zooming in makes a stripe look wider. Here the full picture spans 0.400 MHz, or 400 kHz. Half represents 200 kHz.
+
+    ## Measure between edges
+    To estimate the width of a stripe (also called a trace), subtract its left edge frequency from its right edge frequency. Multiply a difference in MHz by 1,000 for kHz.
+
+    ## Question
+    On the same kHz scale, how wide would you expect a Weather Radio stripe to look beside a 200 kHz broadcast FM channel?
+  operate: |-
+    ## Find the seven positions
+    On the Recon, start at the middle, 162.475 MHz. Tap − three times to reach 162.400 MHz. Each step is 25 kHz. Tap + six times to reach 162.550 MHz. Return to the middle with three taps on −.
+
+    ## Choose a frequency
+    With just the Recon, look for a stripe near one of those positions. On a UV-5R, use VFO/MR to select frequency entry, then enter the frequency you want to hear.
+
+    ## Try listening with the gate open
+    Squelch mutes sound below a signal level. On the UV-5R, hold MONI to open that gate. Listen for a voice. With just the Recon, follow the stripe through several rows. If there’s no stripe, use the worked example next.
+
+    ## Worked example · an empty picture
+    Imagine a stripe that fills one twentieth of a 400 kHz picture. Divide 400 by 20 to get 20 kHz. This is practice with a made-up stripe. Use it if nothing stands out.
+  observe: |-
+    ## Compare with half the screen
+    On the Recon, find both edges of one stripe in a row. Estimate how much of half the screen it fills. Compare with the worked example if the edges are hard to see. If you heard a voice, check whether the frequencies match.
+
+    ## Worked example · compare widths
+    The invented 20 kHz stripe would fit ten times across a 200 kHz channel. Use the same comparison for your own estimate if you have one.
+  explain: |-
+    ## Why expect a narrow stripe?
+    NOAA lists seven channel centers just 25 kHz apart. A 200 kHz signal centered on the middle one would stretch past both end channels. That makes a much narrower stripe a reasonable prediction on the Recon.
+
+    ## Worked example · FM voice
+    The US Federal Communications Commission gives a worked example of 16 kHz for FM voice communication. That’s less than a tenth of a 200 kHz broadcast channel. It illustrates the scale. It gives no exact width for Weather Radio.
+
+    ## Another way to listen
+    On the UV-5R, menu 0 is SQL, the squelch setting. Lower it to let weaker signals through. At 0 the gate stays open. On the Recon alone, find a weak stripe and imagine the speaker falling silent while you can still see it.
+
+    ## Direct calls
+    Simplex means talking directly on one frequency. The US amateur radio band plan lists 146.520 MHz for national simplex calling and 446.000 MHz as a national simplex frequency. With just the Recon, compare both numbers with the weather picture’s limits. Both fall outside it.
+
+cues:
+  operate: {controls: "From 162.475 MHz tap − 3 times."}
+  observe: {picture: "Compare one stripe to half a row."}
+
+choices:
+  - {key: "narrower", label: "Much narrower trace"}
+  - {key: "same", label: "Same 200 kHz width"}
+  - {key: "wider", label: "Much wider trace"}
+
+answer: ["narrower"]
+verdict: >-
+  Expect a much narrower trace, or stripe. The channel centers are close together.
+
+check:
+  prompt: "A weak weather trace shows up. The handheld is tuned there but quiet. What helps?"
+  choices:
+    - key: "raise-sql"
+      label: "Raise squelch to 9"
+      why: "Tighter squelch can mute even more weak signals."
+    - key: "lower-sql"
+      label: "Lower SQL or hold MONI"
+      why: "Lower SQL or hold MONI to listen for weak audio."
+    - key: "press-ptt"
+      label: "Press Push-to-talk"
+      why: "Push-to-talk requests transmission. It cannot improve reception."
+  answer: "lower-sql"
+
+sources:
+  - title: "NOAA Weather Radio frequencies"
+    url: "https://www.weather.gov/marine/wxradio"
+    read: "2026-12-08"
+  - title: "ARRL band plans"
+    url: "https://www.arrl.org/band-plan"
+    read: "2026-12-08"
+  - title: "Baofeng 5RM user manual"
+    url: "https://device.report/manual/12571028"
+    read: "2026-12-08"
+  - title: "Baofeng UV-5R user manual"
+    url: "https://baofeng.s3.amazonaws.com/Baofeng_UV-5R_UV-5R-Plus_GT-3_Users_Manual.pdf"
+    read: "2026-12-08"
+  - title: "NOAA Weather Radio channel list"
+    url: "https://www.weather.gov/nwr/"
+    read: "2026-12-24"
+  - title: "FCC worked FM telephony example"
+    url: "https://www.law.cornell.edu/cfr/text/47/2.202"
+    read: "2026-12-24"
+  - title: "US FM channels"
+    url: "https://www.law.cornell.edu/cfr/text/47/73.201"
+    read: "2026-12-24"
+  - title: "UV-5R community guide"
+    url: "https://www.miklor.com/UV5R/pdf/UV5R_v1.0.pdf"
+    read: "2026-12-24"
+  - title: "Squelch"
+    url: "https://en.wikipedia.org/wiki/Squelch"
+    read: "2026-12-24"
