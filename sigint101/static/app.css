@@ -951,8 +951,17 @@ body {
   min-height: 0;
   height: 100%;
 }
+/* Keep the whole history above the status line, even when the canvas fills up. */
+.stage-panel--demo-waterfall .waterfall {
+  height: calc(100% - 68px);
+}
+.stage-panel--demo-waterfall .waterfall-wrap > .badge,
+.stage-panel--demo-waterfall .cmdstrip--sweep:not(.cmdstrip--open) {
+  top: auto;
+  bottom: 30px;
+}
 .stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) .waterfall__reason {
-  inset: 46px 10px 28px;
+  inset: 8px 10px 68px;
   height: auto;
   line-height: 1.3;
 }

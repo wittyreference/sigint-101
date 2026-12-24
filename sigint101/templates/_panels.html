@@ -26,7 +26,7 @@
 
 {# A waterfall canvas with optional tap-to-tune, kept empty until a real sweep arrives.
    Lessons with no radio use a plain text stage instead. In a lesson (head_command=true) the
-   sweep's command strip rides the waterfall's top edge out of flow; the rack draws its own
+   sweep's command strip sits inside the waterfall out of flow; the rack draws its own
    command strip under the panel instead (head_command=false). #}
 {% macro waterfall(tune_band=none, interactive=true, head_command=false) %}
                 <div class="waterfall-wrap">
