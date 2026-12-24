@@ -17,7 +17,7 @@ panels: [gain]
 stages:
   frame: |-
     ## What enters the radio
-    Your ANT500 is the antenna you can extend or shorten. The receiver’s first section, called the front end, takes in stations and background noise together and adds a little noise of its own. Gain sets how much all of that is boosted.
+    Your ANT500 is the antenna you can extend or shorten. The receiver’s first section, called the front end, takes in stations and background noise together and boosts both. Gain sets how much. The sections after it add noise of their own.
 
     ## Reading power levels
     The GAIN meter uses decibels (dB) to compare power. Higher numbers mean more power, even below zero. From −62 to −52 is a rise of 10 dB. That means ten times the power.
@@ -29,10 +29,10 @@ stages:
     SNR means signal-to-noise ratio. On this meter it’s the gap for the whole sweep, not one station’s. Subtract FLOOR from PEAK to get SNR in dB.
   demo: |-
     ## Worked example · one setting
-    FLOOR reads −68 dB and PEAK reads −54 dB. Count up from −68 to −54. That’s 14 dB, so SNR reads 14 dB. Look for a stripe that might account for PEAK on the next picture.
+    FLOOR reads −12 dB and PEAK reads 16 dB. From −12 up to 0 is 12 dB. From 0 up to 16 is 16 more. Together that’s 28 dB, so SNR reads 28 dB. Look for a stripe that might account for PEAK on the next picture.
   try: |-
     ## Change just the antenna
-    Leave GAIN alone. Read FLOOR, PEAK and SNR. Move the ANT500 a little and let several rows come in. Read the three numbers again. Put the antenna back. If the meter is empty, practice the subtraction in the worked example.
+    On AUTO the radio sets its own gain, which can hide the change. Tap + Gain four times to hold it at 20.7 dB. Read FLOOR, PEAK and SNR. Move the ANT500 a little, wait for several rows and read again. Put the antenna back. Meter empty? Use the worked example.
   predict: |-
     ## The middle of the range
     At the lowest gain, the radio’s own noise covers the noise from outside. At high gain, the front end can get more than it can handle. That’s called overload. The question is about the range between, with the same signals coming in throughout.
@@ -46,20 +46,20 @@ stages:
     ## Worked example · two settings
     If the meter is empty, compare these readings.
 
-    Before FLOOR −68 PEAK −54 SNR 14 dB
-    After  FLOOR −64 PEAK −50 SNR 14 dB
+    Before FLOOR −12 PEAK 16 SNR 28 dB
+    After  FLOOR −8 PEAK 20 SNR 28 dB
 
     Which marks moved? Did the gap change?
   explain: |-
     ## When the gap grows, and when it closes
-    From a low setting, more gain can widen the gap: stations climb out of the radio’s own noise. After that, FLOOR and PEAK rise together. In overload FLOOR rises faster, the gap shrinks and weak stations vanish.
+    From a low setting, more gain can widen the gap: stations climb out of the radio’s own noise. After that, FLOOR and PEAK rise together. In overload FLOOR may catch up with PEAK. The gap shrinks, weak stations can vanish and false stripes can appear.
 
     ## A station in several places
     Overload can also produce false copies of a strong station at other frequencies. Turn gain down and see whether the copies disappear.
 
 cues:
   demo: {picture: "Look for a strong stripe in a row."}
-  try: {controls: "Move the ANT500. Compare SNR."}
+  try: {controls: "At 20.7 dB, move the ANT500. Compare SNR."}
   observe: {controls: "At 20.7 dB, tap + Gain once."}
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the

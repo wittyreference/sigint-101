@@ -711,7 +711,7 @@
       "show": {
         "kind": "object:ant500",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -1286,7 +1286,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -1719,7 +1719,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -1829,13 +1829,13 @@
         "front end"
       ],
       "define": {
-        "anchor": "The receiver’s first section, called the front end, takes in stations and background noise together and adds a little noise of its own.",
+        "anchor": "The receiver’s first section, called the front end, takes in stations and background noise together and boosts both.",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "The receiver’s first section, called the front end, takes in stations and background noise together and adds a little noise of its own.",
+        "anchor": "The receiver’s first section, called the front end, takes in stations and background noise together and boosts both.",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
@@ -1843,7 +1843,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -1918,13 +1918,13 @@
         "gain"
       ],
       "define": {
-        "anchor": "how much all of that is boosted",
+        "anchor": "Gain sets how much.",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "how much all of that is boosted",
+        "anchor": "Gain sets how much.",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
@@ -1932,7 +1932,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -2699,7 +2699,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -2862,7 +2862,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -3905,7 +3905,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
