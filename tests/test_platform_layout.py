@@ -201,14 +201,23 @@ function layoutFixture(mode, outcome) {
 
 
 def _panel_order(lesson):
-    """The ordered sequence of stage panels rendered for `lesson` (cued demo renders two)."""
-    cues = getattr(lesson, "cues", None) or {}
-    order = []
-    for stage in lesson.stage_order:
-        order.append(stage)
-        if stage == "demo" and cues.get("demo"):
-            order.append(stage)
-    return tuple(order)
+    """The ordered sequence of stage names rendered for `lesson` (one per screen)."""
+    if getattr(lesson, "screens", ()):
+        return tuple(screen.step for screen in lesson.screens)
+    return lesson.stage_order
+
+
+def _question_occurrence(lesson):
+    """Zero-based occurrence of the `predict` question panel among `data-stage="predict"` panels."""
+    if not getattr(lesson, "screens", ()):
+        return 0
+    seen = 0
+    for screen in lesson.screens:
+        if screen.step == "predict":
+            if screen.kind == "question":
+                return seen
+            seen += 1
+    return 0
 
 
 def _ev(browser, expression, *, wait=False):
@@ -398,16 +407,27 @@ function textFits(el, allowScroll = false) {
 }
 function activeStage() { return panel()?.dataset.stage; }
 function activeIndex() { return $$('.stage-panel').indexOf(panel()); }
+function activeScreen() {
+  const p = panel();
+  return p?.dataset.screen ? Number(p.dataset.screen) : activeIndex() + 1;
+}
 async function step(direction, expected, expectedIndex = null) {
   const key = $(`[data-nav="${direction}"]`, panel());
-  if (!key) return {expected, stage: activeStage(), index: activeIndex(), missing: direction};
+  if (!key) {
+    return {
+      expected, stage: activeStage(), index: activeIndex(),
+      screen: activeScreen(), missing: direction,
+    };
+  }
   key.click();
   const landed = () => activeStage() === expected &&
     (expectedIndex === null || activeIndex() === expectedIndex);
   for (let i = 0; i < 5 && !landed(); i++) await frame();
   await frame();
   return {expected, stage: activeStage(),
-          ...(expectedIndex === null ? {} : {expectedIndex, index: activeIndex()})};
+          ...(expectedIndex === null ? {} : {
+            expectedIndex, index: activeIndex(), screen: activeScreen(),
+          })};
 }
 async function seek(stage, occurrence = 0) {
   const panels = $$('.stage-panel');
@@ -526,7 +546,7 @@ function prompts() {
 
 
 def _prompt_errors(snap, lesson, stage, answered=False):
-    prompt = lesson.stages["predict"] if stage == "predict" else lesson.check["prompt"]
+    prompt = lesson.predict_prompt if stage == "predict" else lesson.check["prompt"]
     choices = lesson.choices if stage == "predict" else lesson.check["choices"]
     count = len(choices)
     size = (24, 21, 76 if answered else 96) if stage == "check" else (20, 19, 76)
@@ -573,7 +593,8 @@ def test_qa05_prompts_wrap_greedily_at_full_width(course, browser, theme):
 
     def measure(lid, stage, state, *, chosen=None, answered=False):
         _open(browser, pages[lid][state], theme)
-        _seek(browser, stage)
+        occ = _question_occurrence(lessons[lid]) if stage == "predict" else 0
+        _seek(browser, stage, occ)
         if chosen:
             assert _probe(browser, f"return choose({json.dumps(chosen)});"), (lid, stage)
         snap = _probe(browser, PROMPT + SCROLL + """
@@ -632,7 +653,9 @@ function metrics() {
                 controls.every(c => l.box[3] <= c[1] + .5)),
               clear: lines.every(l => obstacles.every(b => !overlaps(l.box, b)))};
     });
-  return {stage: activeStage(), doc: doc(), count: feet.length, foot: foot && rect(foot), byRole,
+  return {stage: activeStage(), screen: activeScreen(), screenKind: p.dataset.screenKind || null,
+          panelCount: $$('.stage-panel').length,
+          doc: doc(), count: feet.length, foot: foot && rect(foot), byRole,
           footerMarkup: foot?.matches('footer.stage-foot') ||
             foot?.getAttribute('class').startsWith('predict__actions stage-foot'),
           columns: foot && getComputedStyle(foot).gridTemplateColumns, statuses,
@@ -813,8 +836,21 @@ def _check_controls(facts, lesson, stage, state, reference):
         require(abs(box[3] - box[1] - 76) <= 1 and 0 <= SCREEN[3] - box[3] <= 8,
                 f"not a fixed 76px bottom row: {box}")
         require(len(facts["columns"].split()) == 4, f"not four columns: {facts['columns']}")
-    gated = stage in ("predict", "check")
-    expected = {"prev": int(stage != order[0]), "commit": int(gated),
+    screen_kind = facts.get("screenKind")
+    screen_num = facts.get("screen")
+    panel_count = facts.get("panelCount")
+    if screen_num is not None and panel_count:
+        is_first = screen_num == 1
+        is_last = screen_num == panel_count
+    else:
+        is_first = stage == order[0]
+        is_last = stage == order[-1]
+    gated = (
+        screen_kind in ("question", "check")
+        if screen_kind is not None
+        else stage in ("predict", "check")
+    )
+    expected = {"prev": int(not is_first), "commit": int(gated),
                 "onward": 1, "up": 1, "down": 1}
     for role, nodes in facts["byRole"].items():
         require(len(nodes) == expected[role],
@@ -849,13 +885,13 @@ def _check_controls(facts, lesson, stage, state, reference):
                 cues = getattr(lesson, "cues", None) or {}
                 if stage == "demo" and cues.get("demo") and not facts["instrument"]:
                     text = "Show me"
-                elif stage != order[-1]:
+                elif not is_last:
                     text = "Next step"
                 else:
                     text = "Retry save" if state == "completion-retry" else "Complete lesson"
                 require(seen["text"] == text, f"missing {text!r} onward role")
-                if stage != order[-1]:
-                    if stage == "predict" and state != "committed":
+                if not is_last:
+                    if gated and stage == "predict" and state != "committed":
                         require(item["primary"] or item["secondary"],
                                 "Next step has no action style")
                     else:
@@ -933,10 +969,10 @@ def _narration_errors(snap, lesson, stage, state=None):
 def _walk(browser, order, visit):
     return _probe(browser, f"""
       const order = {json.dumps(list(order))}, visits = [], navigation = [];
-      const panelIndices = [], visibleCounts = [];
+      const panelIndices = [], screenNumbers = [], visibleCounts = [];
       let reached = await seek(order[0], 0);
       if (reached.missing || reached.stage !== reached.expected)
-        return {{visits, navigation: [reached], panelIndices, visibleCounts}};
+        return {{visits, navigation: [reached], panelIndices, screenNumbers, visibleCounts}};
       const countVisible = () => {{
         const openCount = $$('.stage-panel:not([hidden])').length;
         const shownCount = $$('.stage-panel').filter(visible).length;
@@ -947,16 +983,17 @@ def _walk(browser, order, visit):
           reached = await step('next', order[i], i);
           navigation.push(reached);
           if (reached.missing || reached.stage !== reached.expected ||
-              reached.index !== i) break;
+              reached.index !== i || reached.screen !== i + 1) break;
           if (i === 1) {{
             navigation.push(await step('prev', order[0], 0), await step('next', order[1], 1));
           }}
         }}
         panelIndices.push(activeIndex());
+        screenNumbers.push(activeScreen());
         visibleCounts.push(countVisible());
         visits.push(await (async () => {{ {visit} }})());
       }}
-      return {{visits, navigation, panelIndices, visibleCounts}};
+      return {{visits, navigation, panelIndices, screenNumbers, visibleCounts}};
     """)
 
 
@@ -974,6 +1011,7 @@ def _check_walk(lesson, result):
         for s in nav
         if s.get("missing") or s["stage"] != s["expected"]
         or ("expectedIndex" in s and s.get("index") != s["expectedIndex"])
+        or ("screen" in s and "expectedIndex" in s and s.get("screen") != s["expectedIndex"] + 1)
     ]
     actual_nav = [(s.get("stage"), s.get("index")) for s in nav]
     if actual_nav != expected_nav:
@@ -988,6 +1026,12 @@ def _check_walk(lesson, result):
         faults.append(
             f"{lesson.id}: walk panel indices {result.get('panelIndices')!r} "
             f"did not match {expected_indices!r}"
+        )
+    expected_screens = list(range(1, len(expected) + 1))
+    if result.get("screenNumbers") is not None and result.get("screenNumbers") != expected_screens:
+        faults.append(
+            f"{lesson.id}: walk screen numbers {result.get('screenNumbers')!r} "
+            f"did not match {expected_screens!r}"
         )
     if result.get("visibleCounts") != [1] * len(expected):
         faults.append(
@@ -1068,7 +1112,8 @@ def test_qa07_controls_keep_fixed_boxes_on_every_stage(course, browser, theme):
 
     def visit(lid, stage, state, *, mode="unavailable", chosen=None):
         _open(browser, pages[lid][state], theme, mode)
-        _seek(browser, stage)
+        occ = _question_occurrence(lessons[lid]) if stage == "predict" else 0
+        _seek(browser, stage, occ)
         if chosen:
             assert _probe(browser, f"return choose({json.dumps(chosen)});"), (lid, stage)
         check(lessons[lid], stage, state, _measure_controls(browser))
@@ -1157,6 +1202,7 @@ def test_page_keys_sit_together_beside_prev(course, browser):
         return [role, visible(el) ? rect(el) : null];
       }));
       return {view, boxes, foot: foot && rect(foot),
+              screenKind: p.dataset.screenKind || null,
               nextDisabled: $('[data-nav="next"]', p)?.matches(':disabled') ?? false,
               gap: foot && getComputedStyle(foot).columnGap,
               tracks: foot && getComputedStyle(foot).gridTemplateColumns,
@@ -1185,8 +1231,13 @@ def test_page_keys_sit_together_beside_prev(course, browser):
                     errors.append(f"{label}: action tracks {snap['tracks']}, gap {snap['gap']}")
                 for role, box in boxes.items():
                     if not box:
-                        if ((role == "prev" and i > 0) or role == "onward" or
-                                (role == "commit" and stage in ("predict", "check"))):
+                        gated = (
+                            snap["screenKind"] in ("question", "check")
+                            if snap["screenKind"] is not None
+                            else stage in ("predict", "check")
+                        )
+                        if (role == "prev" and i > 0) or role == "onward" or (
+                                role == "commit" and gated):
                             errors.append(f"{label}: missing {role}")
                         continue
                     x, y = (box[0], box[2]), (box[1], box[3])
@@ -3516,7 +3567,7 @@ def test_walk_check_rejects_non_moving_walk_and_multiple_visible_panels(course):
     lessons, _, _ = course
     m1 = lessons[1]
     panels = _panel_order(m1)
-    assert len(panels) == 8
+    assert len(panels) == 9
 
     # Right number of visits, no navigation moves at all.
     stuck = {"visits": [{} for _ in panels], "navigation": []}
@@ -3524,20 +3575,22 @@ def test_walk_check_rejects_non_moving_walk_and_multiple_visible_panels(course):
 
     # Right number of visits, but panelIndices repeats panel 1 instead of advancing to panel 2.
     valid_nav = [
-        {"expected": "demo", "stage": "demo", "expectedIndex": 1, "index": 1},
-        {"expected": "frame", "stage": "frame", "expectedIndex": 0, "index": 0},
-        {"expected": "demo", "stage": "demo", "expectedIndex": 1, "index": 1},
-        {"expected": "demo", "stage": "demo", "expectedIndex": 2, "index": 2},
-        {"expected": "try", "stage": "try", "expectedIndex": 3, "index": 3},
-        {"expected": "predict", "stage": "predict", "expectedIndex": 4, "index": 4},
-        {"expected": "observe", "stage": "observe", "expectedIndex": 5, "index": 5},
-        {"expected": "explain", "stage": "explain", "expectedIndex": 6, "index": 6},
-        {"expected": "check", "stage": "check", "expectedIndex": 7, "index": 7},
+        {"expected": "demo", "stage": "demo", "expectedIndex": 1, "index": 1, "screen": 2},
+        {"expected": "frame", "stage": "frame", "expectedIndex": 0, "index": 0, "screen": 1},
+        {"expected": "demo", "stage": "demo", "expectedIndex": 1, "index": 1, "screen": 2},
+        {"expected": "demo", "stage": "demo", "expectedIndex": 2, "index": 2, "screen": 3},
+        {"expected": "try", "stage": "try", "expectedIndex": 3, "index": 3, "screen": 4},
+        {"expected": "predict", "stage": "predict", "expectedIndex": 4, "index": 4, "screen": 5},
+        {"expected": "observe", "stage": "observe", "expectedIndex": 5, "index": 5, "screen": 6},
+        {"expected": "explain", "stage": "explain", "expectedIndex": 6, "index": 6, "screen": 7},
+        {"expected": "explain", "stage": "explain", "expectedIndex": 7, "index": 7, "screen": 8},
+        {"expected": "check", "stage": "check", "expectedIndex": 8, "index": 8, "screen": 9},
     ]
     repeated = {
         "visits": [{} for _ in panels],
         "navigation": valid_nav,
-        "panelIndices": [0, 1, 1, 3, 4, 5, 6, 7],
+        "panelIndices": [0, 1, 1, 3, 4, 5, 6, 7, 8],
+        "screenNumbers": [1, 2, 2, 4, 5, 6, 7, 8, 9],
         "visibleCounts": [1] * len(panels),
     }
     assert _check_walk(m1, repeated), "a walk that did not move onto panel 2 must fail"
@@ -3546,7 +3599,8 @@ def test_walk_check_rejects_non_moving_walk_and_multiple_visible_panels(course):
         "visits": [{} for _ in panels],
         "navigation": valid_nav,
         "panelIndices": list(range(len(panels))),
-        "visibleCounts": [1, 2, 1, 1, 1, 1, 1, 1],
+        "screenNumbers": list(range(1, len(panels) + 1)),
+        "visibleCounts": [1, 2, 1, 1, 1, 1, 1, 1, 1],
     }
     assert _check_walk(m1, two_visible), "a walk with two visible panels must fail"
 
@@ -3554,6 +3608,7 @@ def test_walk_check_rejects_non_moving_walk_and_multiple_visible_panels(course):
         "visits": [{} for _ in panels],
         "navigation": valid_nav,
         "panelIndices": list(range(len(panels))),
+        "screenNumbers": list(range(1, len(panels) + 1)),
         "visibleCounts": [1] * len(panels),
     }
     assert _check_walk(m1, good) == []
@@ -3574,7 +3629,7 @@ def test_platform_layout_render_measure_fails_when_second_demo_panel_missing(cou
     m1_expected = [
         item for item in docs["expectedStages"] if item.startswith("1:")
     ]
-    assert "1:demo" in m1_expected and "1:demo#2" in m1_expected, m1_expected
+    assert "1:s2:demo" in m1_expected and "1:s3:demo" in m1_expected, m1_expected
 
     def run_measure(walk_html):
         payload = {
@@ -3608,7 +3663,7 @@ def test_platform_layout_render_measure_fails_when_second_demo_panel_missing(cou
     )
     assert stripped_walk != m1_entry["walk"]
     broken = run_measure(stripped_walk)
-    assert "1:demo#2" in broken["missingStages"], broken
+    assert "1:s3:demo" in broken["missingStages"], broken
     assert not render_platform_layout._check_measures("dark", broken), broken
 
 

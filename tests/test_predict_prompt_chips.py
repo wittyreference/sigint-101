@@ -159,5 +159,5 @@ def test_aligned_or_bare_prompt_rewordings_pass(prompt):
 @pytest.mark.parametrize("lesson_id", sorted(LESSONS))
 def test_every_predict_prompt_matches_its_chips(lesson_id):
     lesson = LESSONS[lesson_id]
-    problem = prompt_option_mismatch(lesson.stages["predict"], lesson.choices)
+    problem = prompt_option_mismatch(lesson.predict_prompt, lesson.choices)
     assert problem is None, f"lesson {lesson_id}: {problem}"

@@ -665,6 +665,40 @@ def _resume_stage(lesson, saved) -> tuple:
     return current, min(reached, len(order) - 1)
 
 
+def _open_screen(
+    lesson,
+    *,
+    forced_stage: str | None,
+    saved_stage: dict | None,
+    read_failed: bool,
+    unlocked: str | None,
+) -> int | None:
+    """Running screen number to open for a screen-list lesson, or None for legacy lessons.
+
+    A saved step opens on its first screen, except saved `predict` always opens on the question
+    (matching old records). Nothing saved opens on screen 1. A forced or refused predict, a
+    failed read, or `?unlocked=` with nothing saved opens the question. A forced post-predict
+    step (e.g. saved answer whose stage advance failed) opens that step's first screen.
+    """
+    if not lesson.screens:
+        return None
+    question = next(s for s in lesson.screens if s.kind == "question")
+    if forced_stage is not None:
+        if forced_stage == COMMIT_STAGE:
+            return question.number
+        return next(s.number for s in lesson.screens if s.step == forced_stage)
+    if read_failed:
+        return question.number
+    if saved_stage is not None and saved_stage["stage"] in lesson.stage_order:
+        stage = saved_stage["stage"]
+        if stage == COMMIT_STAGE:
+            return question.number
+        return next(s.number for s in lesson.screens if s.step == stage)
+    if unlocked is not None:
+        return question.number
+    return lesson.screens[0].number
+
+
 def _planned_sweep_bounds(lesson) -> tuple[int, int, int]:
     """Pure (low_hz, high_hz, bin_size) planned for a lesson's waterfall sweep."""
     if lesson.tune:
@@ -1856,6 +1890,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         latest_prediction = None
         has_any = False
         answered_check = None
+        read_failed = False
         try:
             saved_stage = app.state.progress.get_effective_stage(lesson)
             latest_prediction = app.state.progress.get_latest_prediction(lesson_id, lesson=lesson)
@@ -1869,6 +1904,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 if recall_page is not None:
                     return recall_page
         except sqlite3.Error:
+            read_failed = True
             exposure_unverified = True
             progress_notice = progress_notice or _UNSCORED_NOTICE
             saved_stage = None
@@ -1884,6 +1920,22 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         else:
             current, reached = _resume_stage(lesson, saved_stage)
 
+        committed = latest_prediction is not None
+        committed_choice = latest_prediction["choice"] if latest_prediction else None
+        unlocked = None if committed else _valid_predict_choice(lesson, unlocked_choice)
+        open_screen = _open_screen(
+            lesson,
+            forced_stage=forced_stage,
+            saved_stage=saved_stage,
+            read_failed=read_failed,
+            unlocked=unlocked,
+        )
+        if open_screen is not None:
+            open_step = lesson.screens[open_screen - 1].step
+            if open_step != current:
+                current = open_step
+                reached = max(reached, lesson.stage_order.index(open_step))
+
         predict_idx = lesson.stage_order.index(COMMIT_STAGE)
         server_exposed = _has_server_reveal_exposure(request, lesson_id)
         # Durable/known reveal exposure only — a failed GET progress read on an unrevealed lesson
@@ -1893,9 +1945,6 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             or (answered_check is not None)
             or server_exposed
         )
-        committed = latest_prediction is not None
-        committed_choice = latest_prediction["choice"] if latest_prediction else None
-        unlocked = None if committed else _valid_predict_choice(lesson, unlocked_choice)
         revealed = lesson.reveal(prediction_committed=committed)
         context = {
             "title": lesson.title,
@@ -1903,6 +1952,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             "back_label": f"Unit {unit.number}" if unit else "Home",
             "lesson": lesson,
             "current_stage": current,
+            "open_screen": open_screen,
             "reached": reached,
             "complete_href": _after_complete_href(lesson_id, app.state.lessons),
             "prediction_committed": committed,
@@ -1994,7 +2044,23 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         _require_lesson(lesson_id)
         lesson = app.state.lessons[lesson_id]
         body = await _field(request, "prediction")
+        raw_choice = (body or "").strip()
         clean_choice = _valid_predict_choice(lesson, body)
+        if raw_choice and lesson.choices and clean_choice is None:
+            reason = f"'{raw_choice}' is not one of the lesson's predict choices"
+            if _wants_json(request):
+                return JSONResponse(status_code=400, content={
+                    "recorded": False, "reason": reason})
+            return _render_lesson_response(
+                request,
+                lesson,
+                forced_stage=COMMIT_STAGE,
+                progress_notice=(
+                    "That answer is no longer offered — choose one of the options shown."
+                ),
+                allow_recall=False,
+                status_code=400,
+            )
         form_record_id = (await _field(request, "record_id")).strip()
         same_record_form = (not form_record_id) or _matches_store_id(form_record_id)
         exposure_flag = (await _field(request, "exposure_unverified")).strip().lower()
@@ -2112,8 +2178,20 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 "recorded": False, "reason": f"lesson {lesson_id} has no check"})
         choice = (await _field(request, "choice")).strip()
         if choice not in [c["key"] for c in lesson.check["choices"]]:
-            return JSONResponse(status_code=400, content={
-                "recorded": False, "reason": f"'{choice}' is not one of the check's choices"})
+            reason = f"'{choice}' is not one of the check's choices"
+            if _wants_json(request):
+                return JSONResponse(status_code=400, content={
+                    "recorded": False, "reason": reason})
+            return _render_lesson_response(
+                request,
+                lesson,
+                forced_stage=CHECK_STAGE,
+                progress_notice=(
+                    "That answer is no longer offered — choose one of the options shown."
+                ),
+                allow_recall=False,
+                status_code=400,
+            )
         correct = choice == lesson.check["answer"]
         try:
             has_fresh = app.state.progress.get_prediction(lesson_id, lesson=lesson) is not None

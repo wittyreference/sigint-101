@@ -26,6 +26,16 @@
 {# Stages that put you in front of the radio get the waterfall + tune controls. #}
 {% set INSTRUMENT = ['demo', 'try', 'operate', 'observe'] %}
 {% set cur = current_stage if current_stage else lesson.stage_order[0] %}
+{%- if lesson.screens -%}
+  {%- set question_screen = (lesson.screens | selectattr('kind', 'equalto', 'question') | first).number -%}
+  {%- if open_screen|default(none) -%}
+    {%- set active_screen = open_screen -%}
+  {%- elif cur == 'predict' -%}
+    {%- set active_screen = question_screen -%}
+  {%- else -%}
+    {%- set active_screen = (lesson.screens | selectattr('step', 'equalto', cur) | first).number -%}
+  {%- endif -%}
+{%- endif %}
 {% set mhz = (tuned_hz|default(100300000)) / 1000000 %}
 {% set call_prefix = 'Your call (revised):' if prediction_revised|default(false)
     else ('Your call (after reveal):' if prediction_after_reveal|default(false)
@@ -67,7 +77,7 @@
         <li class="rail-pip rail-pip--{{ state }}" data-stage="{{ stage }}"{% if state == 'active' %} aria-current="step"{% endif %}>{{ stage }}</li>
       {% endfor %}
     </ol>
-    {% if not prediction_committed %}<span class="rail__gate">Predict first &mdash; it sticks</span>{% endif %}
+    {% if not prediction_committed %}<span class="rail__gate"{% if lesson.screens and active_screen > question_screen %} hidden{% endif %}>Predict first &mdash; it sticks</span>{% endif %}
     {# Filled by lesson-tuning.js only when the radios are not yet, or could not be, put on this
        lesson's frequencies; hidden otherwise. #}
     <span class="rail__tuning" role="status" data-lesson-tuning hidden><span class="rail__tuning-head" data-lesson-tuning-head></span><span class="rail__tuning-why" data-lesson-tuning-why></span></span>
@@ -82,20 +92,23 @@
        data-predict-index="{{ lesson.stage_order.index('predict') }}"
        data-prediction-committed="{{ '1' if prediction_committed else '0' }}"
        data-reveal-exposed="{{ '1' if reveal_exposed|default(false) else '0' }}"{% if exposure_unverified|default(false) %} data-exposure-unverified="1"{% endif %}{% if record_id|default('') %} data-record-id="{{ record_id }}"{% endif %}>
-    {% for stage in lesson.stage_order %}
-      {%- if stage == 'demo' and lesson.cues.get('demo') -%}
+    {% for item in (lesson.screens if lesson.screens else lesson.stage_order) %}
+      {%- set screen = item if lesson.screens else none -%}
+      {%- set stage = screen.step if screen else item -%}
+      {%- set is_open = (screen.number == active_screen) if screen else (stage == cur) -%}
+      {%- if screen and stage == 'demo' and lesson.cues.get('demo') and screen.kind == 'text' -%}
       {# A cued demo splits into two sibling panels of the same stage: first the explanation in
          prose, then the plain waterfall on its own screen with the one-line cue in the footer. #}
-      <section class="stage-panel" data-stage="demo"{% if stage != cur %} hidden{% endif %}>
+      <section class="stage-panel" data-stage="demo" data-screen="{{ screen.number }}" data-screen-kind="text"{% if not is_open %} hidden{% endif %}>
           <div class="stage-panel__eyebrow">
-            Step {{ loop.index }} of {{ loop.length }} &middot; {{ stage|upper }}
+            Screen {{ screen.number }} of {{ loop.length }}
           </div>
-          <h1 class="stage-panel__title" tabindex="-1">What you are about to see</h1>
+          <h1 class="stage-panel__title" tabindex="-1">{{ screen.heading }}</h1>
           <div class="scroll-frame">
             <div class="stage-panel__body">
               <div class="scroll-copy">
                 <p class="exposure-notice" role="status" data-exposure-notice{% if not progress_notice %} hidden{% endif %}>{{ progress_notice or '' }}</p>
-                {% for para in lesson.stages[stage].split('\n\n') %}
+                {% for para in screen.text.split('\n\n') %}
                 <p>{% for line in para.split('\n') %}{% if not loop.first %}<br>{% endif %}{{ line }}{% endfor %}</p>
                 {% endfor %}
               </div>
@@ -111,8 +124,9 @@
             <button class="btn btn--primary" type="button" data-nav="next">Show me</button>
           </footer>
         </section>
-      <section class="stage-panel stage-panel--instrument stage-panel--demo-waterfall" data-stage="demo" hidden>
-          <h1 class="stage-panel__title sr-only" tabindex="-1">{{ HEADINGS[stage] }}</h1>
+      {%- elif screen and stage == 'demo' and lesson.cues.get('demo') and screen.kind == 'instrument' -%}
+      <section class="stage-panel stage-panel--instrument stage-panel--demo-waterfall" data-stage="demo" data-screen="{{ screen.number }}" data-screen-kind="instrument"{% if not is_open %} hidden{% endif %}>
+          <h1 class="stage-panel__title sr-only" tabindex="-1">{{ screen.heading }}</h1>
           <div class="instrument">
             <p class="exposure-notice" role="status" data-exposure-notice{% if not progress_notice %} hidden{% endif %}>{{ progress_notice or '' }}</p>
             <div class="instrument__row">
@@ -123,23 +137,23 @@
             {{ prev_step(loop.first) }}
             <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>
             <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
-            <p class="stage-foot__cue" data-tune-caption>{{ lesson.cues['demo'] }}</p>
+            <p class="stage-foot__cue" data-tune-caption>{{ screen.text }}</p>
             <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
           </footer>
         </section>
       {%- else %}
-      <section class="stage-panel{% if stage in INSTRUMENT and lesson.needs_hardware %} stage-panel--instrument{% endif %}" data-stage="{{ stage }}"{% if stage != cur %} hidden{% endif %}>
+      <section class="stage-panel{% if stage in INSTRUMENT and lesson.needs_hardware %} stage-panel--instrument{% endif %}" data-stage="{{ stage }}"{% if screen %} data-screen="{{ screen.number }}" data-screen-kind="{{ screen.kind }}"{% endif %}{% if not is_open %} hidden{% endif %}>
           {# The eyebrow is the step and stage only. Reprinting the concept here squeezed the
              frame/explain bodies to a few px on the long-concept lessons and ate the instrument
              narration band, and on the frame it gave away the predict answer. The concept is the
              lesson's takeaway, shown once inside the explain body. #}
           <div class="stage-panel__eyebrow">
-            Step {{ loop.index }} of {{ loop.length }} &middot; {{ stage|upper }}
+            {% if screen %}Screen {{ screen.number }} of {{ loop.length }}{% else %}Step {{ loop.index }} of {{ loop.length }} &middot; {{ stage|upper }}{% endif %}
           </div>
 
-          {% if stage == 'predict' %}
+          {% if (screen and screen.kind == 'question') or (not screen and stage == 'predict') %}
             {# ---- Keyboard-free predict gate: tap a chip, then commit. No text input. ---- #}
-            <h1 class="stage-panel__title" tabindex="-1">&#9773; {{ lesson.stages['predict'] }}</h1>
+            <h1 class="stage-panel__title" tabindex="-1">&#9773; {{ screen.text if screen else lesson.stages['predict'] }}</h1>
             {# Frozen context frame (MC's call): the instrument chrome, dimmed, with NO signal
                drawn — orients the learner to the band without revealing where the station lands.
                No canvas here, so there is nothing to invent; the frequency axis is chrome. Only a
@@ -377,7 +391,7 @@
                 <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>
                 <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
                 {% if prediction_committed %}
-                  <span class="predict__committed-note" role="status" data-choice-status
+                  <span class="predict__committed-note" role="status" data-choice-status{% if progress_notice %} data-server-notice="1"{% endif %}
                         data-ready-text="{{ 'First call stays on record' if prediction_has_fresh|default(true) else 'After reveal — stays unscored' }}">{% if progress_notice %}{{ progress_notice }}{% elif prediction_has_fresh|default(true) %}First call stays on record{% else %}After reveal &mdash; stays unscored{% endif %}</span>
                   <button class="btn btn--secondary btn-commit" type="submit">Update call</button>
                   <button class="btn btn--primary" type="submit"
@@ -386,7 +400,7 @@
                           name="stage" value="{{ lesson.sealed_stages[0] }}"
                           data-nav="next">Next step</button>
                 {% else %}
-                  <span class="predict__hint" role="status" data-choice-status
+                  <span class="predict__hint" role="status" data-choice-status{% if progress_notice %} data-server-notice="1"{% endif %}
                         data-ready-text="Not locked in — Next step skips your call"
                         data-exposed-ready-text="Not locked in — call stays unscored">{% if progress_notice %}{{ progress_notice }}{% elif unlocked_choice_obj %}{{ 'Not locked in — call stays unscored' if reveal_exposed|default(false) else 'Not locked in — Next step skips your call' }}{% else %}Choose one answer{% endif %}</span>
                   <button class="btn btn--primary btn-commit" type="submit"{% if not unlocked_choice_obj %} disabled{% endif %}>Lock it in</button>
@@ -399,7 +413,7 @@
               </div>
             </form>
 
-          {% elif stage == 'check' %}
+          {% elif (screen and screen.kind == 'check') or (not screen and stage == 'check') %}
             {# ---- The post-lesson check: one new situation on the lesson's concept, and scored,
                  unlike the predict. Tap a chip and commit, keyboard-free, as a plain form post.
                  Once answered the chips stay enabled so the learner can try another chip to read
@@ -436,13 +450,13 @@
                 <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>
                 <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
                 {% if fb %}
-                  <span class="predict__committed-note" role="status" data-choice-status data-complete-status
+                  <span class="predict__committed-note" role="status" data-choice-status data-complete-status{% if progress_notice %} data-server-notice="1"{% endif %}
                         data-ready-text="First answer stays on record.">{% if progress_notice %}{{ progress_notice }}{% else %}First answer stays on record.{% endif %}</span>
                   <button class="btn btn--secondary btn-commit" type="submit">Try another</button>
                   <button class="btn btn--primary" type="button" data-complete data-lesson="{{ lesson.id }}"
                           data-next-href="{{ complete_href|default('/') }}">Complete lesson</button>
                 {% else %}
-                  <span class="predict__hint" role="status" data-choice-status data-complete-status data-ready-text="Choice set. Ready to commit.">{% if progress_notice %}{{ progress_notice }}{% else %}Choose one answer{% endif %}</span>
+                  <span class="predict__hint" role="status" data-choice-status data-complete-status{% if progress_notice %} data-server-notice="1"{% endif %} data-ready-text="Choice set. Ready to commit.">{% if progress_notice %}{{ progress_notice }}{% else %}Choose one answer{% endif %}</span>
                   <button class="btn btn--primary btn-commit" type="submit" disabled>Commit answer</button>
                   <button class="btn btn--secondary" type="button" data-complete data-lesson="{{ lesson.id }}"
                           data-next-href="{{ complete_href|default('/') }}">Complete lesson</button>
@@ -751,6 +765,87 @@
             </div>
             {% endif %}
 
+          {% elif screen and screen.kind == 'takeaway' %}
+            <h1 class="stage-panel__title" tabindex="-1">{{ screen.heading }}</h1>
+            <div class="scroll-frame">
+              <div class="stage-panel__body">
+                <div class="scroll-copy">
+                  <p class="stage-panel__concept">{{ screen.text }}</p>
+                </div>
+              </div>
+            </div>
+
+          {% elif screen and screen.kind == 'result' %}
+            <h1 class="stage-panel__title" tabindex="-1">{{ screen.heading }}</h1>
+            {% set scored = lesson.score(committed_choice) if prediction_committed else none %}
+            <div class="scroll-frame">
+              <div class="stage-panel__body">
+                {% if lesson.visuals.get(stage) %}
+                {{ visuals.render(lesson.visuals[stage], pulse_view) }}
+                {% endif %}
+                <div class="scroll-copy">
+                  {% if scored %}
+                  <div class="verdict">
+                    <div class="verdict__line">{{ call_prefix }} <b>{{ scored.said }}</b> &middot; {{ lesson.reveal_label }}: <b>{{ scored.answer|join(' or ') }}</b></div>
+                  </div>
+                  {% elif not prediction_committed %}
+                  <p class="explain-nudge" data-explain-nudge>{% if unlocked_choice_obj %}Not locked in ({{ unlocked_choice_obj.label }}): step back to Predict to lock it in.{% else %}No prediction logged &mdash; predicting first helps it stick.{% endif %}</p>
+                  {% endif %}
+                  <p class="exposure-notice" role="status" data-exposure-notice{% if not progress_notice %} hidden{% endif %}>{{ progress_notice or '' }}</p>
+                  {% for para in screen.text.split('\n\n') %}
+                  <p>{% for line in para.split('\n') %}{% if not loop.first %}<br>{% endif %}{{ line }}{% endfor %}</p>
+                  {% endfor %}
+                </div>
+              </div>
+            </div>
+
+          {% elif screen %}
+            <h1 class="stage-panel__title" tabindex="-1"{% if stage == 'observe' and not prediction_committed %} data-observe-heading{% endif %}>{{ 'Check your call' if (stage == 'observe' and (call_choice or unlocked_choice_obj)) else screen.heading }}</h1>
+            <div class="scroll-frame">
+              <div class="stage-panel__body">
+                {% if screen.kind == 'picture' and lesson.visuals.get(stage) %}
+                {{ visuals.render(lesson.visuals[stage], pulse_view) }}
+                {% endif %}
+                <div class="scroll-copy">
+                  {% if stage != 'explain' %}
+                  <p class="exposure-notice" role="status" data-exposure-notice{% if not progress_notice %} hidden{% endif %}>{{ progress_notice or '' }}</p>
+                  {% endif %}
+                  {% if stage == 'operate' and field_row|default(none) %}
+                  <div class="field-lesson" data-field-lesson="{{ field_row.key }}">
+                    {% if field_error %}<p class="field__error" role="status">{{ field_error }}</p>{% endif %}
+                    <div class="field__heading">
+                      <span class="field__name">
+                        <strong>{{ field_row.label }}</strong>{% if field_row.tool %} <span class="field__tool">{{ field_row.tool }}</span>{% endif %}
+                      </span>
+                      {% if field_row.state_label %}
+                      <span class="field__state field__state--{{ field_row.state }}">{{ field_row.state_label }}</span>
+                      {% endif %}
+                    </div>
+                    {% if field_row.command %}
+                    {% if field_row.when %}
+                    <p class="field__when">
+                      <time datetime="{{ field_row.when.isoformat() }}">{{ field_row.when.strftime("%Y-%m-%d %H:%M:%S UTC") }}</time>
+                    </p>
+                    {% endif %}
+                    <p class="field__cmd"><code>{% for tok in field_row.command.split(" ") %}{% if not loop.first %} {% endif %}<span class="field__tok">{{ tok }}</span>{% endfor %}</code></p>
+                    {% else %}
+                    <p class="field__prompt">{{ field_lesson_prompt }}</p>
+                    {% endif %}
+                  </div>
+                  {% elif stage == 'observe' %}
+                    {% if call_choice %}
+                    <div class="observe-call observe-call--text">{{ call_prefix }} <b>{{ call_choice.label }}</b></div>
+                    {% elif not prediction_committed %}
+                    <div class="observe-call observe-call--text" data-unlocked-call{% if not unlocked_choice_obj %} hidden{% endif %}>Not locked in: <b data-unlocked-call-label>{{ unlocked_choice_obj.label if unlocked_choice_obj else '' }}</b></div>
+                    {% endif %}
+                  {% endif %}
+                  {% for para in screen.text.split('\n\n') %}
+                  <p>{% for line in para.split('\n') %}{% if not loop.first %}<br>{% endif %}{{ line }}{% endfor %}</p>
+                  {% endfor %}
+                </div>
+              </div>
+            </div>
+
           {% else %}
             {# ---- Text stage (frame, explain). ---- #}
             <h1 class="stage-panel__title" tabindex="-1"{% if stage == 'observe' and not prediction_committed %} data-observe-heading{% endif %}>{{ HEADINGS[stage] }}</h1>
@@ -836,7 +931,7 @@
 
           {# Every stage keeps its navigation controls in one fixed footer row; predict and check
              render their action row inside their form above. #}
-          {% if stage not in ('predict', 'check') %}
+          {% if (screen and screen.kind not in ('question', 'check')) or (not screen and stage not in ('predict', 'check')) %}
             <footer class="stage-foot{% if loop.last %} predict__actions{% endif %}">
               {{ prev_step(loop.first) }}
               <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>

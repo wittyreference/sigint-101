@@ -1197,7 +1197,7 @@ test("split demo panels step frame -> demo -> demo -> try and back with the rail
   check(0, "frame", ["active", "done", "reached"]);
 
   assert.deepEqual(saved, [
-    "stage=demo", "stage=demo", "stage=try", "stage=demo", "stage=demo", "stage=frame",
+    "stage=demo", "stage=try", "stage=demo", "stage=frame",
   ]);
   assert.deepEqual(focusCalls, [
     [1, "demo", true], [2, "demo", true], [3, "try", true],

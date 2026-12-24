@@ -2407,7 +2407,7 @@ def test_cued_demo_renders_two_sibling_panels_for_lesson_1_and_one_for_lesson_2(
     assert not re.search(r"<section\b[^>]*\bhidden\b", text_panel)
     assert "stage-panel--instrument" not in text_panel.split(">", 1)[0]
     assert ">What you are about to see</h1>" in text_panel
-    assert "Step 2 of 7 &middot; DEMO" in text_panel
+    assert "Screen 2 of 9" in text_panel
     assert "<canvas" not in text_panel
     text_notice = re.search(
         r'<p\b[^>]*\bclass="exposure-notice"[^>]*\bdata-exposure-notice\b[^>]*>(.*?)</p>',

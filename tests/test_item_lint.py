@@ -66,15 +66,22 @@ def lint_pack(raw: dict) -> list:
         findings.append(("single-key", f"answer {list(lesson.answer)} names "
                                        f"{len(lesson.answer)} keys and no multi_key_reason"))
 
-    measures = [("stem-length", _stem_too_long(lesson.stages["predict"])),
+    measures = [("stem-length", _stem_too_long(lesson.predict_prompt)),
                 ("chip-length", _chips_uneven(lesson.choices))]
     if lesson.check:
         measures += [("check-stem-length", _stem_too_long(lesson.check["prompt"])),
                      ("check-chip-length", _chips_uneven(lesson.check["choices"]))]
     findings += [(rule, detail) for rule, detail in measures if detail]
 
-    shown = set().union(*(content_words(lesson.stages[stage])
-                          for stage in GIVEAWAY_STAGES if stage in lesson.stages))
+    before_question = [lesson.stages[stage] for stage in GIVEAWAY_STAGES if stage in lesson.stages]
+    for screen in lesson.screens:
+        if screen.step == "predict" and screen.kind != "question":
+            before_question.extend((screen.heading, screen.text))
+    shown = (
+        set().union(*(content_words(text) for text in before_question))
+        if before_question
+        else set()
+    )
     by_key = {choice["key"]: choice["label"] for choice in lesson.choices}
     for key in lesson.answer:
         leaked = sorted(content_words(by_key[key]) & shown)

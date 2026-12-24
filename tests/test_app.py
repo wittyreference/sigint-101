@@ -1279,7 +1279,12 @@ def test_captures_back_key_names_the_waterfall_it_returns_to(tmp_path):
 
 def _shown_stage(html):
     """The one stage panel rendered without `hidden`: where the lesson opens."""
-    return re.search(r'<section class="stage-panel[^"]*" data-stage="(\w+)">', html).group(1)
+    for tag in re.findall(r'<section class="stage-panel[^"]*"[^>]*>', html):
+        if not re.search(r"\bhidden\b", tag):
+            match = re.search(r'\bdata-stage="(\w+)"', tag)
+            if match:
+                return match.group(1)
+    raise AssertionError("no visible stage-panel section found")
 
 
 def _stage(client, lesson_id, stage):
@@ -5431,7 +5436,7 @@ def test_split_lesson_opens_one_expected_screen_for_every_saved_and_fault_state(
 
 @pytest.mark.parametrize("lesson_id,valid_predict,valid_check,after_predict", [
     pytest.param(58, "narrower", "lower-sql", "operate", id="split-lesson-58"),
-    pytest.param(2, "same", "antenna", "observe", id="unsplit-lesson-2"),
+    pytest.param(2, "rises", "antenna", "observe", id="unsplit-lesson-2"),
 ])
 def test_native_and_json_posts_for_answer_skip_unknown_key_and_stale_check_key(
     tmp_path, lesson_id, valid_predict, valid_check, after_predict

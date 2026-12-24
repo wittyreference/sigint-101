@@ -28,7 +28,7 @@ def test_a_rewritten_predict_names_one_key(lesson_id):
 
 @pytest.mark.parametrize("lesson_id", REWRITTEN)
 def test_a_rewritten_predict_stem_stays_short(lesson_id):
-    words = len(LESSONS[lesson_id].stages["predict"].split())
+    words = len(LESSONS[lesson_id].predict_prompt.split())
     assert words <= STEM_MAX_WORDS, (
         f"lesson {lesson_id} predict is {words} words; keep it to {STEM_MAX_WORDS}")
 
