@@ -270,7 +270,7 @@
                   <span>&mdash; SKY HIDDEN &mdash;</span>
                   <small>Predict first</small>
                 </div>
-                <div class="decoder__axis" aria-hidden="true">dump1090 &middot; ADS-B on 1090 MHz</div>
+                <div class="decoder__axis" aria-hidden="true">dump1090 &middot; {% if lesson.id == 13 %}1090&nbsp;MHz{% else %}ADS-B on 1090 MHz{% endif %}</div>
               </div>
             </div>
             {% elif lesson.uses_aprs %}
