@@ -159,8 +159,7 @@ def _check_m58_claims(
     for freq in ("162.400", "162.550", "146.520", "446.000"):
         if freq not in full:
             issues.append(f"missing required national frequency {freq} MHz")
-    frequencies = full.replace("162.275 to 162.675", "")
-    unexpected = sorted(set(_MHZ_NUMBER_RE.findall(frequencies)) - ALLOWED_NATIONAL_MHZ)
+    unexpected = sorted(set(_MHZ_NUMBER_RE.findall(full)) - ALLOWED_NATIONAL_MHZ)
     if unexpected:
         issues.append(f"non-national or unexpected MHz frequency named: {unexpected}")
 
@@ -421,9 +420,9 @@ def test_m58_screens_and_answers():
         "NOAA Weather Radio is a US service that broadcasts weather forecasts. It has seven "
         "channels from 162.400 to 162.550\xa0MHz. The first two channel centers are 162.400 "
         "and 162.425\xa0MHz. Think about fitting separate signals around those centers.",
-        "The next pictures are zoomed in for you. They run from 162.275 to 162.675\xa0MHz. "
-        "That’s 0.400\xa0MHz, or 400\xa0kHz, so half the picture is 200\xa0kHz. Zooming in "
-        "makes a stripe look wider. Its width in kHz stays the same.",
+        "The next pictures are zoomed in for you. They show the stretch around "
+        "the seven Weather Radio channels, 0.400\xa0MHz or 400\xa0kHz wide. Half the picture "
+        "is 200\xa0kHz. Zooming in makes a stripe look wider. Its width in kHz stays the same.",
         "The width of a stripe, also called a trace, is the distance between its edges. "
         "Compare it with half the picture, 200\xa0kHz. A stripe that fills a quarter of that "
         "half is 50\xa0kHz wide. The edges are soft, so expect a rough number.",

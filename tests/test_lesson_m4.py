@@ -192,7 +192,7 @@ def test_m4_explain_copy():
         "## How close is the tone?\n"
         "The panel says “pilot tolerance ±2\xa0Hz (±105\xa0ppm)”. A station may send its tone "
         "up to 2\xa0Hz either side of 19,000\xa0Hz. So a reading between −105 and +105\xa0ppm "
-        "could come entirely from the station. +80\xa0ppm can’t show whether the Recon is off.\n"
+        "could come entirely from the station. Even +80\xa0ppm can’t show that the Recon is off.\n"
         "\n"
         "## Two clocks in this Recon\n"
         "The panel estimates the error of the clock that times your samples. A second clock "

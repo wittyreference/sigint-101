@@ -1090,7 +1090,10 @@
       const dot = scope.querySelector('.radar__plane').cloneNode();
       dot.setAttribute('cx', 52);
       dot.setAttribute('cy', 140);
-      scope.querySelector('.radar__dots').append(dot);
+      const lead = scope.querySelector('.radar__lead').cloneNode();
+      for (const [name, at] of [['x1', 4], ['y1', 140], ['x2', 46], ['y2', 140]])
+        lead.setAttribute(name, at);
+      scope.querySelector('.radar__dots').append(dot, lead);
       const caption = document.createElement('span');
       caption.className = 'radar__plane-label radar__plane-label--left';
       caption.style.cssText = 'left:5%;top:70%';

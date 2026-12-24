@@ -6155,6 +6155,12 @@ def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_r
                 if (j ? a[2]+2 > d[0] || d[2] >= mx || Math.min(a[1],d[1]) <= my
                       : d[2]+2 > a[0] || d[0] <= mx || Math.max(a[3],d[3]) >= my)
                   out.push('report gap or quadrant ' + [a,d]);
+                // A line joins each dot to its label, so the label isn't taken for the plane.
+                const line = $$('.radar__lead', plot)[j];
+                const l = line ? rect(line) : [0,0,0,0];
+                const gaps = j ? [d[0]-l[2], l[0]-a[2]] : [l[0]-d[2], a[0]-l[2]];
+                if (gaps.some(gap => gap < 0 || gap > 8) || Math.abs(l[1] - (d[1]+d[3])/2) > 1)
+                  out.push('report line ' + gaps);
                 for (const other of [...dots,...labels,...$$('.radar__compass',plot)])
                   if (el !== other && overlaps(a,rect(other))) out.push('report collision');
                 out.push(...checkPaintedBox('report', el, clientBox($('.radar__scope',p))));

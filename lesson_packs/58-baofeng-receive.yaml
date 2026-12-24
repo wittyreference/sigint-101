@@ -32,7 +32,7 @@ stages:
     NOAA Weather Radio is a US service that broadcasts weather forecasts. It has seven channels from 162.400 to 162.550 MHz. The first two channel centers are 162.400 and 162.425 MHz. Think about fitting separate signals around those centers.
 
     ## Read the zoomed picture
-    The next pictures are zoomed in for you. They run from 162.275 to 162.675 MHz. That’s 0.400 MHz, or 400 kHz, so half the picture is 200 kHz. Zooming in makes a stripe look wider. Its width in kHz stays the same.
+    The next pictures are zoomed in for you. They show the stretch around the seven Weather Radio channels, 0.400 MHz or 400 kHz wide. Half the picture is 200 kHz. Zooming in makes a stripe look wider. Its width in kHz stays the same.
 
     ## Measure against half the picture
     The width of a stripe, also called a trace, is the distance between its edges. Compare it with half the picture, 200 kHz. A stripe that fills a quarter of that half is 50 kHz wide. The edges are soft, so expect a rough number.

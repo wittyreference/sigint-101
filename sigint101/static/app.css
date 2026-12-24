@@ -5697,6 +5697,13 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
 }
+/* Joins a plane's dot to its label, which stands outside the rings to keep them readable. */
+.worked-adsb .radar__lead {
+  stroke: var(--ok);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  vector-effect: non-scaling-stroke;
+}
 .worked-adsb__label--wrap {
   white-space: normal;
   max-width: 8.5ch;
