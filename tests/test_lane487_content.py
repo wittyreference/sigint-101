@@ -40,8 +40,7 @@ LESSON_STAGE_REPLACEMENTS = [
     pytest.param(
         "02-gain-and-snr.yaml",
         "frame",
-        "The ANT500 is the Recon's telescopic SDR antenna. "
-        "The noise floor is faint background hiss",
+        "Your ANT500 is the antenna you can extend or shorten.",
         None,
         "The noise floor is faint background hiss",
         None,

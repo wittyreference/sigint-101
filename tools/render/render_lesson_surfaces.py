@@ -57,12 +57,12 @@ def _render_committed_html() -> tuple[str, str, str]:
                     follow_redirects=False)
 
     def longest_check_retry(client):
-        # Lesson 2's check retry shows two miss whys at once (theme, then gain).
-        client.post("/api/predict?lesson_id=2", data={"prediction": "bright"},
+        # Lesson 2's check retry shows two miss whys at once (wait, then further-up).
+        client.post("/api/predict?lesson_id=2", data={"prediction": "rises"},
                     follow_redirects=False)
-        first = client.post("/api/check?lesson_id=2", data={"choice": "theme"},
+        first = client.post("/api/check?lesson_id=2", data={"choice": "wait"},
                             follow_redirects=False)
-        second = client.post("/api/check?lesson_id=2", data={"choice": "gain"},
+        second = client.post("/api/check?lesson_id=2", data={"choice": "further-up"},
                              follow_redirects=False)
         if first.status_code != 303 or second.status_code != 303:
             raise RuntimeError(

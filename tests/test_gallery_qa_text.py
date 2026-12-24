@@ -41,8 +41,8 @@ def test_l1_check_prompt_and_gap_why_q4_q21(lessons):
     check = lessons[1].check
     assert check is not None
     assert " ".join(check["prompt"].split()) == (
-        "A bright stripe on the waterfall goes dark for a few rows, then returns at the same "
-        "frequency. What did the waterfall show during that break?"
+        "A stripe blends into the background for a few rows, then returns at the "
+        "same frequency. What did the waterfall show during that break?"
     )
     whys = {choice["key"]: choice["why"] for choice in check["choices"]}
     assert whys["gap"] == "Those rows show only noise. The waterfall alone cannot say why."
@@ -51,12 +51,13 @@ def test_l1_check_prompt_and_gap_why_q4_q21(lessons):
 
 
 @pytest.mark.slow
-def test_l1_check_result_last_line_visible_at_800x480(course, browser):
+@pytest.mark.parametrize("lid", [1, 2, 3, 4])
+def test_pilot_check_result_last_line_visible_at_800x480(course, browser, lid):
     _, pages, _ = course
     offenders = []
     for theme in THEMES:
         for state in ("right", "missed", "retried"):
-            _open(browser, pages[1][state], theme)
+            _open(browser, pages[lid][state], theme, hold=True)
             _seek(browser, "check")
             snap = _probe(browser, """
               const p = panel(), result = $('.check__result', p), foot = $('.stage-foot', p);

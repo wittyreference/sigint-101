@@ -90,5 +90,11 @@
       "template": "detector (hand-over) | L{lesson:73} to L{lesson:76} use it"
     }
   ],
-  "ignore": []
+  "ignore": [
+    {
+      "file": "sigint101/lessons.py",
+      "text": "(alone or with gain, provenance or ppm) or lesson 13's worked scope",
+      "reason": "The cue validation diagnostic identifies a pack by its fixed ID, independent of display numbering."
+    }
+  ]
 }

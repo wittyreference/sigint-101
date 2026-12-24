@@ -48,8 +48,14 @@ def _iter_cues(lesson):
                                              if lesson.needs_hardware))
 def test_every_instrument_narration_reads_while_watching(lesson_id):
     lesson = LESSONS[lesson_id]
-    long = {stage: _words(lesson.stages[stage]) for stage in INSTRUMENT_STAGES
-            if stage in lesson.stages and _words(lesson.stages[stage]) > NARRATION_MAX_WORDS}
+    # A split step has separately paced screens. Apply the same limit to each one,
+    # including every word shown while the instrument is live.
+    narration = {
+        f"{screen.step}:{screen.number}": screen.text
+        for screen in lesson.screens if screen.step in INSTRUMENT_STAGES
+    } or {stage: lesson.stages[stage] for stage in INSTRUMENT_STAGES if stage in lesson.stages}
+    long = {name: _words(text) for name, text in narration.items()
+            if _words(text) > NARRATION_MAX_WORDS}
     long.update({
         f"cue:{label}": _words(text)
         for label, text in _iter_cues(lesson)

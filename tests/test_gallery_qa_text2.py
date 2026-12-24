@@ -71,28 +71,27 @@ def test_l11_frame_says_where_the_cardputer_setup_is_covered_q32(lessons):
     assert "introduces the Cardputer" not in frame
 
 
-def test_l4_explain_names_the_predicts_worked_case_q33(lessons):
-    explain = lessons[4].stages["explain"]
-    assert "In the predict's worked case, 3 Hz at 19 kHz becomes 30 Hz at 190 kHz." in explain
-    assert "the clock example" not in explain
+def test_l4_observe_names_the_predicts_worked_case_q33(lessons):
+    observe = lessons[4].stages["observe"]
+    assert "190 kHz is ten lots of 19 kHz" in observe
+    assert "Each lot contributes 3 Hz of error. Ten lots give you 30 Hz." in observe
+    assert "the clock example" not in observe
 
 
 def test_l3_predict_gives_readings_not_the_answer_q35(lessons):
     lesson = lessons[3]
-    assert lesson.stages["predict"] == (
-        "Both setups paint the same plain FM noise floor. Your known station is unchanged. "
-        "Left: [REF −50 dB | base −50 dB]. Right: [REF: no peak, merges with noise | base −50 dB]. "
-        "Which setup stopped hearing it?"
+    assert " ".join(lesson.predict_prompt.split()) == (
+        "Two setups draw pictures in much the same colors. The known station hasn’t changed. "
+        "Left REF −50 dB · base −50 dB Right REF −70 dB · base −50 dB "
+        "Which setup hears that station worse?"
     )
     assert _choice_pairs(lesson) == [
-        ("left", "The left one"),
-        ("right", "The right one"),
-        ("unknown", "Can't tell"),
+        ("lower-left", "The left one"),
+        ("lower-right", "The right one"),
+        ("undecided", "Can't tell"),
     ]
-    assert lesson.answer == ("right",)
-    assert lesson.stages["explain"].startswith(
-        "The right one stopped hearing the known station, which sank into the noise."
-    )
+    assert lesson.answer == ("lower-right",)
+    assert lesson.verdict.startswith("The right setup hears the station worse.")
 
 
 def test_l6_frame_names_what_comes_before_both_q36(lessons):
@@ -103,8 +102,9 @@ def test_l6_frame_names_what_comes_before_both_q36(lessons):
     assert "in front of them" not in frame
 
 
-def test_l3_frame_points_to_the_worked_readings_above_q37(lessons):
-    assert lessons[3].stages["frame"].endswith("No reading? Use the worked readings above.")
+def test_l3_try_supplies_worked_readings_q37(lessons):
+    assert "If REF shows a dash" in lessons[3].stages["try"]
+    assert lessons[3].stages["try"].endswith("REF −43 dB · base −43 dB.")
 
 
 def test_all_course_long_q38(lessons):
@@ -215,7 +215,7 @@ def test_no_screen_size_in_learner_text_q50(lessons):
 
 def test_flagged_fields_carry_no_break_characters_q67_new19(lessons):
     l1_frame = lessons[1].stages["frame"]
-    for token in ("88", "98", "108"):
+    for token in ("88", "20", "108"):
         assert f"{token}{NBSP}MHz" in l1_frame
         assert not re.search(rf"(?<![0-9.]){token} MHz\b", l1_frame)
 
@@ -275,7 +275,7 @@ def _token_pattern(token: str) -> str:
 
 
 FLAGGED_SCREENS = (
-    (1, "walk", "frame", ("88 MHz", "98 MHz", "108 MHz")),
+    (1, "walk", "frame", ("88 MHz", "20 MHz", "108 MHz")),
     (19, "walk", "explain", ("Wi-Fi",)),
     (41, "walk", "try", ("0 dBm", "1 mW")),
     (43, "walk", "explain", ("22 dBm", "8 dBm")),
@@ -345,19 +345,19 @@ def test_no_flagged_token_breaks_across_lines_at_800x480(course, browser):
     _report_errors(offenders)
 
 
-def test_l3_explain_says_probably_real_new17(lessons):
+def test_l3_explain_limits_the_claim_new17(lessons):
     explain = lessons[3].stages["explain"]
-    assert "so a quiet band is probably real." in explain
+    assert "You have evidence of less power at the reference frequency." in explain
+    assert "Also check whether the station itself changed." in explain
     assert "likelier" not in explain
 
 
 def test_l1_and_l3_do_not_overclaim_new21(lessons):
-    assert (
-        "a brighter stripe is a stronger signal at your antenna, not a wider one"
-    ) in lessons[1].stages["explain"]
+    assert "Color shows received power, or signal strength." in lessons[1].stages["demo"]
+    assert "the picture can’t tell you why" in lessons[1].stages["explain"]
     assert lessons[3].concept == (
-        "A receiver can go deaf and look identical to a quiet band; "
-        "a baseline against a known reference is the plain way to catch it."
+        "Compare a known station with its baseline before you trust an empty picture. "
+        "A lower REF shows less power there. It can’t identify a faulty part."
     )
 
 

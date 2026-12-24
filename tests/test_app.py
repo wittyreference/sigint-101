@@ -1817,14 +1817,14 @@ def test_lesson_one_lock_in_after_store_reset_ignores_stale_reveal_marks(tmp_pat
         prediction = kiosk.post(
             "/api/predict?lesson_id=1",
             data={
-                "prediction": "lower",
+                "prediction": "appeared",
                 "revealed": "1",
                 "exposure_unverified": exposure[1] if exposure else "",
             },
             follow_redirects=False,
         )
         assert prediction.status_code == 303
-        assert progress.get_prediction(1) == "lower", progress.get_latest_prediction(1)
+        assert progress.get_prediction(1) == "appeared", progress.get_latest_prediction(1)
 
 
 def test_lesson_one_open_predict_form_after_store_reset_saves_fresh_prediction(tmp_path):
@@ -1872,12 +1872,12 @@ def test_lesson_one_open_predict_form_after_store_reset_saves_fresh_prediction(t
         assert progress.get_latest_prediction(1) is None
         prediction = kiosk.post(
             predict_url,
-            content=urlencode([*form.hidden, ("prediction", "lower")]),
+            content=urlencode([*form.hidden, ("prediction", "appeared")]),
             headers={"content-type": "application/x-www-form-urlencoded"},
             follow_redirects=False,
         )
         assert prediction.status_code == 303
-        assert progress.get_prediction(1) == "lower", progress.get_latest_prediction(1)
+        assert progress.get_prediction(1) == "appeared", progress.get_latest_prediction(1)
 
 
 def test_failed_log_event_preserves_fresh_prediction_and_recovers(tmp_path, monkeypatch):
@@ -2237,10 +2237,11 @@ def test_reloading_lesson_1_at_saved_demo_opens_text_panel_and_hides_waterfall(t
         assert _stage(client, 1, "demo").status_code == 200
         html = client.get("/lesson/1").text
     demo_panels = re.findall(r'<section[^>]*data-stage="demo"[^>]*>.*?</section>', html, re.S)
-    assert len(demo_panels) == 2, f"expected two demo panels on lesson 1, got {len(demo_panels)}"
-    text_panel, wf_panel = demo_panels
+    assert len(demo_panels) == 5, f"expected five demo panels on lesson 1, got {len(demo_panels)}"
+    text_panel, *middle, wf_panel = demo_panels
+    assert all(" hidden" in panel.split(">", 1)[0] for panel in middle)
     assert not re.search(r"<section\b[^>]*\bhidden\b", text_panel)
-    assert ">What you are about to see</h1>" in text_panel
+    assert ">How to read a row</h1>" in text_panel
     assert re.search(r"<section\b[^>]*\bhidden\b", wf_panel)
     assert 'class="waterfall"' in wf_panel
 
@@ -3702,7 +3703,12 @@ def test_frozen_predict_axis_matches_shipped_sweep_plan(tmp_path, lesson_id):
         resp = client.get(f"/lesson/{lesson_id}")
         assert resp.status_code == 200
         lesson = client.app.state.lessons[lesson_id]
-        predict = _section(resp.text, "predict")
+        def question(html):
+            return next(panel for panel in re.findall(
+                r'<section[^>]*data-stage="predict"[^>]*>.*?</section>', html, re.S
+            ) if 'name="prediction"' in panel)
+
+        predict = question(resp.text)
         assert "waterfall-wrap--frozen" in predict
         assert "SIGNAL HIDDEN" in predict
         assert "Predict first" in predict
@@ -3725,6 +3731,11 @@ def test_frozen_predict_axis_matches_shipped_sweep_plan(tmp_path, lesson_id):
         expected_dial = (
             f"{lesson.tune['center_hz'] / 1_000_000:.3f}" if lesson.tune else "100.300"
         )
+        if lesson_id == 1:
+            assert "data-freq" not in observe
+            observe = next(panel for panel in re.findall(
+                r'<section[^>]*data-stage="try"[^>]*>.*?</section>', resp.text, re.S
+            ) if "stage-panel--controls" in panel)
         assert expected_dial in observe
         if lesson.tune:
             assert f'data-tune-low="{lesson.tune["low_hz"]}"' in observe
@@ -3752,7 +3763,7 @@ def test_frozen_predict_axis_matches_shipped_sweep_plan(tmp_path, lesson_id):
         assert step.status_code == 200
         after = client.get(f"/lesson/{lesson_id}")
         assert after.status_code == 200
-        _assert_shipped_axis(_section(after.text, "predict"))
+        _assert_shipped_axis(question(after.text))
 
 
 @pytest.mark.parametrize(
@@ -5482,7 +5493,7 @@ def _assert_refusal_only_on(html: str, target: str) -> None:
 
 @pytest.mark.parametrize("lesson_id,valid_predict,valid_check,after_predict,predict_idx", [
     pytest.param(58, "narrower", "lower-sql", "operate", 0, id="split-lesson-58"),
-    pytest.param(2, "rises", "antenna", "observe", 3, id="unsplit-lesson-2"),
+    pytest.param(2, "rises", "back-down", "observe", 3, id="split-lesson-2"),
 ])
 def test_native_and_json_posts_for_answer_skip_unknown_key_and_stale_check_key(
     tmp_path, lesson_id, valid_predict, valid_check, after_predict, predict_idx
@@ -5684,7 +5695,7 @@ def test_native_and_json_posts_for_answer_skip_unknown_key_and_stale_check_key(
 
 
 @pytest.mark.parametrize("lesson_id,question_screen,predict_idx,valid_predict", [
-    pytest.param(1, 5, 3, "higher", id="lesson-1"),
+    pytest.param(1, 12, 3, "earlier", id="lesson-1"),
     pytest.param(58, 4, 0, "narrower", id="lesson-58"),
 ])
 def test_saved_predict_gives_data_reached_at_predict_not_beyond_on_1_and_58(

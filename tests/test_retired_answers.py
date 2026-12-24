@@ -72,7 +72,7 @@ def _copy_packs(tmp_path, *, old_keys=False):
     shutil.copytree(PACK_DIR, pack_dir)
     for name, changes in (
         ("01-see-the-invisible.yaml", {
-            "predict": {"wider": "higher", "narrower": "lower"},
+            "predict": {"wider": "earlier", "narrower": "appeared"},
             "check": {"power": "gap", "hd": "moved", "two": "weaker"},
         }),
         ("04-ppm-error.yaml", {"check": {"dial": "five", "clock": "twenty", "station": "one"}}),
@@ -201,7 +201,7 @@ LANE472_OLD_KEYS = {
     73: ("wall-charger", "power-bank"),
 }
 LANE472_CHOICES = {
-    3: (("left", "right", "unknown"), "right"),
+    3: (("lower-left", "lower-right", "undecided"), "lower-right"),
     15: (("shorter", "longer", "both"), "longer"),
     26: (("tug", "mmsi", "neither"), "mmsi"),
     73: (("recon-on", "built-in-battery", "cable"), "built-in-battery"),
@@ -306,7 +306,7 @@ def test_public_start_archives_only_retired_answers_in_v1_store(pack_dir, genera
         _seed_answers(progress, RETIRED_ANSWERS)
         progress.record_stage(1, "observe", order.index("observe"), clock=time.time)
         progress.record_prediction(
-            1, "same", correct=False, predict_position=order.index("predict"), clock=time.time
+            1, "shifted", correct=False, predict_position=order.index("predict"), clock=time.time
         )
         progress.record_prediction(2, lessons[2].answer[0], correct=True, clock=time.time)
 
@@ -458,14 +458,14 @@ def test_m2_mixed_retired_check_and_valid_retry_shows_next_answer_as_retry(pack_
     at = time.time() - 86400
     with closing(Progress(db, managed=True)) as progress:
         progress.record_check(2, "contrast", correct=False, clock=lambda: at)
-        progress.record_check(2, "antenna", correct=True, clock=lambda: at + 1)
+        progress.record_check(2, "back-down", correct=True, clock=lambda: at + 1)
     before = _rows(db, "responses")
     archived_first, surviving_retry = before
     assert archived_first == {
         "lesson_id": 2, "kind": "check", "body": "contrast", "correct": 0, "updated": at,
     }
     assert surviving_retry == {
-        "lesson_id": 2, "kind": "check_retry", "body": "antenna", "correct": 1, "updated": at + 1,
+        "lesson_id": 2, "kind": "check_retry", "body": "back-down", "correct": 1, "updated": at + 1,
     }
 
     with TestClient(_public_app(pack_dir, generation), headers=KIOSK) as client:
@@ -475,7 +475,7 @@ def test_m2_mixed_retired_check_and_valid_retry_shows_next_answer_as_retry(pack_
         assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == [archived_first]
         assert progress.get_check(2) is None
         assert progress.get_latest_check(2) == {
-            "choice": "antenna", "correct": True, "retry": True,
+            "choice": "back-down", "correct": True, "retry": True,
         }
 
         initial = client.get("/lesson/2")
@@ -483,11 +483,11 @@ def test_m2_mixed_retired_check_and_valid_retry_shows_next_answer_as_retry(pack_
         initial_check = initial.text.partition(
             '<section class="stage-panel" data-stage="check"'
         )[2].partition("</section>")[0]
-        assert 'data-committed-choice="antenna"' in initial_check
+        assert 'data-committed-choice="back-down"' in initial_check
         assert "Try another" in initial_check
 
         posted = client.post(
-            "/api/check?lesson_id=2", data={"choice": "gain"}, follow_redirects=False
+            "/api/check?lesson_id=2", data={"choice": "further-up"}, follow_redirects=False
         )
         assert posted.status_code == 303 and posted.headers["location"] == "/lesson/2"
 
@@ -496,19 +496,19 @@ def test_m2_mixed_retired_check_and_valid_retry_shows_next_answer_as_retry(pack_
         after_check = after.text.partition(
             '<section class="stage-panel" data-stage="check"'
         )[2].partition("</section>")[0]
-        assert 'data-committed-choice="gain"' in after_check
-        assert 'data-committed-choice="antenna"' not in after_check
+        assert 'data-committed-choice="further-up"' in after_check
+        assert 'data-committed-choice="back-down"' not in after_check
         assert '<span class="verdict__tag">Missed</span>' in after_check
-        assert "<b>Turning the gain up:</b>" in after_check
+        assert "<b>Raise GAIN again:</b>" in after_check
         assert "Try another" in after_check
 
         assert progress.get_check(2) is None
         assert progress.get_latest_check(2) == {
-            "choice": "gain", "correct": False, "retry": True,
+            "choice": "further-up", "correct": False, "retry": True,
         }
         rows = [row for row in _rows(db, "responses") if row["lesson_id"] == 2]
         assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [
-            ("check_retry", "gain", 0),
+            ("check_retry", "further-up", 0),
         ]
         assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == [archived_first]
         check_event, = (e for e in read_events(generation / "events.jsonl") if e["kind"] == "check")
@@ -561,14 +561,14 @@ def test_m2_check_preserves_both_retired_rows_after_startup_disk_full(
         for action in ("INSERT", "UPDATE"):
             conn.execute(f"""
                 CREATE TEMP TRIGGER d456_inspect_{action} BEFORE {action} ON main.responses
-                WHEN NEW.lesson_id = 2 AND NEW.body = 'theme' BEGIN
+                WHEN NEW.lesson_id = 2 AND NEW.body = 'wait' BEGIN
                     SELECT d456_see_archive(value) FROM places
                     WHERE name GLOB '__retired_answer__:2:*';
                 END
             """)
 
         posted = client.post(
-            "/api/check?lesson_id=2", data={"choice": "theme"}, follow_redirects=False
+            "/api/check?lesson_id=2", data={"choice": "wait"}, follow_redirects=False
         )
         assert posted.status_code == 303 and posted.headers["location"] == "/lesson/2"
 
@@ -580,11 +580,11 @@ def test_m2_check_preserves_both_retired_rows_after_startup_disk_full(
             "contrast rows with their body, correctness, and timestamp"
         )
         rows = [row for row in _rows(db, "responses") if row["lesson_id"] == 2]
-        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [("check", "theme", 0)]
+        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [("check", "wait", 0)]
         progress = client.app.state.progress
-        assert progress.get_check(2) == {"choice": "theme", "correct": False}
+        assert progress.get_check(2) == {"choice": "wait", "correct": False}
         assert progress.get_latest_check(2) == {
-            "choice": "theme", "correct": False, "retry": False,
+            "choice": "wait", "correct": False, "retry": False,
         }
         check_event, = (e for e in read_events(generation / "events.jsonl") if e["kind"] == "check")
         assert check_event["payload"]["lesson"] == 2
@@ -596,14 +596,14 @@ def test_m2_check_preserves_both_retired_rows_after_startup_disk_full(
         after_check = after.text.partition(
             '<section class="stage-panel" data-stage="check"'
         )[2].partition("</section>")[0]
-        assert 'data-committed-choice="theme"' in after_check
-        assert "<b>Switching screen theme:</b>" in after_check
+        assert 'data-committed-choice="wait"' in after_check
+        assert "<b>Leave it and wait:</b>" in after_check
 
     with TestClient(_public_app(pack_dir, generation), headers=KIOSK) as restarted:
         archived = sorted(restarted.app.state.progress.retired_answers(), key=_answer_id)
         assert [{f: r[f] for f in fields} for r in archived] == before
         rows = [row for row in _rows(db, "responses") if row["lesson_id"] == 2]
-        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [("check", "theme", 0)]
+        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [("check", "wait", 0)]
 
 
 def test_unit1_check_pages_offer_the_refined_chips(generation):
@@ -613,7 +613,7 @@ def test_unit1_check_pages_offer_the_refined_chips(generation):
     obsolete = []
     for lesson_id, label, old_label in (
         (1, "No signal stood out", "Nothing arrived for a while"),
-        (2, "Switching screen theme", "More screen contrast"),
+        (2, "Leave it and wait", "More screen contrast"),
     ):
         page = pages[lesson_id]
         assert page.status_code == 200
@@ -1743,7 +1743,7 @@ def test_m2_mixed_retired_check_and_valid_retry_complete_enrols_and_serves_recal
     at = 1_700_000_000.0
     with closing(Progress(db, managed=True)) as progress:
         progress.record_check(2, "contrast", correct=False, clock=lambda: at)
-        progress.record_check(2, "antenna", correct=True, clock=lambda: at + 1)
+        progress.record_check(2, "back-down", correct=True, clock=lambda: at + 1)
     archived_first, surviving_retry = _rows(db, "responses")
     fields = ("lesson_id", "kind", "body", "correct", "updated")
     now = [at + 3600.0]
@@ -1767,11 +1767,11 @@ def test_m2_mixed_retired_check_and_valid_retry_complete_enrols_and_serves_recal
         initial_check = initial.text.partition(
             '<section class="stage-panel" data-stage="check"'
         )[2].partition("</section>")[0]
-        assert 'data-committed-choice="antenna"' in initial_check
+        assert 'data-committed-choice="back-down"' in initial_check
         assert "Try another" in initial_check
 
         posted = client.post(
-            "/api/check?lesson_id=2", data={"choice": "gain"}, follow_redirects=False
+            "/api/check?lesson_id=2", data={"choice": "further-up"}, follow_redirects=False
         )
         assert posted.status_code == 303 and posted.headers["location"] == "/lesson/2"
 
@@ -1790,7 +1790,7 @@ def test_m2_mixed_retired_check_and_valid_retry_complete_enrols_and_serves_recal
 
         answered = client.post(
             "/api/recall?lesson_id=3&source=2&card=1",
-            data={"choice": "antenna"},
+            data={"choice": "back-down"},
             follow_redirects=False,
         )
         assert answered.status_code == 303
@@ -1804,14 +1804,16 @@ def test_m2_mixed_retired_check_and_valid_retry_complete_enrols_and_serves_recal
         assert 'href="/lesson/3?recall=done"' in feedback.text
 
         ret = progress.get_retrieval([2])[2]
-        assert (ret["box"], ret["seen"], ret["correct"], ret["last_choice"]) == (2, 1, 1, "antenna")
+        assert (ret["box"], ret["seen"], ret["correct"], ret["last_choice"]) == (
+            2, 1, 1, "back-down")
         recall_event, = (
             e for e in read_events(generation / "events.jsonl") if e["kind"] == "recall"
         )
         assert recall_event["payload"] == {"lesson": 3, "source": 2, "correct": True, "box": 2}
         assert progress.get_check(2) is None
         rows = [row for row in _rows(db, "responses") if row["lesson_id"] == 2]
-        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [("check_retry", "gain", 0)]
+        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [
+            ("check_retry", "further-up", 0)]
         assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == [archived_first]
 
 
@@ -1822,7 +1824,7 @@ def test_m2_already_completed_mixed_upgrade_keeps_due_recall_card_and_submission
     at = 1_700_000_000.0
     with closing(Progress(db, managed=True)) as progress:
         progress.record_check(2, "contrast", correct=False, clock=lambda: at)
-        progress.record_check(2, "antenna", correct=True, clock=lambda: at + 1)
+        progress.record_check(2, "back-down", correct=True, clock=lambda: at + 1)
         progress.mark_completed(2, clock=lambda: at + 2)
         progress.enroll_recall([2], now=at + 2)
     archived_first, surviving_retry = _rows(db, "responses")
@@ -1854,7 +1856,7 @@ def test_m2_already_completed_mixed_upgrade_keeps_due_recall_card_and_submission
 
         answered = client.post(
             "/api/recall?lesson_id=3&source=2&card=1",
-            data={"choice": "antenna"},
+            data={"choice": "back-down"},
             follow_redirects=False,
         )
         assert answered.status_code == 303
@@ -1867,7 +1869,8 @@ def test_m2_already_completed_mixed_upgrade_keeps_due_recall_card_and_submission
         assert '<span class="verdict__tag">Right</span>' in feedback.text
 
         ret = progress.get_retrieval([2])[2]
-        assert (ret["box"], ret["seen"], ret["correct"], ret["last_choice"]) == (2, 1, 1, "antenna")
+        assert (ret["box"], ret["seen"], ret["correct"], ret["last_choice"]) == (
+            2, 1, 1, "back-down")
         recall_event, = (
             e for e in read_events(generation / "events.jsonl") if e["kind"] == "recall"
         )
@@ -1875,7 +1878,7 @@ def test_m2_already_completed_mixed_upgrade_keeps_due_recall_card_and_submission
         assert progress.get_check(2) is None
         rows = [row for row in _rows(db, "responses") if row["lesson_id"] == 2]
         assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [
-            ("check_retry", "antenna", 1),
+            ("check_retry", "back-down", 1),
         ]
         assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == [archived_first]
 
@@ -1887,7 +1890,7 @@ def test_m2_already_completed_mixed_upgrade_backfills_recall_and_serves_after_re
     at = 1_700_000_000.0
     with closing(Progress(db, managed=True)) as progress:
         progress.record_check(2, "contrast", correct=False, clock=lambda: at)
-        progress.record_check(2, "antenna", correct=True, clock=lambda: at + 1)
+        progress.record_check(2, "back-down", correct=True, clock=lambda: at + 1)
         progress.mark_completed(2, clock=lambda: at + 2)
     archived_first, surviving_retry = _rows(db, "responses")
     fields = ("lesson_id", "kind", "body", "correct", "updated")
@@ -1911,7 +1914,7 @@ def test_m2_already_completed_mixed_upgrade_backfills_recall_and_serves_after_re
         )
 
         posted = client.post(
-            "/api/check?lesson_id=2", data={"choice": "gain"}, follow_redirects=False
+            "/api/check?lesson_id=2", data={"choice": "further-up"}, follow_redirects=False
         )
         assert posted.status_code == 303 and posted.headers["location"] == "/lesson/2"
 
@@ -1924,7 +1927,7 @@ def test_m2_already_completed_mixed_upgrade_backfills_recall_and_serves_after_re
 
         answered = client.post(
             "/api/recall?lesson_id=3&source=2&card=1",
-            data={"choice": "antenna"},
+            data={"choice": "back-down"},
             follow_redirects=False,
         )
         assert answered.status_code == 303
@@ -1937,10 +1940,12 @@ def test_m2_already_completed_mixed_upgrade_backfills_recall_and_serves_after_re
         assert '<span class="verdict__tag">Right</span>' in feedback.text
 
         ret = progress.get_retrieval([2])[2]
-        assert (ret["box"], ret["seen"], ret["correct"], ret["last_choice"]) == (2, 1, 1, "antenna")
+        assert (ret["box"], ret["seen"], ret["correct"], ret["last_choice"]) == (
+            2, 1, 1, "back-down")
         assert progress.get_check(2) is None
         rows = [row for row in _rows(db, "responses") if row["lesson_id"] == 2]
-        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [("check_retry", "gain", 0)]
+        assert [(r["kind"], r["body"], r["correct"]) for r in rows] == [
+            ("check_retry", "further-up", 0)]
         assert [{f: r[f] for f in fields} for r in progress.retired_answers()] == [archived_first]
 
 
@@ -2233,3 +2238,55 @@ def test_m4_historical_check_failed_startup_archive_hides_existing_due_recall_un
             e for e in read_events(generation / "events.jsonl") if e["kind"] == "recall"
         )
         assert recall_event["payload"] == {"lesson": 6, "source": 4, "correct": True, "box": 2}
+
+
+@pytest.mark.parametrize("lesson_id,old_key", [
+    (lid, key) for lid, keys in (
+        (1, ("higher", "lower", "same")),
+        (2, ("gain", "theme", "antenna")),
+        (3, ("left", "right", "unknown")),
+    ) for key in keys
+])
+def test_completed_pilot_archives_both_attempts(tmp_path, monkeypatch, generation,
+                                                lesson_id, old_key):
+    lesson = load_lessons(PACK_DIR)[lesson_id]
+    db = generation / "progress.db"
+    checking = lesson_id == 2
+    kinds = ("check", "check_retry") if checking else (PREDICTION, PREDICTION_AFTER_REVEAL)
+    with closing(Progress(db, managed=True)) as progress:
+        progress.mark_completed(lesson_id)
+    for kind in kinds:
+        _write(db, "INSERT INTO responses VALUES (?, ?, ?, ?, ?)",
+               lesson_id, kind, old_key, 12.0, 1)
+    with _unit46_client(tmp_path, monkeypatch, data_dir=generation, managed=True) as client:
+        progress = client.app.state.progress
+        archived = progress.retired_answers()
+        assert sorted((r["kind"], r["body"], r["correct"]) for r in archived) == [
+            (kind, old_key, 1) for kind in kinds
+        ]
+        assert not _rows(db, "responses")
+        assert progress.get(lesson_id)["completed"]
+        if checking:
+            assert progress.get_check(lesson_id) is None
+            response = client.post("/api/check?lesson_id=2", data={"choice": "back-down"},
+                                   follow_redirects=False)
+            assert progress.get_check(2) == {"choice": "back-down", "correct": True}
+        else:
+            response = client.post(f"/api/predict?lesson_id={lesson_id}",
+                                   data={"prediction": lesson.answer[0]}, follow_redirects=False)
+            assert progress.get_correct(lesson_id) is None
+            assert _rows(db, "responses")[0]["kind"] == PREDICTION_AFTER_REVEAL
+        assert response.status_code == 303
+        assert progress.get(lesson_id)["completed"]
+        assert progress.retired_answers() == archived
+
+
+@pytest.mark.parametrize("lid", (1, 2, 3, 4))
+def test_pilot_keeps_current_answer_keys_active(lid):
+    lesson = load_lessons(PACK_DIR)[lid]
+    for kind in (PREDICTION, PREDICTION_AFTER_REVEAL):
+        for choice in lesson.choices:
+            assert (lid, kind, choice["key"]) not in RETIRED_ANSWER_KEYS
+    for kind in ("check", "check_retry"):
+        for choice in lesson.check["choices"]:
+            assert (lid, kind, choice["key"]) not in RETIRED_ANSWER_KEYS

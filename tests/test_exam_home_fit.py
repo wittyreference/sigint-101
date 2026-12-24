@@ -1128,6 +1128,14 @@ def test_lesson_tune_keys_fit_with_freq_labels(console_browser, theme):
         index = app.state.lessons[lesson_id].stage_order.index(stage)
         app.state.progress.record_stage(lesson_id, stage, index)
         _load(browser, f"{fenced}{path}", theme)
+        if lesson_id == 2:
+            # The first Try page gives instructions. The controls follow in the same step.
+            assert _measure(browser, """
+              const next = $('.stage-panel:not([hidden]) [data-nav="next"]');
+              if (!control(next).hit) return false;
+              next.click();
+              return true;
+            """)
         snap = _measure(browser, """
           const stage = $('section.stage-panel:not([hidden])');
           return {...page(), stage: stage.dataset.stage,

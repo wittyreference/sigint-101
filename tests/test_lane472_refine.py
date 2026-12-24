@@ -12,11 +12,8 @@ from sigint101.progress import PREDICTION, PREDICTION_AFTER_REVEAL, RETIRED_ANSW
 from tests.test_lesson_m9 import _lesson_page, _text, _unit46_client, _view
 
 TEACHING = {
-    (3, "frame"): (
-        "The waterfall repaints its colors to whatever noise arrives, so a quiet band and a deaf "
-        "receiver draw the same plain floor."
-    ),
-    (3, "demo"): "No waterfall shows this.",
+    (3, "frame"): "REF shows the power in the bin nearest that station’s frequency.",
+    (3, "demo"): "The waterfall fits its colors to the range of power it measures.",
     (8, "frame"): (
         "While the transmit key is held, the AM line stays lit through every pause between words "
         "and only its brightness flickers; release the key and it goes dark."
@@ -49,11 +46,12 @@ TEACHING = {
 
 PREDICTIONS = {
     3: (
-        "Both setups paint the same plain FM noise floor. Your known station is unchanged. "
-        "Left: [REF −50 dB | base −50 dB]. Right: [REF: no peak, merges with noise | base −50 dB]. "
-        "Which setup stopped hearing it?",
-        [("left", "The left one"), ("right", "The right one"), ("unknown", "Can't tell")],
-        "right",
+        "## Question\nTwo setups draw pictures in much the same colors. "
+        "The known station hasn’t changed.\n\nLeft  REF −50 dB · base −50 dB\n"
+        "Right REF −70 dB · base −50 dB\n\nWhich setup hears that station worse?",
+        [("lower-left", "The left one"), ("lower-right", "The right one"),
+         ("undecided", "Can't tell")],
+        "lower-right",
     ),
     8: (
         "A different airband transmitter's AM line is lit for five rows, dark for two, then lit "
@@ -87,9 +85,8 @@ PREDICTIONS = {
 
 REVEALS = {
     3: (
-        "The right one stopped hearing the known station, which sank into the noise.",
-        "The right one stopped hearing the known station. REF sank into the noise on that setup, "
-        "even though the waterfalls match.",
+        "## Read the difference\nOn the left the difference is zero.",
+        "The right setup hears the station worse. Its reading fell 20 dB below base.",
     ),
     8: (
         "Stopped sending, then resumed: in this example, the speaker released push-to-talk, then "
@@ -160,8 +157,8 @@ def _show(kind, locator, *parts):
 
 
 REGISTRY_TERMS = {
-    "deaf": {
-        "show": _show("panel:provenance", _locator("No waterfall shows this", 3, "demo"),
+    "reference-level": {
+        "show": _show("panel:provenance", _locator("Read base", 3, "try"),
                       "recon-sdr", "ant500"),
     },
     "detector-battery": {
@@ -226,7 +223,7 @@ def test_routes_render_added_teaching(tmp_path, monkeypatch, lesson_id, stage):
         for current in order[order.index("predict") + 1:order.index("explain") + 1]:
             html = _lesson_page(client, lesson_id, current)
         explain = _view(html, "explain")
-        assert REVEALS[lesson_id][0] in _text(explain)
+        assert REVEALS[lesson_id][0].split("\n")[-1] in _text(explain)
         for current in order[order.index("explain") + 1:]:
             html = _lesson_page(client, lesson_id, current)
         final = _view(html, order[-1])

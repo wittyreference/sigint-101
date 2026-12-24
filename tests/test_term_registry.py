@@ -35,7 +35,7 @@ RETIRED_TERM_GAP_IDS = {
 }
 CONSOLE = "sigint101/templates/console.html"
 APT_IMAGE = "sigint101/static/apt/noaa19-apt-2021-06-18.jpg"
-TEACHING_SEEDS = {"clock-error", "row-rate", "fft", "pixel-energy", "usb-client"}
+TEACHING_SEEDS = {"clock-error", "sweep", "fft", "received-power", "usb-client"}
 IN_HAND = {
     "cardputer-display": ("cardputer", r"\b(cardputer|screen|display|fresh phrase|meshtastic)\b"),
     "baofeng-display": ("baofeng", r"\b(baofeng|handheld|screen|display|vfo|mr|moni|sk2|fm)\b"),
@@ -248,12 +248,18 @@ class Shows:
         except (LessonError, TypeError, ValueError) as exc:
             raise AssertionError(pack.witness("schema", pack.at("stages"), str(exc))) from exc
 
-    def rendered(self, pack, stage):
+    def rendered(self, pack, stage, anchor):
         lesson, page = self.screens(pack.id)
         matches = re.findall(
             rf'<section[^>]+data-stage="{re.escape(stage)}"[^>]*>.*?</section>', page, re.S
         )
-        return lesson, "\n".join(matches)
+        # In a split step the learner must see the words before or beside the display.
+        # A later panel cannot supply evidence for an earlier, unrelated screen.
+        for index, section in enumerate(matches):
+            words = _match_text(unescape(re.sub(r"<[^>]*>", " ", section)))
+            if anchor in words:
+                return lesson, "\n".join(matches[index:index + 2])
+        return lesson, ""
 
     def show_error(self, show, loc):
         kind, parts = show.get("kind"), show.get("parts")
@@ -265,9 +271,9 @@ class Shows:
             return f"kit cannot supply {', '.join(unavailable)}"
         if not isinstance(kind, str):
             return "no screen or object kind is declared"
-        lesson, screen = self.rendered(pack, stage)
-        text = _match_text(unescape(re.sub(r"<[^>]*>", " ", screen)))
         anchor = _match_text(loc.text)[loc.x[-1] : loc.end]
+        lesson, screen = self.rendered(pack, stage, anchor)
+        text = _match_text(unescape(re.sub(r"<[^>]*>", " ", screen)))
         # Feedback is conditional on a Check answer, but cannot teach before that Check.
         if not loc.field.startswith("why:") and anchor not in text:
             return f"{CONSOLE}: {loc.field} anchor is not rendered on this stage"
@@ -700,6 +706,15 @@ def _term_controls():
     resolved, problem = _locate(demo, packs, order)
     assert resolved, problem
     assert not displays.show_error({"kind": "worked_picture", "parts": []}, resolved)
+    words = '<section data-stage="demo"><p>Look at the GO signal.</p></section>'
+    picture = '<section data-stage="demo"><img src="/static/course.png"></section>'
+    spacer = '<section data-stage="demo">Another screen.</section>'
+    for page, valid in ((words + picture, True), (picture + words, False),
+                        (words + spacer + picture, False)):
+        probe = Shows(manifest, packs, assets.__contains__)
+        probe.env.loader = DictLoader({"console.html": page})
+        error = probe.show_error({"kind": "worked_picture", "parts": []}, resolved)
+        assert (error is None) == valid, page
     assets.remove("sigint101/static/course.png")
     assert displays.show_error({"kind": "worked_picture", "parts": []}, resolved)
 

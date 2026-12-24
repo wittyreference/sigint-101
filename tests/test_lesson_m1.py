@@ -45,73 +45,159 @@ def test_m1_needs_a_radio_and_does_not_transmit():
     assert lesson.requires_tx is False
 
 
-def test_m1_frame_and_try_are_the_editorial_texts():
+def test_m1_screens_and_answers():
     lesson = load_lesson_file(PACK)
-    assert _collapse(lesson.stages["frame"]) == (
-        "Radio is invisible, comrade, but tonight you will see it. A radio wave repeats many "
-        "times a second. That rate is its frequency, counted in hertz (Hz). kHz means thousands "
-        "and MHz means millions. The waterfall pictures the FM band. Across is frequency, sliced "
-        "into narrow bins. Each pixel is energy in one bin. A new row goes at the top about once "
-        "a second. If fewer than three stripes show, use this worked dial: "
-        "[left: 88 MHz | middle: 98 MHz | right: 108 MHz]. These are positions, not stations."
-    )
-    assert _collapse(lesson.stages["try"]) == (
-        "Tap a bright stripe at the left and read the frequency dial. Tap the next stripe and "
-        "read it too. Fewer than three stripes? Read the first two Frame positions."
-    )
-
-
-def test_m1_demo_text_and_cue_split_the_explanation_from_the_waterfall():
-    lesson = load_lesson_file(PACK)
-    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain",
-                                  "check")
-    assert lesson.stages["demo"] == (
-        "Next: the waterfall, a live picture of the FM radio band.\n"
-        "\n"
-        "Left to right is frequency, 88 to 108 MHz.\n"
-        "Top to bottom is time, newest row on top.\n"
-        "Within a row, color shows power: dark is weak, red is strong.\n"
-        "\n"
-        "Look for a bright stripe that stays in place as new rows arrive. That can be a station."
-    )
-    assert lesson.cues == {
-        "demo": {"picture": "Watch the top edge. A new row arrives about once a second."},
-    }
-    assert len(wrapped_lines(lesson.cues["demo"]["picture"], 35)) <= 2
-
-
-def test_m1_predict_asks_where_the_next_stripe_reads_on_the_dial():
-    lesson = load_lesson_file(PACK)
-    assert _collapse(lesson.stages["predict"]) == (
-        "Before tapping, compare: what would the frequency dial read for a third stripe to the "
-        "right of your second stripe: HIGHER, LOWER or the SAME?"
-    )
-    assert lesson.choices == [
-        {"key": "higher", "label": "Higher"},
-        {"key": "lower", "label": "Lower"},
-        {"key": "same", "label": "The same"},
+    assert [(s.step, s.kind, s.heading) for s in lesson.screens] == [
+        ("frame", "text", "Your radio"),
+        ("frame", "text", "Counting waves"),
+        ("frame", "text", "Bands and FM"),
+        ("frame", "text", "From left to right"),
+        ("demo", "text", "How to read a row"),
+        ("demo", "text", "Where time goes"),
+        ("demo", "text", "What the colors mean"),
+        ("demo", "text", "Black lines and dim seams"),
+        ("demo", "instrument", "Watch it happen"),
+        ("try", "text", "Read two frequencies"),
+        ("try", "instrument", "Your turn"),
+        ("predict", "question", "Question"),
+        ("observe", "text", "Worked example · one column"),
+        ("observe", "text", "Follow a live column"),
+        ("observe", "instrument", "Observe"),
+        ("explain", "result", "What a gap leaves open"),
+        ("explain", "takeaway", "Takeaway"),
+        ("check", "check", "Check"),
     ]
-    assert lesson.answer == ("higher",)
-
-
-def test_m1_observe_has_the_learner_read_the_dial():
-    lesson = load_lesson_file(PACK)
-    assert _collapse(lesson.stages["observe"]) == (
-        "Tap a third stripe to the right of the second. Read the frequency dial. "
-        "With no third stripe, use the right-hand position in Frame."
+    assert lesson.choices == [
+        {"key": "earlier", "label": "It was there earlier"},
+        {"key": "appeared", "label": "It has just appeared"},
+        {"key": "shifted", "label": "It moved in frequency"},
+    ]
+    assert lesson.answer == ("earlier",)
+    assert lesson.check == {
+        "prompt": "A stripe blends into the background for a few rows, "
+        "then returns at the same frequency. What did the waterfall show during "
+        "that break?",
+        "choices": [
+            {
+                "key": "gap",
+                "label": "No signal stood out",
+                "why": "Those rows show only noise. The waterfall alone cannot say why.",
+            },
+            {
+                "key": "moved",
+                "label": "It changed frequency",
+                "why": "A detectable move to another frequency would put a stripe "
+                "beside the old column.",
+            },
+            {
+                "key": "weaker",
+                "label": "A weaker station",
+                "why": "A weaker signal can fade into noise. This picture shows no "
+                "detectable stripe in those rows.",
+            },
+        ],
+        "answer": "gap",
+    }
+    assert lesson.cues == {
+        "demo": {"picture": "Watch new rows enter at the top."},
+        "try": {"controls": "Tap two stripes. Read both in MHz."},
+        "observe": {"picture": "Follow one column for two new rows."},
+    }
+    assert lesson.verdict == (
+        "It was there earlier. New rows arrive on top, so the bottom rows are the older ones."
+    )
+    assert lesson.concept == (
+        "Read across for frequency and down into the past. Compare colors within a row to "
+        "see which signals stand out from the background."
     )
 
 
-def test_m1_explain_and_verdict_answer_first_on_the_three_axes():
-    lesson = load_lesson_file(PACK)
-    assert _collapse(lesson.stages["explain"]) == (
-        "Higher: frequency runs low to high, left to right across the waterfall's bins. Down is "
-        "time, newest at top, with a new row about once a second. Brightness is power: each "
-        "pixel is energy in one bin, so a brighter stripe is a stronger signal at your antenna, "
-        "not a wider one. Worked waterfall, top to bottom: [stripe] [no stripe] [stripe]. "
-        "The middle rows show no detectable station at that frequency."
+def test_m1_frame_copy():
+    assert load_lesson_file(PACK).stages["frame"] == (
+        "## Your radio\n"
+        "The Recon is the computer and radio you’re using. Its receiver picks up radio "
+        "waves through an antenna. Software does much of the work of reading them. That’s "
+        "a software-defined radio (SDR). The one inside is an RTL-SDR.\n"
+        "\n"
+        "## Counting waves\n"
+        "A wave repeats. Its frequency tells you how many times per second. One repeat "
+        "per second is one hertz (Hz). A thousand Hz makes one kHz. A million Hz makes "
+        "one MHz.\n"
+        "\n"
+        "## Bands and FM\n"
+        "A band is a stretch of frequencies. FM is short for frequency modulation. It "
+        "carries sound by varying a wave’s frequency.\n"
+        "\n"
+        "## From left to right\n"
+        "The US FM broadcast band runs from 88\xa0MHz on the left to 108\xa0MHz on the right. "
+        "The width you see, called the span, is 20\xa0MHz."
     )
-    assert _collapse(lesson.verdict) == "Higher: frequency runs low to high, left to right."
+
+
+def test_m1_demo_copy():
+    assert load_lesson_file(PACK).stages["demo"] == (
+        "## How to read a row\n"
+        "Each little block across the picture covers a narrow slice of frequencies called "
+        "a bin. One pass across the band, called a sweep, fills one row.\n"
+        "\n"
+        "## Where time goes\n"
+        "This moving picture is a waterfall. Each new row goes on top and pushes older "
+        "rows down. Pick a spot across the top. Follow that column down to look back in "
+        "time at the same frequency.\n"
+        "\n"
+        "## What the colors mean\n"
+        "Color shows received power, or signal strength. From weak to strong, look for "
+        "blue, green, yellow, then red. In the night theme, read dark red to light red. A "
+        "stripe that stands out from the background noise could be a station.\n"
+        "\n"
+        "## Black lines and dim seams\n"
+        "The radio scans the band in eight pieces of 2.5 MHz. A thin black line marks the "
+        "middle of a piece, where there’s no reading. A dim seam marks an edge, where the "
+        "radio hears less. Neither means that a frequency is quiet."
+    )
+
+
+def test_m1_try_copy():
+    assert load_lesson_file(PACK).stages["try"] == (
+        "## Read two frequencies\n"
+        "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, "
+        "then tap another stripe and read again. If you see fewer than two stripes, tap "
+        "two places across the picture instead."
+    )
+
+
+def test_m1_predict_copy():
+    assert load_lesson_file(PACK).stages["predict"] == (
+        "## Question\n"
+        "A stripe stands out in the bottom rows. It’s missing from the top rows. What "
+        "does the picture tell you about the signal?"
+    )
+
+
+def test_m1_observe_copy():
+    assert load_lesson_file(PACK).stages["observe"] == (
+        "## Worked example · one column\n"
+        "Read from the bottom up. You see three rows with a red stripe, then two with "
+        "only blue background at that spot. The stripe was there earlier. The last two "
+        "sweeps show no signal standing out there.\n"
+        "\n"
+        "## Follow a live column\n"
+        "Pick a stripe or a patch of background. Watch the top of that column for two "
+        "more rows. What stayed the same? What changed?"
+    )
+
+
+def test_m1_explain_copy():
+    assert load_lesson_file(PACK).stages["explain"] == (
+        "## What a gap leaves open\n"
+        "When a stripe ends, the picture can’t tell you why. Even if a new stripe starts "
+        "nearby, the picture alone can’t tell you whether it’s the same station."
+    )
+
+
+def test_m1_demo_cue_fits():
+    lesson = load_lesson_file(PACK)
+    assert len(wrapped_lines(lesson.cues["demo"]["picture"], 35)) <= 2
 
 
 def test_m1_check_asks_about_the_time_axis():
@@ -119,8 +205,8 @@ def test_m1_check_asks_about_the_time_axis():
     check = lesson.check
     assert check is not None
     assert _collapse(check["prompt"]) == (
-        "A bright stripe on the waterfall goes dark for a few rows, then returns at the same "
-        "frequency. What did the waterfall show during that break?"
+        "A stripe blends into the background for a few rows, then returns at the "
+        "same frequency. What did the waterfall show during that break?"
     )
     assert [(choice["key"], _collapse(choice["label"])) for choice in check["choices"]] == [
         ("gap", "No signal stood out"),

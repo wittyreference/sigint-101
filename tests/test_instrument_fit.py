@@ -129,11 +129,11 @@ def test_hardware_instrument_narration_fits_band(lesson_id, stage):
 # Fidelity pins for instructions, questions, moved facts, and exact number forms across the trimmed
 # hardware packs: each pin checks that trimming kept the original meaning and spelling intact.
 FIDELITY_PINS = [
-    ("L03-demo-whether-power-clean", 3, "demo",
-     [r"shows the radio", r"whether\b[^.]*\bpower is clean"], [r",\s*clean power\b"]),
-    ("L04-try-too-weak", 4, "try", [r"mono or too weak"], []),
+    ("L03-frame-reference", 3, "frame",
+     [r"panel that records your setup", r"REF shows the power in the bin nearest"], []),
+    ("L04-try-no-pilot", 4, "try", [r"no clear pilot”, try another station"], []),
     ("L04-observe-ten-times-clock", 4, "observe",
-     [r"CLOCK · PPM", r"ten times higher", r"sampling clock"], []),
+     [r"ten lots of 19 kHz", r"30 Hz", r"Measuring the clock doesn’t change the dial"], []),
     ("L06-frame-kit", 6, "frame",
      [r"20 to 88 cm", r"75 MHz to 1 GHz", r"fitted 915 MHz LoRa whip"], [r"1090", r"aircraft"]),
     # "÷" or "/": the narration font may not draw "÷", so the pin takes either sign.
