@@ -5848,3 +5848,21 @@ def test_status_bar_hides_ppm_before_lesson_4_and_snr_before_lesson_2_on_screen_
         l4 = client.get("/lesson/4").text
         assert " hidden" not in ppm_tag(l4), "lesson 4 (pos 4 >= 4) must show PPM"
         assert "data-hide-snr" not in l4, "lesson 4 (pos 4 >= 2) must show SNR"
+
+
+def test_a_measured_clock_error_is_still_there_after_locking_the_answer(tmp_path):
+    # Locking the answer loads the page anew; the panel then says what the bar says.
+    app = create_app(pack_dir=PACK_DIR, data_dir=tmp_path, probe=_absent)
+    with TestClient(app) as client:
+        lesson = next(item for item in client.app.state.lessons.values()
+                      if "ppm" in item.panels and item.choices)
+        path = f"/lesson/{lesson.id}"
+        assert "measured &mdash;" in client.get(path).text
+        for ppm, shown in ((-12.5, "-12.5 ppm"), (12.5, "+12.5 ppm")):
+            client.app.state.last_ppm = ppm
+            page = client.post(f"/api/predict?lesson_id={lesson.id}",
+                               data={"prediction": lesson.choices[0]["key"]}).text
+            panels = page.count("data-ppm-panel")
+            assert panels and page.count(f">{shown}</div>") == panels
+            assert page.count("your last measurement") == panels
+            assert "measured &mdash;" not in page
