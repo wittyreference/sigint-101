@@ -1990,6 +1990,22 @@ def test_no_js_failed_stage_save_sets_reveal_cookie_and_blocks_later_fresh_predi
         assert prog.get_latest_prediction(1)["after_reveal"] is True
 
 
+def test_a_stage_save_can_tell_how_far_the_learner_went(tmp_path):
+    with _shipped_client(tmp_path) as client:
+        def save(**data):
+            return client.post("/api/stage?lesson_id=1", data=data)
+
+        saved = save(stage="demo", furthest="explain").json()
+        assert (saved["stage"], saved["reveal_exposed"]) == ("demo", True)
+        order = client.app.state.lessons[1].stage_order
+        assert client.app.state.progress.get_stage(1) == {
+            "stage": "demo", "furthest": order.index("explain")}
+        assert save(stage="demo", furthest="nowhere").status_code == 400
+        save(stage="try", furthest="frame")
+        assert client.app.state.progress.get_stage(1) == {
+            "stage": "try", "furthest": order.index("explain")}
+
+
 def test_stage_503_json_sets_cookie_and_in_memory_set_covers_cookie_loss(tmp_path, monkeypatch):
     import sqlite3
 

@@ -153,9 +153,12 @@ test("Next and Prev walk all stages and await stage save before unhiding post-pr
   move.next({ preventDefault() { prevented++; } });
   assert.equal(prevented, 1, "Next click prevents native submit when JS is active");
   check(1, ["done", "active", "ahead", "ahead"]);
+  await new Promise(setImmediate);
   move.prev();
   check(0, ["active", "reached", "ahead", "ahead"]);
+  await new Promise(setImmediate);
   move.next();
+  await new Promise(setImmediate);
   move.next();
   check(2, ["done", "done", "active", "ahead"]);
 
@@ -288,7 +291,10 @@ for (const [label, failStage] of [
       const winHandlers = {};
       runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
         localStorage: storage,
-        window: { addEventListener: (ev, fn) => { winHandlers[ev] = fn; } },
+        window: { addEventListener: (ev, fn) => {
+          const before = winHandlers[ev];
+          winHandlers[ev] = event => { if (before) before(event); fn(event); };
+        } },
         document: {
           querySelector: s => s === ".stage"
             ? { getAttribute: key => ({ "data-lesson-id": "7", "data-reached": "0", "data-reveal-exposed": "0" }[key] ?? null) }
@@ -591,7 +597,7 @@ test("failed progress read on unrevealed lesson does not persist localStorage re
   assert.equal(revealInput.value, "1", "current page still sends exposure_unverified=1");
 });
 
-test("exposed fast path unhides post-predict stages synchronously without awaiting /api/stage", () => {
+test("exposed fast path unhides post-predict stages synchronously without awaiting /api/stage", async () => {
   for (const [label, attrs] of [
     ["data-reveal-exposed=1", { "data-lesson-id": "4", "data-reached": "0", "data-reveal-exposed": "1" }],
     ["data-reached past predict", { "data-lesson-id": "4", "data-reached": "2", "data-reveal-exposed": "0" }],
@@ -608,7 +614,7 @@ test("exposed fast path unhides post-predict stages synchronously without awaiti
       classList: { toggle: () => {} },
     }));
     const nav = {};
-    const saved = [];
+    const saved = [], settle = [];
     runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
       window: { addEventListener: () => {} },
       document: {
@@ -623,7 +629,7 @@ test("exposed fast path unhides post-predict stages synchronously without awaiti
       fetch: (url, opts) => {
         if (url.startsWith("/api/opened")) return Promise.resolve({ ok: true });
         saved.push(opts.body);
-        return new Promise(() => {}); // never settles
+        return new Promise(resolve => settle.push(() => resolve({ ok: true })));
       },
     });
     nav.next();
@@ -631,6 +637,9 @@ test("exposed fast path unhides post-predict stages synchronously without awaiti
     nav.next();
     assert.equal(panels[3].hidden, false, label + ": explain must open synchronously");
     assert.deepEqual(saved, ["stage=observe"], label + ": the next save waits for the reply");
+    settle.shift()();
+    await new Promise(setImmediate);
+    assert.deepEqual(saved, ["stage=observe", "stage=explain"], label);
   }
 });
 
@@ -1187,14 +1196,19 @@ test("split demo panels step frame -> demo -> demo -> try and back with the rail
 
   move.next();
   check(1, "demo", ["done", "active", "ahead"]);
+  await new Promise(setImmediate);
   move.next();
   check(2, "demo", ["done", "active", "ahead"]);
+  await new Promise(setImmediate);
   move.next();
   check(3, "try", ["done", "done", "active"]);
+  await new Promise(setImmediate);
   move.prev();
   check(2, "demo", ["done", "active", "reached"]);
+  await new Promise(setImmediate);
   move.prev();
   check(1, "demo", ["done", "active", "reached"]);
+  await new Promise(setImmediate);
   move.prev();
   check(0, "frame", ["active", "done", "reached"]);
 
@@ -1693,6 +1707,12 @@ function savePage(reached = 5, stages = ["frame", "demo", "try", "predict", "obs
     querySelector: () => null,
   }));
   const notice = { textContent: "", hidden: true };
+  const chip = { checked: true, value: "a", closest: () => null };
+  const commit = { classList: { contains: n => n === "btn-commit" },
+                   parentElement: { querySelector: () => ({ textContent: "" }) } };
+  const onForm = {};
+  const form = { elements: [commit], querySelector: () => chip,
+                 addEventListener: (name, handler) => { onForm[name] = handler; } };
   const move = {}, onWindow = {}, posts = [];
   const button = way => ({ addEventListener: (_, handler) => { move[way] = handler; } });
   const stage = {
@@ -1701,73 +1721,103 @@ function savePage(reached = 5, stages = ["frame", "demo", "try", "predict", "obs
   };
   runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
     setTimeout, clearTimeout, AbortController,
-    window: { addEventListener: (name, handler) => { onWindow[name] = handler; } },
+    window: { addEventListener: (name, handler) => {
+      (onWindow[name] = onWindow[name] || []).push(handler);
+    } },
     document: {
       querySelector: s => s === ".stage" ? { getAttribute: key => stage[key] ?? null } : null,
       querySelectorAll: s => ({
         ".stage-panel": panels, ".rail-pip": pips, "[data-exposure-notice]": [notice],
+        "form[data-choice-commit]": [form],
         "[data-nav='next']": [button("next")], "[data-nav='prev']": [button("prev")],
       }[s] || []),
     },
     fetch: (url, options) => {
       if (!url.startsWith("/api/stage")) return Promise.resolve({ ok: true });
       return new Promise((resolve, reject) => posts.push({
-        stage: options.body.slice("stage=".length), keepalive: options.keepalive,
+        body: options.body, keepalive: options.keepalive,
         answer: async ok => { resolve({ ok }); await new Promise(setImmediate); },
         drop: async () => { reject(new Error("offline")); await new Promise(setImmediate); },
       }));
     },
   });
-  return { move, onWindow, posts, notice, sent: () => posts.map(p => p.stage),
+  return { move, posts, notice, sent: () => posts.map(p => p.body.replace(/stage=|furthest=/g, "")),
+           fire: (name, event = {}) => (onWindow[name] || []).forEach(fn => fn(event)),
+           submit: () => onForm.submit({ preventDefault() {} }),
            open: () => stages[panels.findIndex(p => !p.hidden)] };
 }
 
-test("a save goes out only after the one before it was answered, so an old one can't land last", async () => {
-  const page = savePage();
+test("one save is out at a time, and the next one tells the newest place and how far it went", async () => {
+  const page = savePage(0);
   page.move.next(); page.move.next(); page.move.prev();
   assert.equal(page.open(), "demo", "the lesson itself never waits for these saves");
   assert.deepEqual(page.sent(), ["demo"]);
   await page.posts[0].answer(true);
-  assert.deepEqual(page.sent(), ["demo", "try"]);
+  assert.deepEqual(page.sent(), ["demo", "demo&try"]);
   await page.posts[1].answer(true);
-  assert.deepEqual(page.sent(), ["demo", "try", "demo"]);
-  await page.posts[2].answer(true);
+  assert.equal(page.posts.length, 2, "nothing is left to save");
   assert.equal(page.notice.hidden, true);
 });
 
 for (const how of ["refused", "dropped"]) {
-  test("a " + how + " save is said, and goes out again in its place with the next step", async () => {
+  test("a " + how + " save is said, and the next step saves the place again", async () => {
     const page = savePage();
     page.move.next();
     await (how === "refused" ? page.posts[0].answer(false) : page.posts[0].drop());
     assert.equal(page.notice.hidden, false);
     assert.equal(page.notice.textContent, "Place not saved — trying again with the next step");
     page.move.next();
-    assert.deepEqual(page.sent(), ["demo", "demo"]);
+    assert.deepEqual(page.sent(), ["demo", "try"]);
     await page.posts[1].answer(true);
-    assert.deepEqual(page.sent(), ["demo", "demo", "try"]);
-    await page.posts[2].answer(true);
-    assert.equal(page.notice.hidden, true, "the notice goes once every step is saved");
+    assert.equal(page.notice.hidden, true, "the notice goes once the place is saved");
   });
 }
 
-test("the first look past Predict doesn't wait behind a save that failed", async () => {
+test("a failed save delays neither the first look past Predict nor the steps after it", async () => {
   const page = savePage(0);
-  page.move.next(); page.move.next(); page.move.next(); page.move.next();
-  assert.equal(page.open(), "predict", "the reveal waits for its save");
-  assert.deepEqual(page.sent(), ["demo"]);
+  page.move.next();
   await page.posts[0].answer(false);
+  page.move.next(); page.move.next();
+  await page.posts[1].answer(false);
+  await page.posts[2].answer(false);
+  assert.equal(page.open(), "predict");
+  page.move.next();
+  assert.deepEqual(page.sent(), ["demo", "try", "predict", "observe"], "its own save goes at once");
+  assert.equal(page.open(), "predict", "the reveal waits for its own save");
+  await page.posts[3].answer(false);
   assert.equal(page.open(), "observe");
   assert.equal(page.notice.textContent, "Progress unavailable — reading unscored");
+  page.move.next();
+  assert.equal(page.open(), "explain", "only the first look waits");
+  assert.equal(page.sent()[4], "explain");
 });
 
-test("leaving the page sends the saves that still wait, in order", async () => {
-  const page = savePage();
-  page.move.next(); page.move.next(); page.move.next();
-  assert.deepEqual(page.sent(), ["demo"]);
-  page.onWindow.pagehide();
-  assert.deepEqual(page.sent(), ["demo", "try", "predict"]);
-  assert.ok(page.posts.every(p => p.keepalive));
+test("Previous during the first look saves the place the learner stayed at", async () => {
+  const page = savePage(0, ["demo", "predict", "observe"]);
+  page.move.next();
   await page.posts[0].answer(true);
-  assert.equal(page.posts.length, 3, "a save already sent on leaving isn't sent twice");
+  page.move.next(); page.move.prev();
+  assert.equal(page.open(), "demo");
+  assert.deepEqual(page.sent(), ["predict", "observe", "demo"]);
+});
+
+test("leaving the page saves the newest place once, and a page shown again saves what it shows", async () => {
+  const page = savePage(0);
+  page.move.next(); page.move.next();
+  assert.deepEqual(page.sent(), ["demo"]);
+  page.fire("pagehide");
+  assert.deepEqual(page.sent(), ["demo", "try"]);
+  assert.ok(page.posts.every(p => p.keepalive));
+  await page.posts[0].answer(false);
+  page.fire("pageshow", { persisted: true });
+  assert.deepEqual(page.sent(), ["demo", "try", "try"]);
+});
+
+test("a place is not saved over an answer that was just sent", async () => {
+  const page = savePage();
+  page.move.next();
+  await page.posts[0].answer(false);
+  page.submit();
+  page.fire("pagehide");
+  assert.deepEqual(page.sent(), ["demo"], "the server moves on by itself after an answer");
 });

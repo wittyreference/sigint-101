@@ -2414,11 +2414,13 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         _require_lesson(lesson_id)
         lesson = app.state.lessons[lesson_id]
         name = (await _field(request, "stage")).strip()
+        further = (await _field(request, "furthest")).strip() or name
         raw_prediction = (await _field(request, "prediction")).strip()
         unlocked = _valid_predict_choice(lesson, raw_prediction)
-        if name not in lesson.stage_order:
-            return JSONResponse(status_code=400, content={
-                "recorded": False, "reason": f"lesson {lesson_id} has no stage '{name}'"})
+        for told in (name, further):
+            if told not in lesson.stage_order:
+                return JSONResponse(status_code=400, content={
+                    "recorded": False, "reason": f"lesson {lesson_id} has no stage '{told}'"})
         if raw_prediction and lesson.choices and unlocked is None:
             reason = f"'{raw_prediction}' is not one of the lesson's predict choices"
             if _wants_json(request):
@@ -2432,7 +2434,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 allow_recall=False,
                 status_code=400,
             )
-        pos = lesson.stage_order.index(name)
+        # A page whose earlier saves failed also tells how far the learner went (`furthest`).
+        pos = max(lesson.stage_order.index(name), lesson.stage_order.index(further))
         predict_idx = lesson.stage_order.index(COMMIT_STAGE)
         try:
             app.state.progress.migrate_stage_layout(lesson, now=clock())
