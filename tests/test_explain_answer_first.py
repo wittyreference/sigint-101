@@ -11,15 +11,16 @@ from tests.test_lesson_m65 import ORBIC_PACKS
 
 PACK_DIR = Path(__file__).resolve().parent.parent / "lesson_packs"
 
-# Lessons 4 and 5 join with their own rewrites. Lessons 2 and 3 are waived for 12-09
-# because their explains open on a paraphrase of the chip.
+# Lessons 2 and 3 are waived because their explains open on a paraphrase of the chip.
 ANSWER_FIRST_LESSONS = (1, 4, 6)
 
 _SENTENCE_BREAK = re.compile(r"(?<=[.?!])\s+")
 
 
 def _first_sentence(text: str) -> str:
-    collapsed = " ".join(text.split())
+    # A screen's heading is no sentence of the explain.
+    words = "\n".join(line for line in text.splitlines() if not line.startswith("## "))
+    collapsed = " ".join(words.split())
     return _SENTENCE_BREAK.split(collapsed, maxsplit=1)[0]
 
 

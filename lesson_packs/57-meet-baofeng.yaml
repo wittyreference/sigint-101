@@ -1,4 +1,4 @@
-# ABOUTME: Lesson pack M57 "Meet the Baofeng Handhelds" — Unit 14 intro comparing a UV-5R/UV-5RM
+# ABOUTME: Lesson pack M57 "Meet the Baofeng Handhelds" — Unit 14 intro comparing a UV-5R
 # ABOUTME: handheld's tuned audio against the Recon's default 88-108 MHz broadcast FM waterfall.
 
 id: 57
@@ -6,58 +6,76 @@ slug: meet-baofeng
 title: "Meet the Baofeng Handhelds"
 type: intro
 concept: >-
-  The Baofeng UV-5R and UV-5RM send and receive FM voice. Fit the antenna before power. The
-  handheld plays tuned audio. The Recon sweeps a band and shows activity across it.
+  Use the Recon to find activity across a band. Pick one frequency on the handheld when you want to hear what’s there.
 requires_tx: false
 hardware: [rtl-sdr, baofeng]
 panels: []
 predict_kind: knowledge
 
+# waterfall.js drawRow and tapToHz: full row and dial selection.
+# Retired keys for progress.py
+# PREDICTION: louder-audio, more-power
+# PREDICTION_AFTER_REVEAL: louder-audio, more-power
 stages:
-  frame: >-
-    New unit, comrade. Pick up your Baofeng. It is companion kit that works beside the Recon. Broadcast FM takes a 200 kHz block of the band. Voice
-    FM, the kind your handheld talks on, is thinner: a small slice of that block. Fit the antenna
-    to the top socket before power. A color screen and USB-C identify the later 5RM family. Treat
-    a mono-screen set as a UV-5R. Charge a classic pack in its cradle. For a pack with USB-C, use a
-    separate USB-C charger and leave the Recon's USB port free. VFO/MR switches between typing a
-    frequency and picking a saved channel. A/B picks the top or bottom row. Dual watch (TDR, menu 7
-    on documented models) checks both rows in turn.
-  demo: >-
-    The Recon sweeps 88–108 MHz. Tap CALL on a classic UV-5R or SK1 on a documented 5RM for
-    broadcast FM. Squelch (SQL) quiets hiss.
-  try: >-
-    Antenna on first. Press VFO/MR and A/B. Open broadcast FM as in Demo. If a trace matches your
-    dial, note it. No handheld or no trace? Tap Next step.
-  predict: >-
-    What can the Recon's waterfall show that the handheld speaker cannot? Lock it in.
-  observe: >-
-    The handheld plays one channel. The Recon sweeps 20 MHz in steps with no audio. Only one
-    working or no trace? Note it and tap Next step.
-  explain: >-
-    The waterfall shows activity across many frequencies. The Recon sweeps 20 MHz in eight 2.5 MHz
-    hops into one row, with no audio. The handheld plays one frequency, or checks two in turn with
-    dual watch. On the classic UV-5R, SQL runs from 0 to 9. Set it just high enough to silence idle
-    hiss. The classic UV-5R has a black-and-white screen and 128 channels. Documented UV-5RM builds
-    add a color screen, 999 channels and weather presets. Some also receive AM voice from
-    aircraft. Takeaway: the handheld gives you ears. The Recon gives you eyes.
+  frame: |-
+    ## Fit the antenna first
+    A Baofeng is a handheld radio. Screw its antenna onto the top socket before you turn it on. The key on the side called Push-to-talk (PTT) is for sending. Leave it alone. No handheld? Every step also works with just the Recon.
+
+    ## Which one do you have?
+    A black-and-white screen means a UV-5R. A color screen and a USB-C socket mean a 5RM. A few of their keys have different names, so you’ll see both.
+
+    ## Type it or pick it
+    The handheld can save frequencies in memory. A saved one is called a channel. VFO/MR switches between typing a frequency (VFO) and picking a saved channel (MR). Try that key alone. With just the Recon, read on.
+
+    ## Choose a row
+    The handheld shows two frequencies, one above the other. A/B picks the one you use. Dual Watch, also called TDR, checks both in turn. There’s only one receiver, so you never hear both at once.
+  demo: |-
+    ## Find a place to listen
+    On the Recon, watch the FM band for a steady stripe. On the handheld, tap CALL (UV-5R) or SK1 (5RM) for broadcast FM and tune in a station. Then look near its frequency on the picture. The picture alone is enough, too.
+  try: |-
+    ## Pick one stripe
+    Tap a stripe on the Recon. If none appear, tap the middle instead. Remember its MHz reading and where it falls on the picture. If your handheld is playing that frequency, listen for a moment. Otherwise use the dial reading alone.
+
+    ## Worked example · no stripe
+    Imagine a stripe halfway across the 88–108 MHz picture. Half of the 20 MHz span is 10 MHz. Add that to 88 MHz. You would read about 98 MHz on the Recon.
+  predict: |-
+    ## Question
+    Imagine you’re listening to one station on the handheld. With just the Recon, use the stripe you picked as that station. What can the Recon’s waterfall show you that the speaker can’t?
+  observe: |-
+    ## Compare one moment
+    Watch a new row arrive on the Recon. While the speaker plays one station, look to either side of its frequency. With just the Recon, look only at your stripe first, then at the whole row.
+
+    ## Worked example · three stripes
+    Imagine a speaker playing speech from the middle station. In the same sweep the Recon draws three stripes, one near each end and one in the middle. Point to the two places you’d miss by listening only in the middle.
+  explain: |-
+    ## What a stripe leaves out
+    On the Recon you can count stripes in one sweep. A stripe gives you frequency and strength. To find a station’s name or tell how far away it is, you’d need more information.
+
+    ## When the speaker is quiet
+    Squelch is a gate that mutes the speaker when a signal is too weak. Your handheld calls it SQL. A quiet speaker doesn’t have to mean an empty frequency. In the next lesson you’ll open that gate.
+
+cues:
+  demo: {picture: "Follow one stripe down the picture."}
+  try: {controls: "Tap a stripe. Remember its MHz."}
+  observe: {picture: "Look to both sides of your stripe."}
 
 choices:
-  - {key: "louder-audio", label: "Louder speaker audio"}
+  - {key: "station-names", label: "Read station names"}
   - {key: "many-stations", label: "See many stations"}
-  - {key: "more-power", label: "Send with more power"}
+  - {key: "nearest", label: "Which station is nearest"}
 
 answer: ["many-stations"]
 verdict: >-
-  See many stations: the Recon sweeps 20 MHz into one view, while the handheld plays one frequency.
+  See many stations. A single row covers frequencies on both sides of the one you’re hearing.
 
 check:
-  prompt: "In Channel mode, which key switches to typing a frequency?"
+  prompt: "Which key switches from saved channels to typing a frequency?"
   choices:
     - key: "vfo-mr"
-      label: "VFO/MR mode key"
+      label: "VFO/MR"
       why: "VFO/MR switches between saved channels and typed frequencies."
     - key: "ab"
-      label: "A/B row key"
+      label: "A/B"
       why: "A/B picks the active row. TDR checks both rows in turn."
     - key: "ptt"
       label: "Push-to-talk (PTT)"
@@ -83,3 +101,15 @@ sources:
   - title: "rtl_power sweep code"
     url: "https://github.com/osmocom/rtl-sdr/blob/v0.6.0/src/rtl_power.c#L408-L490"
     read: "2026-12-08"
+  - title: "UV-5R community guide"
+    url: "https://www.miklor.com/UV5R/pdf/UV5R_v1.0.pdf"
+    read: "2026-12-24"
+  - title: "Squelch"
+    url: "https://en.wikipedia.org/wiki/Squelch"
+    read: "2026-12-24"
+  - title: "US FM channels"
+    url: "https://www.law.cornell.edu/cfr/text/47/73.201"
+    read: "2026-12-24"
+  - title: "Reading a spectrogram"
+    url: "https://pysdr.org/content/frequency_domain.html"
+    read: "2026-12-24"

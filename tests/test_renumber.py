@@ -132,10 +132,6 @@ JS_TOKEN_RE = re.compile(
 KNOWN_REFERENCES = (
     ("lesson_packs/11-lora.yaml", r"Unit (\d+) covers its setup in\s+full",
      "unit", "cardputer", 11),
-    ("lesson_packs/13-adsb.yaml", r"All of Unit (\d+) you spent naming shapes",
-     "unit", "modulation", 3),
-    ("lesson_packs/13-adsb.yaml", r"in Unit (\d+) a signal's value was its shape",
-     "unit", "modulation", 3),
     ("lesson_packs/19-catch-the-catcher.yaml", r"in Unit (\d+)\. Rayhunter reads",
      "unit", "orbic-rayhunter", 14),
     ("lesson_packs/53-portapack-pocsag.yaml", r"Tap Unit (\d+), Home, Operator mode",

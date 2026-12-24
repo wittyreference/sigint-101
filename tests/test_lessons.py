@@ -1412,25 +1412,27 @@ def test_cued_instrument_step_orders_text_screens_then_picture_then_controls():
     assert lesson.screens[9].text == raw["stages"]["observe"]
 
 
-def test_lesson_02_builds_fifteen_screens_with_demo_picture_and_try_observe_controls():
+def test_lesson_02_builds_seventeen_screens_with_demo_picture_and_try_observe_controls():
     pack = Path(__file__).resolve().parent.parent / "lesson_packs" / "02-gain-and-snr.yaml"
     lesson = load_lesson_file(pack)
     assert [(s.number, s.step, s.kind, s.mode) for s in lesson.screens] == [
-        (1, "frame", "text", None),
-        (2, "frame", "text", None),
-        (3, "frame", "text", None),
-        (4, "demo", "text", None),
-        (5, "demo", "instrument", "picture"),
-        (6, "try", "text", None),
-        (7, "try", "instrument", "controls"),
-        (8, "predict", "question", None),
-        (9, "observe", "text", None),
-        (10, "observe", "instrument", "controls"),
-        (11, "explain", "result", None),
-        (12, "explain", "text", None),
-        (13, "explain", "text", None),
-        (14, "explain", "takeaway", None),
-        (15, "check", "check", None),
+        (1, 'frame', 'text', None),
+        (2, 'frame', 'text', None),
+        (3, 'frame', 'text', None),
+        (4, 'frame', 'text', None),
+        (5, 'demo', 'text', None),
+        (6, 'demo', 'instrument', 'picture'),
+        (7, 'try', 'text', None),
+        (8, 'try', 'instrument', 'controls'),
+        (9, 'predict', 'text', None),
+        (10, 'predict', 'question', None),
+        (11, 'observe', 'text', None),
+        (12, 'observe', 'text', None),
+        (13, 'observe', 'instrument', 'controls'),
+        (14, 'explain', 'result', None),
+        (15, 'explain', 'text', None),
+        (16, 'explain', 'takeaway', None),
+        (17, 'check', 'check', None),
     ]
     assert set(lesson.cues) == {"demo", "try", "observe"}
     assert list(lesson.cues["demo"]) == ["picture"]

@@ -778,3 +778,21 @@ on broken pages, because they read `textContent` of hidden elements, or asked wh
 **Finding.** The scale runs blue, green, yellow, red, so the strongest bin is darker than a weaker yellow one: colour shows power, brightness doesn't. The thin black lines are the unmeasured middle of
 each 2.5 MHz hop (`spectrum.py`, `parse_line`); the dim seams are the hops' edges, 4 to 5 dB lower in the recorded sweep. A newcomer asks about both.
 **How to apply.** Say "colour" in a lesson, and explain lines and seams before the first look. A short cue can be the resting text of a `data-tune-caption`: notes take its place while they last.
+
+## 2026-12-24: Older tests know one screen per step
+**Finding.** Twice the gate was red on a good change, both times in test files that no build order had named (`test_gallery_qa_*`, `test_exam_home_fit`, `test_renumber`, `test_updater_storage`, `test_challenges`, `test_theme_accessibility`,
+`test_lane474_teaching`). They take the first panel of a step (`_section`), post answer keys a lesson never had, or pin words of a lesson.
+**How to apply.** Before a lesson or a shared class changes, `git grep` tests/ for the lesson's number in `lesson_id=`, `/lesson/`, `pages[..]`, `lessons[..]` and `pack=`, for its old words and answer keys, and for the class. Name what you find in
+the order. Use `_sections`, `_question_section`, `_panel_order` and `lesson.predict_prompt` in place of "the first".
+
+## 2026-12-24: Locking an answer loads the page anew
+**Finding.** What a script wrote into a panel is gone after "Lock it in": lesson 4 lost the clock error the learner had just measured, while the bar, drawn by the server, still showed it. A test that only switches `hidden` flags can't see that.
+**How to apply.** Whatever must outlast the question comes from the server when the page is drawn. Test it with a real post to `/api/predict` and the page that follows.
+
+## 2026-12-24: A confirmed retune must take the old sweep away
+**Finding.** Between the answer of `/api/tune` and the next poll, the page showed the old stripes, command, Restart key and SNR beside the new frequency, marked LIVE.
+**How to apply.** When the span changes, forget the last poll and clear everything drawn from it (`onResult` of the tuner in `waterfall.js`). A new readout that comes from the poll belongs there too.
+
+## 2026-12-24: A test runner that got an empty list
+**Finding.** `pytest` without a file runs the whole suite. A script that split a list of tests ran it five times at once, because the collection had failed and the list was empty. There is no `-n` on the development host, and `pytest | tail` ends with 0 all the same.
+**How to apply.** Stop on an empty list, use `xargs -r`, print pytest's own exit code and compare the number run with the number collected.

@@ -19,7 +19,7 @@ from sigint101.hardware import RadioProbe
 from sigint101.lessons import INSTRUMENT_PANELS, load_lesson_file, parse_lesson
 from sigint101.progress import Progress
 from sigint101.units import UNITS
-from tests.test_templates import _console, _section
+from tests.test_templates import _console, _section, _sections
 
 ROOT = Path(__file__).resolve().parent.parent
 PACK_DIR = ROOT / "lesson_packs"
@@ -229,14 +229,12 @@ def test_user_messages_use_us_spelling():
 
 # Shipped unit-opening frames are required. Planned hand-over openers join them as packs load.
 # Lesson 40 opens Field without a frame.
-SHIPPED_UNIT_OPENING_FRAMES = frozenset({1, 6, 8, 13, 17, 20, 24, 28, 29})
-UNIT_OPENING_FRAMES = SHIPPED_UNIT_OPENING_FRAMES | frozenset({41, 49, 57, 65, 73})
+SHIPPED_UNIT_OPENING_FRAMES = frozenset({6, 8, 17, 20, 24, 28, 29})
+UNIT_OPENING_FRAMES = SHIPPED_UNIT_OPENING_FRAMES | frozenset({41, 49, 65, 73})
 
-# Every (lesson_id, stage) pair that carried "Carry this out the door:" at main 3bc94ce,
-# except lesson 1: its explain was rewritten by C2 as an answer-first text with no takeaway line
-# and is pinned exactly by
-# tests/test_lesson_m1.py::test_m1_explain_and_verdict_answer_first_on_the_three_axes.
+# Pilot takeaways have their own screen. Other lessons use an inline label.
 TAKEAWAY_STAGES = (
+    (1, "explain"),
     (2, "explain"),
     (3, "explain"),
     (4, "explain"),
@@ -341,7 +339,7 @@ def _hardware_lesson(panel: str | None):
     )
 
 
-def test_comrade_appears_only_in_the_ten_unit_opening_frames():
+def test_comrade_appears_only_in_registered_unit_opening_frames():
     registered_openers = {u.lesson_ids[0] for u in UNITS}
     assert UNIT_OPENING_FRAMES <= registered_openers, (
         f"unit-opening frames without a registered unit: "
@@ -381,6 +379,11 @@ def test_carry_this_out_the_door_is_replaced_with_takeaway():
 
     missing_takeaway = []
     for lesson_id, stage in TAKEAWAY_STAGES:
+        if lesson_id in (1, 2, 3, 4, 13):
+            lesson = lessons[lesson_id]
+            assert [(s.heading, s.text) for s in lesson.screens
+                    if s.step == stage and s.kind == "takeaway"] == [("Takeaway", lesson.concept)]
+            continue
         body = _normalise_space(lessons[lesson_id].stages[stage])
         if "Takeaway:" not in body:
             missing_takeaway.append((lesson_id, stage))
@@ -390,7 +393,7 @@ def test_carry_this_out_the_door_is_replaced_with_takeaway():
 
 
 def test_baofeng_opening_and_takeaways_are_registered():
-    assert 57 in UNIT_OPENING_FRAMES
+    assert 57 not in UNIT_OPENING_FRAMES
     lessons = _load_all_packs()
     unit14_ids = (57, 58, 59, 60, 61, 62)
     missing = [lid for lid in unit14_ids if lid not in lessons]
@@ -401,14 +404,13 @@ def test_baofeng_opening_and_takeaways_are_registered():
         comrade_fields = [
             field for field, text in _learner_texts(lesson) if COMRADE_RE.search(text)
         ]
-        if lid == 57:
-            assert comrade_fields == ["stage:frame"], (
-                f"lesson 57 must use 'comrade' only in frame, got {comrade_fields}"
-            )
-        else:
-            assert comrade_fields == [], (
-                f"lesson {lid} must not use 'comrade', got {comrade_fields}"
-            )
+        assert comrade_fields == [], f"lesson {lid} uses 'comrade' in {comrade_fields}"
+        if lid in (57, 58):
+            assert [(s.heading, s.text) for s in lesson.screens if s.kind == "takeaway"] == [
+                ("Takeaway", lesson.concept)
+            ]
+            assert lesson.concept.endswith(".") and len(lesson.concept.split()) <= 25
+            continue
 
         explain = _normalise_space(lesson.stages["explain"])
         assert explain.count("Takeaway:") == 1, (
@@ -439,7 +441,7 @@ def test_rendered_choice_hints_and_exam_feedback_use_plain_voice_without_comrade
         lesson_resp = client.get("/lesson/2")
         assert lesson_resp.status_code == 200
         for stage in ("predict", "check"):
-            section = _section(lesson_resp.text, stage)
+            section = _sections(lesson_resp.text, stage)[-1]
             hint = _choice_status_text(section)
             if hint != "Choose one answer":
                 problems.append(f"lesson {stage} hint={hint!r}")

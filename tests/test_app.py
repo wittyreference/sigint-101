@@ -1817,14 +1817,14 @@ def test_lesson_one_lock_in_after_store_reset_ignores_stale_reveal_marks(tmp_pat
         prediction = kiosk.post(
             "/api/predict?lesson_id=1",
             data={
-                "prediction": "lower",
+                "prediction": "appeared",
                 "revealed": "1",
                 "exposure_unverified": exposure[1] if exposure else "",
             },
             follow_redirects=False,
         )
         assert prediction.status_code == 303
-        assert progress.get_prediction(1) == "lower", progress.get_latest_prediction(1)
+        assert progress.get_prediction(1) == "appeared", progress.get_latest_prediction(1)
 
 
 def test_lesson_one_open_predict_form_after_store_reset_saves_fresh_prediction(tmp_path):
@@ -1872,12 +1872,12 @@ def test_lesson_one_open_predict_form_after_store_reset_saves_fresh_prediction(t
         assert progress.get_latest_prediction(1) is None
         prediction = kiosk.post(
             predict_url,
-            content=urlencode([*form.hidden, ("prediction", "lower")]),
+            content=urlencode([*form.hidden, ("prediction", "appeared")]),
             headers={"content-type": "application/x-www-form-urlencoded"},
             follow_redirects=False,
         )
         assert prediction.status_code == 303
-        assert progress.get_prediction(1) == "lower", progress.get_latest_prediction(1)
+        assert progress.get_prediction(1) == "appeared", progress.get_latest_prediction(1)
 
 
 def test_failed_log_event_preserves_fresh_prediction_and_recovers(tmp_path, monkeypatch):
@@ -2237,10 +2237,11 @@ def test_reloading_lesson_1_at_saved_demo_opens_text_panel_and_hides_waterfall(t
         assert _stage(client, 1, "demo").status_code == 200
         html = client.get("/lesson/1").text
     demo_panels = re.findall(r'<section[^>]*data-stage="demo"[^>]*>.*?</section>', html, re.S)
-    assert len(demo_panels) == 2, f"expected two demo panels on lesson 1, got {len(demo_panels)}"
-    text_panel, wf_panel = demo_panels
+    assert len(demo_panels) == 5, f"expected five demo panels on lesson 1, got {len(demo_panels)}"
+    text_panel, *middle, wf_panel = demo_panels
+    assert all(" hidden" in panel.split(">", 1)[0] for panel in middle)
     assert not re.search(r"<section\b[^>]*\bhidden\b", text_panel)
-    assert ">What you are about to see</h1>" in text_panel
+    assert ">How to read a row</h1>" in text_panel
     assert re.search(r"<section\b[^>]*\bhidden\b", wf_panel)
     assert 'class="waterfall"' in wf_panel
 
@@ -3702,7 +3703,12 @@ def test_frozen_predict_axis_matches_shipped_sweep_plan(tmp_path, lesson_id):
         resp = client.get(f"/lesson/{lesson_id}")
         assert resp.status_code == 200
         lesson = client.app.state.lessons[lesson_id]
-        predict = _section(resp.text, "predict")
+        def question(html):
+            return next(panel for panel in re.findall(
+                r'<section[^>]*data-stage="predict"[^>]*>.*?</section>', html, re.S
+            ) if 'name="prediction"' in panel)
+
+        predict = question(resp.text)
         assert "waterfall-wrap--frozen" in predict
         assert "SIGNAL HIDDEN" in predict
         assert "Predict first" in predict
@@ -3725,6 +3731,11 @@ def test_frozen_predict_axis_matches_shipped_sweep_plan(tmp_path, lesson_id):
         expected_dial = (
             f"{lesson.tune['center_hz'] / 1_000_000:.3f}" if lesson.tune else "100.300"
         )
+        if lesson_id == 1:
+            assert "data-freq" not in observe
+            observe = next(panel for panel in re.findall(
+                r'<section[^>]*data-stage="try"[^>]*>.*?</section>', resp.text, re.S
+            ) if "stage-panel--controls" in panel)
         assert expected_dial in observe
         if lesson.tune:
             assert f'data-tune-low="{lesson.tune["low_hz"]}"' in observe
@@ -3752,7 +3763,7 @@ def test_frozen_predict_axis_matches_shipped_sweep_plan(tmp_path, lesson_id):
         assert step.status_code == 200
         after = client.get(f"/lesson/{lesson_id}")
         assert after.status_code == 200
-        _assert_shipped_axis(_section(after.text, "predict"))
+        _assert_shipped_axis(question(after.text))
 
 
 @pytest.mark.parametrize(
@@ -5335,26 +5346,26 @@ def test_split_lesson_opens_one_expected_screen_for_every_saved_and_fault_state(
         assert _visible_screen(fresh.text) == (1, "predict", "text")
         assert '<span class="rail__gate">Predict first' in fresh.text
 
-        # 2. ?unlocked= with nothing saved -> Screen 4 (predict question).
+        # 2. ?unlocked= with nothing saved -> Screen 5 (predict question).
         unlocked_fresh = client.get("/lesson/58?unlocked=narrower")
         assert unlocked_fresh.status_code == 200
-        assert _visible_screen(unlocked_fresh.text) == (4, "predict", "question")
+        assert _visible_screen(unlocked_fresh.text) == (5, "predict", "question")
         assert re.search(
             r'<input type="radio" name="prediction" value="narrower"[^>]*checked',
             unlocked_fresh.text,
         )
 
-        # 3. Saved predict -> Screen 4 (always the question: what old records mean).
+        # 3. Saved predict -> Screen 5 (always the question: what old records mean).
         client.post("/api/stage?lesson_id=58", data={"stage": "predict"})
         saved_predict = client.get("/lesson/58")
-        assert _visible_screen(saved_predict.text) == (4, "predict", "question")
+        assert _visible_screen(saved_predict.text) == (5, "predict", "question")
 
         # 4. Each step saved -> first screen of that step; Predict first hidden after question.
         for step, expected in (
-            ("operate", (5, "operate", "instrument")),
-            ("observe", (6, "observe", "instrument")),
-            ("explain", (7, "explain", "result")),
-            ("check", (11, "check", "check")),
+            ("operate", (6, "operate", "text")),
+            ("observe", (11, "observe", "text")),
+            ("explain", (14, "explain", "result")),
+            ("check", (19, "check", "check")),
         ):
             client.post("/api/stage?lesson_id=58", data={"stage": step})
             resp = client.get("/lesson/58")
@@ -5365,7 +5376,7 @@ def test_split_lesson_opens_one_expected_screen_for_every_saved_and_fault_state(
         done = client.post("/api/complete?lesson_id=58")
         assert done.status_code == 200
         completed = client.get("/lesson/58")
-        assert _visible_screen(completed.text) == (11, "check", "check")
+        assert _visible_screen(completed.text) == (19, "check", "check")
 
     # 6. Fresh store: answered, answered-and-gone-back, skipped, failed read, failed save.
     with _shipped_client(tmp_path / "answered") as client:
@@ -5376,13 +5387,13 @@ def test_split_lesson_opens_one_expected_screen_for_every_saved_and_fault_state(
         )
         assert post.status_code == 303
         answered = client.get("/lesson/58")
-        assert _visible_screen(answered.text) == (5, "operate", "instrument")
+        assert _visible_screen(answered.text) == (6, "operate", "text")
         assert "rail__gate" not in answered.text
 
-        # Answered and gone back -> Screen 4 (question, committed).
+        # Answered and gone back -> Screen 5 (question, committed).
         client.post("/api/stage?lesson_id=58", data={"stage": "predict"})
         back = client.get("/lesson/58")
-        assert _visible_screen(back.text) == (4, "predict", "question")
+        assert _visible_screen(back.text) == (5, "predict", "question")
         assert "Update call" in back.text
 
     with _shipped_client(tmp_path / "skipped") as client:
@@ -5394,7 +5405,7 @@ def test_split_lesson_opens_one_expected_screen_for_every_saved_and_fault_state(
         assert skip.status_code == 303
         assert skip.headers["location"] == "/lesson/58?unlocked=same"
         skipped = client.get(skip.headers["location"])
-        assert _visible_screen(skipped.text) == (5, "operate", "instrument")
+        assert _visible_screen(skipped.text) == (6, "operate", "text")
         assert '<span class="rail__gate" hidden>' in skipped.text
 
     with _shipped_client(tmp_path / "faults") as client:
@@ -5403,16 +5414,16 @@ def test_split_lesson_opens_one_expected_screen_for_every_saved_and_fault_state(
         def db_boom(*_args, **_kwargs):
             raise sqlite3.OperationalError("database is locked")
 
-        # Failed read -> opens Screen 4 (question) in unscored mode.
+        # Failed read -> opens Screen 5 (question) in unscored mode.
         monkeypatch.setattr(client.app.state.progress, "get_effective_stage", db_boom)
         failed_read = client.get("/lesson/58")
         assert failed_read.status_code == 200
-        assert _visible_screen(failed_read.text) == (4, "predict", "question")
+        assert _visible_screen(failed_read.text) == (5, "predict", "question")
         assert 'data-exposure-unverified="1"' in failed_read.text
         assert 'data-reveal-exposed="0"' in failed_read.text
         monkeypatch.setattr(client.app.state.progress, "get_effective_stage", orig_get_stage)
 
-        # Failed predict save -> opens Screen 4 (question) with notice.
+        # Failed predict save -> opens Screen 5 (question) with notice.
         orig_rec_pred = client.app.state.progress.record_prediction
         monkeypatch.setattr(client.app.state.progress, "record_prediction", db_boom)
         failed_pred = client.post(
@@ -5421,11 +5432,11 @@ def test_split_lesson_opens_one_expected_screen_for_every_saved_and_fault_state(
             follow_redirects=False,
         )
         assert failed_pred.status_code == 503
-        assert _visible_screen(failed_pred.text) == (4, "predict", "question")
+        assert _visible_screen(failed_pred.text) == (5, "predict", "question")
         assert "Saved progress unavailable" in failed_pred.text
         monkeypatch.setattr(client.app.state.progress, "record_prediction", orig_rec_pred)
 
-        # Saved answer whose stage couldn't be saved -> Screen 5 (first screen after question).
+        # Saved answer whose stage couldn't be saved -> Screen 6 (first screen after question).
         orig_rec_stage = client.app.state.progress.record_stage
         monkeypatch.setattr(client.app.state.progress, "record_stage", db_boom)
         failed_stage = client.post(
@@ -5434,7 +5445,7 @@ def test_split_lesson_opens_one_expected_screen_for_every_saved_and_fault_state(
             follow_redirects=False,
         )
         assert failed_stage.status_code == 503
-        assert _visible_screen(failed_stage.text) == (5, "operate", "instrument")
+        assert _visible_screen(failed_stage.text) == (6, "operate", "text")
         assert "Call saved, but stage progress could not be saved" in failed_stage.text
         assert client.app.state.progress.get_prediction(58) == "narrower"
         monkeypatch.setattr(client.app.state.progress, "record_stage", orig_rec_stage)
@@ -5482,7 +5493,7 @@ def _assert_refusal_only_on(html: str, target: str) -> None:
 
 @pytest.mark.parametrize("lesson_id,valid_predict,valid_check,after_predict,predict_idx", [
     pytest.param(58, "narrower", "lower-sql", "operate", 0, id="split-lesson-58"),
-    pytest.param(2, "rises", "antenna", "observe", 3, id="unsplit-lesson-2"),
+    pytest.param(2, "rises", "back-down", "observe", 3, id="split-lesson-2"),
 ])
 def test_native_and_json_posts_for_answer_skip_unknown_key_and_stale_check_key(
     tmp_path, lesson_id, valid_predict, valid_check, after_predict, predict_idx
@@ -5499,7 +5510,7 @@ def test_native_and_json_posts_for_answer_skip_unknown_key_and_stale_check_key(
         assert native_bad.headers["content-type"].startswith("text/html")
         _assert_refusal_only_on(native_bad.text, "predict")
         if lesson_id == 58:
-            assert _visible_screen(native_bad.text) == (4, "predict", "question")
+            assert _visible_screen(native_bad.text) == (5, "predict", "question")
         else:
             assert _shown_stage(native_bad.text) == "predict"
         assert _stage_attr(native_bad.text, "data-reached") == str(predict_idx)
@@ -5531,7 +5542,7 @@ def test_native_and_json_posts_for_answer_skip_unknown_key_and_stale_check_key(
         assert stage_native_bad.headers["content-type"].startswith("text/html")
         _assert_refusal_only_on(stage_native_bad.text, "predict")
         if lesson_id == 58:
-            assert _visible_screen(stage_native_bad.text) == (4, "predict", "question")
+            assert _visible_screen(stage_native_bad.text) == (5, "predict", "question")
         else:
             assert _shown_stage(stage_native_bad.text) == "predict"
         assert _stage_attr(stage_native_bad.text, "data-reached") == str(predict_idx)
@@ -5609,7 +5620,7 @@ def test_native_and_json_posts_for_answer_skip_unknown_key_and_stale_check_key(
         assert at_predict.status_code == 400
         _assert_refusal_only_on(at_predict.text, "check")
         if lesson_id == 58:
-            assert _visible_screen(at_predict.text) == (4, "predict", "question")
+            assert _visible_screen(at_predict.text) == (5, "predict", "question")
         else:
             assert _shown_stage(at_predict.text) == "predict"
         assert _stage_attr(at_predict.text, "data-reached") == str(predict_idx)
@@ -5625,7 +5636,7 @@ def test_native_and_json_posts_for_answer_skip_unknown_key_and_stale_check_key(
         assert at_check.status_code == 400
         _assert_refusal_only_on(at_check.text, "check")
         if lesson_id == 58:
-            assert _visible_screen(at_check.text) == (11, "check", "check")
+            assert _visible_screen(at_check.text) == (19, "check", "check")
         else:
             assert _shown_stage(at_check.text) == "check"
 
@@ -5684,8 +5695,8 @@ def test_native_and_json_posts_for_answer_skip_unknown_key_and_stale_check_key(
 
 
 @pytest.mark.parametrize("lesson_id,question_screen,predict_idx,valid_predict", [
-    pytest.param(1, 5, 3, "higher", id="lesson-1"),
-    pytest.param(58, 4, 0, "narrower", id="lesson-58"),
+    pytest.param(1, 12, 3, "earlier", id="lesson-1"),
+    pytest.param(58, 5, 0, "narrower", id="lesson-58"),
 ])
 def test_saved_predict_gives_data_reached_at_predict_not_beyond_on_1_and_58(
     tmp_path, lesson_id, question_screen, predict_idx, valid_predict
@@ -5745,7 +5756,7 @@ def test_failed_save_keeps_chosen_chip_and_notice_and_58_complete_leads_where_co
             follow_redirects=False,
         )
         assert failed_pred.status_code == 503
-        assert _visible_screen(failed_pred.text) == (4, "predict", "question")
+        assert _visible_screen(failed_pred.text) == (5, "predict", "question")
         assert re.search(
             r'<input type="radio" name="prediction" value="same"[^>]*checked',
             failed_pred.text,
@@ -5767,7 +5778,7 @@ def test_failed_save_keeps_chosen_chip_and_notice_and_58_complete_leads_where_co
             follow_redirects=False,
         )
         assert failed_chk.status_code == 503
-        assert _visible_screen(failed_chk.text) == (11, "check", "check")
+        assert _visible_screen(failed_chk.text) == (19, "check", "check")
         chk_sec = re.search(
             r'<section\b[^>]*data-screen-kind="check"[^>]*>.*?</section>',
             failed_chk.text, re.S,
@@ -5816,11 +5827,36 @@ def test_status_bar_hides_ppm_before_lesson_4_and_snr_before_lesson_2_on_screen_
         assert " hidden" not in ppm_tag(l58)
         assert "data-hide-snr" not in l58
 
-        # Non-screen lessons are untouched even before lesson 4.
-        for non_screen_id in (3, 4):
-            html = client.get(f"/lesson/{non_screen_id}").text
-            assert " hidden" not in ppm_tag(html), non_screen_id
-            assert "data-hide-snr" not in html, non_screen_id
+        l3 = client.get("/lesson/3").text
+        assert " hidden" in ppm_tag(l3)
+        assert "data-hide-snr" not in l3
+
+        l4 = client.get("/lesson/4").text
+        assert " hidden" not in ppm_tag(l4)
+        assert "data-hide-snr" not in l4
+
+    # A lesson without a screen list is untouched, even as the course's first.
+    plain_dir = tmp_path / "plain"
+    plain_dir.mkdir()
+    (plain_dir / "01-plain.yaml").write_text(
+        "id: 1\nslug: plain-1\ntitle: Plain 1\nconcept: Plain concept\n"
+        "type: consolidation\nhardware: [rtl-sdr]\n"
+        "stages:\n"
+        "  predict: What happens?\n"
+        "  operate: Operate text\n"
+        "  observe: Observe text\n"
+        "  explain: Explain text\n"
+        "choices:\n"
+        "  - {key: a, label: Choice A}\n"
+        "  - {key: b, label: Choice B}\n",
+        encoding="utf-8",
+    )
+    plain_app = create_app(pack_dir=plain_dir, data_dir=tmp_path / "plain-data", probe=_absent)
+    with TestClient(plain_app) as client:
+        assert not client.app.state.lessons[1].screens
+        plain = client.get("/lesson/1").text
+        assert " hidden" not in ppm_tag(plain)
+        assert "data-hide-snr" not in plain
 
     # Synthetic screen lessons at course positions 3 and 4 verify the exact lesson-4 boundary.
     pack_dir = tmp_path / "synthetic"
@@ -5865,4 +5901,6 @@ def test_a_measured_clock_error_is_still_there_after_locking_the_answer(tmp_path
             panels = page.count("data-ppm-panel")
             assert panels and page.count(f">{shown}</div>") == panels
             assert page.count("your last measurement") == panels
+            # The lesson sends the learner to this line after the page was loaded anew.
+            assert page.count("pilot tolerance ±2 Hz (±105 ppm)") == panels
             assert "measured &mdash;" not in page

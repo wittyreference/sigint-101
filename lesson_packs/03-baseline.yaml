@@ -1,78 +1,86 @@
 # ABOUTME: Lesson pack M3 "Know Your Instrument" — the baseline intro; a deaf receiver and a quiet
-# ABOUTME: band draw the same waterfall, and only a baseline against a known reference tells them apart.
+# ABOUTME: band draw the same waterfall, and a baseline tests reception at a known frequency.
 
 id: 3
 slug: baseline
 title: "Know Your Instrument"
 type: intro
 concept: >-
-  A receiver can go deaf and look identical to a quiet band; a baseline against a known reference
-  is the plain way to catch it.
+  Compare a known station with its baseline before you trust an empty picture. A lower REF shows less power there. It can’t identify a faulty part.
 requires_tx: false
 hardware: [rtl-sdr]
 panels: [provenance]
 
+# provenance.py: configured_reference_hz, reference_level_db and SETUP_KEYS.
+# _panels.html provenance, prov.js and waterfall.js drawRow supply labels and scaling.
+# Retired keys for progress.py
+# PREDICTION: left, right, unknown
+# PREDICTION_AFTER_REVEAL: left, right, unknown
 stages:
-  frame: >-
-    Tonight you learn the most unsettling way a radio can fail — quietly — and the one plain habit
-    that catches it. A band is a stretch of frequencies, like the 88–108 MHz FM band you watched
-    on the waterfall. A deaf radio is a receiver whose sensitivity has fallen so low it stops
-    hearing signals it should hear. A baseline is a saved known-good reading. Worked panel:
-    [REF −50 dB | base −50 dB] shows a match. [REF −65 dB | base −50 dB] shows weaker reception,
-    not deafness. Worked antenna-off case: [station peak merges with noise | no distinct stripe].
-    The waterfall repaints its colors to whatever noise arrives, so a quiet band and a deaf
-    receiver draw the same plain floor. An unchanged station disappearing into noise means the
-    receiver is deaf to it in that setup. No reading? Use the worked readings above.
-  demo: >-
-    Watch the provenance panel. It shows the radio: gain, temp, whether power is clean, and REF,
-    a local FM station's level beside base. No waterfall shows this.
-  try: >-
-    With REF reading, tap Capture baseline. Watch REF sit beside base. Keep the same span and
-    gain. No reference reading? Use the worked panel in Frame.
-  predict: >-
-    Both setups paint the same plain FM noise floor. Your known station is unchanged.
-    Left: [REF −50 dB | base −50 dB]. Right: [REF: no peak, merges with noise | base −50 dB].
-    Which setup stopped hearing it?
-  observe: >-
-    Watch an empty FM stretch. Collapse the ANT500. Compare REF with base as fresh rows arrive,
-    then extend it again. No REF? Use the worked panel.
-  explain: >-
-    The right one stopped hearing the known station, which sank into the noise. This screen
-    rescales its colors to whatever noise reaches it, so an empty sky and a deaf receiver both
-    paint a plain noise floor. REF against base tells you whether the setup still hears your
-    known station. Collapsing the ANT500 may lower REF. If your known station holds its baseline,
-    the radio hears strong signals at that frequency, so a quiet band is probably real.
-    If REF drops, the receiver read less power there; the change could be in the antenna, the
-    receiver or the signal. Gain, temperature and power
-    help explain a change. Takeaway: compare REF with a known-good baseline before trusting an
-    empty waterfall.
+  frame: |-
+    ## One station to check
+    A reference is a station you normally hear well and use for comparison. Your Recon already has one set up. On PROVENANCE, the panel that records your setup, REF shows the power in the bin nearest that station’s frequency.
+
+    ## Which frequency counts
+    REF uses 106.5 MHz by default. Your Recon may be set up for a different reference. Tapping another stripe changes the dial. REF keeps checking its own frequency as long as it’s in view.
+
+    ## A reading to keep
+    A baseline is a reading saved when you know the setup works. The panel calls it base. Use the same receiver, reference, gain, bin width and span to compare a new reading with it.
+  demo: |-
+    ## Why colors can fool you
+    The waterfall fits its colors to the range of power it measures. A weak sweep fills the whole scale just as a strong one does. So color alone can’t show how well the radio hears a station.
+  try: |-
+    ## Save the starting level
+    Extend the ANT500 fully. Check that a stripe stands out at the frequency REF uses. Then tap Capture baseline and read REF and base side by side. Leave the dial and gain alone.
+
+    ## Worked example · no reading
+    If REF shows a dash, or no stripe stands out there, skip the capture. Imagine you saved −43 dB with the antenna extended. The panel now reads REF −43 dB · base −43 dB.
+  predict: |-
+    ## Question
+    Two setups draw pictures in much the same colors. The known station hasn’t changed. Left: REF −50 dB, base −50 dB. Right: REF −70 dB, base −50 dB. Which setup hears that station worse?
+  observe: |-
+    ## Shorten the antenna
+    Note REF. Collapse the ANT500 to its shortest and wait for fresh rows. Compare REF with base. Extend it fully again. Does REF return to its starting level?
+
+    ## Worked example · antenna shortened
+    If REF is missing, use these readings. With base at −43 dB, REF goes from −43 to −51 dB and back to −43 dB. The dip is 8 dB. How far did base move?
+  explain: |-
+    ## Read the difference
+    On the left the difference is zero. On the right, −70 is 20 dB below −50. The radio still has a reading. You have evidence of less power at the reference frequency.
+
+    ## What to check next
+    In the antenna exercise you changed one thing yourself. With an unexpected dip, check the antenna and receiver. Also check whether the station itself changed.
+
+cues:
+  demo: {picture: "Look: every row fills the scale."}
+  try: {controls: "Tap Capture baseline. Read base."}
+  observe: {controls: "Shorten the ANT500. Compare REF."}
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}: the key is what the commit records, the label is what the
 # learner reads. They stay neutral on purpose — the correct answer lives in `explain`, sealed
 # behind the predict commit, so showing the choices never spoils the reveal.
 choices:
-  - {key: left, label: "The left one"}
-  - {key: right, label: "The right one"}
-  - {key: unknown, label: "Can't tell"}
+  - {key: lower-left, label: "The left one"}
+  - {key: lower-right, label: "The right one"}
+  - {key: undecided, label: "Can't tell"}
 
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
-answer: [right]
+answer: [lower-right]
 verdict: >-
-  The right one stopped hearing the known station. REF sank into the noise on that setup, even
-  though the waterfalls match.
+  The right setup hears the station worse. Its reading fell 20 dB below base.
 
-# The post-lesson check: one new situation on this lesson's idea (only the reference against your
-# baseline tells a deaf radio from a quiet band), scored after the explain. Each chip's `why` is the
+# The post-lesson check: one new situation on this lesson's idea (the reference against your
+# baseline tests for a change in reception), scored after the explain. Each chip's `why` is the
 # feedback for choosing it.
 check:
   prompt: >-
-    With the same receiver settings and an unchanged FM station, REF is 15 dB below base. What
+    With the same receiver settings and an unchanged FM station, REF is 15 dB below base. What
     does that comparison show?
   choices:
     - key: deaf
-      label: Your radio hears worse
-      why: The same FM signal reads 15 dB lower. That shows weaker reception, not proof of deafness.
+      label: Reception is weaker
+      why: The unchanged signal reads 15 dB lower. That shows weaker reception, not which part is at fault.
     - key: quiet
       label: The band is just quiet
       why: A quiet FM stretch alone would not explain an unchanged reference station reading lower.
@@ -80,3 +88,11 @@ check:
       label: Can't tell from this
       why: The waterfall alone can't tell, but your FM reference against base shows weaker reception.
   answer: deaf
+
+sources:
+  - title: "ANT500 adjustable antenna"
+    url: "https://greatscottgadgets.com/ant500/"
+    read: "2026-12-24"
+  - title: "Power ratios in decibels"
+    url: "https://en.wikipedia.org/wiki/Decibel"
+    read: "2026-12-24"

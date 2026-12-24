@@ -449,13 +449,11 @@ for (const label of ringLabels) {
   }
 }
 
-const legend = $('.worked-adsb__legend', scope);
-const lines = lineRects(legend);
-if (!lines.length) offenders.push('.worked-adsb__legend has no visible lines');
-for (const {box, el} of lines) {
-  const spill = overflow(box, bounds);
-  if (spill > 0) offenders.push(`.worked-adsb__legend ${quoted(el)}: ${px(spill)} outside panel`);
-}
+const expected = activeStage() === 'observe' ? ['A 8,000 ft', 'B 12,350 ft'] : ['A 8,000 ft'];
+const planes = labels.filter(el => el.matches('.radar__plane-label')).map(el => words(el));
+if (JSON.stringify(planes) !== JSON.stringify(expected)) offenders.push(planes);
+if ($$('.radar__plane', scope).filter(visible).length !== expected.length)
+  offenders.push('wrong number of visible dots');
 return offenders;
 """
 
@@ -465,7 +463,7 @@ def test_a3_worked_scope_is_large_and_labelled(course, browser):
     _open(browser, pages[13]["walk"], "dark")
     offenders = []
     for stage in ("demo", "try", "observe"):
-        _seek(browser, stage)
+        _seek(browser, stage, 1)
         offenders.extend(f"/lesson/13:{stage}:dark: {issue}"
                          for issue in _probe(browser, WORKED_SCOPE))
     _report(offenders)

@@ -5675,6 +5675,10 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
 .worked-adsb .radar__labels {
   inset: 14px;
 }
+.worked-adsb .radar__plane-label {
+  padding: 1px 2px;
+  background: var(--surface);
+}
 .worked-adsb .radar__grid circle,
 .worked-adsb .radar__grid line {
   stroke-width: 1.5;

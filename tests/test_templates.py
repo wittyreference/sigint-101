@@ -703,6 +703,10 @@ def test_operate_headings_cover_text_instrument_and_field():
         assert not re.search(r"\bhidden\b", opening), (
             f"operate section is hidden for lesson {lesson.id} ({lesson.slug})"
         )
+        if lesson.id == 58:
+            assert "Find the seven positions" in section
+            section = _sections(html, "operate")[-1]
+            assert 'data-screen-kind="instrument"' in section
         heading = re.search(r"<h1[^>]*>(.*?)</h1>", section, re.S)
         assert heading, f"missing <h1> in operate section for lesson {lesson.id} ({lesson.slug})"
         return " ".join(unescape(heading.group(1)).split())
@@ -2407,18 +2411,18 @@ def test_every_real_lesson_stage_has_a_programmatic_focus_target():
                 )
 
 
-def test_cued_demo_renders_two_sibling_panels_for_lesson_1_and_one_for_lesson_2():
+def test_cued_demo_renders_words_before_instrument():
     packs = load_lessons(REAL_PACKS)
     m1_html = _console(lesson=packs[1], current_stage="demo")
     m1_demos = _sections(m1_html, "demo")
-    assert len(m1_demos) == 2, f"lesson 1 demo should render 2 panels, got {len(m1_demos)}"
-    text_panel, wf_panel = m1_demos
+    assert len(m1_demos) == 5, f"lesson 1 demo should render 5 panels, got {len(m1_demos)}"
+    text_panel, wf_panel = m1_demos[0], m1_demos[-1]
 
     # Text panel comes first, open when current_stage is demo, not an instrument panel.
     assert not re.search(r"<section\b[^>]*\bhidden\b", text_panel)
     assert "stage-panel--instrument" not in text_panel.split(">", 1)[0]
-    assert ">What you are about to see</h1>" in text_panel
-    assert "Screen 2 of 9" in text_panel
+    assert ">How to read a row</h1>" in text_panel
+    assert "Screen 5 of 18" in text_panel
     assert "<canvas" not in text_panel
     text_notice = re.search(
         r'<p\b[^>]*\bclass="exposure-notice"[^>]*\bdata-exposure-notice\b[^>]*>(.*?)</p>',
@@ -2435,17 +2439,20 @@ def test_cued_demo_renders_two_sibling_panels_for_lesson_1_and_one_for_lesson_2(
         "\n".join(unescape(line).strip() for line in re.split(r"<br\s*/?>", para))
         for para in paragraphs
     )
-    assert rendered_demo == packs[1].stages["demo"].strip()
-    assert "Within a row, color shows power: dark is weak, red is strong." in rendered_demo
-    assert "brighter means more power" not in rendered_demo
-    assert "<br>" in text_panel
+    assert rendered_demo == packs[1].screens[4].text
+    for screen, panel in zip(packs[1].screens[4:8], m1_demos[:-1], strict=True):
+        assert screen.text in unescape(panel)
+        assert "brighter means more power" not in panel
+        assert "<canvas" not in panel
+    assert "Color shows received power" in m1_demos[2]
+    assert "<br>" in _sections(_console(lesson=packs[2]), "observe")[1]
     assert 'data-nav="prev"' in text_panel
     assert re.search(
         r'<button[^>]*class="[^"]*\bbtn--primary\b[^"]*"[^>]*data-nav="next"[^>]*>Show me</button>',
-        text_panel,
+        m1_demos[-2],
     )
 
-    # Waterfall panel comes second, hidden on load, instrument classes + its own,
+    # Waterfall panel comes last, hidden on load, instrument classes + its own,
     # no eyebrow, no tune box, no narration, non-empty hidden heading, no data-tune on canvas.
     assert re.search(r"<section\b[^>]*\bhidden\b", wf_panel)
     wf_opening = wf_panel.split(">", 1)[0]
@@ -2480,7 +2487,7 @@ def test_cued_demo_renders_two_sibling_panels_for_lesson_1_and_one_for_lesson_2(
         wf_panel, re.S,
     )
     assert wf_cue and unescape(wf_cue[1]).strip() == (
-        "Watch the top edge. A new row arrives about once a second."
+        "Watch new rows enter at the top."
     )
     assert re.search(
         r'<button[^>]*class="[^"]*\bbtn--primary\b[^"]*"[^>]*'
@@ -2493,12 +2500,12 @@ def test_cued_demo_renders_two_sibling_panels_for_lesson_1_and_one_for_lesson_2(
     first_strip = re.search(r"<[a-z]+\b[^>]*\bdata-tune-strip\b[^>]*>", custom_html)
     assert first_strip and 'data-step-hz="500000"' in first_strip[0]
 
-    # Server progress_notice reaches both demo panels unhidden.
+    # Server progress_notice reaches every demo panel unhidden.
     notice_text = "Saved progress unavailable — reading in unscored mode"
     noticed_demos = _sections(
         _console(lesson=packs[1], current_stage="demo", progress_notice=notice_text), "demo"
     )
-    assert len(noticed_demos) == 2
+    assert len(noticed_demos) == 5
     for panel in noticed_demos:
         slot = re.search(
             r'<p\b[^>]*\bclass="exposure-notice"[^>]*\bdata-exposure-notice\b[^>]*>(.*?)</p>',
@@ -2510,13 +2517,13 @@ def test_cued_demo_renders_two_sibling_panels_for_lesson_1_and_one_for_lesson_2(
     assert (text_panel + wf_panel).count('class="waterfall"') == 1
     assert len(re.findall(r'class="rail-pip\b', m1_html)) == 7
 
-    # Lesson 3 has no cue: renders a single demo panel unchanged.
-    m3_html = _console(lesson=packs[3], current_stage="demo")
-    m3_demos = _sections(m3_html, "demo")
-    assert len(m3_demos) == 1
-    assert "stage-panel--demo-waterfall" not in m3_demos[0]
-    assert ">Watch it happen</h1>" in m3_demos[0]
-    assert ">Show me</button>" not in m3_demos[0]
+    # Lesson 6 has no cue: renders a single demo panel unchanged.
+    legacy_html = _console(lesson=packs[6], current_stage="demo")
+    legacy_demos = _sections(legacy_html, "demo")
+    assert len(legacy_demos) == 1
+    assert "stage-panel--demo-waterfall" not in legacy_demos[0]
+    assert ">Watch it happen</h1>" in legacy_demos[0]
+    assert ">Show me</button>" not in legacy_demos[0]
 
 
 def test_every_lesson_load_has_exactly_one_visible_stage_panel():
@@ -2581,6 +2588,11 @@ def test_lesson_instrument_captions_leave_activity_to_the_status_badge():
                         f"lesson {lid} {stage} shows a recording and must not carry a dial caption"
                     )
                     continue
+                if lid == 13:
+                    assert not stage_captions and "tune__dial" not in section
+                    if 'data-screen-kind="instrument"' in section:
+                        assert "WORKED EXAMPLE" in section
+                    continue
                 has_live_stage = True
                 if "tune__dial" in section:
                     assert stage_captions, f"lesson {lid} {stage} has a dial but no dial caption"
@@ -2623,10 +2635,10 @@ def test_lesson_next_is_primary_beside_a_secondary_instrument_action(
     lesson_id, instrument_key, control,
 ):
     lesson = load_lessons(REAL_PACKS)[lesson_id]
-    demo = _section(_console(lesson=lesson, current_stage="demo"), "demo")
-    keys = re.findall(r'<button[^>]*class="[^"]*btn--primary[^"]*"[^>]*>', demo)
+    controls = _sections(_console(lesson=lesson, current_stage="try"), "try")[-1]
+    keys = re.findall(r'<button[^>]*class="[^"]*btn--primary[^"]*"[^>]*>', controls)
     assert len(keys) == 1 and 'data-nav="next"' in keys[0]
-    assert re.search(rf'<button class="[^"]*btn--secondary[^"]*"[^>]*{control}', demo)
+    assert re.search(rf'<button class="[^"]*btn--secondary[^"]*"[^>]*{control}', controls)
     rack = _render("operate.html", **_status(), inst=instrument(instrument_key),
                    instruments=INSTRUMENTS, freq_hz=98_100_000)
     assert re.search(rf'<button class="[^"]*btn--primary[^"]*"[^>]*{control}', rack)
@@ -2667,7 +2679,7 @@ def test_tilegrid_renders_distinct_monochrome_glyphs_for_all_registered_units():
     assert [u.glyph for u in CURRICULUM_UNITS] == list(EXPECTED_UNIT_GLYPHS)
 
 
-def test_split_lesson_58_renders_11_screens_with_eyebrows_controls_result_and_takeaway():
+def test_split_lesson_58_renders_19_screens_with_eyebrows_controls_result_and_takeaway():
     m58 = load_lessons(REAL_PACKS)[58]
     html = _console(
         lesson=m58,
@@ -2680,41 +2692,44 @@ def test_split_lesson_58_renders_11_screens_with_eyebrows_controls_result_and_ta
     )
     sections = re.findall(r'<section\b[^>]*class="[^"]*\bstage-panel\b[^"]*"[^>]*>.*?</section>',
                           html, re.S)
-    assert len(sections) == 11
+    assert len(sections) == 19
 
     for idx, section in enumerate(sections, start=1):
         opening = section.split(">", 1)[0]
         assert f'data-screen="{idx}"' in opening
         eyebrow = re.search(r'<div class="stage-panel__eyebrow">(.*?)</div>', section, re.S)
-        assert eyebrow and " ".join(eyebrow.group(1).split()) == f"Screen {idx} of 11"
-        # Prev is missing only on Screen 1; present on Screens 2..11 (including Question screen 4).
+        if idx in (10, 13):
+            assert 'data-screen-kind="instrument"' in opening
+        else:
+            assert eyebrow and " ".join(eyebrow.group(1).split()) == f"Screen {idx} of 19"
+        # Prev is missing only on Screen 1; present on Screens 2..19 (including Question screen 5).
         if idx == 1:
             assert 'data-nav="prev"' not in section
         else:
             assert 'data-nav="prev"' in section
-        # Complete lesson and its status stand only on the last screen (Screen 11).
-        if idx == 11:
+        # Complete lesson and its status stand only on the last screen (Screen 19).
+        if idx == 19:
             assert "data-complete" in section
             assert "data-complete-status" in section
         else:
             assert "data-complete" not in section
             assert "data-complete-status" not in section
 
-    # Opening screens (1..3): Next is type="button", not a form submit.
-    for idx in (1, 2, 3):
+    # Opening screens (1..4): Next is type="button", not a form submit.
+    for idx in (1, 2, 3, 4):
         next_btn = re.search(r'<button\b[^>]*data-nav="next"[^>]*>', sections[idx - 1])
         assert next_btn and 'type="button"' in next_btn[0]
         assert "formaction=" not in next_btn[0]
 
-    # Question screen (4): keeps Lock it in submit and native formaction Next step.
-    q_panel = sections[3]
+    # Question screen (5): keeps Lock it in submit and native formaction Next step.
+    q_panel = sections[4]
     assert 'data-screen-kind="question"' in q_panel.split(">", 1)[0]
     assert 'action="/lesson/1/commit"' in q_panel
     assert 'formaction="/api/stage?lesson_id=58&amp;redirect=1"' in q_panel
 
-    # Result and notices stand once on Screen 7; takeaway concept stands only on Screen 10.
-    explain_panels = sections[6:10]
-    assert len(explain_panels) == 4
+    # Result and notices stand once on Screen 14; takeaway concept stands only on Screen 18.
+    explain_panels = sections[13:18]
+    assert len(explain_panels) == 5
     assert 'class="verdict"' in explain_panels[0]
     assert "data-exposure-notice" in explain_panels[0]
     assert m58.concept not in explain_panels[0]
@@ -2724,8 +2739,9 @@ def test_split_lesson_58_renders_11_screens_with_eyebrows_controls_result_and_ta
         assert "data-exposure-notice" not in later
     assert m58.concept not in explain_panels[1]
     assert m58.concept not in explain_panels[2]
-    assert m58.concept in explain_panels[3]
-    assert ">Takeaway</h1>" in explain_panels[3]
+    assert m58.concept not in explain_panels[3]
+    assert m58.concept in explain_panels[4]
+    assert ">Takeaway</h1>" in explain_panels[4]
     assert html.count(m58.concept) == 1
 
 
@@ -2821,7 +2837,7 @@ def test_refusal_notice_stands_only_on_its_own_form_while_failed_save_stays_in_n
 
     # Refused predict key: appears once, only on the predict question form.
     pred_html = _console(
-        lesson=m58, current_stage="predict", open_screen=4,
+        lesson=m58, current_stage="predict", open_screen=5,
         predict_choices=m58.choices, predict_notice=refusal,
     )
     assert pred_html.count(refusal) == 1
@@ -2838,7 +2854,7 @@ def test_refusal_notice_stands_only_on_its_own_form_while_failed_save_stays_in_n
 
     # Refused check key: appears once, only on the check form.
     chk_html = _console(
-        lesson=m58, current_stage="check", open_screen=11,
+        lesson=m58, current_stage="check", open_screen=19,
         predict_choices=m58.choices, check_notice=refusal,
     )
     assert chk_html.count(refusal) == 1
@@ -2856,7 +2872,7 @@ def test_refusal_notice_stands_only_on_its_own_form_while_failed_save_stays_in_n
     # Failed save notice (progress_notice): still stands in exposure notices and form statuses.
     failed = "Saved progress unavailable — reading in unscored mode"
     fail_html = _console(
-        lesson=m58, current_stage="predict", open_screen=4,
+        lesson=m58, current_stage="predict", open_screen=5,
         predict_choices=m58.choices, progress_notice=failed,
     )
     assert fail_html.count(failed) > 1
@@ -2874,22 +2890,22 @@ def _by_screen(html: str) -> dict[int, str]:
     return found
 
 
-def test_lesson_02_renders_all_fifteen_screens_with_picture_controls_and_single_box():
+def test_lesson_02_renders_all_seventeen_screens_with_picture_controls_and_single_box():
     m2 = load_lessons(REAL_PACKS)[2]
     html = _console(
         lesson=m2, current_stage="frame", open_screen=1,
         predict_choices=m2.choices, step_hz=250000,
     )
     screens = _by_screen(html)
-    assert sorted(screens) == list(range(1, 16)), sorted(screens)
+    assert sorted(screens) == list(range(1, 18)), sorted(screens)
 
-    # Demo text (screen 4) and demo picture with non-interactive gain meter (screen 5).
-    demo_text = screens[4]
+    # Demo text (screen 5) and demo picture with non-interactive gain meter (screen 6).
+    demo_text = screens[5]
     assert "stage-panel--instrument" not in demo_text.split(">", 1)[0]
-    assert ">What you are about to see</h1>" in demo_text
+    assert ">Worked example · one setting</h1>" in demo_text
     assert ">Show me</button>" in demo_text
 
-    demo_pic = screens[5]
+    demo_pic = screens[6]
     pic_open = demo_pic.split(">", 1)[0]
     assert "stage-panel--instrument" in pic_open and "stage-panel--demo-waterfall" in pic_open
     assert "stage-panel__eyebrow" not in demo_pic
@@ -2903,9 +2919,9 @@ def test_lesson_02_renders_all_fifteen_screens_with_picture_controls_and_single_
     assert "data-tune-step" not in demo_pic
     assert m2.cues["demo"]["picture"] in unescape(demo_pic)
 
-    # Try controls (screen 7) and Observe controls (screen 10): one .instrument holds waterfall,
+    # Try controls (screen 8) and Observe controls (screen 13): one .instrument holds waterfall,
     # tuner (- / dial+Stations / +), gain panel (with keys), and stations sheet as direct child.
-    for screen_num, stage_name in ((7, "try"), (10, "observe")):
+    for screen_num, stage_name in ((8, "try"), (13, "observe")):
         sec = screens[screen_num]
         sec_open = sec.split(">", 1)[0]
         assert f'data-stage="{stage_name}"' in sec_open
@@ -2938,20 +2954,19 @@ def test_lesson_02_renders_all_fifteen_screens_with_picture_controls_and_single_
     assert len(strips) >= 5, strips
     assert all('data-step-hz="250000"' in tag for tag in strips), strips
 
-    # Observe screens (9 text, 10 controls): both carry the call; only screen 9 carries
-    # data-observe-heading so lesson-nav.js overwrites only that heading.
-    assert "data-observe-heading" in screens[9]
-    assert "data-observe-heading" not in screens[10]
-    assert html.count("data-observe-heading") == 1
-    assert "data-unlocked-call" in screens[9] and "data-unlocked-call" in screens[10]
+    # Authored Observe headings stay intact when the learner commits a call.
+    assert "data-observe-heading" not in html
+    for number in (11, 12, 13):
+        assert "data-unlocked-call" in screens[number]
 
     committed_html = _console(
-        lesson=m2, current_stage="observe", open_screen=9,
+        lesson=m2, current_stage="observe", open_screen=11,
         predict_choices=m2.choices, prediction_committed=True, committed_choice="rises",
     )
     committed_screens = _by_screen(committed_html)
-    assert "Your call: <b>Rises with it</b>" in committed_screens[9]
-    assert "Your call: <b>Rises with it</b>" in committed_screens[10]
+    assert "Your call: <b>Rises with it</b>" in committed_screens[11]
+    assert "Your call: <b>Rises with it</b>" in committed_screens[12]
+    assert "Your call: <b>Rises with it</b>" in committed_screens[13]
     assert "data-observe-heading" not in committed_html
 
 

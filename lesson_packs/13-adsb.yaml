@@ -6,13 +6,7 @@ slug: adsb
 title: "The Sky Talks"
 type: intro
 concept: >-
-  Every airliner overhead sends short Mode S radio reports on 1090 MHz, and a report can carry who
-  it is, how high it flies and where it sits, in an open published standard. This opens the decode
-  unit: you stop naming a signal's shape and start turning it into meaning. dump1090 reads those
-  reports and hands you callsign, altitude and position, and the console places each aircraft on a
-  traffic scope by its range and bearing. 1090 MHz is above the ANT500's rated 75 MHz to 1 GHz, so
-  this lesson draws a labeled worked example of the scope, not a live one. Nothing is cracked: the
-  standard is simply decoded.
+  The decoder matches separate reports by aircraft address. That’s how a single dot can show you a flight’s callsign, position and height together.
 requires_tx: false
 hardware: [rtl-sdr]
 panels: [adsb]
@@ -21,35 +15,51 @@ tune:
   span_hz: 2000000
   step_hz: 1000000
 
+# _panels.html adsb_worked_example: compass, ring spacing, dot geometry,
+# fictional heights and dump1090 title. Only the observation shows both reports.
+# Joining messages by their common address follows from the Mode S message fields.
 stages:
-  frame: >-
-    A new unit, comrade, and a new kind of listening. All of Unit 3 you spent naming shapes — on,
-    off, a pitch, a chirp, a phase. Tonight you stop naming and start reading. Above you, airliners
-    send short Mode S radio reports on 1090 MHz, several times a second, and a report can carry a
-    plane's identity, its height and its position. 1090 MHz is above the ANT500's rated range of
-    75 MHz to 1 GHz, so tonight's scope is a labeled worked example with made-up planes, drawn the
-    way a real one draws. Tonight you build a traffic scope.
-  demo: >-
-    Watch — hands off. The decoder program dump1090 draws a scope like this: you at center, rings
-    for distance, angle for bearing. Plane A is a made-up contact.
-  try: >-
-    Read plane A: its ring is distance, its angle is bearing. Legend: a key unlocks scrambled data;
-    a query asks a target to reply.
-  predict: >-
-    The worked scope also holds a complete position report from a second plane, B. What extra step
-    does the decoder need before it can read that report? Lock it in.
-  observe: >-
-    The worked scope gives a label, a height and a place, not just energy at 1090 MHz. What turned
-    plane B's report into range and bearing?
-  explain: >-
-    Nothing extra. ADS-B, Automatic Dependent Surveillance–Broadcast, has every 1090-equipped aircraft
-    announce its identity and position unscrambled on 1090 MHz, because air traffic is built on
-    everyone hearing everyone. Decoding demodulates pulses into bits and reads the fields a
-    published international standard defines: a 24-bit aircraft address, callsign, barometric
-    altitude, latitude and longitude; the console turns each position into range and bearing. This
-    scope is a labeled worked example with made-up planes, not a reception: 1090 MHz is above the
-    ANT500's rated 75 MHz to 1 GHz. Takeaway: in Unit 3 a signal's value was its shape; from here
-    it is its content, read by a decoder.
+  frame: |-
+    ## From radio to a map
+    A decoder is a program that turns radio signals into readable information. Here the program is called dump1090. It reads aircraft reports at 1090 MHz. The traffic scope is a map of those reports with you at the center.
+
+    ## Worked example · distance
+    The planes in this exercise are invented. Each ring on the scope adds ten nautical miles of distance from you. A nautical mile is 1,852 meters. The scope abbreviates it as nm.
+
+    ## Worked example · direction
+    Bearing is the angle clockwise from north. N at the top is north, 0°. E on the right is east, 90°. S is south, 180°. W is west, 270°. Halfway from north to east is 45°.
+  demo: |-
+    ## Worked example · find A
+    Start at the center and look toward the upper right. Find A. Which two rings is the dot between? Imagine a line from you to A. Which two compass letters does it fall between?
+  try: |-
+    ## Worked example · read A
+    A is between the 10 and 20 nm rings, in the direction halfway between N and E. That’s a bearing of 45°. Our example report puts A at 8,000 feet (ft). Read all three values together.
+  predict: |-
+    ## Two things you might need
+    A decryption key unlocks scrambled data. A radar query is a radio request asking a plane to reply.
+
+    ## Worked example · how A arrived
+    Your radio only listened. You typed no key. Yet the decoder read A’s report and you could place A on the map.
+
+    ## Question
+    Now reports from a second plane, B, reach your radio. What else does the decoder need to read them?
+  observe: |-
+    ## Worked example · read B
+    Find B below and left of center. It’s just beyond the 20 nm ring, between south and west. Its label reads “B 12,350 ft”. The number gives you height. The dot gives you direction and distance.
+  explain: |-
+    ## Why listening worked
+    ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft send these reports regularly without being asked. Anyone can read them because the data is sent unscrambled.
+
+    ## Where radar fits
+    Mode S is the radio system that carries these ADS-B reports on 1090 MHz. Mode S also carries replies to a radar’s query.
+
+    ## How separate reports join
+    A callsign is the name a flight uses by radio. It arrives in an identification message. Position and height arrive in a separate message. Both carry the same aircraft address, a number that belongs to the aircraft. That’s how the decoder joins them.
+
+cues:
+  demo: {picture: "Worked example · Find A’s rings."}
+  try: {picture: "Worked example · Check A’s angle."}
+  observe: {picture: "Worked example · Read B’s height."}
 
 # Keyboard-free predict chips: {key, label}. None of these keys are YAML 1.1 booleans
 # (yes/no/on/off/true/false), so they load as plain strings without needing quotes.
@@ -64,4 +74,24 @@ predict_kind: knowledge
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: [nothing]
 verdict: >-
-  Nothing extra: ADS-B is an open, published standard broadcast; decoding it needs no key or query.
+  Nothing extra. The decoder can read B’s reports just as it read A’s.
+
+sources:
+  - title: "Aircraft broadcasts and radar replies"
+    url: "https://mode-s.org/1090mhz/content/introduction.html"
+    read: "2026-12-24"
+  - title: "Mode S and aircraft addresses"
+    url: "https://mode-s.org/1090mhz/content/ads-b/1-basics.html"
+    read: "2026-12-24"
+  - title: "Flight identification"
+    url: "https://mode-s.org/1090mhz/content/ads-b/2-identification.html"
+    read: "2026-12-24"
+  - title: "Airborne position and height"
+    url: "https://mode-s.org/1090mhz/content/ads-b/3-airborne-position.html"
+    read: "2026-12-24"
+  - title: "ADS-B message readability"
+    url: "https://en.wikipedia.org/wiki/Automatic_Dependent_Surveillance%E2%80%93Broadcast"
+    read: "2026-12-24"
+  - title: "Nautical mile conversion"
+    url: "https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b9"
+    read: "2026-12-24"

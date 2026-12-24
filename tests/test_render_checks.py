@@ -1396,12 +1396,13 @@ def test_platform_layout_docs_count_panels_not_steps():
     assert len(expected) == total_panels
     assert len(set(expected)) == total_panels
     m1_entries = [item for item in expected if item.startswith("1:")]
-    assert len(m1_entries) == 9
-    assert [item for item in m1_entries if item.endswith(":demo")] == ["1:s2:demo", "1:s3:demo"]
+    assert len(m1_entries) == 18
+    assert [item for item in m1_entries if item.endswith(":demo")] == [
+        f"1:s{n}:demo" for n in range(5, 10)]
     m58_entries = [item for item in expected if item.startswith("58:")]
-    assert len(m58_entries) == 11
+    assert len(m58_entries) == 19
     assert [item for item in m58_entries if item.endswith(":predict")] == [
-        "58:s1:predict", "58:s2:predict", "58:s3:predict", "58:s4:predict",
+        "58:s1:predict", "58:s2:predict", "58:s3:predict", "58:s4:predict", "58:s5:predict",
     ]
 
 
