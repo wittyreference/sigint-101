@@ -39,25 +39,25 @@ stages:
     This moving picture is a waterfall. Each new row goes on top and pushes older rows down. Pick a spot across the top. Follow that column down to look back in time at the same frequency.
 
     ## What the colors mean
-    Color shows received power, or signal strength. From weak to strong, look for blue, green, yellow, then red. In the night theme, read dark red to light red. A stripe that stands out from the background noise could be a station.
+    Color shows received power, or signal strength. From weak to strong, look for blue, green, yellow, then red. In the red-night theme, read dark red to light red. A stripe that stands out from the background noise could be a station.
 
     ## Black lines and dim seams
     The radio scans the band in eight pieces of 2.5 MHz. A thin black line marks the middle of a piece, where there’s no reading. A dim seam marks an edge, where the radio hears less. Neither means that a frequency is quiet.
   try: |-
     ## Read two frequencies
-    Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two places across the picture instead.
+    Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.
   predict: |-
     ## Question
     A stripe stands out in the bottom rows. It’s missing from the top rows. What does the picture tell you about the signal?
   observe: |-
     ## Worked example · one column
-    Read from the bottom up. You see three rows with a red stripe, then two with only blue background at that spot. The stripe was there earlier. The last two sweeps show no signal standing out there.
+    Imagine five rows and read them from the bottom up: three with a red stripe, then two with only blue background at that spot. The stripe was there earlier. The last two sweeps show no signal standing out there.
 
     ## Follow a live column
     Pick a stripe or a patch of background. Watch the top of that column for two more rows. What stayed the same? What changed?
   explain: |-
     ## What a gap leaves open
-    When a stripe ends, the picture can’t tell you why. Even if a new stripe starts nearby, the picture alone can’t tell you whether it’s the same station.
+    It was there earlier. New rows arrive on top, so the bottom rows are older. When a stripe ends, the picture can’t tell you why. Even if a new stripe starts nearby, it can’t tell you whether that’s the same station.
 
 cues:
   demo: {picture: "Watch new rows enter at the top."}

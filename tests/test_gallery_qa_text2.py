@@ -82,7 +82,7 @@ def test_l3_predict_gives_readings_not_the_answer_q35(lessons):
     lesson = lessons[3]
     assert " ".join(lesson.predict_prompt.split()) == (
         "Two setups draw pictures in much the same colors. The known station hasn’t changed. "
-        "Left REF −50 dB · base −50 dB Right REF −70 dB · base −50 dB "
+        "Left: REF −50 dB, base −50 dB. Right: REF −70 dB, base −50 dB. "
         "Which setup hears that station worse?"
     )
     assert _choice_pairs(lesson) == [

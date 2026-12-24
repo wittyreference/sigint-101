@@ -441,9 +441,9 @@ def test_m58_screens_and_answers():
         ),
         (
             "On the Recon, look for a stripe near one of those positions and remember which. "
-            "On a UV-5R, tap CALL to leave broadcast FM, use VFO/MR to type, and enter six "
-            "digits, like 162475. On a 5RM, hold 0 for about 3\xa0seconds for its weather "
-            "channels."
+            "If a UV-5R still plays broadcast FM, tap CALL to leave it, then use VFO/MR to "
+            "type six digits, like 162475. On a 5RM, hold 0 for about 3\xa0seconds for its "
+            "weather channels."
         ),
         (
             "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 "

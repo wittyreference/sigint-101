@@ -34,7 +34,7 @@ stages:
     On the Recon, watch the FM band for a steady stripe. On the handheld, tap CALL (UV-5R) or SK1 (5RM) for broadcast FM and tune in a station. Then look near its frequency on the picture. The picture alone is enough, too.
   try: |-
     ## Pick one stripe
-    Tap a stripe on the Recon. If none appear, tap the middle instead. Remember its MHz reading and where it falls on the picture. If your UV-5R is playing that frequency, listen for a moment. Otherwise use the dial reading alone.
+    Tap a stripe on the Recon. If none appear, tap the middle instead. Remember its MHz reading and where it falls on the picture. If your handheld is playing that frequency, listen for a moment. Otherwise use the dial reading alone.
 
     ## Worked example · no stripe
     Imagine a stripe halfway across the 88–108 MHz picture. Half of the 20 MHz span is 10 MHz. Add that to 88 MHz. You would read about 98 MHz on the Recon.

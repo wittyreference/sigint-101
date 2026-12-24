@@ -5876,4 +5876,6 @@ def test_a_measured_clock_error_is_still_there_after_locking_the_answer(tmp_path
             panels = page.count("data-ppm-panel")
             assert panels and page.count(f">{shown}</div>") == panels
             assert page.count("your last measurement") == panels
+            # The lesson sends the learner to this line after the page was loaded anew.
+            assert page.count("pilot tolerance ±2 Hz (±105 ppm)") == panels
             assert "measured &mdash;" not in page

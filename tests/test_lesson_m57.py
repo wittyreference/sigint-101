@@ -455,7 +455,7 @@ def test_m57_screens_and_answers():
         "Follow one stripe down the picture.",
         (
             "Tap a stripe on the Recon. If none appear, tap the middle instead. Remember its "
-            "MHz reading and where it falls on the picture. If your UV-5R is playing that "
+            "MHz reading and where it falls on the picture. If your handheld is playing that "
             "frequency, listen for a moment. Otherwise use the dial reading alone."
         ),
         (

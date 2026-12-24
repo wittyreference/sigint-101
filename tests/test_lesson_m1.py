@@ -147,7 +147,7 @@ def test_m1_demo_copy():
         "\n"
         "## What the colors mean\n"
         "Color shows received power, or signal strength. From weak to strong, look for "
-        "blue, green, yellow, then red. In the night theme, read dark red to light red. A "
+        "blue, green, yellow, then red. In the red-night theme, read dark red to light red. A "
         "stripe that stands out from the background noise could be a station.\n"
         "\n"
         "## Black lines and dim seams\n"
@@ -161,8 +161,8 @@ def test_m1_try_copy():
     assert load_lesson_file(PACK).stages["try"] == (
         "## Read two frequencies\n"
         "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, "
-        "then tap another stripe and read again. If you see fewer than two stripes, tap "
-        "two places across the picture instead."
+        "then tap another stripe and read again. If you see fewer than two stripes, tap two "
+        "other places. Without a radio the dial stays put, so read on."
     )
 
 
@@ -177,8 +177,8 @@ def test_m1_predict_copy():
 def test_m1_observe_copy():
     assert load_lesson_file(PACK).stages["observe"] == (
         "## Worked example · one column\n"
-        "Read from the bottom up. You see three rows with a red stripe, then two with "
-        "only blue background at that spot. The stripe was there earlier. The last two "
+        "Imagine five rows and read them from the bottom up: three with a red stripe, then "
+        "two with only blue background at that spot. The stripe was there earlier. The last two "
         "sweeps show no signal standing out there.\n"
         "\n"
         "## Follow a live column\n"
@@ -190,8 +190,9 @@ def test_m1_observe_copy():
 def test_m1_explain_copy():
     assert load_lesson_file(PACK).stages["explain"] == (
         "## What a gap leaves open\n"
-        "When a stripe ends, the picture can’t tell you why. Even if a new stripe starts "
-        "nearby, the picture alone can’t tell you whether it’s the same station."
+        "It was there earlier. New rows arrive on top, so the bottom rows are older. When a "
+        "stripe ends, the picture can’t tell you why. Even if a new stripe starts nearby, it "
+        "can’t tell you whether that’s the same station."
     )
 
 

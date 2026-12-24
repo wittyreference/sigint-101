@@ -347,12 +347,8 @@ def test_m3_predict_copy():
     assert load_lesson_file(PACK).stages["predict"] == (
         "## Question\n"
         "Two setups draw pictures in much the same colors. The known station hasn’t "
-        "changed.\n"
-        "\n"
-        "Left\u2003 REF −50\xa0dB · base −50\xa0dB\n"
-        "Right\u2003REF −70\xa0dB · base −50\xa0dB\n"
-        "\n"
-        "Which setup hears that station worse?"
+        "changed. Left: REF −50\xa0dB, base −50\xa0dB. Right: REF −70\xa0dB, base "
+        "−50\xa0dB. Which setup hears that station worse?"
     )
 
 

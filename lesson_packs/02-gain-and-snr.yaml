@@ -41,7 +41,7 @@ stages:
     You raise GAIN one step. PEAK rises. What do you expect FLOOR to do?
   observe: |-
     ## Make one change
-    Keep the antenna still. Read all three values. Tap + under GAIN once. Let the meter settle. Compare each number with its earlier value. Use − under GAIN to return to your starting setting.
+    Keep the antenna still. If the setting reads AUTO, tap + Gain four times to reach 20.7 dB. Let the meter settle and read all three values. Tap + Gain once more and compare each value. Tap − Gain to step back.
 
     ## Worked example · two settings
     If the meter is empty, compare these readings.
@@ -60,7 +60,7 @@ stages:
 cues:
   demo: {picture: "Look for a strong stripe in a row."}
   try: {controls: "Move the ANT500. Compare SNR."}
-  observe: {controls: "Tap + under GAIN. Read all three."}
+  observe: {controls: "Tap + Gain once. Compare all three."}
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}: the key is what the commit records, the label is what the

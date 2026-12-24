@@ -47,8 +47,8 @@ TEACHING = {
 PREDICTIONS = {
     3: (
         "## Question\nTwo setups draw pictures in much the same colors. "
-        "The known station hasn’t changed.\n\nLeft  REF −50\xa0dB · base −50\xa0dB\n"
-        "Right REF −70\xa0dB · base −50\xa0dB\n\nWhich setup hears that station worse?",
+        "The known station hasn’t changed. Left: REF −50\xa0dB, base −50\xa0dB. "
+        "Right: REF −70\xa0dB, base −50\xa0dB. Which setup hears that station worse?",
         [("lower-left", "The left one"), ("lower-right", "The right one"),
          ("undecided", "Can't tell")],
         "lower-right",

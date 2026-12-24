@@ -68,7 +68,8 @@ def test_m4_screens_and_answers():
         ("observe", "text", "Worked example · count the shares"),
         ("observe", "text", "Read the small print"),
         ("observe", "instrument", "Observe"),
-        ("explain", "result", "How close is the tone?"),
+        ("explain", "result", "Why the error is bigger"),
+        ("explain", "text", "How close is the tone?"),
         ("explain", "text", "Two clocks in this Recon"),
         ("explain", "takeaway", "Takeaway"),
         ("check", "check", "Check"),
@@ -107,7 +108,7 @@ def test_m4_screens_and_answers():
     assert lesson.cues == {
         "demo": {"picture": "Find a stripe that stays strong."},
         "try": {"controls": "Tune a station. Tap Measure ppm."},
-        "observe": {"controls": "Find RAW on CLOCK · PPM."},
+        "observe": {"controls": "Find RAW beside Measure ppm."},
     }
     assert lesson.verdict == (
         "Bigger. The same share of ten times the frequency gives ten times the error in Hz."
@@ -153,7 +154,7 @@ def test_m4_demo_copy():
 def test_m4_try_copy():
     assert load_lesson_file(PACK).stages["try"] == (
         "## Measure the clock\n"
-        "Tune to a strong FM station. On CLOCK · PPM tap Measure ppm. Read the number "
+        "Tune to a strong FM station. Tap Measure ppm. Read the number "
         "together with its + or − sign. If you see “no clear pilot”, try another "
         "station.\n"
         "\n"
@@ -186,6 +187,9 @@ def test_m4_observe_copy():
 
 def test_m4_explain_copy():
     assert load_lesson_file(PACK).stages["explain"] == (
+        "## Why the error is bigger\n"
+        "Bigger. The same share of ten times the frequency gives ten times the error in Hz.\n"
+        "\n"
         "## How close is the tone?\n"
         "The panel says “pilot tolerance ±2\xa0Hz (±105\xa0ppm)”. A station may send its tone "
         "up to 2\xa0Hz either side of 19,000\xa0Hz. That’s about 105 parts per million. So a "

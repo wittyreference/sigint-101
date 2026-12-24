@@ -41,7 +41,7 @@ stages:
     On the Recon, start at the middle, 162.475 MHz. Tap − three times to reach 162.400 MHz. Each step is 25 kHz. Tap + six times to reach 162.550 MHz. Return to the middle with three taps on −.
 
     ## Choose a frequency
-    On the Recon, look for a stripe near one of those positions and remember which. On a UV-5R, tap CALL to leave broadcast FM, use VFO/MR to type, and enter six digits, like 162475. On a 5RM, hold 0 for about 3 seconds for its weather channels.
+    On the Recon, look for a stripe near one of those positions and remember which. If a UV-5R still plays broadcast FM, tap CALL to leave it, then use VFO/MR to type six digits, like 162475. On a 5RM, hold 0 for about 3 seconds for its weather channels.
 
     ## Listen with the gate open
     Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice. With just the Recon, follow the stripe through several rows.

@@ -1992,7 +1992,7 @@
       "show": {
         "kind": "handheld",
         "locator": {
-          "anchor": "Tap a stripe on the Recon. If none appear, tap the middle instead. Remember its MHz reading and where it falls on the picture. If your UV-5R is playing that frequency, listen for a moment. Otherwise use the dial reading alone.",
+          "anchor": "Tap a stripe on the Recon. If none appear, tap the middle instead. Remember its MHz reading and where it falls on the picture. If your handheld is playing that frequency, listen for a moment. Otherwise use the dial reading alone.",
           "field": "text",
           "lesson": 57,
           "stage": "try"
@@ -2058,7 +2058,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two places across the picture instead.",
+          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
           "field": "text",
           "lesson": 1,
           "stage": "try"
@@ -2155,7 +2155,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two places across the picture instead.",
+          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
           "field": "text",
           "lesson": 1,
           "stage": "try"
@@ -2422,7 +2422,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two places across the picture instead.",
+          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
           "field": "text",
           "lesson": 1,
           "stage": "try"
@@ -2919,7 +2919,7 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "Find RAW on CLOCK · PPM.",
+          "anchor": "Find RAW beside Measure ppm.",
           "field": "text",
           "lesson": 4,
           "stage": "observe"
@@ -3292,7 +3292,7 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "Find RAW on CLOCK · PPM.",
+          "anchor": "Find RAW beside Measure ppm.",
           "field": "text",
           "lesson": 4,
           "stage": "observe"

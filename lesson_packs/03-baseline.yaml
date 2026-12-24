@@ -37,12 +37,7 @@ stages:
     If REF shows a dash, or no stripe stands out there, skip the capture. Imagine you saved −43 dB with the antenna extended. The panel now reads REF −43 dB · base −43 dB.
   predict: |-
     ## Question
-    Two setups draw pictures in much the same colors. The known station hasn’t changed.
-
-    Left  REF −50 dB · base −50 dB
-    Right REF −70 dB · base −50 dB
-
-    Which setup hears that station worse?
+    Two setups draw pictures in much the same colors. The known station hasn’t changed. Left: REF −50 dB, base −50 dB. Right: REF −70 dB, base −50 dB. Which setup hears that station worse?
   observe: |-
     ## Shorten the antenna
     Note REF. Collapse the ANT500 to its shortest and wait for fresh rows. Compare REF with base. Extend it fully again. Does REF return to its starting level?

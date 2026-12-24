@@ -355,7 +355,7 @@ def test_m2_screens_and_answers():
     assert lesson.cues == {
         "demo": {"picture": "Look for a strong stripe in a row."},
         "try": {"controls": "Move the ANT500. Compare SNR."},
-        "observe": {"controls": "Tap + under GAIN. Read all three."},
+        "observe": {"controls": "Tap + Gain once. Compare all three."},
     }
     assert lesson.verdict == (
         "FLOOR rises in this example. The extra gain boosts the incoming noise along with "
@@ -421,12 +421,22 @@ def test_m2_predict_copy():
     )
 
 
+def test_m2_four_taps_from_auto_reach_the_gain_the_text_names():
+    script = (Path(__file__).resolve().parent.parent / "sigint101/static/waterfall.js").read_text(
+        encoding="utf-8"
+    )
+    steps = [float(n) for n in re.search(r"GAIN_STEPS = \[([^]]+)\]", script).group(1).split(",")]
+    observe = load_lesson_file(PACK).stages["observe"]
+    assert "tap + Gain four times" in observe
+    assert f"reach {steps[4 - 1]}\xa0dB" in observe
+
+
 def test_m2_observe_copy():
     assert load_lesson_file(PACK).stages["observe"] == (
         "## Make one change\n"
-        "Keep the antenna still. Read all three values. Tap + under GAIN once. Let the "
-        "meter settle. Compare each number with its earlier value. Use − under GAIN to "
-        "return to your starting setting.\n"
+        "Keep the antenna still. If the setting reads AUTO, tap + Gain four times to reach "
+        "20.7\xa0dB. Let the meter settle and read all three values. Tap + Gain once more and "
+        "compare each value. Tap − Gain to step back.\n"
         "\n"
         "## Worked example · two settings\n"
         "If the meter is empty, compare these readings.\n"
