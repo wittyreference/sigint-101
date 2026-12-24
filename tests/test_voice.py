@@ -229,8 +229,8 @@ def test_user_messages_use_us_spelling():
 
 # Shipped unit-opening frames are required. Planned hand-over openers join them as packs load.
 # Lesson 40 opens Field without a frame.
-SHIPPED_UNIT_OPENING_FRAMES = frozenset({6, 8, 13, 17, 20, 24, 28, 29})
-UNIT_OPENING_FRAMES = SHIPPED_UNIT_OPENING_FRAMES | frozenset({41, 49, 57, 65, 73})
+SHIPPED_UNIT_OPENING_FRAMES = frozenset({6, 8, 17, 20, 24, 28, 29})
+UNIT_OPENING_FRAMES = SHIPPED_UNIT_OPENING_FRAMES | frozenset({41, 49, 65, 73})
 
 # Pilot takeaways have their own screen. Other lessons use an inline label.
 TAKEAWAY_STAGES = (
@@ -379,7 +379,7 @@ def test_carry_this_out_the_door_is_replaced_with_takeaway():
 
     missing_takeaway = []
     for lesson_id, stage in TAKEAWAY_STAGES:
-        if lesson_id in (1, 2, 3, 4):
+        if lesson_id in (1, 2, 3, 4, 13):
             lesson = lessons[lesson_id]
             assert [(s.heading, s.text) for s in lesson.screens
                     if s.step == stage and s.kind == "takeaway"] == [("Takeaway", lesson.concept)]
@@ -393,7 +393,7 @@ def test_carry_this_out_the_door_is_replaced_with_takeaway():
 
 
 def test_baofeng_opening_and_takeaways_are_registered():
-    assert 57 in UNIT_OPENING_FRAMES
+    assert 57 not in UNIT_OPENING_FRAMES
     lessons = _load_all_packs()
     unit14_ids = (57, 58, 59, 60, 61, 62)
     missing = [lid for lid in unit14_ids if lid not in lessons]
@@ -404,14 +404,13 @@ def test_baofeng_opening_and_takeaways_are_registered():
         comrade_fields = [
             field for field, text in _learner_texts(lesson) if COMRADE_RE.search(text)
         ]
-        if lid == 57:
-            assert comrade_fields == ["stage:frame"], (
-                f"lesson 57 must use 'comrade' only in frame, got {comrade_fields}"
-            )
-        else:
-            assert comrade_fields == [], (
-                f"lesson {lid} must not use 'comrade', got {comrade_fields}"
-            )
+        assert comrade_fields == [], f"lesson {lid} uses 'comrade' in {comrade_fields}"
+        if lid in (57, 58):
+            assert [(s.heading, s.text) for s in lesson.screens if s.kind == "takeaway"] == [
+                ("Takeaway", lesson.concept)
+            ]
+            assert lesson.concept.endswith(".") and len(lesson.concept.split()) <= 25
+            continue
 
         explain = _normalise_space(lesson.stages["explain"])
         assert explain.count("Takeaway:") == 1, (

@@ -234,14 +234,15 @@ def test_flagged_fields_carry_no_break_characters_q67_new19(lessons):
     assert l43_explain.count(f"8{NBSP}dBm") == 2
     assert not re.search(r"(?<![0-9.])(?:22|8) dBm\b", l43_explain)
 
-    l57_frame = lessons[57].stages["frame"]
-    assert f"200{NBSP}kHz" in l57_frame
-    assert not re.search(r"(?<![0-9.])200 kHz\b", l57_frame)
-
-    l58_explain = lessons[58].stages["explain"]
-    assert f"2{NBSP}m" in l58_explain
-    assert f"70{NBSP}cm" in l58_explain
-    assert not re.search(r"(?<![0-9.])(?:2 m|70 cm)\b", l58_explain)
+    for lid, stage, tokens in (
+        (13, "observe", ("12,350 ft", "20 nm")),
+        (57, "try", ("20 MHz", "98 MHz")),
+        (58, "predict", ("200 kHz", "400 kHz")),
+        (58, "explain", ("146.520 MHz", "446.000 MHz")),
+    ):
+        for token in tokens:
+            assert token.replace(" ", NBSP) in lessons[lid].stages[stage]
+            assert token not in lessons[lid].stages[stage]
 
     l58_title = lessons[58].title
     assert f"Weather{NBSP}and{NBSP}Calling" in l58_title
@@ -279,8 +280,10 @@ FLAGGED_SCREENS = (
     (19, "walk", "explain", ("Wi-Fi",)),
     (41, "walk", "try", ("0 dBm", "1 mW")),
     (43, "walk", "explain", ("22 dBm", "8 dBm")),
-    (57, "walk", "frame", ("200 kHz",)),
-    (58, "walk", "explain", ("2 m", "70 cm", "Weather and Calling")),
+    (13, "walk", "observe", ("12,350 ft", "20 nm")),
+    (57, "walk", "try", ("20 MHz", "98 MHz")),
+    (58, "walk", "predict", ("200 kHz", "400 kHz")),
+    (58, "walk", "explain", ("146.520 MHz", "446.000 MHz", "Weather and Calling")),
     (59, "check", "check", ("UV-5R", "UV-5RM")),
     (59, "missed", "check", ("UV-5R", "UV-5RM")),
     (62, "walk", "operate", ("UV-5RM", "UV-5Rs")),

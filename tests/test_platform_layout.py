@@ -3867,7 +3867,7 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
         await frame();
         await checkScreen(...curr);
       }}
-      // Walk back to verify Prev reaches Screen 1 and restores Predict first at Screen 4.
+      // Walk back to verify Prev reaches Screen 1 and restores Predict first at Screen 5.
       for (let i = expected.length - 2; i >= 0; i--) {{
         const prev = expected[i + 1];
         const curr = expected[i];
@@ -3916,7 +3916,7 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
     _open(browser, bad.text, theme, "normal")
     refusal_errors = _probe(browser, CONTROLS + """
       const p = panel(), out = [];
-      if (Number(p?.dataset.screen) !== 4 || p?.dataset.screenKind !== 'question')
+      if (Number(p?.dataset.screen) !== 5 || p?.dataset.screenKind !== 'question')
         out.push(`refusal opened screen ${p?.dataset.screen} (${p?.dataset.screenKind})`);
       const st = $('[data-choice-status]', p);
       if (!visible(st) || !st.textContent.toLowerCase().includes('no longer offered'))
