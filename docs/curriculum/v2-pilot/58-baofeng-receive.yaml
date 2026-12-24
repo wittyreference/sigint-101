@@ -31,8 +31,8 @@ stages:
     ## Read the zoomed picture
     Zooming in makes a stripe look wider. Here the full picture spans 0.400 MHz, or 400 kHz. Half represents 200 kHz.
 
-    ## Measure between edges
-    To estimate the width of a stripe (also called a trace), subtract its left edge frequency from its right edge frequency. Multiply a difference in MHz by 1,000 for kHz.
+    ## Measure against half the picture
+    The width of a stripe, also called a trace, is the distance between its edges. Compare it with half the picture: that’s 200 kHz. A tenth of that half would be 20 kHz. The edges are soft, so expect a rough number.
 
     ## Question
     On the same kHz scale, how wide would you expect a Weather Radio stripe to look beside a 200 kHz broadcast FM channel?
@@ -41,16 +41,16 @@ stages:
     On the Recon, start at the middle, 162.475 MHz. Tap − three times to reach 162.400 MHz. Each step is 25 kHz. Tap + six times to reach 162.550 MHz. Return to the middle with three taps on −.
 
     ## Choose a frequency
-    With just the Recon, look for a stripe near one of those positions. On a UV-5R, use VFO/MR to select frequency entry, then enter the frequency you want to hear.
+    On the Recon, look for a stripe near one of those positions and remember which. On a UV-5R, tap CALL to leave broadcast FM, use VFO/MR to type, and enter six digits, like 162475. On a 5RM, hold 0 for about 3 seconds for its weather channels.
 
-    ## Try listening with the gate open
-    Squelch mutes sound below a signal level. On the UV-5R, hold MONI to open that gate. Listen for a voice. With just the Recon, follow the stripe through several rows. If there’s no stripe, use the worked example next.
+    ## Listen with the gate open
+    Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice. With just the Recon, follow the stripe through several rows.
 
     ## Worked example · an empty picture
     Imagine a stripe that fills one twentieth of a 400 kHz picture. Divide 400 by 20 to get 20 kHz. This is practice with a made-up stripe. Use it if nothing stands out.
   observe: |-
-    ## Compare with half the screen
-    On the Recon, find both edges of one stripe in a row. Estimate how much of half the screen it fills. Compare with the worked example if the edges are hard to see. If you heard a voice, check whether the frequencies match.
+    ## Compare with half the picture
+    Find both edges of one stripe in a row. What part of half the picture does it fill? Turn that part of 200 kHz into a number. If the edges are hard to see, use the worked example.
 
     ## Worked example · compare widths
     The invented 20 kHz stripe would fit ten times across a 200 kHz channel. Use the same comparison for your own estimate if you have one.
@@ -61,15 +61,15 @@ stages:
     ## Worked example · FM voice
     The US Federal Communications Commission gives a worked example of 16 kHz for FM voice communication. That’s less than a tenth of a 200 kHz broadcast channel. It illustrates the scale. It gives no exact width for Weather Radio.
 
-    ## Another way to listen
-    On the UV-5R, menu 0 is SQL, the squelch setting. Lower it to let weaker signals through. At 0 the gate stays open. On the Recon alone, find a weak stripe and imagine the speaker falling silent while you can still see it.
+    ## Set the gate
+    On the UV-5R, menu 0 is SQL. It runs from 0 to 9. A lower number lets weaker signals through, and at 0 the gate stays open. With a high number the speaker can stay quiet although the Recon shows a stripe.
 
     ## Direct calls
-    Simplex means talking directly on one frequency. The US amateur radio band plan lists 146.520 MHz for national simplex calling and 446.000 MHz as a national simplex frequency. With just the Recon, compare both numbers with the weather picture’s limits. Both fall outside it.
+    Simplex means talking directly from radio to radio on one frequency. The ARRL, the US association of radio amateurs, lists 146.520 MHz for simplex calls and 446.000 MHz as a national simplex frequency. Try listening there with your handheld.
 
 cues:
   operate: {controls: "From 162.475 MHz tap − 3 times."}
-  observe: {picture: "Compare one stripe to half a row."}
+  observe: {picture: "Compare a stripe with half a row."}
 
 choices:
   - {key: "narrower", label: "Much narrower trace"}

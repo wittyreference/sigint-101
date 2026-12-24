@@ -27,27 +27,27 @@ stages:
     ## A reading to keep
     A baseline is a reading saved when you know the setup works. The panel calls it base. Use the same receiver, reference, gain, bin width and span to compare a new reading with it.
   demo: |-
-    ## Find a plain patch
-    Watch a stretch between stripes. The waterfall adjusts its colors to the range of power it measures. A patch of background tells you little about how well the radio hears a particular station.
+    ## Why colors can fool you
+    The waterfall fits its colors to the range of power it measures. A weak sweep fills the whole scale just as a strong one does. So color alone can’t show how well the radio hears a station.
   try: |-
     ## Save the starting level
-    Extend the ANT500. When REF has a steady reading for your usual station, tap Capture baseline. Read REF and base side by side. Leave the dial and gain alone.
+    Extend the ANT500 fully. Check that a stripe stands out at the frequency REF uses. Then tap Capture baseline and read REF and base side by side. Leave the dial and gain alone.
 
     ## Worked example · no reading
-    If REF shows a dash, skip the capture. Imagine you saved −43 dB with the antenna extended. The panel now reads REF −43 dB · base −43 dB.
+    If REF shows a dash, or no stripe stands out there, skip the capture. Imagine you saved −43 dB with the antenna extended. The panel now reads REF −43 dB · base −43 dB.
   predict: |-
     ## Question
-    Two setups show the same plain picture. The known station hasn’t changed.
+    Two setups draw pictures in much the same colors. The known station hasn’t changed.
 
     Left  REF −50 dB · base −50 dB
     Right REF −70 dB · base −50 dB
 
     Which setup hears that station worse?
   observe: |-
-    ## Fold in the antenna
-    Note REF. Fold in the ANT500 and wait for fresh rows. Compare REF with base. Extend the antenna again. Does REF return to its starting level?
+    ## Shorten the antenna
+    Note REF. Collapse the ANT500 to its shortest and wait for fresh rows. Compare REF with base. Extend it fully again. Does REF return to its starting level?
 
-    ## Worked example · antenna folded
+    ## Worked example · antenna shortened
     If REF is missing, use these readings. With base at −43 dB, REF goes from −43 to −51 dB and back to −43 dB. The dip is 8 dB. How far did base move?
   explain: |-
     ## Read the difference
@@ -57,9 +57,9 @@ stages:
     In the antenna exercise you changed one thing yourself. With an unexpected dip, check the antenna and receiver. Also check whether the station itself changed.
 
 cues:
-  demo: {picture: "Find a patch between stripes."}
+  demo: {picture: "Look: every row fills the scale."}
   try: {controls: "Tap Capture baseline. Read base."}
-  observe: {controls: "Fold in the ANT500. Compare REF."}
+  observe: {controls: "Shorten the ANT500. Compare REF."}
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
 # predict gate). Each is a {key, label}: the key is what the commit records, the label is what the
@@ -84,8 +84,8 @@ check:
     does that comparison show?
   choices:
     - key: deaf
-      label: Your radio hears worse
-      why: The same FM signal reads 15 dB lower. That shows weaker reception, not proof of deafness.
+      label: Reception is weaker
+      why: The unchanged signal reads 15 dB lower. That shows weaker reception, not which part is at fault.
     - key: quiet
       label: The band is just quiet
       why: A quiet FM stretch alone would not explain an unchanged reference station reading lower.

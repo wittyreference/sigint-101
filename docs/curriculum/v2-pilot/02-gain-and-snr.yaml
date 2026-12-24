@@ -17,7 +17,7 @@ panels: [gain]
 stages:
   frame: |-
     ## What enters the radio
-    Your ANT500 is the antenna you can extend or fold in. The receiver’s first section, called the front end, takes in a mixture of stations and background noise. Gain sets how much it boosts that mixture.
+    Your ANT500 is the antenna you can extend or shorten. The receiver’s first section, called the front end, takes in stations and background noise together and adds a little noise of its own. Gain sets how much all of that is boosted.
 
     ## Reading power levels
     The GAIN meter uses decibels (dB) to compare power. Higher numbers mean more power, even below zero. From −62 to −52 is a rise of 10 dB. That means ten times the power.
@@ -34,8 +34,8 @@ stages:
     ## Change just the antenna
     Leave GAIN alone. Read FLOOR, PEAK and SNR. Move the ANT500 a little and let several rows come in. Read the three numbers again. Put the antenna back. If the meter is empty, practice the subtraction in the worked example.
   predict: |-
-    ## Stay within the radio’s limits
-    Overload happens when the front end gets more than it can handle. For this question, stay below that limit. Imagine the same mixture entering the radio throughout.
+    ## The middle of the range
+    At the lowest gain, the radio’s own noise covers the noise from outside. At high gain, the front end can get more than it can handle. That’s called overload. The question is about the range between, with the same signals coming in throughout.
 
     ## Question
     You raise GAIN one step. PEAK rises. What do you expect FLOOR to do?
@@ -51,8 +51,8 @@ stages:
 
     Which marks moved? Did the gap change?
   explain: |-
-    ## When the gap closes
-    The gap can grow only up to a point. If the noise floor rises faster than the peak, the gap shrinks. Overload can lift the floor until a station disappears into the noise.
+    ## When the gap grows, and when it closes
+    From a low setting, more gain can widen the gap: stations climb out of the radio’s own noise. After that, FLOOR and PEAK rise together. In overload FLOOR rises faster, the gap shrinks and weak stations vanish.
 
     ## A station in several places
     Overload can also produce false copies of a strong station at other frequencies. Turn gain down and see whether the copies disappear.
@@ -80,19 +80,18 @@ verdict: >-
 # scored after the explain. Each chip's `why` is the feedback for choosing it.
 check:
   prompt: >-
-    Gain already gives a weak station its widest gap between station and noise floor: 6 dB.
-    Which change might widen that gap?
+    You raise GAIN one step. FLOOR rises by 6 dB, but PEAK rises by only 2 dB. What should you do next?
   choices:
-    - key: gain
-      label: Turning the gain up
-      why: Past the widest gap, overload can shrink it.
-    - key: theme
-      label: Switching screen theme
-      why: Switching dark, sunlight or red-night changes colors only; meter SNR stays the same.
-    - key: antenna
-      label: A better antenna spot
-      why: Moving or extending the ANT500 can lift the station more than it lifts the noise floor.
-  answer: antenna
+    - key: further-up
+      label: Raise GAIN again
+      why: The gap just shrank by 4 dB. More gain would likely shrink it further.
+    - key: back-down
+      label: Turn GAIN back down
+      why: The noise rose faster than the station, a sign of overload. One step back widens the gap again.
+    - key: wait
+      label: Leave it and wait
+      why: Waiting changes neither the gain nor the overload.
+  answer: back-down
 
 sources:
   - title: "Power ratios in decibels"
@@ -106,4 +105,7 @@ sources:
     read: "2026-12-24"
   - title: "Front end limits"
     url: "https://applied-ee.github.io/ee-notebook/docs/radio-rf/software-defined-radio/dynamic-range-and-front-end-limits"
+    read: "2026-12-24"
+  - title: "Noise from outside and from the receiver"
+    url: "https://play.fallows.ca/wp/radio/software-defined-radio/understanding-sdr-spectrum-noise-floor/"
     read: "2026-12-24"

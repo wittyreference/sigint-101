@@ -26,8 +26,8 @@ stages:
     ## Counting waves
     A wave repeats. Its frequency tells you how many times per second. One repeat per second is one hertz (Hz). A thousand Hz makes one kHz. A million Hz makes one MHz.
 
-    ## The numbers across the picture
-    A band is a stretch of frequencies. FM is short for frequency modulation, a way to carry sound by varying a wave’s frequency.
+    ## Bands and FM
+    A band is a stretch of frequencies. FM is short for frequency modulation. It carries sound by varying a wave’s frequency.
 
     ## From left to right
     The US FM broadcast band runs from 88 MHz on the left to 108 MHz on the right. The width you see, called the span, is 20 MHz.
@@ -41,14 +41,14 @@ stages:
     ## What the colors mean
     Color shows received power, or signal strength. From weak to strong, look for blue, green, yellow, then red. In the night theme, read dark red to light red. A stripe that stands out from the background noise could be a station.
 
-    ## Black lines and blue valleys
-    The radio scans eight pieces of 2.5 MHz each. A thin black line marks a piece’s middle, where there’s no reading. A dark blue valley marks an edge, where the radio hears less. Neither tells you a frequency is quiet.
+    ## Black lines and dim seams
+    The radio scans the band in eight pieces of 2.5 MHz. A thin black line marks the middle of a piece, where there’s no reading. A dim seam marks an edge, where the radio hears less. Neither means that a frequency is quiet.
   try: |-
     ## Read two frequencies
-    Tap a stripe to tune, or select its frequency. Read the number in MHz on the dial. After the picture settles, tap another stripe and read again. If you see fewer than two, tap two places across a row instead.
+    Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two places across the picture instead.
   predict: |-
     ## Question
-    A stripe stands out in the older rows. It’s missing from the newest rows. What can you tell about the signal from this picture?
+    A stripe stands out in the bottom rows. It’s missing from the top rows. What does the picture tell you about the signal?
   observe: |-
     ## Worked example · one column
     Read from the bottom up. You see three rows with a red stripe, then two with only blue background at that spot. The stripe was there earlier. The last two sweeps show no signal standing out there.
@@ -57,7 +57,7 @@ stages:
     Pick a stripe or a patch of background. Watch the top of that column for two more rows. What stayed the same? What changed?
   explain: |-
     ## What a gap leaves open
-    You saw a stripe end. You can’t tell why. Even if a new stripe starts nearby, the picture alone can’t tell you whether it came from the same station.
+    When a stripe ends, the picture can’t tell you why. Even if a new stripe starts nearby, the picture alone can’t tell you whether it’s the same station.
 
 cues:
   demo: {picture: "Watch new rows enter at the top."}
@@ -73,7 +73,7 @@ choices:
 # The scored gate: the chip that matches the explain, and the one line the explain header prints.
 answer: [earlier]
 verdict: >-
-  It was there earlier. Only the older rows show the stripe.
+  It was there earlier. New rows arrive on top, so the bottom rows are the older ones.
 
 # The post-lesson check asks the learner to read a gap along the time axis.
 # Each chip's `why` explains what that choice would look like on the waterfall.

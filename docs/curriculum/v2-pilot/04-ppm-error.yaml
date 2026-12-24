@@ -32,7 +32,7 @@ stages:
     Look for a stripe that stands out across several rows. Remember where it is. Color can help you find a strong signal. It can’t tell you whether the station carries a pilot.
   try: |-
     ## Measure the clock
-    Tune to a strong FM station. On CLOCK · PPM tap Measure ppm. Keep the sign with your number. If you see “no clear pilot”, try another station.
+    Tune to a strong FM station. On CLOCK · PPM tap Measure ppm. Read the number together with its + or − sign. If you see “no clear pilot”, try another station.
 
     ## Worked example · a signed reading
     If you get no result, use +80 ppm. That’s 80 parts in a million above zero. A minus sign would put the estimate below zero.
@@ -47,13 +47,10 @@ stages:
     Look for “correction RAW”. RAW means the Recon leaves the readings uncorrected. Measuring the clock doesn’t change the dial. If you have a result, find the line about pilot tolerance, the allowed variation in the tone.
   explain: |-
     ## How close is the tone?
-    The panel says “pilot tolerance ±2 Hz (±105 ppm)”. The station can send its tone up to 2 Hz either side of 19,000 Hz. That alone amounts to about 105 parts per million. Some of your reading could come from the station.
+    The panel says “pilot tolerance ±2 Hz (±105 ppm)”. A station may send its tone up to 2 Hz either side of 19,000 Hz. That’s about 105 parts per million. So a reading between −105 and +105 ppm could come entirely from the station.
 
     ## Two clocks in this Recon
     The panel estimates the error of the clock that times your samples. A second clock sets the frequency you tune to. On this radio, applying the sample estimate to the dial actually moved stations farther from their expected frequencies.
-
-    ## When you compare dial readings
-    For the next check, assume the dial has a fixed error of its own in ppm. Treat the station frequencies as exact for the exercise.
 
 cues:
   demo: {picture: "Find a stripe that stays strong."}
@@ -79,7 +76,7 @@ verdict: >-
 # feedback for choosing it.
 check:
   prompt: >-
-    Say your dial reads a station 5 kHz high at 100 MHz. About how far off is it near 400 MHz?
+    The dial’s error is a fixed share too. Say it reads 5 kHz high at 100 MHz. About how far off is it near 400 MHz?
   choices:
     - key: five
       label: About 5 kHz
