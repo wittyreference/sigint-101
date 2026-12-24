@@ -1255,7 +1255,7 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "Tune a station. Tap Measure ppm",
+          "anchor": "Tap a strong stripe. Tap Measure ppm",
           "field": "text",
           "lesson": 4,
           "stage": "try"
@@ -1671,7 +1671,7 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "Tune a station. Tap Measure ppm.",
+          "anchor": "Tap a strong stripe. Tap Measure ppm.",
           "field": "text",
           "lesson": 4,
           "stage": "try"
@@ -3063,7 +3063,7 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "Tune a station. Tap Measure ppm.",
+          "anchor": "Tap a strong stripe. Tap Measure ppm.",
           "field": "text",
           "lesson": 4,
           "stage": "try"
@@ -3737,7 +3737,7 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "Tune a station. Tap Measure ppm.",
+          "anchor": "Tap a strong stripe. Tap Measure ppm.",
           "field": "text",
           "lesson": 4,
           "stage": "try"
@@ -4054,7 +4054,7 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "Tune a station. Tap Measure ppm.",
+          "anchor": "Tap a strong stripe. Tap Measure ppm.",
           "field": "text",
           "lesson": 4,
           "stage": "try"

@@ -26,13 +26,13 @@ stages:
     Each measurement the radio takes of an incoming wave is a sample. A clock sets the pace for taking samples. If that pace is off by a fixed share, a tone’s measured frequency is off by a fixed share too.
 
     ## A tone to measure against
-    Stereo FM broadcasts carry separate left and right sound. They include a steady tone called the stereo pilot. Its expected frequency is 19 kHz. The Recon compares what it measures with that number.
+    Stereo FM broadcasts carry separate left and right sound. They include a steady tone called the stereo pilot. Its expected frequency is 19 kHz. It’s in the station’s sound, not a stripe on the picture. The Recon compares what it measures with that number.
   demo: |-
     ## Choose a strong station
     Look for a stripe that stands out across several rows. Remember where it is. Color can help you find a strong signal. It can’t tell you whether the station carries a pilot.
   try: |-
     ## Measure the clock
-    Tune to a strong FM station. Tap Measure ppm. Read the number together with its + or − sign. If you see “no clear pilot”, try another station.
+    Tap a strong stripe, then tap Measure ppm. Read the number together with its + or − sign. If you see “no clear pilot”, try another station.
 
     ## Worked example · a signed reading
     If you get no result, use +80 ppm. That’s 80 parts in a million above zero. A minus sign would put the estimate below zero.
@@ -50,14 +50,14 @@ stages:
     Bigger. The same share of ten times the frequency gives ten times the error in Hz.
 
     ## How close is the tone?
-    The panel says “pilot tolerance ±2 Hz (±105 ppm)”. A station may send its tone up to 2 Hz either side of 19,000 Hz. That’s about 105 parts per million. So a reading between −105 and +105 ppm could come entirely from the station.
+    The panel says “pilot tolerance ±2 Hz (±105 ppm)”. A station may send its tone up to 2 Hz either side of 19,000 Hz. So a reading between −105 and +105 ppm could come entirely from the station. A result of +80 ppm can’t tell you whether the Recon’s clock or the station is off.
 
     ## Two clocks in this Recon
     The panel estimates the error of the clock that times your samples. A second clock sets the frequency you tune to. On this radio, applying the sample estimate to the dial actually moved stations farther from their expected frequencies.
 
 cues:
   demo: {picture: "Find a stripe that stays strong."}
-  try: {controls: "Tune a station. Tap Measure ppm."}
+  try: {controls: "Tap a strong stripe. Tap Measure ppm."}
   observe: {controls: "Find RAW beside Measure ppm."}
 
 # The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
