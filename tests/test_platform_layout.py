@@ -3171,21 +3171,24 @@ def test_lesson_1_demo_waterfall_refused_restart_shows_reason_until_next_poll(
             "floor_db": -109.9, "peak_db": -99.9, "snr_db": 10.0,
         }],
     }
-    cases = (
+    refusals = (
         ("refused-503", {"kind": "http503", "reason": long_refusal},
          f"not restarted: {long_refusal}", True),
         ("no-answer", {"kind": "reject", "message": "Failed to fetch"},
          "not restarted: lost contact with the console: Failed to fetch", False),
     )
+    # The receiver may recover after a refused restart, or stay stalled.
+    cases = [(f"{name}-then-{after}", after, *rest)
+             for name, *rest in refusals for after in ("live", "stalled")]
     errors = []
-    for case_name, restart_mode, expected_note, expect_over_two_lines in cases:
+    for case_name, after, restart_mode, expected_note, expect_over_two_lines in cases:
         _open(browser, pages[1]["walk"], theme, "normal")
         _ev(browser, f"""
           (() => {{
             const fallback = window.fetch;
-            window.__wfMode = 'stalled';
-            window.__livePolled = false;
-            window.__stalledPolls = 0;
+            // Polls answer at once until __hold is set; then each waits for __answer.
+            window.__hold = false;
+            window.__held = null;
             const stalledBody = {json.dumps(stalled.json())};
             const liveBody = {json.dumps(live_body)};
             const restartMode = {json.dumps(restart_mode)};
@@ -3193,14 +3196,16 @@ def test_lesson_1_demo_waterfall_refused_restart_shows_reason_until_next_poll(
               const path = new URL(input.url || input, location.href).pathname;
               const method = opts?.method || input.method || 'GET';
               if (path === '/api/spectrum' && method === 'GET') {{
-                const body = window.__wfMode === 'live' ? liveBody : stalledBody;
-                // One good poll has to do: the ones after it never answer.
-                if (body === liveBody && window.__livePolled) return new Promise(() => {{}});
-                if (body === liveBody) window.__livePolled = true;
-                else window.__stalledPolls += 1;
-                return Promise.resolve(new Response(JSON.stringify(body), {{
+                const reply = body => new Response(JSON.stringify(body), {{
                   status: 200, headers: {{'Content-Type': 'application/json'}},
-                }}));
+                }});
+                if (!window.__hold) return Promise.resolve(reply(stalledBody));
+                return new Promise(resolve => {{
+                  window.__held = state => {{
+                    window.__held = null;
+                    resolve(reply(state === 'live' ? liveBody : stalledBody));
+                  }};
+                }});
               }}
               if (path === '/api/spectrum/restart' && method === 'POST') {{
                 if (restartMode.kind === 'reject') {{
@@ -3232,6 +3237,14 @@ def test_lesson_1_demo_waterfall_refused_restart_shows_reason_until_next_poll(
             return ['stalled Restart sweep button did not appear'];
           if (cue?.textContent.trim() !== {json.dumps(resting_cue)})
             out.push(`resting cue mismatch: ${{JSON.stringify(cue?.textContent.trim())}}`);
+
+          const heldPoll = async () => {{
+            const until = performance.now() + 4000;
+            while (!window.__held && performance.now() < until) await frame();
+            if (!window.__held) throw new Error('the page sent no further poll');
+          }};
+          window.__hold = true;
+          await heldPoll();
 
           if (!part(restart)?.hit) out.push('Restart sweep cannot be tapped');
           restart.click();
@@ -3267,23 +3280,25 @@ def test_lesson_1_demo_waterfall_refused_restart_shows_reason_until_next_poll(
           if (next && lines.some(l => overlaps(l.box, next.box))) out.push('note overlaps Next');
           if (overlaps(rect(cue), rect(wrap))) out.push('note overlaps waterfall');
 
-          const pollsAtNote = window.__stalledPolls, readUntil = performance.now() + 600;
-          while (performance.now() < readUntil && window.__stalledPolls === pollsAtNote) {{
-            if (cue.textContent.trim() !== {json.dumps(expected_note)}) {{
-              out.push('refusal note vanished before the next poll');
-              break;
-            }}
-            await frame();
-          }}
+          // It stays while nothing newer is known, and when a poll from before the tap answers.
+          const noteStands = when => {{
+            if (cue.textContent.trim() !== {json.dumps(expected_note)})
+              out.push(`refusal note vanished ${{when}}`);
+          }};
+          const readUntil = performance.now() + 300;
+          while (performance.now() < readUntil) await frame();
+          noteStands('before any poll answered');
+          window.__held('stalled');
+          await heldPoll();
+          noteStands('with a poll sent before the tap');
 
-          window.__wfMode = 'live';
-          const clearDeadline = performance.now() + 3000;
-          while ((!(badge?.textContent.trim().toUpperCase() || '').startsWith('LIVE') ||
-                  cue.textContent.trim() !== {json.dumps(resting_cue)}) &&
-                 performance.now() < clearDeadline) await frame();
+          // The first answer from after the tap clears it, whatever the receiver does.
+          window.__held({json.dumps(after)});
+          await heldPoll();
           await frame();
-          if (!(badge?.textContent.trim().toUpperCase() || '').startsWith('LIVE'))
-            out.push(`did not recover to LIVE: ${{badge?.textContent.trim()}}`);
+          const badgeText = badge?.textContent.trim().toUpperCase() || '';
+          if (!badgeText.startsWith({json.dumps(after.upper())}))
+            out.push(`expected {after} after the refusal, got ${{badgeText}}`);
           if (cue.textContent.trim() !== {json.dumps(resting_cue)})
             out.push(`refusal note did not clear: ${{JSON.stringify(cue.textContent.trim())}}`);
           const wrapH = h(rect(wrap));
