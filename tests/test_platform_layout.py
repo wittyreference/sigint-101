@@ -2882,6 +2882,9 @@ function checkDemoWaterfallPanel(expectedState) {
       errors.push(`expected NO RADIO badge, got ${badge?.textContent.trim()}`);
     if (!visible(reason)) errors.push('no-radio reason hidden');
     if (visible(cmd)) errors.push('no-radio command strip unexpectedly visible');
+  } else if (expectedState === 'waiting') {
+    if (badgeText !== 'WAITING')
+      errors.push(`expected WAITING badge, got ${badge?.textContent.trim()}`);
   } else if (expectedState === 'live') {
     if (!badgeText.startsWith('LIVE'))
       errors.push(`expected LIVE badge, got ${badge?.textContent.trim()}`);
@@ -2934,6 +2937,7 @@ def test_lesson_1_demo_split_panels_and_waterfall_height(
     }
     cases = (
         ("no-radio", unplugged.status_code, unplugged.json(), "NO RADIO"),
+        ("waiting", 200, {**live_body, "rows": [], "stale": "waiting"}, "WAITING"),
         ("live", 200, live_body, "LIVE"),
         ("stalled", stalled.status_code, stalled.json(), "STALLED"),
     )
@@ -2978,6 +2982,9 @@ def test_lesson_1_demo_split_panels_and_waterfall_height(
             const clone = copy.cloneNode(true);
             clone.querySelectorAll('[data-exposure-notice]').forEach(el => el.remove());
             clone.querySelectorAll('br').forEach(br => br.replaceWith(' '));
+            const unseen = $$('p', copy).filter(el =>
+              !el.matches('[data-exposure-notice]') && !visible(el));
+            if (unseen.length) out.push(`${{unseen.length}} demo paragraphs are not visible`);
             const gotWords = clone.textContent.trim().split(/\\s+/).filter(Boolean);
             if (gotWords.join(' ') !== expectedWords.join(' '))
               out.push(`demo words mismatch: got ${{JSON.stringify(gotWords.join(' '))}}`);
@@ -3003,6 +3010,9 @@ def test_lesson_1_demo_split_panels_and_waterfall_height(
             if (!visible(cmd)) {{
               cmdErrors.push('live command strip not visible before open');
             }} else {{
+              if (!part(cmd)?.hit) cmdErrors.push('live command strip cannot be tapped');
+              if (!visible($('[data-command-text]', cmd)))
+                cmdErrors.push('closed command strip hides its command');
               cmd.click();
               await frame();
               const wrapInner = clientBox(wrap);
@@ -3174,6 +3184,8 @@ def test_lesson_1_demo_waterfall_refused_restart_shows_reason_until_next_poll(
           (() => {{
             const fallback = window.fetch;
             window.__wfMode = 'stalled';
+            window.__livePolled = false;
+            window.__stalledPolls = 0;
             const stalledBody = {json.dumps(stalled.json())};
             const liveBody = {json.dumps(live_body)};
             const restartMode = {json.dumps(restart_mode)};
@@ -3182,6 +3194,10 @@ def test_lesson_1_demo_waterfall_refused_restart_shows_reason_until_next_poll(
               const method = opts?.method || input.method || 'GET';
               if (path === '/api/spectrum' && method === 'GET') {{
                 const body = window.__wfMode === 'live' ? liveBody : stalledBody;
+                // One good poll has to do: the ones after it never answer.
+                if (body === liveBody && window.__livePolled) return new Promise(() => {{}});
+                if (body === liveBody) window.__livePolled = true;
+                else window.__stalledPolls += 1;
                 return Promise.resolve(new Response(JSON.stringify(body), {{
                   status: 200, headers: {{'Content-Type': 'application/json'}},
                 }}));
@@ -3217,6 +3233,7 @@ def test_lesson_1_demo_waterfall_refused_restart_shows_reason_until_next_poll(
           if (cue?.textContent.trim() !== {json.dumps(resting_cue)})
             out.push(`resting cue mismatch: ${{JSON.stringify(cue?.textContent.trim())}}`);
 
+          if (!part(restart)?.hit) out.push('Restart sweep cannot be tapped');
           restart.click();
           const noteDeadline = performance.now() + 2500;
           while (cue?.textContent.trim() !== {json.dumps(expected_note)} &&
@@ -3249,6 +3266,15 @@ def test_lesson_1_demo_waterfall_refused_restart_shows_reason_until_next_poll(
           if (prev && lines.some(l => overlaps(l.box, prev.box))) out.push('note overlaps Prev');
           if (next && lines.some(l => overlaps(l.box, next.box))) out.push('note overlaps Next');
           if (overlaps(rect(cue), rect(wrap))) out.push('note overlaps waterfall');
+
+          const pollsAtNote = window.__stalledPolls, readUntil = performance.now() + 600;
+          while (performance.now() < readUntil && window.__stalledPolls === pollsAtNote) {{
+            if (cue.textContent.trim() !== {json.dumps(expected_note)}) {{
+              out.push('refusal note vanished before the next poll');
+              break;
+            }}
+            await frame();
+          }}
 
           window.__wfMode = 'live';
           const clearDeadline = performance.now() + 3000;
@@ -3442,7 +3468,10 @@ def test_lesson_1_status_snr_toggles_between_words_and_waterfall_without_poll(co
     """)
     _seek(browser, "demo", 1)
     result = _probe(browser, """
-      const snrText = () => $('.readout--snr')?.textContent.trim() ?? null;
+      const snrText = () => {
+        const readout = $('.readout--snr');
+        return visible(readout) ? readout.textContent.trim() : null;
+      };
       const deadline = performance.now() + 2500;
       while (snrText() !== 'SNR 10.0 dB' && performance.now() < deadline) await frame();
       window.__freezeSpectrum = true;
