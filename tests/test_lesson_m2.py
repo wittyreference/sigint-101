@@ -460,8 +460,11 @@ def test_m2_shows_worked_same_gain_ant500_comparison_before_check_without_sdr(tm
     assert explain_marker in html and check_marker in html
     assert html.index(explain_marker) < html.index(check_marker)
 
+    before_check = html[:html.index(check_marker)]
     explain_sections = re.findall(
-        r'<section class="stage-panel" data-stage="explain"[^>]*>.*?</section>', html, re.S
+        r'<section class="stage-panel" data-stage="explain"[^>]*>.*?</section>',
+        before_check,
+        re.S,
     )
     assert explain_sections
     explain_text = _collapse(unescape(re.sub(r"<[^>]+>", " ", " ".join(explain_sections))))

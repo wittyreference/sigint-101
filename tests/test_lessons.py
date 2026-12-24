@@ -908,16 +908,18 @@ def test_cues_default_to_empty_dict_and_accept_plain_text_and_mapping_forms():
         "observe": {"picture": "Watch the stripe hold."},
     }
 
-    # Picture cues are allowed on lesson 13's worked scope.
-    l13 = parse_lesson(
-        _intro(
-            id=13,
-            hardware=["rtl-sdr"],
-            panels=["adsb"],
-            cues={"demo": {"picture": "Plane A sits on the scope."}},
+    # Picture cues are allowed on lesson 13's worked scope, whether id is int or text.
+    for raw_id in (13, "13"):
+        l13 = parse_lesson(
+            _intro(
+                id=raw_id,
+                hardware=["rtl-sdr"],
+                panels=["adsb"],
+                cues={"demo": {"picture": "Plane A sits on the scope."}},
+            )
         )
-    )
-    assert l13.cues == {"demo": {"picture": "Plane A sits on the scope."}}
+        assert l13.id == 13
+        assert l13.cues == {"demo": {"picture": "Plane A sits on the scope."}}
 
 
 @pytest.mark.parametrize("raw", [
@@ -1003,6 +1005,21 @@ def test_cues_default_to_empty_dict_and_accept_plain_text_and_mapping_forms():
     pytest.param(_intro(id=13, hardware=["rtl-sdr"], panels=["adsb"],
                         cues={"try": {"controls": "Read the scope."}}),
                  id="controls-on-worked-scope-13"),
+    pytest.param(_intro(id="13", hardware=["rtl-sdr"], panels=["adsb"],
+                        cues={"try": {"controls": "Read the scope."}}),
+                 id="controls-on-worked-scope-13-text-id"),
+    pytest.param(_intro(id=52, hardware=["rtl-sdr"], requires_tx=True,
+                        cues={"demo": {"picture": "Watch the sweep."}}),
+                 id="picture-on-requires-tx-antenna-notice"),
+    pytest.param(_intro(id=53, hardware=["rtl-sdr"], requires_tx=True,
+                        cues={"try": {"controls": "Tune across the band."}}),
+                 id="controls-on-requires-tx-antenna-notice"),
+    pytest.param(_intro(id=6, hardware=["rtl-sdr"],
+                        cues={"demo": {"picture": "Watch the resonance dip."}}),
+                 id="picture-on-antenna-lesson-6"),
+    pytest.param(_intro(id="6", hardware=["rtl-sdr"],
+                        cues={"try": {"controls": "Adjust the antenna."}}),
+                 id="controls-on-antenna-lesson-6-text-id"),
     pytest.param(_intro(id=24, hardware=["rtl-sdr"], panels=["apt"],
                         cues={"try": {"controls": "Check the pass."}}),
                  id="controls-on-apt-recording"),
@@ -1083,6 +1100,26 @@ def test_cues_default_to_empty_dict_and_accept_plain_text_and_mapping_forms():
 def test_invalid_cues_raise_lesson_error_naming_the_lesson(raw):
     with pytest.raises(LessonError, match=rf"lesson {raw['id']}\b"):
         parse_lesson(raw)
+
+
+@pytest.mark.parametrize("panels", [
+    ["gain", "provenance"],
+    ["gain", "ppm"],
+    ["provenance", "ppm"],
+    ["gain", "provenance", "ppm"],
+])
+@pytest.mark.parametrize("cues", [
+    {"demo": {"picture": "Watch the waterfall."}},
+    {"try": {"controls": "Tune and read the panel."}},
+], ids=["picture", "controls"])
+def test_cues_refuse_more_than_one_overlay_panel_naming_lesson_and_panels(panels, cues):
+    raw = _intro(id=77, hardware=["rtl-sdr"], panels=panels, cues=cues)
+    with pytest.raises(LessonError) as exc:
+        parse_lesson(raw)
+    msg = str(exc.value)
+    assert "lesson 77" in msg
+    for panel in panels:
+        assert panel in msg, f"missing panel {panel!r} in error: {msg!r}"
 
 
 @pytest.mark.parametrize("cues_yaml", [

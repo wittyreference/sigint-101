@@ -1595,3 +1595,82 @@ test("split observe updates only data-observe-heading and leaves authored headin
   assert.equal(usualHeading.textContent, "Check your call");
   assert.equal(authoredHeading.textContent, "Look closely");
 });
+
+test("leaving a screen via Prev or Next closes any open station sheet on every lesson", () => {
+  for (const usesScreens of [false, true]) {
+    const sheet = { hidden: false };
+    let expanded = "true";
+    const openBtn = {
+      setAttribute: (k, v) => { if (k === "aria-expanded") expanded = String(v); },
+      getAttribute: (k) => k === "aria-expanded" ? expanded : null,
+    };
+    const makePanel = (stage, screen, hasSheet) => ({
+      hidden: stage !== "try",
+      getAttribute: (k) => {
+        if (k === "data-stage") return stage;
+        if (k === "data-screen" && usesScreens) return String(screen);
+        return null;
+      },
+      querySelector: () => null,
+      querySelectorAll: (s) => {
+        if (!hasSheet) return [];
+        if (s === "[data-stations-sheet]") return [sheet];
+        if (s === "[data-stations-open]") return [openBtn];
+        return [];
+      },
+    });
+    const panels = [
+      makePanel("demo", 1, false),
+      makePanel("try", 2, true),
+      makePanel("predict", 3, false),
+    ];
+    const pips = ["demo", "try", "predict"].map((name) => ({
+      getAttribute: (k) => k === "data-stage" ? name : null,
+      classList: { toggle: () => {} },
+      setAttribute: () => {},
+      removeAttribute: () => {},
+    }));
+    const navHandlers = {};
+    const makeBtn = (dir) => ({
+      addEventListener: (ev, fn) => { if (ev === "click") navHandlers[dir] = fn; },
+    });
+    const stageEl = {
+      getAttribute: (k) => ({
+        "data-lesson-id": "2",
+        "data-reached": "1",
+        "data-predict-index": "2",
+        "data-prediction-committed": "0",
+        "data-reveal-exposed": "0",
+      }[k] ?? null),
+    };
+    runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
+      window: { addEventListener: () => {} },
+      document: {
+        querySelector: (s) => s === ".stage" ? stageEl : null,
+        querySelectorAll: (s) => ({
+          ".stage-panel": panels,
+          ".rail-pip": pips,
+          "[data-nav='next']": [makeBtn("next")],
+          "[data-nav='prev']": [makeBtn("prev")],
+        }[s] || []),
+      },
+      fetch: () => Promise.resolve({ ok: true, status: 200 }),
+    });
+
+    // Leaving via Prev closes the sheet.
+    navHandlers.prev();
+    assert.equal(panels[0].hidden, false);
+    assert.equal(sheet.hidden, true, `usesScreens=${usesScreens}: Prev must close station sheet`);
+    assert.equal(expanded, "false", `usesScreens=${usesScreens}: Prev must reset aria-expanded`);
+
+    // Coming back, opening again, and leaving via Next also closes the sheet.
+    navHandlers.next();
+    assert.equal(panels[1].hidden, false);
+    sheet.hidden = false;
+    expanded = "true";
+    navHandlers.next({ preventDefault() {} });
+    assert.equal(panels[2].hidden, false);
+    assert.equal(sheet.hidden, true, `usesScreens=${usesScreens}: Next must close station sheet`);
+    assert.equal(expanded, "false", `usesScreens=${usesScreens}: Next must reset aria-expanded`);
+  }
+});

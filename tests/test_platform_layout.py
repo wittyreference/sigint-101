@@ -1700,8 +1700,8 @@ def test_qa07_stopped_decoder_keeps_first_narration_line_in_view(course, browser
 
 
 A1_LINES = r"""
-const px = value => Number(value.toFixed(2));
-const pixels = box => box.map(px).join(',');
+var px = value => Number(value.toFixed(2));
+var pixels = box => box.map(px).join(',');
 
 function copyClipBox(copy) {
   const box = rect(copy);
@@ -4567,10 +4567,14 @@ def test_platform_layout_render_measure_walks_lesson_58_by_screen_number(course,
 
 
 INSTRUMENT_CONTROLS_HELPERS = r"""
+var px = value => Number(value.toFixed(2));
+var pixels = box => box.map(px).join(',');
+
 function installHeldApi() {
   const fallback = window.fetch;
   const held = {spectrum: [], tune: [], gain: [], restart: [], ppm: [], prov: []};
   window.__heldApi = held;
+  window.__failStageSave = false;
   window.fetch = (input, opts) => {
     const url = new URL(input.url || input, location.href);
     const path = url.pathname;
@@ -4593,6 +4597,12 @@ function installHeldApi() {
     if (path === '/api/spectrum/restart' && method === 'POST') return enqueue('restart');
     if (path === '/api/ppm/measure' && method === 'POST') return enqueue('ppm');
     if (path === '/api/provenance' && method === 'GET') return enqueue('prov');
+    if (path === '/api/stage' && method === 'POST' && window.__failStageSave) {
+      return Promise.resolve(new Response(JSON.stringify({ok: false}), {
+        status: 503,
+        headers: {'Content-Type': 'application/json'},
+      }));
+    }
     return fallback(input, opts);
   };
 }
@@ -4613,6 +4623,45 @@ async function answerNext(name, status, payload) {
   await frame();
   await frame();
   return item;
+}
+
+function emptyRgb(canvas) {
+  const colour = getComputedStyle(canvas).getPropertyValue('--wf-bg').trim() || '#05080b';
+  const probe = document.createElement('canvas');
+  probe.width = 1;
+  probe.height = 1;
+  const ctx = probe.getContext('2d');
+  ctx.fillStyle = colour;
+  ctx.fillRect(0, 0, 1, 1);
+  return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+}
+
+function countNonBgPixels(canvas, rows = 4) {
+  const bg = emptyRgb(canvas);
+  const ctx = canvas.getContext('2d', {willReadFrequently: true});
+  const height = Math.min(rows, canvas.height);
+  const data = ctx.getImageData(0, 0, canvas.width, height).data;
+  let diff = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (Math.abs(data[i] - bg[0]) > 2 ||
+        Math.abs(data[i + 1] - bg[1]) > 2 ||
+        Math.abs(data[i + 2] - bg[2]) > 2) {
+      diff++;
+    }
+  }
+  return diff;
+}
+
+function tapCenter(el, out, label) {
+  const box = rect(el);
+  const cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2;
+  const hit = document.elementFromPoint(cx, cy);
+  if (!el.contains(hit)) {
+    out.push(`${label}: centre (${px(cx)},${px(cy)}) hit ${hit?.tagName}.${hit?.className}`);
+  }
+  el.dispatchEvent(
+    new MouseEvent('click', {bubbles: true, cancelable: true, clientX: cx, clientY: cy})
+  );
 }
 
 function checkNoScrollExcept(p, allowReasonScroll = false) {
@@ -4646,10 +4695,14 @@ function checkNoScrollExcept(p, allowReasonScroll = false) {
   return errors;
 }
 
-function checkPaintedBox(name, el, container, {minH = 0, checkText = true, hit = false} = {}) {
+function checkPaintedBox(name, el, container,
+                         {minW = 0, minH = 0, checkText = true, hit = false} = {}) {
   const errors = [];
   if (!visible(el)) return [`${name}: not visible`];
   const box = rect(el);
+  if (minW && w(box) < minW - 0.5) {
+    errors.push(`${name}: width ${px(w(box))}px < ${minW}px`);
+  }
   if (minH && h(box) < minH - 0.5) {
     errors.push(`${name}: height ${px(h(box))}px < ${minH}px`);
   }
@@ -4696,10 +4749,27 @@ function checkNoPairOverlap(namedBoxes) {
 """
 
 
+def _fixture_sweep_rows(name):
+    """Parse real rtl_power fixture rows from tests/fixtures/rtl_power/."""
+    from sigint101.spectrum import merge_chunks, parse_line
+
+    path = Path(__file__).resolve().parent / "fixtures" / "rtl_power" / name
+    by_ts = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        chunk = parse_line(line)
+        if chunk is not None:
+            by_ts.setdefault(chunk.ts, []).append(chunk)
+    return [merge_chunks(chunks).as_dict() for chunks in by_ts.values()]
+
+
 @pytest.mark.parametrize("theme", THEMES)
 def test_lesson_02_every_screen_and_controls_states_fit_800x480(
     course, browser, theme, a1_route_responses,
 ):
+    from tests.test_strongest_stations import STATION_LABELS, _spectrum_reply
+
     lessons, pages, _ = course
     m2 = lessons[2]
     assert len(m2.screens) == 15, f"expected 15 screens on lesson 2, got {len(m2.screens)}"
@@ -4708,40 +4778,51 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
         f"Receiver check step {i}: confirm the USB cable is seated and no other program holds it."
         for i in range(1, 16)
     )
+    adsb_row = _fixture_sweep_rows("adsb-1089-1091-31k.csv")[0]
+    fm_rows = _fixture_sweep_rows("fm-88-108-125k.csv")
     long_sweep = {
-        "freq_low": 1_089_000_000,
-        "freq_high": 1_091_000_000,
-        "center": 1_090_000_000,
-        "bin_size": 100_000,
+        "freq_low": int(adsb_row["freq_low"]),
+        "freq_high": int(adsb_row["freq_high"]),
+        "center": int((adsb_row["freq_low"] + adsb_row["freq_high"]) // 2),
+        "bin_size": int(adsb_row["freq_step"]),
     }
-    live_cmd = "rtl_power -f 1089M:1091M:100k -i 1 -g 49.6 -d 0 /tmp/sweep.csv"
+    live_cmd = "rtl_power -f 1089M:1091M:31250 -i 1 -g 44.5 -d 0 /tmp/sweep.csv"
     live_body = {
         **long_sweep,
         "available": True,
         "command": live_cmd,
-        "gain": 49.6,
+        "gain": 44.5,
         "stale": None,
-        "rows": [{
-            **long_sweep,
-            "ts": 10,
-            "dbm": [-149.6, -100.0],
-            "floor_db": -149.6,
-            "peak_db": -100.0,
-            "snr_db": 49.6,
-        }],
+        "rows": [adsb_row],
+    }
+    three_stations_body = {
+        **_spectrum_reply("three"),
+        "command": "rtl_power -f 100M:102M:25k -i 1 -g 40.2 -d 0 /tmp/sweep.csv",
+        "gain": 40.2,
+    }
+    fm_body = {
+        "freq_low": int(fm_rows[0]["freq_low"]),
+        "freq_high": int(fm_rows[0]["freq_high"]),
+        "center": int((fm_rows[0]["freq_low"] + fm_rows[0]["freq_high"]) // 2),
+        "bin_size": int(fm_rows[0]["freq_step"]),
+        "available": True,
+        "command": "rtl_power -f 88M:108M:125k -i 1 -g 40.2 -d 0 /tmp/sweep.csv",
+        "gain": 40.2,
+        "stale": None,
+        "rows": [fm_rows[0]],
     }
     waiting_body = {**live_body, "rows": [], "stale": "waiting"}
     stalled_body = {
         **stalled.json(),
         **long_sweep,
-        "gain": 49.6,
-        "rows": live_body["rows"],
+        "gain": 44.5,
+        "rows": [adsb_row],
     }
 
     errors = []
 
     # 1. Walk every screen of lesson 2 (committed state so observe-call is visible too) and
-    #    verify non-instrument screens never scroll, clip or shrink keys below 72 px.
+    #    verify non-instrument screens never scroll, clip or shrink keys below 72x72 px.
     for variant_name, html in (("walk", pages[2]["walk"]), ("committed", pages[2]["committed"])):
         _open(browser, html, theme, "normal")
         _ev(browser, f"(() => {{ {DOM}\n{INSTRUMENT_CONTROLS_HELPERS}\ninstallHeldApi(); }})();")
@@ -4772,7 +4853,8 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
               for (const btn of $$('button', target).filter(visible)) {
                 if (btn.matches('[data-command]')) continue;
                 for (const err of checkPaintedBox(
-                  `${tag} key ${btn.textContent.trim()}`, btn, pBox, {minH: 72, hit: true}
+                  `${tag} key ${btn.textContent.trim()}`, btn, pBox,
+                  {minW: 72, minH: 72, hit: true}
                 )) out.push(err);
               }
               if (target.matches('.stage-panel--demo-waterfall')) {
@@ -4817,6 +4899,9 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
             A1_LINES + INSTRUMENT_CONTROLS_HELPERS + f"""
             const screenNum = {screen_num};
             const isControls = {json.dumps(is_controls)};
+            const stationLabels = {json.dumps(STATION_LABELS)};
+            const threeStations = {json.dumps(three_stations_body)};
+            const fmBody = {json.dumps(fm_body)};
             const panels = $$('.stage-panel');
             const target = panels.find(p => Number(p.dataset.screen) === screenNum);
             if (!target) return [`missing screen ${{screenNum}}`];
@@ -4826,6 +4911,7 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
             const out = [];
             const pBox = clientBox(target);
             const wrap = $('.waterfall-wrap', target);
+            const canvas = $('canvas.waterfall', wrap);
             const badge = $('.badge', wrap);
             const reason = $('[data-wf-reason]', wrap);
             const restart = $('[data-wf-restart]', wrap);
@@ -4834,12 +4920,12 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
             const foot = $('.stage-foot', target);
             const restingCue = cue?.textContent.trim() || '';
 
-            const checkCommon = (state, allowReasonScroll = false) => {{
+            const checkCommon = (state, allowReasonScroll = false, hasTopNotice = false) => {{
               for (const err of checkNoScrollExcept(target, allowReasonScroll)) {{
                 out.push(`${{state}}: ${{err}}`);
               }}
               const wfH = h(rect(wrap));
-              const minWf = isControls ? 150 : 270;
+              const minWf = isControls ? (hasTopNotice ? 110 : 150) : (hasTopNotice ? 220 : 270);
               if (wfH < minWf - 0.5) {{
                 out.push(`${{state}}: waterfall ${{px(wfH)}}px < ${{minWf}}px`);
               }}
@@ -4861,7 +4947,8 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
               for (const btn of $$('button', target).filter(visible)) {{
                 if (btn.matches('[data-command]')) continue;
                 for (const err of checkPaintedBox(
-                  `${{state}} key ${{btn.textContent.trim()}}`, btn, pBox, {{minH: 72, hit: true}}
+                  `${{state}} key ${{btn.textContent.trim()}}`, btn, pBox,
+                  {{minW: 72, minH: 72, hit: true}}
                 )) out.push(err);
               }}
             }};
@@ -4883,12 +4970,12 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
             if (!visible(up) || !visible(down)) out.push('no-radio-long: page keys hidden');
             if (visible(cue)) out.push('no-radio-long: cue visible beside page keys');
             const beforeTop = reason.scrollTop;
-            down?.click();
+            tapCenter(down, out, 'no-radio-long down');
             await frame();
             if (!(reason.scrollTop > beforeTop)) {{
               out.push('no-radio-long: Page down did not scroll');
             }}
-            up?.click();
+            tapCenter(up, out, 'no-radio-long up');
             await frame();
 
             // (c) Waiting
@@ -4905,7 +4992,7 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
             }}
             checkCommon('waiting', false);
 
-            // (d) Live — longest numbers ("−100.0 dB", "1090.000 MHz", "49.6 dB")
+            // (d) Live — fixture sweep row painted on canvas, PEAK/FLOOR/SNR label + value painted
             await answerNext('spectrum', 200, {json.dumps(live_body)});
             if (!badge.textContent.trim().toUpperCase().startsWith('LIVE')) {{
               out.push(`live: badge ${{badge.textContent.trim()}}`);
@@ -4914,18 +5001,28 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
             if (!visible(cue) || cue.textContent.trim() !== restingCue) {{
               out.push(`live: expected resting cue, got ${{cue?.textContent.trim()}}`);
             }}
+            if (countNonBgPixels(canvas, 4) === 0) {{
+              out.push('live: waterfall canvas has no painted sweep row');
+            }}
             const gainVal = $('[data-gain-value]', target);
-            if (!visible(gainVal) || gainVal.textContent.trim() !== '49.6 dB') {{
+            if (!visible(gainVal) || gainVal.textContent.trim() !== '44.5 dB') {{
               out.push(`live: gain value ${{gainVal?.textContent.trim()}}`);
             }}
-            for (const [n, sel] of [
-              ['gain-val', '[data-gain-value]'],
-              ['peak', '[data-gain-peak-v]'],
-              ['floor', '[data-gain-floor-v]'],
-              ['snr', '[data-gain-gap-v]'],
+            for (const [n, sel, expectedText] of [
+              ['gain-val', '[data-gain-value]', null],
+              ['peak-label', '[data-gain-peak] .gain-meter__tag', 'PEAK'],
+              ['peak-val', '[data-gain-peak-v]', null],
+              ['floor-label', '[data-gain-floor] .gain-meter__tag', 'FLOOR'],
+              ['floor-val', '[data-gain-floor-v]', null],
+              ['snr-label', '[data-gain-reading] .gain-meter__gap-label', 'SNR'],
+              ['snr-val', '[data-gain-gap-v]', null],
             ]) {{
               const el = $(sel, target);
               for (const err of checkPaintedBox(`live ${{n}}`, el, pBox)) out.push(err);
+              if (expectedText && el?.textContent.trim() !== expectedText) {{
+                const got = el?.textContent.trim();
+                out.push(`live ${{n}}: expected ${{expectedText}}, got ${{got}}`);
+              }}
             }}
             // Also verify Unicode minus "−100.0 dB" fits whole without clipping.
             const peakV = $('[data-gain-peak-v]', target);
@@ -4949,24 +5046,55 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
               }}
               for (const err of checkPaintedBox('live dial-freq', freqEl, pBox)) out.push(err);
 
-              // Stations sheet opens inside .instrument, hides waterfall, keeps controls row live.
-              const openStations = $('[data-stations-open]', target);
-              openStations.click();
-              await frame();
-              const sheet = $('[data-stations-sheet]', target);
-              if (!visible(sheet) || visible(wrap)) {{
-                out.push('stations: sheet did not replace waterfall');
+              // Gain stepper: accepted then refused by tapping real -/+ Gain keys.
+              const gainDown = $('[data-gain-step="-1"]', target);
+              const gainUp = $('[data-gain-step="1"]', target);
+              tapCenter(gainDown, out, 'gain-accept down');
+              const gainOkReq = await answerNext('gain', 200, {{set: true, gain: 40.2}});
+              if (!gainOkReq) out.push('gain-accept: /api/gain was not sent');
+              if (gainVal.textContent.trim() !== '40.2 dB' ||
+                  gainVal.classList.contains('gain-meter__value--pending')) {{
+                out.push(`gain-accept: value ${{gainVal.textContent.trim()}}`);
               }}
-              for (const err of checkPaintedBox('stations controls-row', $('.controls-row', target),
-                                                pBox, {{checkText: false}})) out.push(err);
-              $('[data-stations-cancel]', target).click();
-              await frame();
-              if (visible(sheet) || !visible(wrap)) {{
-                out.push('stations: cancel did not restore waterfall');
+              if (cue.textContent.trim() !== restingCue) {{
+                out.push(`gain-accept: cue changed to ${{cue.textContent.trim()}}`);
               }}
 
-              // (e) Tuning — tap + Freq, hold /api/tune, verify "tuning to" visible, then confirm.
-              $('[data-tune-step="1"]', target).click();
+              tapCenter(gainUp, out, 'gain-refuse up');
+              const gainBadReq = await answerNext('gain', 503, {{
+                set: false, reason: 'tuner busy',
+              }});
+              if (!gainBadReq) out.push('gain-refuse: /api/gain was not sent');
+              if (gainVal.textContent.trim() !== '40.2 dB' ||
+                  gainVal.classList.contains('gain-meter__value--pending')) {{
+                out.push(`gain-refuse: value ${{gainVal.textContent.trim()}}`);
+              }}
+              if (!visible(cue) || cue.textContent.trim() !== 'gain not set: tuner busy') {{
+                const got = cue?.textContent.trim();
+                out.push(`gain-refuse: expected 'gain not set: tuner busy', got ${{got}}`);
+              }}
+              for (const err of checkPaintedBox('gain-refuse cue', cue, clientBox(foot))) {{
+                out.push(err);
+              }}
+              checkCommon('gain-refuse', false);
+
+              // Refused gain stays across a subsequent spectrum poll, then clears on Gain tap.
+              await answerNext('spectrum', 200, threeStations);
+              if (cue.textContent.trim() !== 'gain not set: tuner busy') {{
+                out.push(`gain-refuse-after-poll: caption ${{cue.textContent.trim()}}`);
+              }}
+              tapCenter(gainDown, out, 'gain-clear down');
+              await frame();
+              if (cue.textContent.trim() !== restingCue) {{
+                out.push(`gain-clear-on-gain: caption did not clear: ${{cue.textContent.trim()}}`);
+              }}
+              await answerNext('gain', 503, {{set: false, reason: 'tuner locked'}});
+              if (cue.textContent.trim() !== 'gain not set: tuner locked') {{
+                out.push(`gain-refuse-2: caption ${{cue.textContent.trim()}}`);
+              }}
+
+              // Next tap on Freq also clears refused gain caption (and exercises tuning).
+              tapCenter($('[data-tune-step="1"]', target), out, 'tune-step +1');
               await frame();
               if (!visible(cue) || !cue.textContent.toLowerCase().includes('tuning to')) {{
                 out.push(`tuning: caption missing 'tuning to': ${{cue?.textContent.trim()}}`);
@@ -4974,21 +5102,164 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
               for (const err of checkPaintedBox('tuning cue', cue, clientBox(foot))) out.push(err);
               checkCommon('tuning', false);
 
+              // Hold an in-flight old-span spectrum poll while /api/tune confirms a new span.
+              await waitForBucket('spectrum', 1);
+              const latePoll = window.__heldApi.spectrum.shift();
               const tuneReq = await answerNext('tune', 200, {{
-                ok: true, low: 1_089_100_000, high: 1_091_100_000,
-                bin_size: 100_000, center: 1_090_100_000,
+                ok: true, low: 100_100_000, high: 102_100_000,
+                bin_size: 25_000, center: 101_100_000,
               }});
               if (!tuneReq) out.push('tuning: /api/tune was not sent');
-              if (freqEl.textContent.replace(/\\s+/g, '').trim() !== '1090.100MHz' ||
-                  freqEl.getAttribute('data-tuned-hz') !== '1090100000') {{
+              if (freqEl.textContent.replace(/\\s+/g, '').trim() !== '101.100MHz' ||
+                  freqEl.getAttribute('data-tuned-hz') !== '101100000') {{
                 out.push(`tuning: confirmed freq did not update: ${{freqEl.textContent.trim()}}`);
               }}
               if (cue.textContent.trim() !== restingCue) {{
                 out.push(`tuning: cue did not reset: ${{cue.textContent.trim()}}`);
               }}
+              // Immediately after confirmed retune: canvas empty, new axis, badge WAITING,
+              // PEAK/FLOOR/SNR hidden/empty.
+              if (countNonBgPixels(canvas, canvas.height) !== 0) {{
+                out.push('retune-reset: old sweep rows still painted on canvas');
+              }}
+              const axisLabels = $$('.waterfall__axis span', wrap).map(el => el.textContent.trim());
+              if (axisLabels.join('|') !== '100.1 MHz|101.1 MHz|102.1 MHz') {{
+                out.push(`retune-reset: axis ${{axisLabels.join('|')}}`);
+              }}
+              if (badge.textContent.trim().toUpperCase() !== 'WAITING') {{
+                out.push(`retune-reset: badge ${{badge.textContent.trim()}}`);
+              }}
+              for (const [n, sel] of [
+                ['peak', '[data-gain-peak]'], ['floor', '[data-gain-floor]'],
+                ['snr', '[data-gain-reading]'],
+              ]) {{
+                if (visible($(sel, target))) out.push(`retune-reset: ${{n}} still visible`);
+              }}
+
+              // Late reply for the old span draws nothing.
+              latePoll.answer(200, threeStations);
+              await frame();
+              await frame();
+              if (countNonBgPixels(canvas, canvas.height) !== 0) {{
+                out.push('retune-late: late old-span reply painted on canvas');
+              }}
+              if (badge.textContent.trim().toUpperCase() !== 'WAITING') {{
+                out.push(`retune-late: badge changed to ${{badge.textContent.trim()}}`);
+              }}
+
+              // Tap on the empty waterfall counts by the confirmed new span (25% -> 100.600 MHz).
+              const cBox = rect(canvas);
+              const tapX = cBox[0] + w(cBox) * 0.25;
+              const tapY = (cBox[1] + cBox[3]) / 2;
+              canvas.dispatchEvent(new MouseEvent('click', {{
+                bubbles: true, clientX: tapX, clientY: tapY,
+              }}));
+              const canvasTune = await answerNext('tune', 200, {{
+                ok: true, low: 99_600_000, high: 101_600_000,
+                bin_size: 25_000, center: 100_600_000,
+              }});
+              const canvasBody = canvasTune ? JSON.parse(canvasTune.body) : null;
+              if (!canvasBody || Math.abs(canvasBody.center - 100_600_000) > 10_000) {{
+                out.push(`retune-tap: expected ~100600000, got ${{canvasBody?.center}}`);
+              }}
+
+              // Stations sheet: 3 measured stations, covers waterfall + controls-row (no key
+              // under it can be tapped), tap one station and tune to it.
+              await answerNext('spectrum', 200, threeStations);
+              if (countNonBgPixels(canvas, 4) === 0) {{
+                out.push('stations-setup: 3-station sweep did not paint canvas');
+              }}
+              const openStations = $('[data-stations-open]', target);
+              const controlsRow = $('.controls-row', target);
+              tapCenter(openStations, out, 'stations open');
+              await frame();
+              const sheet = $('[data-stations-sheet]', target);
+              if (!visible(sheet) || visible(wrap) || visible(controlsRow)) {{
+                out.push('stations: sheet did not cover waterfall and controls row');
+              }}
+              for (const under of [
+                $('[data-tune-step="-1"]', target), $('[data-tune-step="1"]', target),
+                openStations, gainDown, gainUp,
+              ]) {{
+                if (visible(under)) {{
+                  const txt = under.textContent.trim();
+                  out.push(`stations: key under sheet still visible (${{txt}})`);
+                }}
+              }}
+              const stationBtns = $$('button.stations__row', sheet).filter(visible);
+              const gotStations = stationBtns.map(b => b.textContent.trim());
+              if (stationBtns.length !== 3 ||
+                  gotStations.join('|') !== stationLabels.join('|')) {{
+                out.push(`stations: expected 3 measured stations, got ${{gotStations}}`);
+              }}
+              for (const sBtn of stationBtns) {{
+                for (const err of checkPaintedBox(
+                  `station ${{sBtn.textContent.trim()}}`, sBtn, pBox,
+                  {{minW: 72, minH: 72, hit: true}}
+                )) out.push(err);
+              }}
+              // Tap the second measured station (100.400 MHz) and confirm it tunes.
+              tapCenter(stationBtns[1], out, 'station pick');
+              await frame();
+              if (visible(sheet) || !visible(wrap) || !visible(controlsRow)) {{
+                out.push('stations: picking a station did not close sheet and show instrument');
+              }}
+              const pickTune = await answerNext('tune', 200, {{
+                ok: true, low: 99_400_000, high: 101_400_000,
+                bin_size: 25_000, center: 100_400_000,
+              }});
+              const pickBody = pickTune ? JSON.parse(pickTune.body) : null;
+              if (!pickBody || pickBody.center !== 100_400_000) {{
+                out.push(`stations: expected tune to 100400000, got ${{pickBody?.center}}`);
+              }}
+              if (freqEl.getAttribute('data-tuned-hz') !== '100400000') {{
+                const tuned = freqEl.getAttribute('data-tuned-hz');
+                out.push(`stations: dial did not tune to 100400000 (${{tuned}})`);
+              }}
+
+              // Leaving via Prev closes the open station sheet; returning shows the instrument
+              // and next opening lists the stations measured then.
+              await answerNext('spectrum', 200, threeStations);
+              tapCenter(openStations, out, 'stations reopen before prev');
+              await frame();
+              if (!visible(sheet)) out.push('stations-nav: sheet did not open');
+              tapCenter($('[data-nav="prev"]', target), out, 'stations nav prev');
+              await frame();
+              if (sheet.hidden !== true ||
+                  openStations.getAttribute('aria-expanded') !== 'false') {{
+                out.push('stations-nav: Prev did not close the open station sheet');
+              }}
+              await answerNext('spectrum', 200, fmBody);
+              tapCenter($('[data-nav="next"]', panel()), out, 'stations return next');
+              await frame();
+              if (panel() !== target) {{
+                out.push('stations-nav: Next did not return to controls screen');
+              }}
+              if (visible(sheet) || !visible(wrap) || !visible(controlsRow)) {{
+                out.push('stations-nav: returning did not show instrument with sheet closed');
+              }}
+              tapCenter(openStations, out, 'stations open after fm poll');
+              await frame();
+              const nextLabels = $$('button.stations__row', sheet).filter(visible)
+                .map(b => b.textContent.trim());
+              if (!nextLabels.length || nextLabels.some(l => stationLabels.includes(l))) {{
+                out.push(`stations-nav: next opening stale (${{nextLabels}})`);
+              }}
+              // Leaving via Next also closes the open station sheet.
+              tapCenter($('[data-nav="next"]', target), out, 'stations nav next');
+              await frame();
+              if (sheet.hidden !== true ||
+                  openStations.getAttribute('aria-expanded') !== 'false') {{
+                out.push('stations-nav: Next did not close the open station sheet');
+              }}
+              tapCenter($('[data-nav="prev"]', panel()), out, 'stations return prev');
+              await frame();
+              if (panel() !== target || visible(sheet) || !visible(wrap)) {{
+                out.push('stations-nav: Prev back did not show instrument with sheet closed');
+              }}
 
               // (f) Refused tune — tap - Freq, answer 400, verify "refused" visible whole.
-              $('[data-tune-step="-1"]', target).click();
+              tapCenter($('[data-tune-step="-1"]', target), out, 'refused-tune -1');
               await answerNext('tune', 400, {{reason: 'refused by bench'}});
               if (!visible(cue) || !cue.textContent.toLowerCase().includes('refused')) {{
                 out.push(`refused: caption missing 'refused': ${{cue?.textContent.trim()}}`);
@@ -4997,7 +5268,7 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
               checkCommon('refused', false);
             }}
 
-            // (g) Stalled — Restart sweep visible (>= 72px, hittable), axis clear.
+            // (g) Stalled — Restart sweep visible (>= 72x72px, hittable), axis clear.
             await answerNext('spectrum', 200, {json.dumps(stalled_body)});
             if (badge.textContent.trim().toUpperCase() !== 'STALLED') {{
               out.push(`stalled: badge ${{badge.textContent.trim()}}`);
@@ -5007,7 +5278,7 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
 
             // Refused restart stands until next poll, then clears on the first poll after tap.
             if (isControls) {{
-              restart.click();
+              tapCenter(restart, out, 'stalled restart');
               await answerNext('restart', 503, {{reason: 'refused while busy'}});
               if (!cue.textContent.toLowerCase().includes('refused while busy')) {{
                 out.push(`stalled-refused: caption ${{cue.textContent.trim()}}`);
@@ -5023,6 +5294,113 @@ def test_lesson_02_every_screen_and_controls_states_fit_800x480(
             """,
         )
         errors.extend(f"2:{label}:{theme}: {e}" for e in res)
+
+    # 3. Observe controls with unscored notice on top (both client-side failed stage save past
+    #    Predict and server-rendered notice alongside a locked call): waterfall >= 110 px, no
+    #    scroll, nothing cut.
+    from tests.test_templates import _console
+
+    _open(browser, pages[2]["predict"], theme, "normal")
+    _ev(browser, f"(() => {{ {DOM}\n{INSTRUMENT_CONTROLS_HELPERS}\ninstallHeldApi(); }})();")
+    notice_res = _probe(
+        browser,
+        A1_LINES + INSTRUMENT_CONTROLS_HELPERS + f"""
+        await answerNext('spectrum', 200, {json.dumps(live_body)});
+        window.__failStageSave = true;
+        const out = [];
+        // Start on Predict (s8) and step via real Next to s9 then s10 (observe-controls).
+        tapCenter($('[data-nav="next"]', panel()), out, 'predict next');
+        for (let i = 0; i < 15 && Number(panel()?.dataset.screen) !== 9; i++) await frame();
+        tapCenter($('[data-nav="next"]', panel()), out, 'observe-text next');
+        for (let i = 0; i < 15 && Number(panel()?.dataset.screen) !== 10; i++) await frame();
+        await frame();
+        const target = panel();
+        if (Number(target?.dataset.screen) !== 10) {{
+          return [`did not reach s10 observe-controls, at s${{target?.dataset.screen}}`];
+        }}
+        const pBox = clientBox(target);
+        const notice = $('[data-exposure-notice]', target);
+        for (const err of checkPaintedBox('unscored-notice', notice, pBox)) out.push(err);
+        if (!notice?.textContent.includes('unscored')) {{
+          out.push(`unscored-notice text: ${{notice?.textContent.trim()}}`);
+        }}
+        const wfH = h(rect($('.waterfall-wrap', target)));
+        if (wfH < 110 - 0.5) out.push(`notice waterfall ${{px(wfH)}}px < 110px`);
+        for (const err of checkNoScrollExcept(target, false)) out.push(`notice: ${{err}}`);
+        for (const btn of $$('button', target).filter(visible)) {{
+          if (btn.matches('[data-command]')) continue;
+          for (const err of checkPaintedBox(
+            `notice key ${{btn.textContent.trim()}}`, btn, pBox,
+            {{minW: 72, minH: 72, hit: true}}
+          )) out.push(err);
+        }}
+        return out;
+        """,
+    )
+    errors.extend(f"2:observe-notice:{theme}: {e}" for e in notice_res)
+
+    locked_notice_html = _console(
+        lesson=m2, current_stage="observe", open_screen=10,
+        predict_choices=m2.choices, prediction_committed=True, committed_choice="rises",
+        progress_notice=SAVED_NOTICE,
+    )
+    _open(browser, locked_notice_html, theme, "normal")
+    _ev(browser, f"(() => {{ {DOM}\n{INSTRUMENT_CONTROLS_HELPERS}\ninstallHeldApi(); }})();")
+    locked_notice_res = _probe(
+        browser,
+        A1_LINES + INSTRUMENT_CONTROLS_HELPERS + f"""
+        await answerNext('spectrum', 200, {json.dumps(live_body)});
+        const target = panel();
+        const out = [];
+        const pBox = clientBox(target);
+        const call = $('.observe-call', target);
+        const notice = $('[data-exposure-notice]', target);
+        for (const err of checkPaintedBox('observe-call', call, pBox)) out.push(err);
+        for (const err of checkPaintedBox('locked-notice', notice, pBox)) out.push(err);
+        const wfH = h(rect($('.waterfall-wrap', target)));
+        if (wfH < 110 - 0.5) out.push(`notice+call waterfall ${{px(wfH)}}px < 110px`);
+        for (const err of checkNoScrollExcept(target, false)) out.push(`notice+call: ${{err}}`);
+        for (const btn of $$('button', target).filter(visible)) {{
+          if (btn.matches('[data-command]')) continue;
+          for (const err of checkPaintedBox(
+            `notice+call key ${{btn.textContent.trim()}}`, btn, pBox,
+            {{minW: 72, minH: 72, hit: true}}
+          )) out.push(err);
+        }}
+        return out;
+        """,
+    )
+    errors.extend(f"2:observe-locked-notice:{theme}: {e}" for e in locked_notice_res)
+
+    # 4. On a legacy lesson (lesson 1 Try), leaving with Prev/Next also closes the station sheet.
+    _open(browser, pages[1]["walk"], theme, "normal")
+    _ev(browser, f"(() => {{ {DOM}\n{INSTRUMENT_CONTROLS_HELPERS}\ninstallHeldApi(); }})();")
+    legacy_res = _probe(
+        browser,
+        INSTRUMENT_CONTROLS_HELPERS + f"""
+        await answerNext('spectrum', 200, {json.dumps(three_stations_body)});
+        await seek('try');
+        const out = [];
+        const tryPanel = panel();
+        const openBtn = $('[data-stations-open]', tryPanel);
+        const sheet = $('[data-stations-sheet]', tryPanel);
+        tapCenter(openBtn, out, 'legacy stations open');
+        await frame();
+        if (!visible(sheet)) out.push('legacy: station sheet did not open');
+        tapCenter($('[data-nav="prev"]', tryPanel), out, 'legacy prev');
+        await frame();
+        if (sheet.hidden !== true || openBtn.getAttribute('aria-expanded') !== 'false') {{
+          out.push('legacy: Prev did not close station sheet');
+        }}
+        tapCenter($('[data-nav="next"]', panel()), out, 'legacy return next');
+        await frame();
+        if (visible(sheet) || !visible($('.waterfall-wrap', tryPanel))) {{
+          out.push('legacy: returning did not show instrument with sheet closed');
+        }}
+        return out;
+        """,
+    )
+    errors.extend(f"1:legacy-stations:{theme}: {e}" for e in legacy_res)
 
     _report_errors(errors)
 
@@ -5051,22 +5429,20 @@ def test_controls_screen_without_panel_and_with_ppm_or_provenance_fit_800x480(
         },
         "choices": [{"key": "a", "label": "Alpha choice"}, {"key": "b", "label": "Beta choice"}],
     }
+    adsb_row = _fixture_sweep_rows("adsb-1089-1091-31k.csv")[0]
     sweep = {
-        "freq_low": 1_089_000_000,
-        "freq_high": 1_091_000_000,
-        "center": 1_090_000_000,
-        "bin_size": 100_000,
+        "freq_low": int(adsb_row["freq_low"]),
+        "freq_high": int(adsb_row["freq_high"]),
+        "center": int((adsb_row["freq_low"] + adsb_row["freq_high"]) // 2),
+        "bin_size": int(adsb_row["freq_step"]),
     }
     live_body = {
         **sweep,
         "available": True,
-        "command": "rtl_power -f 1089M:1091M:100k -i 1",
+        "command": "rtl_power -f 1089M:1091M:31250 -i 1",
         "gain": 49.6,
         "stale": None,
-        "rows": [{
-            **sweep, "ts": 1, "dbm": [-100.0, -50.4],
-            "floor_db": -100.0, "peak_db": -50.4, "snr_db": 49.6,
-        }],
+        "rows": [adsb_row],
     }
     errors = []
 
@@ -5104,7 +5480,8 @@ def test_controls_screen_without_panel_and_with_ppm_or_provenance_fit_800x480(
           for (const btn of $$('button', target).filter(visible)) {{
             if (btn.matches('[data-command]')) continue;
             for (const err of checkPaintedBox(
-              `${{tag}} key ${{btn.textContent.trim()}}`, btn, pBox, {{minH: 72, hit: true}}
+              `${{tag}} key ${{btn.textContent.trim()}}`, btn, pBox,
+              {{minW: 72, minH: 72, hit: true}}
             )) out.push(err);
           }}
         }}
@@ -5113,16 +5490,21 @@ def test_controls_screen_without_panel_and_with_ppm_or_provenance_fit_800x480(
     )
     errors.extend(f"no-panel:{theme}: {e}" for e in plain_res)
 
-    # 2. PPM panel: waterfall >= 150 px, measures confirmed [data-freq] (not 98.1 MHz),
-    #    result and refusal reason readable whole.
+    # 2. PPM panel: picture screen has values only (no Measure ppm), controls screen has painted
+    #    Measure key (>=72x72), signed+valued result, waterfall >= 150px (and >= 110px w/ notice).
     ppm_lesson = parse_lesson({
         **base,
         "id": 93,
         "panels": ["ppm"],
-        "cues": {"try": {"controls": "Tune strong, then tap Measure ppm."}},
+        "cues": {
+            "demo": {"picture": "Read the clock panel."},
+            "try": {"controls": "Tune strong, then tap Measure ppm."},
+            "observe": {"controls": "Compare clock error on a strong signal."},
+        },
     })
     ppm_html = _console(
         lesson=ppm_lesson, current_stage="try", predict_choices=ppm_lesson.choices,
+        prediction_committed=True, committed_choice="a",
     )
     _open(browser, ppm_html, theme, "normal")
     _ev(browser, f"(() => {{ {DOM}\n{INSTRUMENT_CONTROLS_HELPERS}\ninstallHeldApi(); }})();")
@@ -5130,16 +5512,48 @@ def test_controls_screen_without_panel_and_with_ppm_or_provenance_fit_800x480(
         browser,
         INSTRUMENT_CONTROLS_HELPERS + f"""
         await answerNext('spectrum', 200, {json.dumps(live_body)});
-        const target = $('.stage-panel--controls');
+        const out = [];
+
+        // Picture screen: values only, no Measure ppm button.
+        const pic = $('.stage-panel--demo-waterfall');
+        $$('.stage-panel').forEach(p => {{ p.hidden = (p !== pic); }});
+        await frame();
+        const picBox = clientBox(pic);
+        if ($('[data-ppm-measure]', pic)) out.push('ppm-pic: Measure ppm button must be absent');
+        if ($('[data-prov-capture]', pic)) out.push('ppm-pic: Capture button must be absent');
+        if ($('[data-gain-step]', pic)) out.push('ppm-pic: gain keys must be absent');
+        for (const err of checkNoScrollExcept(pic, false)) out.push(`ppm-pic: ${{err}}`);
+        for (const err of checkPaintedBox('ppm-pic result', $('[data-ppm-result]', pic), picBox)) {{
+          out.push(err);
+        }}
+
+        // Controls screens (try without call, observe with locked call).
+        for (const target of $$('.stage-panel--controls')) {{
+          $$('.stage-panel').forEach(p => {{ p.hidden = (p !== target); }});
+          await frame();
+          const tag = `ppm:${{target.dataset.stage}}`;
+          const pBox = clientBox(target);
+          const wfH = h(rect($('.waterfall-wrap', target)));
+          if (wfH < 150 - 0.5) out.push(`${{tag}}: waterfall ${{px(wfH)}}px < 150px`);
+          for (const btn of $$('button', target).filter(visible)) {{
+            if (btn.matches('[data-command]')) continue;
+            for (const err of checkPaintedBox(
+              `${{tag}} key ${{btn.textContent.trim()}}`, btn, pBox,
+              {{minW: 72, minH: 72, hit: true}}
+            )) out.push(err);
+          }}
+        }}
+
+        const target = $('.stage-panel--controls[data-stage="try"]');
         $$('.stage-panel').forEach(p => {{ p.hidden = (p !== target); }});
         await frame();
-        const out = [];
         const pBox = clientBox(target);
-        const wfH = h(rect($('.waterfall-wrap', target)));
-        if (wfH < 150 - 0.5) out.push(`waterfall ${{px(wfH)}}px < 150px`);
-
         const measureBtn = $('[data-ppm-measure]', target);
-        measureBtn.click();
+        for (const err of checkPaintedBox(
+          'ppm Measure key', measureBtn, pBox, {{minW: 72, minH: 72, hit: true}}
+        )) out.push(err);
+
+        tapCenter(measureBtn, out, 'ppm measure +');
         const req1 = await answerNext('ppm', 200, {{
           ppm: 12.3, pilot_ratio_db: 24.5, resolution_ppm: 1.2,
         }});
@@ -5148,13 +5562,26 @@ def test_controls_screen_without_panel_and_with_ppm_or_provenance_fit_800x480(
         }}
         const resultEl = $('[data-ppm-result]', target);
         const detailEl = $('[data-ppm-detail]', target);
+        if (resultEl.textContent.trim() !== '+12.3 ppm') {{
+          out.push(`ppm ok result must carry sign and value: got ${{resultEl.textContent.trim()}}`);
+        }}
         for (const err of checkPaintedBox('ppm ok result', resultEl, pBox)) out.push(err);
         for (const err of checkPaintedBox('ppm ok detail', detailEl, pBox)) out.push(err);
         if (detailEl.scrollHeight > detailEl.clientHeight + 1) {{
           out.push(`ppm ok detail scrolls ${{detailEl.scrollHeight}}/${{detailEl.clientHeight}}`);
         }}
 
-        measureBtn.click();
+        tapCenter(measureBtn, out, 'ppm measure -');
+        await answerNext('ppm', 200, {{
+          ppm: -4.5, pilot_ratio_db: 21.0, resolution_ppm: 1.2,
+        }});
+        if (resultEl.textContent.trim() !== '-4.5 ppm') {{
+          const got = resultEl.textContent.trim();
+          out.push(`ppm neg result must carry sign and value: got ${{got}}`);
+        }}
+        for (const err of checkPaintedBox('ppm neg result', resultEl, pBox)) out.push(err);
+
+        tapCenter(measureBtn, out, 'ppm measure refusal');
         await answerNext('ppm', 200, {{
           ppm: null,
           reason: 'no clear 19 kHz pilot: 2.1 dB above its shoulders. Mono or too weak.',
@@ -5172,15 +5599,21 @@ def test_controls_screen_without_panel_and_with_ppm_or_provenance_fit_800x480(
     )
     errors.extend(f"ppm:{theme}: {e}" for e in ppm_res)
 
-    # 3. Provenance panel: waterfall >= 150 px, verdict, REF/base, meta and Capture key fit whole.
+    # 3. Provenance panel: picture screen has values only (no Capture baseline), controls screen
+    #    has waterfall >= 150 px (both try and observe with locked call), keys >= 72x72.
     prov_lesson = parse_lesson({
         **base,
         "id": 94,
         "panels": ["provenance"],
-        "cues": {"try": {"controls": "Capture a baseline, then check REF."}},
+        "cues": {
+            "demo": {"picture": "Read the provenance values."},
+            "try": {"controls": "Capture a baseline, then check REF."},
+            "observe": {"controls": "Check REF against the baseline."},
+        },
     })
     prov_html = _console(
         lesson=prov_lesson, current_stage="try", predict_choices=prov_lesson.choices,
+        prediction_committed=True, committed_choice="a",
     )
     _open(browser, prov_html, theme, "normal")
     _ev(browser, f"(() => {{ {DOM}\n{INSTRUMENT_CONTROLS_HELPERS}\ninstallHeldApi(); }})();")
@@ -5192,24 +5625,51 @@ def test_controls_screen_without_panel_and_with_ppm_or_provenance_fit_800x480(
           provenance: {{ref_db: -100.0, gain: 49.6, soc_temp_c: 65, throttled: {{ok: true}}}},
           baseline: {{has_baseline: true, baseline_ref_db: -100.0, degraded: false}},
         }});
-        const target = $('.stage-panel--controls');
-        $$('.stage-panel').forEach(p => {{ p.hidden = (p !== target); }});
-        await frame();
         const out = [];
-        const pBox = clientBox(target);
-        const wfH = h(rect($('.waterfall-wrap', target)));
-        if (wfH < 150 - 0.5) out.push(`waterfall ${{px(wfH)}}px < 150px`);
-        for (const err of checkNoScrollExcept(target, false)) out.push(err);
+
+        // Picture screen: values only, no Capture baseline button, live values still populated.
+        const pic = $('.stage-panel--demo-waterfall');
+        $$('.stage-panel').forEach(p => {{ p.hidden = (p !== pic); }});
+        await frame();
+        const picBox = clientBox(pic);
+        if ($('[data-prov-capture]', pic)) out.push('prov-pic: Capture baseline must be absent');
+        if ($('[data-ppm-measure]', pic)) out.push('prov-pic: Measure ppm must be absent');
+        if ($('[data-gain-step]', pic)) out.push('prov-pic: gain keys must be absent');
+        for (const err of checkNoScrollExcept(pic, false)) out.push(`prov-pic: ${{err}}`);
         for (const [name, sel] of [
           ['verdict', '[data-prov-verdict]'], ['ref', '.prov__ref'], ['meta', '.prov__meta'],
         ]) {{
-          for (const err of checkPaintedBox(`prov ${{name}}`, $(sel, target), pBox)) out.push(err);
+          for (const err of checkPaintedBox(`prov-pic ${{name}}`, $(sel, pic), picBox)) {{
+            out.push(err);
+          }}
         }}
-        for (const btn of $$('button', target).filter(visible)) {{
-          if (btn.matches('[data-command]')) continue;
-          for (const err of checkPaintedBox(
-            `prov key ${{btn.textContent.trim()}}`, btn, pBox, {{minH: 72, hit: true}}
-          )) out.push(err);
+        const picRef = $('[data-prov-ref]', pic)?.textContent.trim();
+        if (picRef !== '-100.0 dB') {{
+          out.push(`prov-pic: live ref not populated (${{picRef}})`);
+        }}
+
+        for (const target of $$('.stage-panel--controls')) {{
+          $$('.stage-panel').forEach(p => {{ p.hidden = (p !== target); }});
+          await frame();
+          const tag = `prov:${{target.dataset.stage}}`;
+          const pBox = clientBox(target);
+          const wfH = h(rect($('.waterfall-wrap', target)));
+          if (wfH < 150 - 0.5) out.push(`${{tag}}: waterfall ${{px(wfH)}}px < 150px`);
+          for (const err of checkNoScrollExcept(target, false)) out.push(`${{tag}}: ${{err}}`);
+          for (const [name, sel] of [
+            ['verdict', '[data-prov-verdict]'], ['ref', '.prov__ref'], ['meta', '.prov__meta'],
+          ]) {{
+            for (const err of checkPaintedBox(`${{tag}} ${{name}}`, $(sel, target), pBox)) {{
+              out.push(err);
+            }}
+          }}
+          for (const btn of $$('button', target).filter(visible)) {{
+            if (btn.matches('[data-command]')) continue;
+            for (const err of checkPaintedBox(
+              `${{tag}} key ${{btn.textContent.trim()}}`, btn, pBox,
+              {{minW: 72, minH: 72, hit: true}}
+            )) out.push(err);
+          }}
         }}
         return out;
         """,

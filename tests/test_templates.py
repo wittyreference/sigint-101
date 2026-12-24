@@ -2975,13 +2975,30 @@ def test_picture_and_controls_screens_support_ppm_provenance_and_worked_scope_13
         },
         "choices": [{"key": "a", "label": "Alpha"}, {"key": "b", "label": "Beta"}],
     }
-    for panel_name, hook in (("ppm", "data-ppm-panel"), ("provenance", "data-prov-panel")):
+    for panel_name, hook, action_attr, action_label in (
+        ("ppm", "data-ppm-panel", "data-ppm-measure", "Measure ppm"),
+        ("provenance", "data-prov-panel", "data-prov-capture", "Capture baseline"),
+    ):
         lesson = parse_lesson({
             **base,
             "panels": [panel_name],
-            "cues": {"try": {"controls": "Tune and read the panel."}},
+            "cues": {
+                "demo": {"picture": "Read the panel values."},
+                "try": {"controls": "Tune and read the panel."},
+            },
         })
         html = _console(lesson=lesson, current_stage="try", predict_choices=lesson.choices)
+        pics = [
+            s for s in _sections(html, "demo")
+            if "stage-panel--demo-waterfall" in s.split(">", 1)[0]
+        ]
+        assert len(pics) == 1, panel_name
+        assert hook in pics[0]
+        assert action_attr not in pics[0], f"picture screen must omit {action_attr}"
+        assert action_label not in pics[0], f"picture screen must omit {action_label}"
+        assert "data-gain-step" not in pics[0]
+        assert "tune strong, then tap" not in pics[0]
+
         controls = [
             s for s in _sections(html, "try") if "stage-panel--controls" in s.split(">", 1)[0]
         ]
@@ -2990,6 +3007,8 @@ def test_picture_and_controls_screens_support_ppm_provenance_and_worked_scope_13
         assert 'class="waterfall"' in inst_body
         assert "data-freq" in inst_body
         assert hook in inst_body
+        assert action_attr in inst_body
+        assert action_label in inst_body
         assert "data-stations-sheet" in inst_body
 
     # Lesson 13 worked scope on a picture screen keeps its WORKED EXAMPLE label.
