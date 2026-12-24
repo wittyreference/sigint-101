@@ -16,13 +16,15 @@ predict_kind: knowledge
 # Retired keys for progress.py
 # PREDICTION: louder-audio, more-power
 # PREDICTION_AFTER_REVEAL: louder-audio, more-power
+# CHECK: vfo-mr, ab, ptt
+# CHECK_RETRY: vfo-mr, ab, ptt
 stages:
   frame: |-
     ## Fit the antenna first
     A Baofeng is a handheld radio. Screw its antenna onto the top socket before you turn it on. The key on the side called Push-to-talk (PTT) is for sending. Leave it alone. No handheld? Every step also works with just the Recon.
 
     ## Which one do you have?
-    A black-and-white screen means a UV-5R. A color screen and a USB-C socket mean a 5RM. A few of their keys have different names, so you’ll see both.
+    A screen in one color, lit blue, orange or purple, means a UV-5R. A full-color screen and a USB-C socket mean a 5RM. A few of their keys have different names, so you’ll see both.
 
     ## Type it or pick it
     The handheld can save frequencies in memory. A saved one is called a channel. VFO/MR switches between typing a frequency (VFO) and picking a saved channel (MR). Try that key alone. With just the Recon, read on.
@@ -31,7 +33,7 @@ stages:
     The handheld shows two frequencies, one above the other. A/B picks the one you use. Dual Watch, also called TDR, checks both in turn. There’s only one receiver, so you never hear both at once.
   demo: |-
     ## Find a place to listen
-    On the Recon, watch the FM band for a steady stripe. On the handheld, tap CALL (UV-5R) or SK1 (5RM) for broadcast FM and tune in a station. Then look near its frequency on the picture. The picture alone is enough, too.
+    On the Recon, watch the FM band for a steady stripe. On the handheld, tap CALL (UV-5R) or SK1 (5RM) for broadcast FM. Keep it short: holding that key sets off an alarm, which some settings also transmit. Type a station’s frequency, or search with *SCAN (UV-5R) or # (5RM). No handheld? The picture is enough.
   try: |-
     ## Pick one stripe
     Tap a stripe on the Recon. If none appear, tap the middle instead. Remember its MHz reading and where it falls on the picture. If your handheld is playing that frequency, listen for a moment. Otherwise use the dial reading alone.
@@ -40,7 +42,7 @@ stages:
     Imagine a stripe halfway across the 88–108 MHz picture. Half of the 20 MHz span is 10 MHz. Add that to 88 MHz. You would read about 98 MHz on the Recon.
   predict: |-
     ## Question
-    Imagine you’re listening to one station on the handheld. With just the Recon, use the stripe you picked as that station. What can the Recon’s waterfall show you that the speaker can’t?
+    The speaker plays one station. What can the waterfall show you at the same moment that the speaker can’t?
   observe: |-
     ## Compare one moment
     Watch a new row arrive on the Recon. While the speaker plays one station, look to either side of its frequency. With just the Recon, look only at your stripe first, then at the whole row.
@@ -60,29 +62,32 @@ cues:
   observe: {picture: "Look to both sides of your stripe."}
 
 choices:
-  - {key: "station-names", label: "Read station names"}
-  - {key: "many-stations", label: "See many stations"}
+  - {key: "station-names", label: "The stations’ names"}
+  - {key: "many-stations", label: "Many stations at once"}
   - {key: "nearest", label: "Which station is nearest"}
 
 answer: ["many-stations"]
 verdict: >-
-  See many stations. A single row covers frequencies on both sides of the one you’re hearing.
+  Many stations at once. A single row covers frequencies on both sides of the one you’re hearing.
 
 check:
-  prompt: "Which key switches from saved channels to typing a frequency?"
+  prompt: "The Recon shows three stripes. Your handheld plays the middle one. How do you hear the left one?"
   choices:
-    - key: "vfo-mr"
-      label: "VFO/MR"
-      why: "VFO/MR switches between saved channels and typed frequencies."
-    - key: "ab"
-      label: "A/B"
-      why: "A/B picks the active row. TDR checks both rows in turn."
-    - key: "ptt"
-      label: "Push-to-talk (PTT)"
-      why: "PTT requests transmission. It does not change display modes."
-  answer: "vfo-mr"
+    - key: "tune-there"
+      label: "Tune to its MHz"
+      why: "The handheld plays one frequency at a time. Read the left stripe’s MHz and tune there."
+    - key: "volume"
+      label: "Turn the volume up"
+      why: "That makes the middle station louder. The frequency stays the same."
+    - key: "wait"
+      label: "Wait for more rows"
+      why: "New rows show later sweeps. The handheld stays on the middle station."
+  answer: "tune-there"
 
 sources:
+  - title: "Baofeng 5RM amateur radio manual"
+    url: "https://www.miklor.com/5RM/DOC/5RM%20Manual.pdf"
+    read: "2026-12-24"
   - title: "Baofeng UV-5R specifications"
     url: "https://www.baofengradio.com/collections/uv-series/products/uv-5r"
     read: "2026-12-08"

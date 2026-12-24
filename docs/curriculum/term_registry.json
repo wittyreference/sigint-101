@@ -298,7 +298,10 @@
     },
     "57.check": {
       "uses": [
-        "vfo-mr"
+        "tune",
+        "mhz",
+        "stripe",
+        "handheld-audio"
       ]
     },
     "57.predict": {
@@ -1978,13 +1981,13 @@
         "handheld audio"
       ],
       "define": {
-        "anchor": "On the handheld, tap CALL (UV-5R) or SK1 (5RM) for broadcast FM and tune in a station.",
+        "anchor": "On the handheld, tap CALL (UV-5R) or SK1 (5RM) for broadcast FM.",
         "field": "text",
         "lesson": 57,
         "stage": "demo"
       },
       "introduce": {
-        "anchor": "On the handheld, tap CALL (UV-5R) or SK1 (5RM) for broadcast FM and tune in a station.",
+        "anchor": "On the handheld, tap CALL (UV-5R) or SK1 (5RM) for broadcast FM.",
         "field": "text",
         "lesson": 57,
         "stage": "demo"
@@ -4374,13 +4377,13 @@
         "UV-5R"
       ],
       "define": {
-        "anchor": "A black-and-white screen means a UV-5R.",
+        "anchor": "A screen in one color, lit blue, orange or purple, means a UV-5R.",
         "field": "text",
         "lesson": 57,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "A black-and-white screen means a UV-5R.",
+        "anchor": "A screen in one color, lit blue, orange or purple, means a UV-5R.",
         "field": "text",
         "lesson": 57,
         "stage": "frame"
@@ -4388,7 +4391,7 @@
       "show": {
         "kind": "handheld",
         "locator": {
-          "anchor": "A black-and-white screen means a UV-5R.",
+          "anchor": "A screen in one color, lit blue, orange or purple, means a UV-5R.",
           "field": "text",
           "lesson": 57,
           "stage": "frame"
