@@ -2,6 +2,7 @@
 # ABOUTME: the lesson's concept — its loader rules, the stored answer, the route, and the screen.
 
 import re
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -546,3 +547,57 @@ def test_the_right_chip_answer_mark_reads_at_4_5_to_1(theme):
     tokens = _theme_tokens(theme)
     ratio = _contrast(tokens[ink], tokens[fill])
     assert ratio >= 4.5, f"{theme} right-chip mark {tokens[ink]} on {tokens[fill]} is {ratio:.2f}:1"
+
+
+def _chosen(html, field):
+    """The value of the one checked radio of `field`, or None."""
+    inputs = re.findall(rf'<input type="radio" name="{field}"[^>]*>', html)
+    assert inputs, f"no {field} choices on the page"
+    checked = [re.search(r'value="([^"]+)"', tag).group(1) for tag in inputs
+               if re.search(r"\bchecked\b", tag)]
+    assert len(checked) <= 1
+    return checked[0] if checked else None
+
+
+def _break(monkeypatch, progress, name):
+    def full(*_args, **_kwargs):
+        raise sqlite3.OperationalError("disk full")
+
+    monkeypatch.setattr(progress, name, full)
+
+
+def test_a_check_answer_that_could_not_be_saved_stays_chosen_and_says_so(tmp_path, monkeypatch):
+    app = create_app(pack_dir=PACK_DIR, data_dir=tmp_path, probe=lambda: RadioProbe(False, "none"))
+    with TestClient(app) as client, monkeypatch.context() as broken:
+        client.post("/api/predict?lesson_id=58", data={"prediction": "wider"})
+        _break(broken, app.state.progress, "record_check")
+        failed = client.post("/api/check?lesson_id=58", data={"choice": "ten"})
+        assert failed.status_code == 503
+        assert _chosen(failed.text, "choice") == "ten"
+        assert _chosen(failed.text, "prediction") == "wider", "the earlier call stays as it was"
+        check = failed.text[failed.text.index('data-screen-kind="check"'):]
+        status = re.search(r"<span[^>]*data-choice-status[^>]*>([^<]*)</span>", check)
+        assert status.group(1) == "Answer not saved — try again"
+        assert 'data-server-notice="1"' in status.group(0)
+        commit = re.search(r'<button class="[^"]*btn-commit"[^>]*>', check).group(0)
+        assert " disabled" not in commit, "the learner can send it again as it stands"
+        broken.undo()
+
+        # The same answer goes through once the store is back; then another try fails.
+        client.post("/api/check?lesson_id=58", data={"choice": "ten"})
+        assert app.state.progress.get_latest_check(58)["choice"] == "ten"
+        _break(broken, app.state.progress, "record_check")
+        again = client.post("/api/check?lesson_id=58", data={"choice": "forty"}).text
+        assert _chosen(again, "choice") == "forty"
+        assert 'data-committed-choice="ten"' in again
+
+
+def test_a_changed_call_that_could_not_be_saved_stays_chosen(tmp_path, monkeypatch):
+    app = create_app(pack_dir=PACK_DIR, data_dir=tmp_path, probe=lambda: RadioProbe(False, "none"))
+    with TestClient(app) as client, monkeypatch.context() as broken:
+        client.post("/api/predict?lesson_id=58", data={"prediction": "wider"})
+        _break(broken, app.state.progress, "record_prediction")
+        failed = client.post("/api/predict?lesson_id=58", data={"prediction": "narrower"})
+        assert failed.status_code == 503
+        assert _chosen(failed.text, "prediction") == "narrower"
+        assert 'data-committed-choice="wider"' in failed.text

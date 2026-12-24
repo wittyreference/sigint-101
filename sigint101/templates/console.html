@@ -431,7 +431,7 @@
                 {% for c in predict_choices %}
                   <label class="predict-chip">
                     <input type="radio" name="prediction" value="{{ c.key }}"
-                           {% if (committed_choice == c.key) or (not prediction_committed and unlocked_choice|default(none) == c.key) %}checked{% endif %}
+                           {% if (unsaved_call|default(none) or committed_choice or unlocked_choice|default(none)) == c.key %}checked{% endif %}
                            {% if loop.first %}required{% endif %}>
                     <span class="predict-chip__key" aria-hidden="true">{{ "ABCDEFGH"[loop.index0] }}</span>
                     <span class="predict-chip__label">{{ c.label }}</span>
@@ -482,7 +482,7 @@
                   {% set is_answer = fb and not fb.correct and c.key == lesson.check.answer %}
                   <label class="predict-chip{% if is_answer %} predict-chip--answer{% endif %}">
                     <input type="radio" name="choice" value="{{ c.key }}"
-                           {% if check_answer|default(none) == c.key %}checked{% endif %}
+                           {% if (unsaved_answer|default(none) or check_answer|default(none)) == c.key %}checked{% endif %}
                            {% if loop.first %}required{% endif %}>
                     <span class="predict-chip__key" aria-hidden="true">{{ "ABCDEFGH"[loop.index0] }}</span>
                     <span class="predict-chip__label">{{ c.label }}{% if is_answer %}<span class="predict-chip__mark">&#10003; Answer</span>{% endif %}</span>
@@ -503,13 +503,13 @@
                 <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
                 {% if fb %}
                   <span class="predict__committed-note" role="status" data-choice-status data-complete-status{% if progress_notice or check_notice|default(none) %} data-server-notice="1"{% endif %}
-                        data-ready-text="First answer stays on record.">{% if progress_notice or check_notice|default(none) %}{{ progress_notice or check_notice }}{% else %}First answer stays on record.{% endif %}</span>
+                        data-ready-text="First answer stays on record.">{% if progress_notice or check_notice|default(none) %}{{ check_notice or progress_notice }}{% else %}First answer stays on record.{% endif %}</span>
                   <button class="btn btn--secondary btn-commit" type="submit">Try another</button>
                   <button class="btn btn--primary" type="button" data-complete data-lesson="{{ lesson.id }}"
                           data-next-href="{{ complete_href|default('/') }}">Complete lesson</button>
                 {% else %}
-                  <span class="predict__hint" role="status" data-choice-status data-complete-status{% if progress_notice or check_notice|default(none) %} data-server-notice="1"{% endif %} data-ready-text="Choice set. Ready to commit.">{% if progress_notice or check_notice|default(none) %}{{ progress_notice or check_notice }}{% else %}Choose one answer{% endif %}</span>
-                  <button class="btn btn--primary btn-commit" type="submit" disabled>Commit answer</button>
+                  <span class="predict__hint" role="status" data-choice-status data-complete-status{% if progress_notice or check_notice|default(none) %} data-server-notice="1"{% endif %} data-ready-text="Choice set. Ready to commit.">{% if progress_notice or check_notice|default(none) %}{{ check_notice or progress_notice }}{% else %}Choose one answer{% endif %}</span>
+                  <button class="btn btn--primary btn-commit" type="submit"{% if not unsaved_answer|default(none) %} disabled{% endif %}>Commit answer</button>
                   <button class="btn btn--secondary" type="button" data-complete data-lesson="{{ lesson.id }}"
                           data-next-href="{{ complete_href|default('/') }}">Complete lesson</button>
                 {% endif %}

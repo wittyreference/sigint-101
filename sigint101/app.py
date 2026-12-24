@@ -1831,6 +1831,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         return None
 
     _UNSCORED_NOTICE = "Saved progress unavailable — reading in unscored mode"
+    _NOT_SAVED_NOTICE = "Answer not saved — try again"
     _STALE_CHOICE_NOTICE = (
         "That answer is no longer offered — choose one of the options shown."
     )
@@ -1889,6 +1890,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         allow_recall: bool = True,
         status_code: int = 200,
         unlocked_choice: str | None = None,
+        unsaved_call: str | None = None,
+        unsaved_answer: str | None = None,
     ):
         lesson_id = lesson.id
         unit = unit_for_lesson(lesson_id)
@@ -1964,6 +1967,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
             "prediction_committed": committed,
             "committed_choice": committed_choice,
             "unlocked_choice": unlocked,
+            "unsaved_call": unsaved_call,
+            "unsaved_answer": unsaved_answer,
             "prediction_has_fresh": bool(latest_prediction and latest_prediction["has_fresh"]),
             "prediction_after_reveal": bool(
                 latest_prediction and latest_prediction["after_reveal"]
@@ -2116,6 +2121,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 allow_recall=False,
                 status_code=503,
                 unlocked_choice=clean_choice,
+                unsaved_call=clean_choice,
             )
         try:
             log_event(
@@ -2221,8 +2227,10 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 forced_stage=CHECK_STAGE,
                 exposure_unverified=True,
                 progress_notice=_UNSCORED_NOTICE,
+                check_notice=_NOT_SAVED_NOTICE,
                 allow_recall=False,
                 status_code=503,
+                unsaved_answer=choice,
             )
         try:
             if ((app.state.progress.get(lesson_id) or {}).get("completed")
@@ -2407,11 +2415,13 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         _require_lesson(lesson_id)
         lesson = app.state.lessons[lesson_id]
         name = (await _field(request, "stage")).strip()
+        further = (await _field(request, "furthest")).strip() or name
         raw_prediction = (await _field(request, "prediction")).strip()
         unlocked = _valid_predict_choice(lesson, raw_prediction)
-        if name not in lesson.stage_order:
-            return JSONResponse(status_code=400, content={
-                "recorded": False, "reason": f"lesson {lesson_id} has no stage '{name}'"})
+        for told in (name, further):
+            if told not in lesson.stage_order:
+                return JSONResponse(status_code=400, content={
+                    "recorded": False, "reason": f"lesson {lesson_id} has no stage '{told}'"})
         if raw_prediction and lesson.choices and unlocked is None:
             reason = f"'{raw_prediction}' is not one of the lesson's predict choices"
             if _wants_json(request):
@@ -2425,7 +2435,8 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 allow_recall=False,
                 status_code=400,
             )
-        pos = lesson.stage_order.index(name)
+        # A page whose earlier saves failed also tells how far the learner went (`furthest`).
+        pos = max(lesson.stage_order.index(name), lesson.stage_order.index(further))
         predict_idx = lesson.stage_order.index(COMMIT_STAGE)
         try:
             app.state.progress.migrate_stage_layout(lesson, now=clock())

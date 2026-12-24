@@ -4537,7 +4537,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             status: said($('[data-choice-status]', p)),
           };
         """)
-        assert s4c["screen"] == 18 and "Saved progress unavailable" in s4c["status"], s4c
+        assert s4c["screen"] == 18 and "Answer not saved — try again" in s4c["status"], s4c
 
         # 4d. Answered check 500 (event log write failure, exposure_unverified=0) keeps notice.
         with patch.object(app_mod, "log_event", side_effect=log_boom):
