@@ -3610,3 +3610,233 @@ def test_platform_layout_render_measure_fails_when_second_demo_panel_missing(cou
     broken = run_measure(stripped_walk)
     assert "1:demo#2" in broken["missingStages"], broken
     assert not render_platform_layout._check_measures("dark", broken), broken
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
+    course, browser, theme, tmp_path
+):
+    lessons, pages, _ = course
+    m58 = lessons[58]
+    assert len(m58.screens) == 11
+
+    _open(browser, pages[58]["walk"], theme, "normal")
+    # Hold /api/stage and /api/spectrum replies so the test never races the page.
+    _ev(browser, """
+      (() => {
+        const fallback = window.fetch;
+        window.__heldStage = [];
+        window.__stagePosts = [];
+        window.fetch = (input, opts) => {
+          const path = new URL(input.url || input, location.href).pathname;
+          const method = opts?.method || input.method || 'GET';
+          if (path === '/api/stage' && method === 'POST') {
+            window.__stagePosts.push(opts?.body || '');
+            return new Promise(resolve => {
+              window.__heldStage.push(() => resolve(new Response(
+                JSON.stringify({recorded: true}),
+                {status: 200, headers: {'Content-Type': 'application/json'}},
+              )));
+            });
+          }
+          if (path === '/api/spectrum' && method === 'GET') {
+            return new Promise(() => {});
+          }
+          return fallback(input, opts);
+        };
+      })();
+    """)
+
+    expected = [(s.number, s.step, s.kind) for s in m58.screens]
+    errors = _probe(browser, CONTROLS + SCROLL + f"""
+      const expected = {json.dumps(expected)};
+      const errors = [];
+      const answerHeld = () => {{
+        while (window.__heldStage.length) window.__heldStage.shift()();
+      }};
+      const checkScreen = async (num, stepName, kind) => {{
+        const openPanels = $$('.stage-panel:not([hidden])');
+        const visPanels = $$('.stage-panel').filter(visible);
+        if (openPanels.length !== 1 || visPanels.length !== 1) {{
+          const counts = `${{openPanels.length}}/${{visPanels.length}}`;
+          errors.push(`screen ${{num}}: expected 1 visible panel, got ${{counts}}`);
+          return;
+        }}
+        const p = openPanels[0];
+        if (Number(p.dataset.screen) !== num || p.dataset.stage !== stepName ||
+            p.dataset.screenKind !== kind) {{
+          const got = `${{p.dataset.screen}}, ${{p.dataset.stage}}, ${{p.dataset.screenKind}}`;
+          errors.push(`screen ${{num}}: got (${{got}})`);
+        }}
+        if (doc()[0] !== 800 || doc()[1] !== 480)
+          errors.push(`screen ${{num}}: doc overflow ${{doc()}}`);
+
+        const gate = $('.rail__gate');
+        const wantGate = num <= 4;
+        if (visible(gate) !== wantGate)
+          errors.push(
+            `screen ${{num}}: Predict first visible=${{visible(gate)}}, expected ${{wantGate}}`
+          );
+
+        if (kind !== 'question' && kind !== 'check') {{
+          const eye = $('.stage-panel__eyebrow', p);
+          const gotEye = visible(eye) ? eye.textContent.trim().replace(/\\s+/g, ' ') : null;
+          if (gotEye !== `Screen ${{num}} of 11`)
+            errors.push(`screen ${{num}}: eyebrow=${{JSON.stringify(gotEye)}}`);
+        }}
+
+        // Non-instrument screens must fit without scrolling at 800x480.
+        if (kind !== 'instrument') {{
+          const scrollers = scrollables(p);
+          if (scrollers.length)
+            errors.push(`screen ${{num}} (${{kind}}): unexpectedly scrolls`);
+          for (const dir of ['up', 'down']) {{
+            if (visible($(`[data-page-key="${{dir}}"]`, p)))
+              errors.push(`screen ${{num}}: page key ${{dir}} shown on non-scrolling screen`);
+          }}
+          const textSel = '.stage-panel__title, .scroll-copy, .predict-chip__label, .verdict__line';
+          for (const el of $$(textSel, p)) {{
+            if (visible(el) && !textFits(el, false))
+              errors.push(`screen ${{num}}: clipped ${{el.className}}`);
+          }}
+        }}
+
+        // Every visible button/chip key must be >= 72px tall, hittable, and non-overlapping.
+        const interactive = [
+          ...$$('.stage-foot button, .predict-chip', p).filter(visible),
+        ];
+        const boxes = [];
+        for (const el of interactive) {{
+          const info = part(el);
+          if (!info || !info.fits || !info.hit || info.height < 72) {{
+            const label = el.textContent.trim();
+            errors.push(`screen ${{num}}: key ${{label}} failed: ${{JSON.stringify(info)}}`);
+          }} else {{
+            boxes.push([el.textContent.trim(), info.box]);
+          }}
+        }}
+        for (let i = 0; i < boxes.length; i++) {{
+          for (let j = i + 1; j < boxes.length; j++) {{
+            if (overlaps(boxes[i][1], boxes[j][1]))
+              errors.push(`screen ${{num}}: ${{boxes[i][0]}} overlaps ${{boxes[j][0]}}`);
+          }}
+        }}
+      }};
+
+      await checkScreen(...expected[0]);
+      for (let i = 1; i < expected.length; i++) {{
+        const nextBtn = $('[data-nav="next"]', panel());
+        if (!nextBtn) {{ errors.push(`screen ${{i}}: missing Next`); break; }}
+        nextBtn.click();
+        await frame();
+        answerHeld();
+        for (let t = 0; t < 10 && Number(panel()?.dataset.screen) !== expected[i][0]; t++) {{
+          await frame();
+        }}
+        await frame();
+        await checkScreen(...expected[i]);
+      }}
+      // Walk back to verify Prev reaches Screen 1 and restores Predict first at Screen 4.
+      for (let i = expected.length - 2; i >= 0; i--) {{
+        const prevBtn = $('[data-nav="prev"]', panel());
+        if (!prevBtn) {{ errors.push(`screen ${{i + 2}}: missing Prev`); break; }}
+        prevBtn.click();
+        await frame();
+        answerHeld();
+        for (let t = 0; t < 10 && Number(panel()?.dataset.screen) !== expected[i][0]; t++) {{
+          await frame();
+        }}
+        await frame();
+        if (Number(panel()?.dataset.screen) !== expected[i][0])
+          errors.push(`back to screen ${{expected[i][0]}}: landed on ${{panel()?.dataset.screen}}`);
+      }}
+      return errors;
+    """)
+    _report_errors([f"58:{theme}: {e}" for e in errors])
+
+    # Native 400 refusal on unknown predict key: opens Screen 4 with server notice kept on load.
+    app = create_app(
+        pack_dir=PACK_DIR,
+        data_dir=tmp_path / f"refusal-{theme}",
+        probe=lambda: RadioProbe(False, "lsusb", "layout test"),
+        list_devices=lambda: (),
+        battery_gauge=NoGauge(),
+        power_notice_path=tmp_path / f"pn-{theme}",
+    )
+    with TestClient(app) as client:
+        bad = client.post(
+            "/api/predict?lesson_id=58",
+            data={"prediction": "retired-old-key"},
+            headers={"accept": "text/html"},
+            follow_redirects=False,
+        )
+        assert bad.status_code == 400
+    _open(browser, bad.text, theme, "normal")
+    refusal_errors = _probe(browser, CONTROLS + """
+      const p = panel(), out = [];
+      if (Number(p?.dataset.screen) !== 4 || p?.dataset.screenKind !== 'question')
+        out.push(`refusal opened screen ${p?.dataset.screen} (${p?.dataset.screenKind})`);
+      const st = $('[data-choice-status]', p);
+      if (!visible(st) || !st.textContent.toLowerCase().includes('no longer offered'))
+        out.push(`refusal notice overwritten or hidden: ${JSON.stringify(st?.textContent)}`);
+      if (st && !textFits(st, false)) out.push('refusal notice clipped');
+      const chips = $$('.predict-chip', p).filter(visible).map(rect);
+      const btns = $$('.stage-foot button', p).filter(visible).map(rect);
+      for (const line of lineRects(st)) {
+        if ([...chips, ...btns].some(b => overlaps(line.box, b)))
+          out.push('refusal notice overlaps chip or button');
+      }
+      return out;
+    """)
+    _report_errors([f"58:refusal:{theme}: {e}" for e in refusal_errors])
+
+
+def test_platform_layout_render_measure_walks_lesson_58_by_screen_number(course, browser):
+    import re
+    import sys
+
+    render_dir = str(Path(__file__).resolve().parents[1] / "tools" / "render")
+    if render_dir not in sys.path:
+        sys.path.insert(0, render_dir)
+    import render_platform_layout
+
+    _, pages, (source, recall) = course
+    docs = render_platform_layout._build_course_docs()
+    m58_entry = next(entry for entry in docs["lessons"] if entry["id"] == 58)
+    m58_expected = [item for item in docs["expectedStages"] if item.startswith("58:")]
+    assert len(m58_expected) == 11, m58_expected
+
+    def run_measure(walk_html):
+        payload = {
+            "lessons": [{**m58_entry, "walk": walk_html}],
+            "expectedStages": m58_expected,
+            "recall": {
+                "sourceId": source.id,
+                "choices": len(source.check["choices"]),
+                "html": recall,
+            },
+            "outcomes": render_platform_layout.OUTCOMES,
+        }
+        _open(browser, pages[10]["fsk-try"], "dark", "normal")
+        return _ev(
+            browser,
+            f"window.__platformDocs = {json.dumps(payload)};\n"
+            f"{render_platform_layout.MEASURE}\n"
+            "measurePlatformLayout('dark');",
+            wait=True,
+        )
+
+    intact = run_measure(m58_entry["walk"])
+    assert render_platform_layout._check_measures("dark", intact), intact
+
+    stripped_walk = re.sub(
+        r'<section[^>]*data-screen="10"[^>]*>.*?</section>',
+        "",
+        m58_entry["walk"],
+        count=1,
+        flags=re.S,
+    )
+    assert stripped_walk != m58_entry["walk"]
+    broken = run_measure(stripped_walk)
+    assert broken["missingStages"], broken
+    assert not render_platform_layout._check_measures("dark", broken), broken

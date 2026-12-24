@@ -197,6 +197,20 @@ def test_stopwords_in_the_key_never_count_as_a_giveaway():
     assert lint_pack(pack) == []
 
 
+def test_split_predict_stem_length_reads_only_question_and_checks_openings_for_giveaways():
+    opening = "## Context\n" + " ".join(["context"] * 40) + "\n\n## Question\n"
+    short_question = "From middle to maximum, what does the noise floor do? Lock it in."
+    assert lint_pack(_with_stage("predict", opening + short_question)) == []
+
+    long_question = " ".join(["word"] * (STEM_MAX_WORDS + 1))
+    assert _rules(lint_pack(_with_stage("predict", opening + long_question))) == ["stem-length"]
+
+    leaky_opening = "## Context\nThe floor rises with the knob.\n\n## Question\n" + short_question
+    findings = lint_pack(_with_stage("predict", leaky_opening))
+    assert _rules(findings) == ["giveaway"]
+    assert "rises" in findings[0][1]
+
+
 # --- the post-lesson check, held to the same stem and chip rules ------------------------------
 # A check is scored, so its prompt and chips meet the predict's bar. Its single key is the loader's
 # rule, and the giveaway rule does not apply: the explain is meant to teach what the check asks.

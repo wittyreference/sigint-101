@@ -2654,3 +2654,98 @@ def test_tilegrid_renders_distinct_monochrome_glyphs_for_all_registered_units():
     assert not fallback_names, f"unit glyphs use the fallback circle: {fallback_names}"
     assert len(set(glyphs.values())) == len(EXPECTED_UNIT_GLYPHS)
     assert [u.glyph for u in CURRICULUM_UNITS] == list(EXPECTED_UNIT_GLYPHS)
+
+
+def test_split_lesson_58_renders_11_screens_with_eyebrows_controls_result_and_takeaway():
+    m58 = load_lessons(REAL_PACKS)[58]
+    html = _console(
+        lesson=m58,
+        current_stage="predict",
+        open_screen=1,
+        prediction_committed=True,
+        committed_choice="narrower",
+        predict_choices=m58.choices,
+        progress_notice="Saved progress unavailable — reading in unscored mode",
+    )
+    sections = re.findall(r'<section\b[^>]*class="[^"]*\bstage-panel\b[^"]*"[^>]*>.*?</section>',
+                          html, re.S)
+    assert len(sections) == 11
+
+    for idx, section in enumerate(sections, start=1):
+        opening = section.split(">", 1)[0]
+        assert f'data-screen="{idx}"' in opening
+        eyebrow = re.search(r'<div class="stage-panel__eyebrow">(.*?)</div>', section, re.S)
+        assert eyebrow and " ".join(eyebrow.group(1).split()) == f"Screen {idx} of 11"
+        # Prev is missing only on Screen 1; present on Screens 2..11 (including Question screen 4).
+        if idx == 1:
+            assert 'data-nav="prev"' not in section
+        else:
+            assert 'data-nav="prev"' in section
+        # Complete lesson and its status stand only on the last screen (Screen 11).
+        if idx == 11:
+            assert "data-complete" in section
+            assert "data-complete-status" in section
+        else:
+            assert "data-complete" not in section
+            assert "data-complete-status" not in section
+
+    # Opening screens (1..3): Next is type="button", not a form submit.
+    for idx in (1, 2, 3):
+        next_btn = re.search(r'<button\b[^>]*data-nav="next"[^>]*>', sections[idx - 1])
+        assert next_btn and 'type="button"' in next_btn[0]
+        assert "formaction=" not in next_btn[0]
+
+    # Question screen (4): keeps Lock it in submit and native formaction Next step.
+    q_panel = sections[3]
+    assert 'data-screen-kind="question"' in q_panel.split(">", 1)[0]
+    assert 'action="/lesson/1/commit"' in q_panel
+    assert 'formaction="/api/stage?lesson_id=58&amp;redirect=1"' in q_panel
+
+    # Result and notices stand once on Screen 7; takeaway concept stands only on Screen 10.
+    explain_panels = sections[6:10]
+    assert len(explain_panels) == 4
+    assert 'class="verdict"' in explain_panels[0]
+    assert "data-exposure-notice" in explain_panels[0]
+    assert m58.concept not in explain_panels[0]
+    for later in explain_panels[1:]:
+        assert 'class="verdict"' not in later
+        assert "data-explain-nudge" not in later
+        assert "data-exposure-notice" not in later
+    assert m58.concept not in explain_panels[1]
+    assert m58.concept not in explain_panels[2]
+    assert m58.concept in explain_panels[3]
+    assert ">Takeaway</h1>" in explain_panels[3]
+    assert html.count(m58.concept) == 1
+
+
+def test_split_lesson_without_check_puts_complete_only_on_takeaway():
+    lesson = parse_lesson({
+        "id": 98,
+        "slug": "split-no-check",
+        "title": "Split Without Check",
+        "type": "consolidation",
+        "concept": "TAKEAWAY_ONLY_LAST",
+        "hardware": [],
+        "stages": {
+            "predict": "## Warmup\nRead first.\n\n## Question\nPick one?",
+            "operate": "Try it.",
+            "observe": "Note it.",
+            "explain": "First explain part.\n\n## Details\nSecond explain part.",
+        },
+        "choices": [{"key": "a", "label": "Alpha"}, {"key": "b", "label": "Beta"}],
+        "answer": ["a"],
+        "verdict": "Alpha holds.",
+    })
+    html = _console(lesson=lesson, current_stage="predict", open_screen=1,
+                    predict_choices=lesson.choices)
+    sections = re.findall(r'<section\b[^>]*class="[^"]*\bstage-panel\b[^"]*"[^>]*>.*?</section>',
+                          html, re.S)
+    assert len(sections) == 7
+    for idx, section in enumerate(sections, start=1):
+        if idx == 7:
+            assert 'data-screen-kind="takeaway"' in section.split(">", 1)[0]
+            assert "data-complete" in section
+            assert "data-complete-status" in section
+        else:
+            assert "data-complete" not in section
+            assert "data-complete-status" not in section

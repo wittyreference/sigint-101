@@ -1204,3 +1204,271 @@ test("split demo panels step frame -> demo -> demo -> try and back with the rail
     [2, "demo", true], [1, "demo", true], [0, "frame", true],
   ]);
 });
+
+test("lesson 58 walks all 11 screens both ways, saving each step once with no early reveal", async () => {
+  const railStages = ["predict", "operate", "observe", "explain", "check"];
+  const screenSpecs = [
+    [1, "predict"], [2, "predict"], [3, "predict"], [4, "predict"],
+    [5, "operate"], [6, "observe"],
+    [7, "explain"], [8, "explain"], [9, "explain"], [10, "explain"],
+    [11, "check"],
+  ];
+  const pips = railStages.map((name, i) => {
+    const classes = new Set(["rail-pip--" + (i === 0 ? "active" : "ahead")]);
+    const attrs = new Map([["data-stage", name]]);
+    if (i === 0) attrs.set("aria-current", "step");
+    return {
+      tagName: "LI",
+      getAttribute: key => attrs.get(key),
+      setAttribute: (key, value) => attrs.set(key, value),
+      removeAttribute: key => attrs.delete(key),
+      classList: {
+        contains: key => classes.has(key),
+        toggle: (key, on) => on ? classes.add(key) : classes.delete(key),
+      },
+    };
+  });
+  const railGate = { hidden: false };
+  const backing = new Map();
+  const storage = {
+    getItem: k => (backing.has(k) ? backing.get(k) : null),
+    setItem: (k, v) => { backing.set(k, String(v)); },
+  };
+  const revealInput = { value: "" };
+  const panels = screenSpecs.map(([num, stage], i) => ({
+    hidden: i !== 0,
+    getAttribute: key => ({
+      "data-stage": stage,
+      "data-screen": String(num),
+    }[key] ?? null),
+    querySelector: () => ({ focus: () => {} }),
+  }));
+  const move = {};
+  const navButton = dir => ({ addEventListener: (_, fn) => { move[dir] = fn; } });
+  const pending = [];
+  const posted = [];
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
+    localStorage: storage,
+    window: { addEventListener: () => {} },
+    document: {
+      querySelector: s => ({
+        ".stage": {
+          getAttribute: key => ({
+            "data-lesson-id": "58",
+            "data-reached": "0",
+            "data-reveal-exposed": "0",
+          }[key] ?? null),
+        },
+        ".rail__gate": railGate,
+      }[s] || null),
+      querySelectorAll: s => ({
+        ".stage-panel": panels,
+        ".rail-pip": pips,
+        "[data-nav='next']": [navButton("next")],
+        "[data-nav='prev']": [navButton("prev")],
+        "input[data-reveal-mark]": [revealInput],
+      }[s] || []),
+    },
+    fetch: (url, opts) => {
+      if (url.startsWith("/api/opened")) return Promise.resolve({ ok: true, status: 200 });
+      posted.push(opts.body);
+      if (opts.body === "stage=operate" && posted.length === 1) {
+        return new Promise(resolve => { pending.push(() => resolve({ ok: true, status: 200 })); });
+      }
+      return Promise.resolve({ ok: true, status: 200 });
+    },
+  });
+
+  function snapshot() {
+    const visible = panels.filter(p => !p.hidden);
+    assert.equal(visible.length, 1, "exactly one screen must be visible");
+    return [Number(visible[0].getAttribute("data-screen")), visible[0].getAttribute("data-stage")];
+  }
+
+  // Forward: Screens 1 -> 2 -> 3 -> 4 stay in predict, post nothing, mark no reveal.
+  assert.deepEqual(snapshot(), [1, "predict"]);
+  for (const wantNum of [2, 3, 4]) {
+    const beforePosts = posted.length;
+    move.next();
+    assert.deepEqual(snapshot(), [wantNum, "predict"]);
+    assert.equal(posted.length, beforePosts, "opening screens must not post /api/stage");
+    assert.equal(backing.has("sigint101.revealed.58"), false);
+    assert.equal(revealInput.value, "");
+    assert.equal(railGate.hidden, false);
+  }
+
+  // Screen 4 -> 5 leaves predict: awaits stage=operate, writes reveal mark, hides Predict first.
+  move.next();
+  assert.deepEqual(snapshot(), [4, "predict"], "operate stays hidden until save settles");
+  assert.deepEqual(posted, ["stage=operate"]);
+  pending.shift()();
+  await new Promise(setImmediate);
+  assert.deepEqual(snapshot(), [5, "operate"]);
+  assert.equal(backing.get("sigint101.revealed.58"), "1");
+  assert.equal(revealInput.value, "1");
+  assert.equal(railGate.hidden, true);
+
+  // Screens 5 -> 6 -> 7 -> 8 -> 9 -> 10 -> 11: explain saved once on entry, not on 8/9/10.
+  const forwardExpected = [
+    [6, "observe", ["stage=operate", "stage=observe"]],
+    [7, "explain", ["stage=operate", "stage=observe", "stage=explain"]],
+    [8, "explain", ["stage=operate", "stage=observe", "stage=explain"]],
+    [9, "explain", ["stage=operate", "stage=observe", "stage=explain"]],
+    [10, "explain", ["stage=operate", "stage=observe", "stage=explain"]],
+    [11, "check", ["stage=operate", "stage=observe", "stage=explain", "stage=check"]],
+  ];
+  for (const [wantNum, wantStage, wantPosts] of forwardExpected) {
+    move.next();
+    assert.deepEqual(snapshot(), [wantNum, wantStage]);
+    assert.deepEqual(posted, wantPosts);
+    assert.equal(railGate.hidden, true);
+  }
+
+  // Backward: 11 -> 10 -> ... -> 1: each step saved once, Predict first returns at 4..1.
+  const basePosts = posted.slice();
+  const backExpected = [
+    [10, "explain", true, [...basePosts, "stage=explain"]],
+    [9, "explain", true, [...basePosts, "stage=explain"]],
+    [8, "explain", true, [...basePosts, "stage=explain"]],
+    [7, "explain", true, [...basePosts, "stage=explain"]],
+    [6, "observe", true, [...basePosts, "stage=explain", "stage=observe"]],
+    [5, "operate", true, [...basePosts, "stage=explain", "stage=observe", "stage=operate"]],
+    [4, "predict", false, [...basePosts, "stage=explain", "stage=observe", "stage=operate", "stage=predict"]],
+    [3, "predict", false, [...basePosts, "stage=explain", "stage=observe", "stage=operate", "stage=predict"]],
+    [2, "predict", false, [...basePosts, "stage=explain", "stage=observe", "stage=operate", "stage=predict"]],
+    [1, "predict", false, [...basePosts, "stage=explain", "stage=observe", "stage=operate", "stage=predict"]],
+  ];
+  for (const [wantNum, wantStage, gateHidden, wantPosts] of backExpected) {
+    move.prev();
+    assert.deepEqual(snapshot(), [wantNum, wantStage]);
+    assert.equal(railGate.hidden, gateHidden, `rail__gate at screen ${wantNum}`);
+    assert.deepEqual(posted, wantPosts);
+  }
+});
+
+test("predict selection survives Previous and Next before and after reveal", async () => {
+  const railStages = ["predict", "operate"];
+  const screenSpecs = [[1, "predict"], [2, "predict"], [3, "operate"]];
+  const panels = screenSpecs.map(([num, stage], i) => ({
+    hidden: i !== 1, // start on question (Screen 2)
+    getAttribute: k => ({ "data-stage": stage, "data-screen": String(num) }[k] ?? null),
+    querySelector: () => null,
+  }));
+  const pips = railStages.map(name => ({
+    getAttribute: k => k === "data-stage" ? name : null,
+    setAttribute: () => {},
+    removeAttribute: () => {},
+    classList: { toggle: () => {} },
+  }));
+  const submit = { disabled: true, classList: { contains: n => n === "btn-commit" } };
+  const status = {
+    textContent: "Choose one answer",
+    getAttribute: k => ({
+      "data-ready-text": "Not locked in — Next step skips your call",
+      "data-exposed-ready-text": "Not locked in — call stays unscored",
+    }[k] ?? null),
+  };
+  submit.parentElement = { querySelector: s => s === "[data-choice-status]" ? status : null };
+  const labelNode = { textContent: "Much narrower trace" };
+  const radio = {
+    checked: false,
+    value: "narrower",
+    closest: () => ({ querySelector: () => labelNode }),
+  };
+  const formHandlers = {};
+  const form = {
+    elements: [submit],
+    getAttribute: () => null,
+    querySelector: s => {
+      if (s === 'input[name="prediction"]') return radio;
+      if (s === 'input[type="radio"]:checked:not(:disabled)') return radio.checked ? radio : null;
+      return null;
+    },
+    addEventListener: (ev, fn) => { formHandlers[ev] = fn; },
+  };
+  const move = {};
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
+    window: { addEventListener: () => {} },
+    document: {
+      querySelector: s => s === ".stage"
+        ? { getAttribute: k => ({ "data-lesson-id": "58", "data-reached": "0", "data-reveal-exposed": "0" }[k] ?? null) }
+        : null,
+      querySelectorAll: s => ({
+        "form[data-choice-commit]": [form],
+        ".stage-panel": panels,
+        ".rail-pip": pips,
+        "[data-nav='next']": [{ addEventListener: (_, fn) => { move.next = fn; } }],
+        "[data-nav='prev']": [{ addEventListener: (_, fn) => { move.prev = fn; } }],
+      }[s] || []),
+    },
+    fetch: () => Promise.resolve({ ok: true, status: 200 }),
+  });
+
+  radio.checked = true;
+  formHandlers.change();
+  assert.equal(submit.disabled, false);
+
+  // Prev to opening screen and Next back to question preserves selection and pre-reveal status.
+  move.prev();
+  assert.equal(panels[0].hidden, false);
+  move.next();
+  assert.equal(panels[1].hidden, false);
+  assert.equal(radio.checked, true);
+  assert.equal(submit.disabled, false);
+  assert.equal(status.textContent, "Not locked in — Next step skips your call");
+
+  // Next past question (reveal) and Prev back keeps selection and updates status to unscored.
+  move.next();
+  await new Promise(setImmediate);
+  assert.equal(panels[2].hidden, false);
+  move.prev();
+  assert.equal(panels[1].hidden, false);
+  assert.equal(radio.checked, true);
+  assert.equal(submit.disabled, false);
+  assert.equal(status.textContent, "Not locked in — call stays unscored");
+});
+
+test("server refusal notice on data-choice-status is not overwritten by syncChoice on load", () => {
+  const NOTICE = "That answer is no longer offered — choose one of the options shown.";
+  const submit = { disabled: true, classList: { contains: n => n === "btn-commit" } };
+  const status = {
+    textContent: NOTICE,
+    getAttribute: k => ({
+      "data-server-notice": "1",
+      "data-ready-text": "Not locked in — Next step skips your call",
+    }[k] ?? null),
+  };
+  submit.parentElement = { querySelector: s => s === "[data-choice-status]" ? status : null };
+  const radio = { checked: false, value: "narrower", closest: () => ({ querySelector: () => ({ textContent: "Much narrower trace" }) }) };
+  const handlers = {};
+  const pageshowHandlers = [];
+  const form = {
+    elements: [submit],
+    getAttribute: () => null,
+    querySelector: s => {
+      if (s === 'input[name="prediction"]') return radio;
+      if (s === 'input[type="radio"]:checked:not(:disabled)') return radio.checked ? radio : null;
+      return null;
+    },
+    addEventListener: (ev, fn) => { handlers[ev] = fn; },
+  };
+  runInNewContext(readFileSync(require.resolve("../sigint101/static/lesson-nav.js"), "utf8"), {
+    window: { addEventListener: (ev, fn) => { if (ev === "pageshow") pageshowHandlers.push(fn); } },
+    document: {
+      querySelector: () => null,
+      querySelectorAll: s => s === "form[data-choice-commit]" ? [form] : [],
+    },
+  });
+
+  // On load and pageshow, the server notice must remain intact.
+  assert.equal(status.textContent, NOTICE);
+  assert.equal(submit.disabled, true);
+  pageshowHandlers.forEach(fn => fn());
+  assert.equal(status.textContent, NOTICE);
+
+  // Choosing a current radio chip replaces the notice with ready text and enables commit.
+  radio.checked = true;
+  handlers.change();
+  assert.equal(submit.disabled, false);
+  assert.equal(status.textContent, "Not locked in — Next step skips your call");
+});
