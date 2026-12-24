@@ -1074,5 +1074,35 @@
      Keyboard scrolling is shared across screens — see /static/scroll-keys.js (loaded in base). -->
 <!-- Stage navigation: Next and Previous; each step is remembered server-side so a
      reload resumes in place, and Complete leads on to the next lesson or back to the unit. -->
+{% if lesson.id == 13 and lesson.uses_adsb %}
+<script>
+  // Navigation can reveal the observation without a reload, including after a skipped call.
+  // Use the quoted report in the sealed observation as the single source for its label.
+  (() => {
+    const scope = document.querySelector('[data-stage="observe"] .worked-adsb');
+    if (!scope) return;
+    const panel = scope.closest('section');
+    const observer = new MutationObserver(plotReport);
+    function plotReport() {
+      if (panel.hidden) return;
+      const report = document.querySelector('[data-stage="observe"][data-screen-kind="text"]');
+      const label = report?.textContent.match(/“([^”]+)”/);
+      if (!label) return;
+      observer.disconnect();
+      const dot = scope.querySelector('.radar__plane').cloneNode();
+      dot.setAttribute('cx', 52);
+      dot.setAttribute('cy', 140);
+      scope.querySelector('.radar__dots').append(dot);
+      const caption = document.createElement('span');
+      caption.className = 'radar__plane-label';
+      caption.style.cssText = 'left:26%;top:62%';
+      caption.textContent = label[1];
+      scope.querySelector('.radar__labels').append(caption);
+    }
+    observer.observe(panel, {attributes: true, attributeFilter: ['hidden']});
+    plotReport();
+  })();
+</script>
+{% endif %}
 <script src="/static/lesson-nav.js"></script>
 {% endblock %}

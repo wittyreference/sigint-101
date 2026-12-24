@@ -3989,7 +3989,12 @@ function paintedSnapshot() {
       }
       const cx = Math.min(r.right - 0.5, Math.max(r.left + 0.5, (r.left + r.right) / 2));
       const cy = Math.min(r.bottom - 0.5, Math.max(r.top + 0.5, (r.top + r.bottom) / 2));
+      // Passive plot labels ignore pointer events. Hit-test their painted bounds in place.
+      const passive = el.matches(".worked-adsb .radar__plane-label");
+      const previous = el.style.pointerEvents;
+      if (passive) el.style.pointerEvents = "auto";
       const hit = document.elementFromPoint(cx, cy);
+      if (passive) el.style.pointerEvents = previous;
       if (!hit || (hit !== el && !el.contains(hit))) {
         painted = false;
         break;
