@@ -2246,13 +2246,15 @@ def test_m4_historical_check_failed_startup_archive_hides_existing_due_recall_un
         (2, ("gain", "theme", "antenna")),
         (3, ("left", "right", "unknown")),
         (57, ("louder-audio", "more-power")),
+        (57, ("vfo-mr", "ab", "ptt")),
+        (58, ("raise-sql", "lower-sql", "press-ptt")),
     ) for key in keys
 ])
 def test_completed_pilot_archives_both_attempts(tmp_path, monkeypatch, generation,
                                                 lesson_id, old_key):
     lesson = load_lessons(PACK_DIR)[lesson_id]
     db = generation / "progress.db"
-    checking = lesson_id == 2
+    checking = lesson_id in (2, 58) or old_key in ("vfo-mr", "ab", "ptt")
     kinds = ("check", "check_retry") if checking else (PREDICTION, PREDICTION_AFTER_REVEAL)
     with closing(Progress(db, managed=True)) as progress:
         progress.mark_completed(lesson_id)
@@ -2269,9 +2271,10 @@ def test_completed_pilot_archives_both_attempts(tmp_path, monkeypatch, generatio
         assert progress.get(lesson_id)["completed"]
         if checking:
             assert progress.get_check(lesson_id) is None
-            response = client.post("/api/check?lesson_id=2", data={"choice": "back-down"},
+            answer = lesson.check["answer"]
+            response = client.post(f"/api/check?lesson_id={lesson_id}", data={"choice": answer},
                                    follow_redirects=False)
-            assert progress.get_check(2) == {"choice": "back-down", "correct": True}
+            assert progress.get_check(lesson_id) == {"choice": answer, "correct": True}
         else:
             response = client.post(f"/api/predict?lesson_id={lesson_id}",
                                    data={"prediction": lesson.answer[0]}, follow_redirects=False)

@@ -192,14 +192,15 @@ def test_predict_strip_shows_only_on_the_kept_lessons(tmp_path):
 
 
 def test_tuned_strip_names_the_target_at_dial_precision(tmp_path):
-    edge_re = re.compile(r"\d+\.\d MHz")
+    edge_re = re.compile(r"\d+\.\d{1,3} MHz")
     with _client(tmp_path) as client:
         failures: list[str] = []
         for lid, expected_mid in TUNED_STRIP_MIDDLES:
             lesson = client.app.state.lessons[lid]
             low_hz, high_hz, _ = _planned_sweep_bounds(lesson)
-            expected_low = f"{low_hz / 1_000_000:.1f} MHz"
-            expected_high = f"{high_hz / 1_000_000:.1f} MHz"
+            digits = 3 if high_hz - low_hz < 1_000_000 else 1
+            expected_low = f"{low_hz / 1_000_000:.{digits}f} MHz"
+            expected_high = f"{high_hz / 1_000_000:.{digits}f} MHz"
 
             resp = client.get(f"/lesson/{lid}")
             assert resp.status_code == 200

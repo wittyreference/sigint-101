@@ -2919,8 +2919,8 @@ function checkDemoWaterfallPanel(expectedState) {
     const canvasBox = rect(canvas);
     if (!inside(canvasBox, wrapInner) ||
         Math.abs(w(canvasBox) - w(wrapInner)) > 1.5 ||
-        Math.abs(h(canvasBox) - h(wrapInner)) > 1.5) {
-      errors.push(`canvas [${pixels(canvasBox)}]px does not fill waterfall box ` +
+        Math.abs(h(canvasBox) + 68 - h(wrapInner)) > 1.5) {
+      errors.push(`canvas [${pixels(canvasBox)}]px should leave a 68px band in ` +
                   `[${pixels(wrapInner)}]px`);
     }
   }
@@ -3730,7 +3730,7 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
 ):
     lessons, pages, _ = course
     m58 = lessons[58]
-    assert len(m58.screens) == 19
+    assert len(m58.screens) == 18
 
     _open(browser, pages[58]["walk"], theme, "normal")
     # Hold /api/stage and /api/spectrum replies so the test never races the page.
@@ -3837,7 +3837,7 @@ def test_lesson_58_all_screens_fit_800x480_without_scrolling_except_instruments(
         if (kind !== 'question' && kind !== 'check' && kind !== 'instrument') {{
           const eye = $('.stage-panel__eyebrow', p);
           const gotEye = visible(eye) ? eye.textContent.trim().replace(/\\s+/g, ' ') : null;
-          if (gotEye !== `Screen ${{num}} of 19`)
+          if (gotEye !== `Screen ${{num}} of 18`)
             errors.push(`screen ${{num}}: eyebrow=${{JSON.stringify(gotEye)}}`);
         }}
         if (kind === 'check') {{
@@ -4026,7 +4026,7 @@ function paintedSnapshot() {
       const cx = Math.min(r.right - 0.5, Math.max(r.left + 0.5, (r.left + r.right) / 2));
       const cy = Math.min(r.bottom - 0.5, Math.max(r.top + 0.5, (r.top + r.bottom) / 2));
       // Passive plot labels ignore pointer events. Hit-test their painted bounds in place.
-      const passive = el.matches(".worked-adsb .radar__plane-label");
+      const passive = el.matches(".worked-adsb .radar__plane-label, .waterfall__axis > *");
       const previous = el.style.pointerEvents;
       if (passive) el.style.pointerEvents = "auto";
       const hit = document.elementFromPoint(cx, cy);
@@ -4439,7 +4439,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
         assert "no longer offered" not in res["afterPick"].lower(), res
         assert res["stored"] is None and res["markVal"] == "", res
 
-    # 3. Refused check key when record already reached check opens Screen 19 and clears on pick.
+    # 3. Refused check key when record already reached check opens Screen 18 and clears on pick.
     with make_client("reached-check-400") as client:
         client.post("/api/stage?lesson_id=58", data={"stage": "check"})
         bad_chk2 = client.post(
@@ -4456,11 +4456,11 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
           const before = said(st);
           window.dispatchEvent(new Event('pageshow'));
           const afterPageshow = said(st);
-          choose('lower-sql');
+          choose('forty');
           const afterPick = said(st);
           return {screen: Number(p?.dataset.screen), before, afterPageshow, afterPick};
         """)
-        assert res["screen"] == 19, res
+        assert res["screen"] == 18, res
         assert "no longer offered" in res["before"].lower(), res
         assert res["afterPageshow"] == res["before"], res
         assert "no longer offered" not in res["afterPick"].lower(), res
@@ -4524,7 +4524,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
         with patch.object(client.app.state.progress, "record_check", side_effect=db_boom):
             r_chk_503 = client.post(
                 "/api/check?lesson_id=58",
-                data={"choice": "lower-sql"},
+                data={"choice": "forty"},
                 follow_redirects=False,
             )
         assert r_chk_503.status_code == 503
@@ -4537,13 +4537,13 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             status: said($('[data-choice-status]', p)),
           };
         """)
-        assert s4c["screen"] == 19 and "Answer not saved — try again" in s4c["status"], s4c
+        assert s4c["screen"] == 18 and "Answer not saved — try again" in s4c["status"], s4c
 
         # 4d. Answered check 500 (event log write failure, exposure_unverified=0) keeps notice.
         with patch.object(app_mod, "log_event", side_effect=log_boom):
             r_chk_500 = client.post(
                 "/api/check?lesson_id=58",
-                data={"choice": "lower-sql"},
+                data={"choice": "forty"},
                 follow_redirects=False,
             )
         assert r_chk_500.status_code == 500
@@ -4559,7 +4559,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             status: said($('[data-choice-status]', p)),
           };
         """)
-        assert s4d["screen"] == 19 and s4d["committed"] == "lower-sql", s4d
+        assert s4d["screen"] == 18 and s4d["committed"] == "forty", s4d
         assert "event log could not be written" in s4d["status"], s4d
         assert s4d["otherForm"] == ["First call stays on record"], s4d
 
@@ -4577,7 +4577,7 @@ def test_platform_layout_render_measure_walks_lesson_58_by_screen_number(course,
     docs = render_platform_layout._build_course_docs()
     m58_entry = next(entry for entry in docs["lessons"] if entry["id"] == 58)
     m58_expected = [item for item in docs["expectedStages"] if item.startswith("58:")]
-    assert len(m58_expected) == 19, m58_expected
+    assert len(m58_expected) == 18, m58_expected
 
     def run_measure(walk_html):
         payload = {
@@ -6066,10 +6066,11 @@ def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_r
     row = _fixture_sweep_rows("fm-88-108-125k.csv")[0]
     live = dict(available=True, freq_low=row["freq_low"], freq_high=row["freq_high"],
                 center=(row["freq_low"] + row["freq_high"]) // 2, bin_size=row["freq_step"],
-                rows=[row], gain=40.2, stale=None)
+                rows=[row], command="rtl_power -f 88M:108M:125k -i 1", gain=40.2, stale=None)
     for badge, status, body in (
         ("LIVE", 200, live),
-        ("WAITING", 200, dict(live, rows=[], stale="waiting")),
+        ("WAITING", 200, dict(live, rows=[], stale="waiting",
+                              freq_low=162275000, freq_high=162675000, center=162475000)),
         ("RESUMING", 200, dict(live, stale="resuming")),
         ("RESTARTING", 200, dict(live, stale="restarting")),
         ("UNAVAILABLE", 503, dict(available=False, reason="Receiver unavailable.")),
@@ -6084,6 +6085,10 @@ def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_r
           const out = [], snaps = [];
           if ({lid} !== 13 && !await answerNext('spectrum', {status}, {json.dumps(body)}))
             out.push("no spectrum poll");
+          if ({lid} === 3) await answerNext('prov', 200, {{
+            provenance: {{ref_hz:106500000, ref_db:-100, gain:49.6, soc_temp_c:65}},
+            baseline: {{has_baseline:true, baseline_ref_db:-100, degraded:false}},
+          }});
           const steps = {json.dumps(_panel_order(lessons[lid]))};
           for (let i = 0; i < steps.length; i++) {{
             if (i) {{
@@ -6107,6 +6112,67 @@ def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_r
             if ({lid} !== 13 && p.matches('.stage-panel--instrument') &&
                 !snap.text.toUpperCase().includes({json.dumps(badge)}))
               out.push(num + ': ' + snap.text);
+            const cue = $('.stage-foot__cue', p);
+            if (visible(cue)) {{
+              out.push(...checkPaintedBox('cue', cue, clientBox(p)));
+              if (new Set(lineRects(cue).map(l => Math.round(l.box[1]))).size > 2)
+                out.push('long cue ' + num);
+            }}
+            const wrap = $('.stage-panel--demo-waterfall .waterfall-wrap', p);
+            if (visible(wrap)) {{
+              const canvas = rect($('canvas', wrap)), axis = rect($('.waterfall__axis', wrap));
+              const band = [canvas[0], canvas[3], canvas[2], axis[1]];
+              const badge = $('.badge', wrap), cmd = $('[data-command]', wrap);
+              out.push(...checkPaintedBox('badge', badge, band));
+              if (visible(cmd)) {{
+                out.push(...checkPaintedBox('strip', cmd, band, {{hit:true, checkText:false}}));
+                if (overlaps(rect(cmd), rect(badge))) out.push('strip covers badge');
+                tapCenter(cmd, out, 'open command');
+                await frame();
+                out.push(...checkPaintedBox('command', cmd, clientBox(wrap), {{hit:true}}));
+                if (cmd.scrollHeight > cmd.clientHeight + 1) out.push('command scrolls');
+                tapCenter(cmd, out, 'close command');
+                await frame();
+              }} else if ({json.dumps(badge)} === 'LIVE') out.push('missing command');
+              const reason = $('[data-wf-reason]', wrap);
+              if (visible(reason) && overlaps(rect(reason), rect(badge)))
+                out.push('reason overlap');
+            }}
+            const ref = $('.prov__ref', p);
+            if (visible(ref)) {{
+              out.push(...checkPaintedBox('reference', ref, clientBox($('.prov-panel', p))));
+              if (!snap.text.includes('REF 106.5 MHz') || !snap.text.includes('-100.0 dB'))
+                out.push('reference ' + snap.text);
+            }}
+            const plot = $('.worked-adsb .radar__plot', p);
+            if (visible(plot)) {{
+              const labels = $$('.radar__plane-label', plot).filter(visible);
+              const dots = $$('.radar__plane', plot).filter(visible);
+              const [x,y,r,b] = rect(plot), mx = (x+r)/2, my = (y+b)/2;
+              if (dots.length !== labels.length) out.push('report count');
+              labels.forEach((el,j) => {{
+                const a = rect(el), d = rect(dots[j]);
+                if (j ? a[2]+2 > d[0] || d[2] >= mx || Math.min(a[1],d[1]) <= my
+                      : d[2]+2 > a[0] || d[0] <= mx || Math.max(a[3],d[3]) >= my)
+                  out.push('report gap or quadrant ' + [a,d]);
+                // A line joins each dot to its label, so the label isn't taken for the plane.
+                const line = $$('.radar__lead', plot)[j];
+                const l = line ? rect(line) : [0,0,0,0];
+                const gaps = j ? [d[0]-l[2], l[0]-a[2]] : [l[0]-d[2], a[0]-l[2]];
+                if (gaps.some(gap => gap < 0 || gap > 8) || Math.abs(l[1] - (d[1]+d[3])/2) > 1)
+                  out.push('report line ' + gaps);
+                for (const other of [...dots,...labels,...$$('.radar__compass',plot)])
+                  if (el !== other && overlaps(a,rect(other))) out.push('report collision');
+                out.push(...checkPaintedBox('report', el, clientBox($('.radar__scope',p))));
+              }});
+            }}
+            if (visible($('.decoder__sealed',p)) && !snap.text.includes('dump1090 · 1090 MHz'))
+              out.push('sealed scope ' + snap.text);
+            if ({lid} === 58 && {json.dumps(badge)} === 'WAITING' &&
+                visible($('canvas.waterfall',p))) {{
+              for (const hz of ['162.275','162.475','162.675'])
+                if (!snap.text.includes(hz + ' MHz')) out.push('narrow axis ' + snap.text);
+            }}
             snaps.push(snap.text);
           }}
           return {{out, snaps}};

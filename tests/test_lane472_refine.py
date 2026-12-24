@@ -46,9 +46,9 @@ TEACHING = {
 
 PREDICTIONS = {
     3: (
-        "## Question\nTwo setups draw pictures in much the same colors. "
-        "The known station hasn’t changed. Left: REF −50\xa0dB, base −50\xa0dB. "
-        "Right: REF −70\xa0dB, base −50\xa0dB. Which setup hears that station worse?",
+        "## Question\nTwo setups use the same receiver settings and the same station. "
+        "Their pictures show much the same colors. Left: REF −50\xa0dB, base −50\xa0dB. "
+        "Right: REF −70\xa0dB, base −50\xa0dB. Which one gets less power from the station?",
         [("lower-left", "The left one"), ("lower-right", "The right one"),
          ("undecided", "Can't tell")],
         "lower-right",
@@ -86,7 +86,7 @@ PREDICTIONS = {
 REVEALS = {
     3: (
         "## Read the difference\nOn the left the difference is zero.",
-        "The right setup hears the station worse. Its reading fell 20\xa0dB below base.",
+        "The right one gets less power from the station. Its reading fell 20\xa0dB below base.",
     ),
     8: (
         "Stopped sending, then resumed: in this example, the speaker released push-to-talk, then "
@@ -158,7 +158,8 @@ def _show(kind, locator, *parts):
 
 REGISTRY_TERMS = {
     "reference-level": {
-        "show": _show("panel:provenance", _locator("Read base", 3, "try"),
+        "show": _show("panel:provenance", _locator(
+            "Tap Capture baseline. No REF? Use −43 dB from the example.", 3, "try"),
                       "recon-sdr", "ant500"),
     },
     "detector-battery": {

@@ -90,6 +90,15 @@ def test_lesson_declares_exact_carry_fields(tmp_path):
         load(carries_radio_state={"from_lesson": "2", "settings": ["sweep_gain"]})
 
 
+def test_a_pack_can_name_the_gain_its_sweep_starts_with():
+    assert parse_lesson(_intro()).sweep_gain is None
+    assert parse_lesson(_intro(sweep_gain=20.7)).sweep_gain == 20.7
+    assert parse_lesson(_intro(sweep_gain=0)).sweep_gain == 0.0
+    for wrong in ("20.7", True, -1, 50, float("nan"), [20.7]):
+        with pytest.raises(LessonError, match="sweep_gain"):
+            parse_lesson(_intro(sweep_gain=wrong))
+
+
 def test_lesson_radio_baseline_is_one_constant():
     baseline = getattr(radio_control, "LESSON_RADIO_BASELINE", None)
     assert isinstance(baseline, MappingProxyType), "the read-only lesson baseline is missing"

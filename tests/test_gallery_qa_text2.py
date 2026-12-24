@@ -81,9 +81,10 @@ def test_l4_observe_names_the_predicts_worked_case_q33(lessons):
 def test_l3_predict_gives_readings_not_the_answer_q35(lessons):
     lesson = lessons[3]
     assert " ".join(lesson.predict_prompt.split()) == (
-        "Two setups draw pictures in much the same colors. The known station hasn’t changed. "
+        "Two setups use the same receiver settings and the same station. "
+        "Their pictures show much the same colors. "
         "Left: REF −50 dB, base −50 dB. Right: REF −70 dB, base −50 dB. "
-        "Which setup hears that station worse?"
+        "Which one gets less power from the station?"
     )
     assert _choice_pairs(lesson) == [
         ("lower-left", "The left one"),
@@ -91,7 +92,7 @@ def test_l3_predict_gives_readings_not_the_answer_q35(lessons):
         ("undecided", "Can't tell"),
     ]
     assert lesson.answer == ("lower-right",)
-    assert lesson.verdict.startswith("The right setup hears the station worse.")
+    assert lesson.verdict.startswith("The right one gets less power from the station.")
 
 
 def test_l6_frame_names_what_comes_before_both_q36(lessons):
@@ -356,7 +357,7 @@ def test_l3_explain_limits_the_claim_new17(lessons):
 
 
 def test_l1_and_l3_do_not_overclaim_new21(lessons):
-    assert "Color shows received power, or signal strength." in lessons[1].stages["demo"]
+    assert "Within a row, color shows power, or signal strength." in lessons[1].stages["demo"]
     assert "the picture can’t tell you why" in lessons[1].stages["explain"]
     assert lessons[3].concept == (
         "Compare a known station with its baseline before you trust an empty picture. "

@@ -138,7 +138,7 @@
             <div class="instrument__row">
               {{ panels.waterfall(tune_band, interactive=false, head_command=true) }}{%- if 'gain' in lesson.panels %}
               {{ panels.gain_meter(interactive=false) }}{%- endif %}{%- if 'provenance' in lesson.panels %}
-              {{ panels.provenance(primary=false, interactive=false) }}{%- endif %}{%- if 'ppm' in lesson.panels %}
+              {{ panels.provenance(primary=false, interactive=false, frequency=lesson.id == 3) }}{%- endif %}{%- if 'ppm' in lesson.panels %}
               {{ panels.ppm(primary=false, interactive=false, last=ppm_value|default(none)) }}{%- endif %}
             </div>
           </div>{%- endif %}
@@ -171,7 +171,7 @@
                 <button class="tune-btn" type="button" data-tune-step="1" aria-label="Tune up {{ ((step_hz|default(100000)) / 1000)|int }} kHz">+<span class="rack__adjust-label">Freq</span></button>
               </div>{%- if 'gain' in lesson.panels %}
               {{ panels.gain_meter(interactive=true) }}{%- endif %}{%- if 'provenance' in lesson.panels %}
-              {{ panels.provenance(primary=false) }}{%- endif %}{%- if 'ppm' in lesson.panels %}
+              {{ panels.provenance(primary=false, frequency=lesson.id == 3) }}{%- endif %}{%- if 'ppm' in lesson.panels %}
               {{ panels.ppm(primary=false, last=ppm_value|default(none)) }}{%- endif %}{%- if stage == 'observe' and not has_panel %}{%- if call_choice %}
               <div class="observe-call observe-call--controls">{{ instrument_call_prefix }} <b>{{ call_choice.label }}</b></div>{%- elif not prediction_committed %}
               <div class="observe-call observe-call--controls" data-unlocked-call{% if not unlocked_choice_obj %} hidden{% endif %}>Not locked in: <b data-unlocked-call-label>{{ unlocked_choice_obj.label if unlocked_choice_obj else '' }}</b></div>{%- endif %}{%- endif %}
@@ -270,7 +270,7 @@
                   <span>&mdash; SKY HIDDEN &mdash;</span>
                   <small>Predict first</small>
                 </div>
-                <div class="decoder__axis" aria-hidden="true">dump1090 &middot; ADS-B on 1090 MHz</div>
+                <div class="decoder__axis" aria-hidden="true">dump1090 &middot; {% if lesson.id == 13 %}1090&nbsp;MHz{% else %}ADS-B on 1090 MHz{% endif %}</div>
               </div>
             </div>
             {% elif lesson.uses_aprs %}
@@ -779,7 +779,7 @@
                 {{ panels.gain_meter(interactive=stage != "demo") }}
                 {% endif %}
                 {% if 'provenance' in lesson.panels %}
-                {{ panels.provenance(primary=false) }}
+                {{ panels.provenance(primary=false, frequency=lesson.id == 3) }}
                 {% endif %}
                 {% if 'ppm' in lesson.panels %}
                 {{ panels.ppm(primary=false, last=ppm_value|default(none)) }}
@@ -1090,10 +1090,13 @@
       const dot = scope.querySelector('.radar__plane').cloneNode();
       dot.setAttribute('cx', 52);
       dot.setAttribute('cy', 140);
-      scope.querySelector('.radar__dots').append(dot);
+      const lead = scope.querySelector('.radar__lead').cloneNode();
+      for (const [name, at] of [['x1', 4], ['y1', 140], ['x2', 46], ['y2', 140]])
+        lead.setAttribute(name, at);
+      scope.querySelector('.radar__dots').append(dot, lead);
       const caption = document.createElement('span');
-      caption.className = 'radar__plane-label';
-      caption.style.cssText = 'left:26%;top:62%';
+      caption.className = 'radar__plane-label radar__plane-label--left';
+      caption.style.cssText = 'left:5%;top:70%';
       caption.textContent = label[1];
       scope.querySelector('.radar__labels').append(caption);
     }

@@ -98,7 +98,7 @@ _VARIANT_5RM_FACE_RE = re.compile(
     re.I,
 )
 _VARIANT_MONO_RE = re.compile(
-    r"\b(?:mono[- ]screen|monochrome|black-and-white\s+screen)\b[^.?!]*\b"
+    r"\b(?:screen in one color|mono[- ]screen|monochrome|black-and-white\s+screen)\b[^.?!]*\b"
     + re.escape(MONO_SCREEN_MODEL)
     + r"\b|\b"
     + re.escape(MONO_SCREEN_MODEL)
@@ -232,8 +232,8 @@ def test_m57_pack_is_a_valid_intro_lesson():
 
     assert lesson.check is not None
     check_keys = [c["key"] for c in lesson.check["choices"]]
-    assert check_keys == ["vfo-mr", "ab", "ptt"]
-    assert lesson.check["answer"] == "vfo-mr"
+    assert check_keys == ["tune-there", "volume", "wait"]
+    assert lesson.check["answer"] == "tune-there"
     assert check_keys.index(lesson.check["answer"]) == 0  # position A
     for choice in lesson.check["choices"]:
         assert choice["why"].strip() and "\n" not in choice["why"]
@@ -428,102 +428,80 @@ def test_m57_screens_and_answers():
         ("check", "check", "Check"),
     ]
     assert [s.text for s in lesson.screens] == [
-        (
-            "A Baofeng is a handheld radio. Screw its antenna onto the top socket before you "
-            "turn it on. The key on the side called Push-to-talk (PTT) is for sending. Leave "
-            "it alone. No handheld? Every step also works with just the Recon."
-        ),
-        (
-            "A black-and-white screen means a UV-5R. A color screen and a USB-C socket mean a "
-            "5RM. A few of their keys have different names, so you’ll see both."
-        ),
-        (
-            "The handheld can save frequencies in memory. A saved one is called a channel. "
-            "VFO/MR switches between typing a frequency (VFO) and picking a saved channel "
-            "(MR). Try that key alone. With just the Recon, read on."
-        ),
-        (
-            "The handheld shows two frequencies, one above the other. A/B picks the one you "
-            "use. Dual Watch, also called TDR, checks both in turn. There’s only one "
-            "receiver, so you never hear both at once."
-        ),
-        (
-            "On the Recon, watch the FM band for a steady stripe. On the handheld, tap CALL "
-            "(UV-5R) or SK1 (5RM) for broadcast FM and tune in a station. Then look near its "
-            "frequency on the picture. The picture alone is enough, too."
-        ),
+        "A Baofeng is a handheld radio. Screw its antenna onto the top socket before you turn "
+        "it on. The key on the side called Push-to-talk (PTT) is for sending. Leave it alone. "
+        "No handheld? Every step also works with just the Recon.",
+        "A screen in one color, lit blue, orange or purple, means a UV-5R. A full-color "
+        "screen and a USB-C socket mean a 5RM. A few of their keys have different names, so "
+        "you’ll see both.",
+        "The handheld can save frequencies in memory. A saved one is called a channel. VFO/MR "
+        "switches between typing a frequency (VFO) and picking a saved channel (MR). Try that "
+        "key alone. With just the Recon, read on.",
+        "The handheld shows two frequencies, one above the other. A/B picks the one you use. "
+        "Dual Watch, also called TDR, checks both in turn. There’s only one receiver, so you "
+        "never hear both at once.",
+        "On the Recon, watch the FM band for a steady stripe. On the handheld, tap CALL "
+        "(UV-5R) or SK1 (5RM) for broadcast FM. Keep it short: holding that key sets off an "
+        "alarm, which some settings also transmit. Type a station’s frequency, or search with "
+        "*SCAN (UV-5R) or # (5RM). No handheld? The picture is enough.",
         "Follow one stripe down the picture.",
-        (
-            "Tap a stripe on the Recon. If none appear, tap the middle instead. Remember its "
-            "MHz reading and where it falls on the picture. If your handheld is playing that "
-            "frequency, listen for a moment. Otherwise use the dial reading alone."
-        ),
-        (
-            "Imagine a stripe halfway across the 88–108\xa0MHz picture. Half of the 20\xa0MHz span "
-            "is 10\xa0MHz. Add that to 88\xa0MHz. You would read about 98\xa0MHz on the Recon."
-        ),
+        "Tap a stripe on the Recon. If none appear, tap the middle instead. Remember its MHz "
+        "reading and where it falls on the picture. If your handheld is playing that "
+        "frequency, listen for a moment. Otherwise use the dial reading alone.",
+        "Imagine a stripe halfway across the 88–108\xa0MHz picture. Half of the 20\xa0MHz "
+        "span is 10\xa0MHz. Add that to 88\xa0MHz. You would read about 98\xa0MHz on the "
+        "Recon.",
         "Tap a stripe. Remember its MHz.",
-        (
-            "Imagine you’re listening to one station on the handheld. With just the Recon, "
-            "use the stripe you picked as that station. What can the Recon’s waterfall show "
-            "you that the speaker can’t?"
-        ),
-        (
-            "Watch a new row arrive on the Recon. While the speaker plays one station, look "
-            "to either side of its frequency. With just the Recon, look only at your stripe "
-            "first, then at the whole row."
-        ),
-        (
-            "Imagine a speaker playing speech from the middle station. In the same sweep the "
-            "Recon draws three stripes, one near each end and one in the middle. Point to the "
-            "two places you’d miss by listening only in the middle."
-        ),
+        "The speaker plays one station. What can the waterfall show you at the same moment "
+        "that the speaker can’t?",
+        "Watch a new row arrive on the Recon. While the speaker plays one station, look to "
+        "either side of its frequency. With just the Recon, look only at your stripe first, "
+        "then at the whole row.",
+        "Imagine a speaker playing speech from the middle station. In the same sweep the "
+        "Recon draws three stripes, one near each end and one in the middle. Point to the two "
+        "places you’d miss by listening only in the middle.",
         "Look to both sides of your stripe.",
-        (
-            "On the Recon you can count stripes in one sweep. A stripe gives you frequency "
-            "and strength. To find a station’s name or tell how far away it is, you’d need "
-            "more information."
-        ),
-        (
-            "Squelch is a gate that mutes the speaker when a signal is too weak. Your "
-            "handheld calls it SQL. A quiet speaker doesn’t have to mean an empty frequency. "
-            "In the next lesson you’ll open that gate."
-        ),
-        (
-            "Use the Recon to find activity across a band. Pick one frequency on the handheld "
-            "when you want to hear what’s there."
-        ),
-        "Which key switches from saved channels to typing a frequency?",
+        "On the Recon you can count stripes in one sweep. A stripe gives you frequency and "
+        "strength. To find a station’s name or tell how far away it is, you’d need more "
+        "information.",
+        "Squelch is a gate that mutes the speaker when a signal is too weak. Your handheld "
+        "calls it SQL. A quiet speaker doesn’t have to mean an empty frequency. In the next "
+        "lesson you’ll open that gate.",
+        "Use the Recon to find activity across a band. Pick one frequency on the handheld "
+        "when you want to hear what’s there.",
+        "The Recon shows three stripes. Your handheld plays the middle one. How do you hear "
+        "the left one?",
     ]
     assert lesson.choices == [
-        {"key": "station-names", "label": "Read station names"},
-        {"key": "many-stations", "label": "See many stations"},
+        {"key": "station-names", "label": "The stations’ names"},
+        {"key": "many-stations", "label": "Many stations at once"},
         {"key": "nearest", "label": "Which station is nearest"},
     ]
     assert lesson.answer == ("many-stations",)
-    assert (
-        lesson.verdict
-        == "See many stations. A single row covers frequencies on both "
-        "sides of the one you’re hearing."
+    assert lesson.verdict == (
+        "Many stations at once. A single row covers frequencies on both sides of the one "
+        "you’re hearing."
     )
     assert lesson.check == {
-        "prompt": "Which key switches from saved channels to typing a frequency?",
+        "prompt": "The Recon shows three stripes. Your handheld plays the middle one. How do "
+        "you hear the left one?",
         "choices": [
             {
-                "key": "vfo-mr",
-                "label": "VFO/MR",
-                "why": "VFO/MR switches between saved channels and typed frequencies.",
+                "key": "tune-there",
+                "label": "Tune to its MHz",
+                "why": "The handheld plays one frequency at a time. Read the left "
+                "stripe’s MHz and tune there.",
             },
             {
-                "key": "ab",
-                "label": "A/B",
-                "why": "A/B picks the active row. TDR checks both rows in turn.",
+                "key": "volume",
+                "label": "Turn the volume up",
+                "why": "That makes the middle station louder. The frequency stays the same.",
             },
             {
-                "key": "ptt",
-                "label": "Push-to-talk (PTT)",
-                "why": "PTT requests transmission. It does not change display modes.",
+                "key": "wait",
+                "label": "Wait for more rows",
+                "why": "New rows show later sweeps. The handheld stays on the middle station.",
             },
         ],
-        "answer": "vfo-mr",
+        "answer": "tune-there",
     }

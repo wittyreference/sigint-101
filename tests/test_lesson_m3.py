@@ -289,11 +289,11 @@ def test_m3_screens_and_answers():
     }
     assert lesson.cues == {
         "demo": {"picture": "Look: every row fills the scale."},
-        "try": {"controls": "Tap Capture baseline. Read base."},
-        "observe": {"controls": "Shorten the ANT500. Compare REF."},
+        "try": {"controls": "Tap Capture baseline. No REF? Use −43\xa0dB from the example."},
+        "observe": {"controls": "Shorten the ANT500. Compare REF. No REF? Use the example."},
     }
     assert lesson.verdict == (
-        "The right setup hears the station worse. Its reading fell 20\xa0dB below base."
+        "The right one gets less power from the station. Its reading fell 20\xa0dB below base."
     )
     assert lesson.concept == (
         "Compare a known station with its baseline before you trust an empty picture. A "
@@ -304,19 +304,19 @@ def test_m3_screens_and_answers():
 def test_m3_frame_copy():
     assert load_lesson_file(PACK).stages["frame"] == (
         "## One station to check\n"
-        "A reference is a station you normally hear well and use for comparison. Your "
-        "Recon already has one set up. On PROVENANCE, the panel that records your setup, "
-        "REF shows the power in the bin nearest that station’s frequency.\n"
+        "A reference is a station you normally hear well and use for comparison. Your Recon "
+        "already has one set up. On PROVENANCE, the panel that records your setup, REF shows "
+        "the power in the bin nearest that station’s frequency.\n"
         "\n"
         "## Which frequency counts\n"
-        "REF uses 106.5\xa0MHz by default. Your Recon may be set up for a different "
-        "reference. Tapping another stripe changes the dial. REF keeps checking its own "
-        "frequency as long as it’s in view.\n"
+        "The panel shows the frequency REF uses. It’s 106.5\xa0MHz unless your Recon is set "
+        "up for another station. Tapping another stripe changes the dial. REF keeps checking "
+        "its own frequency as long as it’s in view.\n"
         "\n"
         "## A reading to keep\n"
         "A baseline is a reading saved when you know the setup works. The panel calls it "
-        "base. Use the same receiver, reference, gain, bin width and span to compare a "
-        "new reading with it."
+        "base. Use the same receiver, reference, gain, bin width and span to compare a new "
+        "reading with it."
     )
 
 
@@ -332,31 +332,31 @@ def test_m3_demo_copy():
 def test_m3_try_copy():
     assert load_lesson_file(PACK).stages["try"] == (
         "## Save the starting level\n"
-        "Extend the ANT500 fully. Check that a stripe stands out at the frequency REF "
-        "uses. Then tap Capture baseline and read REF and base side by side. Leave the "
-        "dial and gain alone.\n"
+        "Extend the ANT500 fully. Check that a stripe stands out at the frequency the panel "
+        "shows for REF. Then tap Capture baseline and read REF and base side by side.\n"
         "\n"
         "## Worked example · no reading\n"
-        "If REF shows a dash, or no stripe stands out there, skip the capture. Imagine "
-        "you saved −43\xa0dB with the antenna extended. The panel now reads REF −43\xa0dB · "
-        "base −43\xa0dB."
+        "If REF shows a dash, or no stripe stands out there, skip the capture. Imagine you "
+        "saved −43\xa0dB with the antenna extended. The panel now reads REF −43\xa0dB · base "
+        "−43\xa0dB."
     )
 
 
 def test_m3_predict_copy():
     assert load_lesson_file(PACK).stages["predict"] == (
         "## Question\n"
-        "Two setups draw pictures in much the same colors. The known station hasn’t "
-        "changed. Left: REF −50\xa0dB, base −50\xa0dB. Right: REF −70\xa0dB, base "
-        "−50\xa0dB. Which setup hears that station worse?"
+        "Two setups use the same receiver settings and the same station. Their pictures show "
+        "much the same colors. Left: REF −50\xa0dB, base −50\xa0dB. Right: REF −70\xa0dB, "
+        "base −50\xa0dB. Which one gets less power from the station?"
     )
 
 
 def test_m3_observe_copy():
     assert load_lesson_file(PACK).stages["observe"] == (
         "## Shorten the antenna\n"
-        "Note REF. Collapse the ANT500 to its shortest and wait for fresh rows. Compare "
-        "REF with base. Extend it fully again. Does REF return to its starting level?\n"
+        "Note REF. Collapse the ANT500 to its shortest and wait for fresh rows. Compare REF "
+        "with base. Extend it fully again. Does REF return to its starting level? The "
+        "gain stays at 20.7\xa0dB here, so the radio can’t turn itself up and hide the dip.\n"
         "\n"
         "## Worked example · antenna shortened\n"
         "If REF is missing, use these readings. With base at −43\xa0dB, REF goes from −43 to "

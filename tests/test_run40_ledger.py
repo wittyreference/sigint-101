@@ -85,7 +85,8 @@ def test_pilot_shows_overload_and_the_front_end_in_lesson_two():
     assert terms["front-end"]["show"] == {
         "kind": "panel:gain",
         "locator": {
-            "anchor": lesson.screens[7].text,
+            # The registry writes an ordinary space between a number and its unit.
+            "anchor": lesson.screens[7].text.replace("\xa0", " "),
             "field": "text",
             "lesson": 2,
             "stage": "try",

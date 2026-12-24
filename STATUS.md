@@ -9,7 +9,9 @@ and new to radio. **Next: two readers try the seven pilot lessons 01, 02, 03, 04
   7,420 tests).
 - Done: a measured clock error stays through the lesson, the bar shows PPM and SNR only once their lessons have explained them,
   and SNR is the shown PEAK minus the shown FLOOR (#327).
-- Done: the seven pilot lessons have their new texts, 16 to 19 short screens each.
+- Done: the seven pilot lessons have their new texts, 16 to 19 short screens each (#328, gate passed, 7,493 tests).
+- Done: a learner's place and answer survive a failed save (#329).
+- Done: what four blind readings found true and tripping in those seven lessons is mended; lesson 3 holds its own gain (`sweep_gain`).
 - Open: nothing of version 2 has been seen on a device.
 
 **Newest recorded deployment on the reference Recon: `6508196`, 2026-11-30**, for the

@@ -191,70 +191,44 @@ def test_m13_screens_and_answers():
         ("explain", "takeaway", "Takeaway"),
     ]
     assert [s.text for s in lesson.screens] == [
-        (
-            "A decoder is a program that turns radio signals into readable information. Here "
-            "the program is called dump1090. It reads aircraft reports at 1090\xa0MHz. The "
-            "traffic scope is a map of those reports with you at the center."
-        ),
-        (
-            "The planes in this exercise are invented. Each ring on the scope adds ten "
-            "nautical miles of distance from you. A nautical mile is 1,852\xa0meters. The scope "
-            "abbreviates it as nm."
-        ),
-        (
-            "Bearing is the angle clockwise from north. N at the top is north, 0°. E on the "
-            "right is east, 90°. S is south, 180°. W is west, 270°. Halfway from north to "
-            "east is 45°."
-        ),
-        (
-            "Start at the center and look toward the upper right. Find A. Which two rings is "
-            "the dot between? Imagine a line from you to A. Which two compass letters does it "
-            "fall between?"
-        ),
+        "A decoder is a program that turns radio signals into readable information. Here the "
+        "program is called dump1090. It reads aircraft reports at 1090\xa0MHz. The traffic "
+        "scope is a map of those reports with you at the center.",
+        "The planes in this exercise are invented. Each ring on the scope adds ten nautical "
+        "miles of distance from you. A nautical mile is 1,852\xa0meters. The scope "
+        "abbreviates it as nm.",
+        "Bearing is the angle clockwise from north. N at the top is north, 0°. E on the right "
+        "is east, 90°. S is south, 180°. W is west, 270°. Halfway from north to east is 45°.",
+        "Start at the center and look toward the upper right. Find A. Which two rings is the "
+        "dot between? Imagine a line from you to A. Which two compass letters does it fall "
+        "between?",
         "Worked example · Find A’s rings.",
-        (
-            "A is between the 10 and 20\xa0nm rings, in the direction halfway between N and E. "
-            "That’s a bearing of 45°. Our example report puts A at 8,000\xa0feet (ft). Read all "
-            "three values together."
-        ),
+        "A is between the 10 and 20\xa0nm rings, in the direction halfway between N and E. "
+        "That’s a bearing of 45°. Our example report puts A at 8,000\xa0feet (ft). Read all "
+        "three values together.",
         "Worked example · Check A’s angle.",
-        (
-            "A decryption key unlocks scrambled data. A radar query is a radio request asking "
-            "a plane to reply."
-        ),
-        (
-            "Your radio only listened. You typed no key. Yet the decoder read A’s report and "
-            "you could place A on the map."
-        ),
-        (
-            "Now reports from a second plane, B, reach your radio. What else does the decoder "
-            "need to read them?"
-        ),
-        (
-            "Find B below and left of center. It’s just beyond the 20\xa0nm ring, between south "
-            "and west. Its label reads “B 12,350\xa0ft”. The number gives you height. The dot "
-            "gives you direction and distance."
-        ),
-        "Worked example · Read B’s height.",
-        (
-            "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft send "
-            "these reports regularly without being asked. Anyone can read them because the "
-            "data is sent unscrambled."
-        ),
-        (
-            "Mode S is the radio system that carries these ADS-B reports on 1090\xa0MHz. Mode S "
-            "also carries replies to a radar’s query."
-        ),
-        (
-            "A callsign is the name a flight uses by radio. It arrives in an identification "
-            "message. Position and height arrive in a separate message. Both carry the same "
-            "aircraft address, a number that belongs to the aircraft. That’s how the decoder "
-            "joins them."
-        ),
-        (
-            "The decoder matches separate reports by aircraft address. That’s how a single "
-            "dot can show you a flight’s callsign, position and height together."
-        ),
+        "A decryption key unlocks scrambled data. A radar query is a radio request asking a "
+        "plane to reply.",
+        "Imagine A’s report came in by radio. Think about what the decoder had to have before "
+        "it could read it.",
+        "A second plane, B, flies into range. What else does the decoder need before it can "
+        "show you B’s report?",
+        "Find B below and left of center. It’s just beyond the 20\xa0nm ring, between south "
+        "and west. Its label reads “B 12,350\xa0ft”. The number is B’s altitude, worked out "
+        "from air pressure. The dot gives you direction and distance.",
+        "Worked example · Read B’s altitude.",
+        "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft that carry "
+        "it send these reports regularly without being asked. Anyone can read them because "
+        "the data is sent unscrambled. Some aircraft don’t send on 1090\xa0MHz, so the "
+        "scope can miss them.",
+        "Mode S is the radio system that carries these ADS-B reports on 1090\xa0MHz. Mode S "
+        "also carries replies to a radar’s query.",
+        "A callsign is the name a flight uses by radio. It arrives in an identification "
+        "message. Position and altitude arrive in a separate message. Both carry the same "
+        "aircraft address, a number that belongs to the aircraft. That’s how the decoder "
+        "joins them.",
+        "Aircraft with ADS-B broadcast their reports unasked and unscrambled. A receiver and "
+        "a decoder are enough to put them on a map.",
     ]
     assert lesson.choices == [
         {"key": "key", "label": "A decryption key"},

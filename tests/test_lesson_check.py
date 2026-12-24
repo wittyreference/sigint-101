@@ -571,9 +571,9 @@ def test_a_check_answer_that_could_not_be_saved_stays_chosen_and_says_so(tmp_pat
     with TestClient(app) as client, monkeypatch.context() as broken:
         client.post("/api/predict?lesson_id=58", data={"prediction": "wider"})
         _break(broken, app.state.progress, "record_check")
-        failed = client.post("/api/check?lesson_id=58", data={"choice": "press-ptt"})
+        failed = client.post("/api/check?lesson_id=58", data={"choice": "ten"})
         assert failed.status_code == 503
-        assert _chosen(failed.text, "choice") == "press-ptt"
+        assert _chosen(failed.text, "choice") == "ten"
         assert _chosen(failed.text, "prediction") == "wider", "the earlier call stays as it was"
         check = failed.text[failed.text.index('data-screen-kind="check"'):]
         status = re.search(r"<span[^>]*data-choice-status[^>]*>([^<]*)</span>", check)
@@ -584,12 +584,12 @@ def test_a_check_answer_that_could_not_be_saved_stays_chosen_and_says_so(tmp_pat
         broken.undo()
 
         # The same answer goes through once the store is back; then another try fails.
-        client.post("/api/check?lesson_id=58", data={"choice": "press-ptt"})
-        assert app.state.progress.get_latest_check(58)["choice"] == "press-ptt"
+        client.post("/api/check?lesson_id=58", data={"choice": "ten"})
+        assert app.state.progress.get_latest_check(58)["choice"] == "ten"
         _break(broken, app.state.progress, "record_check")
-        again = client.post("/api/check?lesson_id=58", data={"choice": "lower-sql"}).text
-        assert _chosen(again, "choice") == "lower-sql"
-        assert 'data-committed-choice="press-ptt"' in again
+        again = client.post("/api/check?lesson_id=58", data={"choice": "forty"}).text
+        assert _chosen(again, "choice") == "forty"
+        assert 'data-committed-choice="ten"' in again
 
 
 def test_a_changed_call_that_could_not_be_saved_stays_chosen(tmp_path, monkeypatch):

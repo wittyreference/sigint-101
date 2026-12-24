@@ -420,9 +420,9 @@ if (ring) {
     const nearest = boxDistance([cx, cy, cx, cy], [left, top, right, bottom]);
     const farthest = Math.hypot(Math.max(Math.abs(left - cx), Math.abs(right - cx)),
                                 Math.max(Math.abs(top - cy), Math.abs(bottom - cy)));
-    if (label.matches('.radar__plane-label') && farthest >= innerEdge) {
-      offenders.push(`.radar__plane-label ${quoted(label)}: far corner ${px(farthest)} ` +
-                     `at or beyond inner edge ${px(innerEdge)}`);
+    if (label.matches('.radar__plane-label') && nearest <= outerEdge) {
+      offenders.push(`.radar__plane-label ${quoted(label)}: near edge ${px(nearest)} ` +
+                     `at or inside outer edge ${px(outerEdge)}`);
     }
     if (nearest < outerEdge && farthest > innerEdge) {
       offenders.push(`${label.getAttribute('class')} ${quoted(label)}: spans radii ` +

@@ -951,8 +951,17 @@ body {
   min-height: 0;
   height: 100%;
 }
+/* Keep the whole history above the status line, even when the canvas fills up. */
+.stage-panel--demo-waterfall .waterfall {
+  height: calc(100% - 68px);
+}
+.stage-panel--demo-waterfall .waterfall-wrap > .badge,
+.stage-panel--demo-waterfall .cmdstrip--sweep:not(.cmdstrip--open) {
+  top: auto;
+  bottom: 30px;
+}
 .stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) .waterfall__reason {
-  inset: 46px 10px 28px;
+  inset: 8px 10px 68px;
   height: auto;
   line-height: 1.3;
 }
@@ -5676,12 +5685,23 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   inset: 14px;
 }
 .worked-adsb .radar__plane-label {
+  transform: translate(9px, -50%);
   padding: 1px 2px;
   background: var(--surface);
+}
+.worked-adsb .radar__plane-label--left {
+  transform: translate(calc(-100% - 9px), -50%);
 }
 .worked-adsb .radar__grid circle,
 .worked-adsb .radar__grid line {
   stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+/* Joins a plane's dot to its label, which stands outside the rings to keep them readable. */
+.worked-adsb .radar__lead {
+  stroke: var(--ok);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
   vector-effect: non-scaling-stroke;
 }
 .worked-adsb__label--wrap {

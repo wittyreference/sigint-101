@@ -298,7 +298,10 @@
     },
     "57.check": {
       "uses": [
-        "vfo-mr"
+        "tune",
+        "mhz",
+        "stripe",
+        "handheld-audio"
       ]
     },
     "57.predict": {
@@ -309,9 +312,10 @@
     },
     "58.check": {
       "uses": [
-        "squelch",
-        "sql",
-        "moni"
+        "span",
+        "khz",
+        "stripe",
+        "trace"
       ]
     },
     "58.predict": {
@@ -554,13 +558,13 @@
         "ADS-B"
       ],
       "define": {
-        "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft send these reports regularly without being asked.",
+        "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft that carry it send these reports regularly without being asked.",
         "field": "text",
         "lesson": 13,
         "stage": "explain"
       },
       "introduce": {
-        "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft send these reports regularly without being asked.",
+        "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft that carry it send these reports regularly without being asked.",
         "field": "text",
         "lesson": 13,
         "stage": "explain"
@@ -568,7 +572,7 @@
       "show": {
         "kind": "example",
         "locator": {
-          "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft send these reports regularly without being asked.",
+          "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft that carry it send these reports regularly without being asked.",
           "field": "text",
           "lesson": 13,
           "stage": "explain"
@@ -711,7 +715,7 @@
       "show": {
         "kind": "object:ant500",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -901,7 +905,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "Tap Capture baseline. Read base.",
+          "anchor": "Tap Capture baseline. No REF? Use −43 dB from the example.",
           "field": "text",
           "lesson": 3,
           "stage": "try"
@@ -931,7 +935,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "Tap Capture baseline. Read base.",
+          "anchor": "Tap Capture baseline. No REF? Use −43 dB from the example.",
           "field": "text",
           "lesson": 3,
           "stage": "try"
@@ -1019,7 +1023,7 @@
       "show": {
         "kind": "example",
         "locator": {
-          "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft send these reports regularly without being asked. Anyone can read them because the data is sent unscrambled.",
+          "anchor": "ADS-B is short for Automatic Dependent Surveillance–Broadcast. Aircraft that carry it send these reports regularly without being asked. Anyone can read them because the data is sent unscrambled.",
           "field": "text",
           "lesson": 13,
           "stage": "explain"
@@ -1255,7 +1259,7 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "Tune a station. Tap Measure ppm",
+          "anchor": "Tap a strong stripe. Tap Measure ppm",
           "field": "text",
           "lesson": 4,
           "stage": "try"
@@ -1286,7 +1290,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -1671,7 +1675,7 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "Tune a station. Tap Measure ppm.",
+          "anchor": "Tap a strong stripe. Tap Measure ppm.",
           "field": "text",
           "lesson": 4,
           "stage": "try"
@@ -1719,7 +1723,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -1829,13 +1833,13 @@
         "front end"
       ],
       "define": {
-        "anchor": "The receiver’s first section, called the front end, takes in stations and background noise together and adds a little noise of its own.",
+        "anchor": "The receiver’s first section, called the front end, takes in stations and background noise together and boosts both.",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "The receiver’s first section, called the front end, takes in stations and background noise together and adds a little noise of its own.",
+        "anchor": "The receiver’s first section, called the front end, takes in stations and background noise together and boosts both.",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
@@ -1843,7 +1847,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -1918,13 +1922,13 @@
         "gain"
       ],
       "define": {
-        "anchor": "how much all of that is boosted",
+        "anchor": "Gain sets how much.",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "how much all of that is boosted",
+        "anchor": "Gain sets how much.",
         "field": "text",
         "lesson": 2,
         "stage": "frame"
@@ -1932,7 +1936,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -1978,13 +1982,13 @@
         "handheld audio"
       ],
       "define": {
-        "anchor": "On the handheld, tap CALL (UV-5R) or SK1 (5RM) for broadcast FM and tune in a station.",
+        "anchor": "On the handheld, tap CALL (UV-5R) or SK1 (5RM) for broadcast FM.",
         "field": "text",
         "lesson": 57,
         "stage": "demo"
       },
       "introduce": {
-        "anchor": "On the handheld, tap CALL (UV-5R) or SK1 (5RM) for broadcast FM and tune in a station.",
+        "anchor": "On the handheld, tap CALL (UV-5R) or SK1 (5RM) for broadcast FM.",
         "field": "text",
         "lesson": 57,
         "stage": "demo"
@@ -2058,7 +2062,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
+          "anchor": "Tap the middle of a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
           "field": "text",
           "lesson": 1,
           "stage": "try"
@@ -2155,7 +2159,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
+          "anchor": "Tap the middle of a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
           "field": "text",
           "lesson": 1,
           "stage": "try"
@@ -2422,7 +2426,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
+          "anchor": "Tap the middle of a stripe. The dial below the picture shows its frequency in MHz. Read it, then tap another stripe and read again. If you see fewer than two stripes, tap two other places. Without a radio the dial stays put, so read on.",
           "field": "text",
           "lesson": 1,
           "stage": "try"
@@ -2582,13 +2586,13 @@
         "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice.",
         "field": "text",
         "lesson": 58,
-        "stage": "operate"
+        "stage": "observe"
       },
       "introduce": {
         "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice.",
         "field": "text",
         "lesson": 58,
-        "stage": "operate"
+        "stage": "observe"
       },
       "show": {
         "kind": "handheld",
@@ -2596,7 +2600,7 @@
           "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice.",
           "field": "text",
           "lesson": 58,
-          "stage": "operate"
+          "stage": "observe"
         },
         "parts": [
           "baofeng"
@@ -2699,7 +2703,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -2862,7 +2866,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -3063,7 +3067,7 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "Tune a station. Tap Measure ppm.",
+          "anchor": "Tap a strong stripe. Tap Measure ppm.",
           "field": "text",
           "lesson": 4,
           "stage": "try"
@@ -3111,7 +3115,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "Tap Capture baseline. Read base.",
+          "anchor": "Tap Capture baseline. No REF? Use −43 dB from the example.",
           "field": "text",
           "lesson": 3,
           "stage": "try"
@@ -3492,13 +3496,13 @@
         "received power"
       ],
       "define": {
-        "anchor": "Color shows received power, or signal strength.",
+        "anchor": "Within a row, color shows power, or signal strength.",
         "field": "text",
         "lesson": 1,
         "stage": "demo"
       },
       "introduce": {
-        "anchor": "Color shows received power, or signal strength.",
+        "anchor": "Within a row, color shows power, or signal strength.",
         "field": "text",
         "lesson": 1,
         "stage": "demo"
@@ -3619,7 +3623,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "Tap Capture baseline. Read base.",
+          "anchor": "Tap Capture baseline. No REF? Use −43 dB from the example.",
           "field": "text",
           "lesson": 3,
           "stage": "try"
@@ -3649,7 +3653,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "Tap Capture baseline. Read base.",
+          "anchor": "Tap Capture baseline. No REF? Use −43 dB from the example.",
           "field": "text",
           "lesson": 3,
           "stage": "try"
@@ -3679,7 +3683,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "Read base",
+          "anchor": "Tap Capture baseline. No REF? Use −43 dB from the example.",
           "field": "text",
           "lesson": 3,
           "stage": "try"
@@ -3737,7 +3741,7 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "Tune a station. Tap Measure ppm.",
+          "anchor": "Tap a strong stripe. Tap Measure ppm.",
           "field": "text",
           "lesson": 4,
           "stage": "try"
@@ -3905,7 +3909,7 @@
       "show": {
         "kind": "panel:gain",
         "locator": {
-          "anchor": "Move the ANT500. Compare SNR.",
+          "anchor": "At 20.7 dB, move the ANT500. Compare SNR.",
           "field": "text",
           "lesson": 2,
           "stage": "try"
@@ -3921,13 +3925,13 @@
         "span"
       ],
       "define": {
-        "anchor": "The width you see, called the span, is 20 MHz.",
+        "anchor": "That width, called the span, is 20 MHz.",
         "field": "text",
         "lesson": 1,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "The width you see, called the span, is 20 MHz.",
+        "anchor": "That width, called the span, is 20 MHz.",
         "field": "text",
         "lesson": 1,
         "stage": "frame"
@@ -3968,7 +3972,7 @@
           "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice. With just the Recon, follow the stripe through several rows.",
           "field": "text",
           "lesson": 58,
-          "stage": "operate"
+          "stage": "observe"
         },
         "parts": [
           "baofeng"
@@ -3997,7 +4001,7 @@
           "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice. With just the Recon, follow the stripe through several rows.",
           "field": "text",
           "lesson": 58,
-          "stage": "operate"
+          "stage": "observe"
         },
         "parts": [
           "baofeng"
@@ -4054,7 +4058,7 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "Tune a station. Tap Measure ppm.",
+          "anchor": "Tap a strong stripe. Tap Measure ppm.",
           "field": "text",
           "lesson": 4,
           "stage": "try"
@@ -4254,7 +4258,7 @@
       "show": {
         "kind": "example",
         "locator": {
-          "anchor": "The width of a stripe, also called a trace, is the distance between its edges. Compare it with half the picture: that’s 200 kHz. A tenth of that half would be 20 kHz. The edges are soft, so expect a rough number.",
+          "anchor": "The width of a stripe, also called a trace, is the distance between its edges. Compare it with half the picture, 200 kHz. A stripe that fills a quarter of that half is 50 kHz wide. The edges are soft, so expect a rough number.",
           "field": "text",
           "lesson": 58,
           "stage": "predict"
@@ -4325,13 +4329,13 @@
         "tuning"
       ],
       "define": {
-        "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz.",
+        "anchor": "Tap the middle of a stripe. The dial below the picture shows its frequency in MHz.",
         "field": "text",
         "lesson": 1,
         "stage": "try"
       },
       "introduce": {
-        "anchor": "Tap a stripe. The dial below the picture shows its frequency in MHz.",
+        "anchor": "Tap the middle of a stripe. The dial below the picture shows its frequency in MHz.",
         "field": "text",
         "lesson": 1,
         "stage": "try"
@@ -4374,13 +4378,13 @@
         "UV-5R"
       ],
       "define": {
-        "anchor": "A black-and-white screen means a UV-5R.",
+        "anchor": "A screen in one color, lit blue, orange or purple, means a UV-5R.",
         "field": "text",
         "lesson": 57,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "A black-and-white screen means a UV-5R.",
+        "anchor": "A screen in one color, lit blue, orange or purple, means a UV-5R.",
         "field": "text",
         "lesson": 57,
         "stage": "frame"
@@ -4388,7 +4392,7 @@
       "show": {
         "kind": "handheld",
         "locator": {
-          "anchor": "A black-and-white screen means a UV-5R.",
+          "anchor": "A screen in one color, lit blue, orange or purple, means a UV-5R.",
           "field": "text",
           "lesson": 57,
           "stage": "frame"
@@ -4432,13 +4436,13 @@
         "waterfall"
       ],
       "define": {
-        "anchor": "This moving picture is a waterfall. Each new row goes on top and pushes older rows down.",
+        "anchor": "The picture moves. It’s called a waterfall. Each new row goes on top and pushes older rows down.",
         "field": "text",
         "lesson": 1,
         "stage": "demo"
       },
       "introduce": {
-        "anchor": "This moving picture is a waterfall. Each new row goes on top and pushes older rows down.",
+        "anchor": "The picture moves. It’s called a waterfall. Each new row goes on top and pushes older rows down.",
         "field": "text",
         "lesson": 1,
         "stage": "demo"

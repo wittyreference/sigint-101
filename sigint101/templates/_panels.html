@@ -26,7 +26,7 @@
 
 {# A waterfall canvas with optional tap-to-tune, kept empty until a real sweep arrives.
    Lessons with no radio use a plain text stage instead. In a lesson (head_command=true) the
-   sweep's command strip rides the waterfall's top edge out of flow; the rack draws its own
+   sweep's command strip sits inside the waterfall out of flow; the rack draws its own
    command strip under the panel instead (head_command=false). #}
 {% macro waterfall(tune_band=none, interactive=true, head_command=false) %}
                 <div class="waterfall-wrap">
@@ -45,9 +45,10 @@
                      the radio reports, otherwise blank. waterfall.js redraws it from each live span. #}
                   <div class="waterfall__axis" aria-hidden="true">
                     {% if tune_band %}
-                    <span>{{ "%.1f"|format(tune_band.low_hz / 1000000) }} MHz</span>
+                    {%- set edge = "%.3f" if tune_band.high_hz - tune_band.low_hz < 1000000 else "%.1f" %}
+                    <span>{{ edge|format(tune_band.low_hz / 1000000) }} MHz</span>
                     <span>{{ "%.3f"|format(tune_band.center_hz / 1000000) }} MHz</span>
-                    <span>{{ "%.1f"|format(tune_band.high_hz / 1000000) }} MHz</span>
+                    <span>{{ edge|format(tune_band.high_hz / 1000000) }} MHz</span>
                     {% endif %}
                   </div>
                 </div>
@@ -90,11 +91,11 @@
 {# Provenance panel (M3): the radio's account of itself and, led large, whether its reference level
    still matches the captured baseline — a dropped reference is the deaf-vs-empty signal. Driven
    live by prov.js; honest "no reference" when nothing reads. #}
-{% macro provenance(primary=true, interactive=true) %}
+{% macro provenance(primary=true, interactive=true, frequency=false) %}
                 <aside class="prov-panel" data-prov-panel aria-label="Provenance and baseline">
                   <div class="prov__title">PROVENANCE</div>
                   <div class="prov__verdict" data-prov-verdict>&mdash;</div>
-                  <div class="prov__ref">REF <b data-prov-ref>&mdash;</b> &middot; base <span data-prov-base>&mdash;</span></div>
+                  <div class="prov__ref">REF {% if frequency %}<span data-prov-frequency>&mdash;</span><br>{% endif %}<b data-prov-ref>&mdash;</b> &middot; base <span data-prov-base>&mdash;</span></div>
                   <div class="prov__meta">
                     <span>gain <b data-prov-gain>&mdash;</b></span>
                     <span>temp <b data-prov-temp>&mdash;</b></span>
@@ -294,6 +295,7 @@ pilot tolerance ±2 Hz (±105 ppm){% elif interactive %}tune strong, then tap{% 
                       <circle class="radar__me" cx="100" cy="100" r="2.5"/>
                       <g class="radar__dots">
                         <circle class="radar__plane" cx="130" cy="70" r="3.2"/>
+                        <line class="radar__lead" x1="136" y1="70" x2="196" y2="70"/>
                       </g>
                     </svg>
                     <span class="radar__compass radar__compass--n">N</span>
@@ -301,7 +303,7 @@ pilot tolerance ±2 Hz (±105 ppm){% elif interactive %}tune strong, then tap{% 
                     <span class="radar__compass radar__compass--s">S</span>
                     <span class="radar__compass radar__compass--w">W</span>
                     <div class="radar__labels">
-                      <span class="radar__plane-label radar__plane-label--left" style="left:65%;top:35%">A 8,000&nbsp;ft</span>
+                      <span class="radar__plane-label" style="left:95%;top:35%">A 8,000&nbsp;ft</span>
                     </div>
                   </div>
                   <div class="radar__ring-label">rings 10 &middot; 20 &middot; 30 nm</div>

@@ -267,7 +267,7 @@ def test_m2_explain_follows_gain_through_overload():
     explain = load_lesson_file(PACK).stages["explain"]
     assert "more gain can widen the gap" in explain
     assert "FLOOR and PEAK rise together" in explain
-    assert "In overload FLOOR rises faster, the gap shrinks" in explain
+    assert "In overload FLOOR may catch up with PEAK. The gap shrinks" in explain
 
 
 # M7 "Build, Aim & Clean Up" made the same claim. Its rule to carry out the door ended "length and
@@ -354,7 +354,7 @@ def test_m2_screens_and_answers():
     }
     assert lesson.cues == {
         "demo": {"picture": "Look for a strong stripe in a row."},
-        "try": {"controls": "Move the ANT500. Compare SNR."},
+        "try": {"controls": "At 20.7\xa0dB, move the ANT500. Compare SNR."},
         "observe": {"controls": "At 20.7\xa0dB, tap + Gain once."},
     }
     assert lesson.verdict == (
@@ -370,41 +370,42 @@ def test_m2_screens_and_answers():
 def test_m2_frame_copy():
     assert load_lesson_file(PACK).stages["frame"] == (
         "## What enters the radio\n"
-        "Your ANT500 is the antenna you can extend or shorten. The receiver’s first "
-        "section, called the front end, takes in stations and background noise together "
-        "and adds a little noise of its own. Gain sets how much all of that is boosted.\n"
+        "Your ANT500 is the antenna you can extend or shorten. The receiver’s first section, "
+        "called the front end, takes in stations and background noise together and boosts "
+        "both. Gain sets how much. The sections after it add noise of their own.\n"
         "\n"
         "## Reading power levels\n"
-        "The GAIN meter uses decibels (dB) to compare power. Higher numbers mean more "
-        "power, even below zero. From −62 to −52 is a rise of 10\xa0dB. That means ten times "
-        "the power.\n"
+        "The GAIN meter uses decibels (dB) to compare power. Higher numbers mean more power, "
+        "even below zero. From −62 to −52 is a rise of 10\xa0dB. That means ten times the "
+        "power.\n"
         "\n"
         "## Two marks on the meter\n"
-        "The noise floor estimates the background level. FLOOR takes the middle value of "
-        "all measured powers in a sweep, sorted from lowest to highest. PEAK takes the "
-        "strongest. The meter smooths both readings across sweeps.\n"
+        "The noise floor estimates the background level. FLOOR takes the middle value of all "
+        "measured powers in a sweep, sorted from lowest to highest. PEAK takes the strongest. "
+        "The meter smooths both readings across sweeps.\n"
         "\n"
         "## The gap between them\n"
-        "SNR means signal-to-noise ratio. On this meter it’s the gap for the whole sweep, "
-        "not one station’s. Subtract FLOOR from PEAK to get SNR in dB."
+        "SNR means signal-to-noise ratio. On this meter it’s the gap for the whole sweep, not "
+        "one station’s. Subtract FLOOR from PEAK to get SNR in dB."
     )
 
 
 def test_m2_demo_copy():
     assert load_lesson_file(PACK).stages["demo"] == (
         "## Worked example · one setting\n"
-        "FLOOR reads −68\xa0dB and PEAK reads −54\xa0dB. Count up from −68 to −54. That’s 14\xa0"
-        "dB, so SNR reads 14\xa0dB. Look for a stripe that might account for PEAK on the "
-        "next picture."
+        "FLOOR reads −12\xa0dB and PEAK reads 16\xa0dB. From −12 up to 0 is 12\xa0dB. From 0 "
+        "up to 16 is 16 more. Together that’s 28\xa0dB, so SNR reads 28\xa0dB. Look for a "
+        "stripe that might account for PEAK on the next picture."
     )
 
 
 def test_m2_try_copy():
     assert load_lesson_file(PACK).stages["try"] == (
         "## Change just the antenna\n"
-        "Leave GAIN alone. Read FLOOR, PEAK and SNR. Move the ANT500 a little and let "
-        "several rows come in. Read the three numbers again. Put the antenna back. If the "
-        "meter is empty, practice the subtraction in the worked example."
+        "On AUTO the radio sets its own gain, which can hide the change. Tap + Gain four "
+        "times to hold it at 20.7\xa0dB. Read FLOOR, PEAK and SNR. Move the ANT500 a little, "
+        "wait for several rows and read again. Put the antenna back. Meter empty? Use the "
+        "worked example."
     )
 
 
@@ -441,8 +442,8 @@ def test_m2_observe_copy():
         "## Worked example · two settings\n"
         "If the meter is empty, compare these readings.\n"
         "\n"
-        "Before\u2003FLOOR −68\u2003PEAK −54\u2003SNR 14\xa0dB\n"
-        "After\u2003 FLOOR −64\u2003PEAK −50\u2003SNR 14\xa0dB\n"
+        "Before FLOOR −12 PEAK 16 SNR 28\xa0dB\n"
+        "After  FLOOR −8 PEAK 20 SNR 28\xa0dB\n"
         "\n"
         "Which marks moved? Did the gap change?"
     )
@@ -451,9 +452,9 @@ def test_m2_observe_copy():
 def test_m2_explain_copy():
     assert load_lesson_file(PACK).stages["explain"] == (
         "## When the gap grows, and when it closes\n"
-        "From a low setting, more gain can widen the gap: stations climb out of the "
-        "radio’s own noise. After that, FLOOR and PEAK rise together. In overload FLOOR "
-        "rises faster, the gap shrinks and weak stations vanish.\n"
+        "From a low setting, more gain can widen the gap: stations climb out of the radio’s "
+        "own noise. After that, FLOOR and PEAK rise together. In overload FLOOR may catch up "
+        "with PEAK. The gap shrinks, weak stations can vanish and false stripes can appear.\n"
         "\n"
         "## A station in several places\n"
         "Overload can also produce false copies of a strong station at other frequencies. "
@@ -482,9 +483,7 @@ def test_m2_and_m3_say_noise_floor_never_grass():
     assert "What do you expect FLOOR to do?" in m2.stages["predict"]
 
 
-_WORKED_GAIN_READING = re.compile(
-    r"FLOOR\s*([−-]\d+)\s+PEAK\s*([−-]\d+)\s+SNR\s*(\d+)\s*dB"
-)
+_WORKED_GAIN_READING = re.compile(r"FLOOR\s*([−-]\d+)\s+PEAK\s*([−-]?\d+)\s+SNR\s*(\d+)\s*dB")
 
 
 def _worked_readings(text: str) -> list[tuple[int, int, int]]:
@@ -513,7 +512,7 @@ def test_m2_shows_worked_two_setting_comparison_before_check_without_sdr(tmp_pat
     assert observe_marker in html and check_marker in html
     assert html.index(observe_marker) < html.index(check_marker)
 
-    before_check = html[:html.index(check_marker)]
+    before_check = html[: html.index(check_marker)]
     observe_sections = re.findall(
         r'<section class="stage-panel" data-stage="observe"[^>]*>.*?</section>',
         before_check,
@@ -523,7 +522,7 @@ def test_m2_shows_worked_two_setting_comparison_before_check_without_sdr(tmp_pat
     observe_text = _collapse(unescape(re.sub(r"<[^>]+>", " ", " ".join(observe_sections))))
     assert "Keep the antenna still" in observe_text
     readings = _worked_readings(observe_text)
-    assert readings == [(-68, -54, 14), (-64, -50, 14)]
+    assert readings == [(-12, 16, 28), (-8, 20, 28)]
     for floor_db, peak_db, snr_db in readings:
         assert peak_db - floor_db == snr_db, (
             f"worked reading SNR must equal PEAK - FLOOR: {(floor_db, peak_db, snr_db)}"

@@ -2444,7 +2444,7 @@ def test_cued_demo_renders_words_before_instrument():
         assert screen.text in unescape(panel)
         assert "brighter means more power" not in panel
         assert "<canvas" not in panel
-    assert "Color shows received power" in m1_demos[2]
+    assert "Within a row, color shows power" in m1_demos[2]
     assert "<br>" in _sections(_console(lesson=packs[2]), "observe")[1]
     assert 'data-nav="prev"' in text_panel
     assert re.search(
@@ -2679,7 +2679,7 @@ def test_tilegrid_renders_distinct_monochrome_glyphs_for_all_registered_units():
     assert [u.glyph for u in CURRICULUM_UNITS] == list(EXPECTED_UNIT_GLYPHS)
 
 
-def test_split_lesson_58_renders_19_screens_with_eyebrows_controls_result_and_takeaway():
+def test_split_lesson_58_renders_18_screens_with_eyebrows_controls_result_and_takeaway():
     m58 = load_lessons(REAL_PACKS)[58]
     html = _console(
         lesson=m58,
@@ -2692,23 +2692,23 @@ def test_split_lesson_58_renders_19_screens_with_eyebrows_controls_result_and_ta
     )
     sections = re.findall(r'<section\b[^>]*class="[^"]*\bstage-panel\b[^"]*"[^>]*>.*?</section>',
                           html, re.S)
-    assert len(sections) == 19
+    assert len(sections) == 18
 
     for idx, section in enumerate(sections, start=1):
         opening = section.split(">", 1)[0]
         assert f'data-screen="{idx}"' in opening
         eyebrow = re.search(r'<div class="stage-panel__eyebrow">(.*?)</div>', section, re.S)
-        if idx in (10, 13):
+        if idx in (7, 12):
             assert 'data-screen-kind="instrument"' in opening
         else:
-            assert eyebrow and " ".join(eyebrow.group(1).split()) == f"Screen {idx} of 19"
-        # Prev is missing only on Screen 1; present on Screens 2..19 (including Question screen 5).
+            assert eyebrow and " ".join(eyebrow.group(1).split()) == f"Screen {idx} of 18"
+        # Prev is missing only on Screen 1; present on Screens 2..18 (including Question screen 5).
         if idx == 1:
             assert 'data-nav="prev"' not in section
         else:
             assert 'data-nav="prev"' in section
-        # Complete lesson and its status stand only on the last screen (Screen 19).
-        if idx == 19:
+        # Complete lesson and its status stand only on the last screen (Screen 18).
+        if idx == 18:
             assert "data-complete" in section
             assert "data-complete-status" in section
         else:
@@ -2727,8 +2727,8 @@ def test_split_lesson_58_renders_19_screens_with_eyebrows_controls_result_and_ta
     assert 'action="/lesson/1/commit"' in q_panel
     assert 'formaction="/api/stage?lesson_id=58&amp;redirect=1"' in q_panel
 
-    # Result and notices stand once on Screen 14; takeaway concept stands only on Screen 18.
-    explain_panels = sections[13:18]
+    # Result and notices stand once on Screen 13; takeaway concept stands only on Screen 17.
+    explain_panels = sections[12:17]
     assert len(explain_panels) == 5
     assert 'class="verdict"' in explain_panels[0]
     assert "data-exposure-notice" in explain_panels[0]
@@ -2854,7 +2854,7 @@ def test_refusal_notice_stands_only_on_its_own_form_while_failed_save_stays_in_n
 
     # Refused check key: appears once, only on the check form.
     chk_html = _console(
-        lesson=m58, current_stage="check", open_screen=19,
+        lesson=m58, current_stage="check", open_screen=18,
         predict_choices=m58.choices, check_notice=refusal,
     )
     assert chk_html.count(refusal) == 1

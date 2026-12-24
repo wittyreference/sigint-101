@@ -205,7 +205,7 @@ def test_m13_uses_a_static_plotted_scope_instead_of_a_receiver(kiosk, name):
 
     sealed = page.one(attr="data-screen-kind", value="question")
     assert "SKY HIDDEN" in sealed.words()
-    assert sealed.one(cls="decoder__axis").words() == "dump1090 · ADS-B on 1090 MHz"
+    assert sealed.one(cls="decoder__axis").words() == "dump1090 · 1090 MHz"
     assert "12,350" not in sealed.words()
     assert not list(sealed.nodes(attr="data-adsb-worked-example"))
     assert list(sealed.nodes(attr="value", value="nothing"))

@@ -46,11 +46,6 @@
       "text": "half of the 20 mhz span is 10 mhz"
     },
     {
-      "id": "lesson:58|0b55b1a11b43ca8dc5c06b1c9c3f58caec4a6ba12d874783a0b8b8b48b990dc8",
-      "reason": "The numbers describe widths within the sweep.",
-      "text": "the invented 20 khz stripe would fit ten times across a 200 khz channel"
-    },
-    {
       "id": "lesson:58|0f8dd03f319ee700f0b51d15c2e8a1af9cddd8c073f2f03fcddab57ddc12eb11",
       "reason": "The numbers describe widths within the sweep.",
       "text": "turn that part of 200 khz into a number"
@@ -61,9 +56,14 @@
       "text": "divide 400 by 20 to get 20 khz"
     },
     {
-      "id": "lesson:58|d64d59e5ef43336c30cc88eda0f2a58e36ca2ef086825d129ba57ec97f4388b0",
+      "id": "lesson:58|c99e87bf646afd37651832b0fd352db49adadc8b6fcecb1672ff48a866707e6d",
+      "reason": "The numbers describe widths within the sweep.",
+      "text": "ten of those would fit side by side in a 200 khz channel"
+    },
+    {
+      "id": "lesson:58|dedf05306d40d13aa0499a8e1e383b5e8899192b4b8b7ca1f6ee291b0a931880",
       "reason": "The 25 kHz step is the difference between two dial positions.",
-      "text": "each step is 25 khz"
+      "text": "each tap moves it by 25 khz"
     },
     {
       "id": "lesson:58|e80107107d8edb0eff305e6c25bb93de16d1d443ff4f2f052d3b5b3c4a65d45b",

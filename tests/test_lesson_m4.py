@@ -94,20 +94,19 @@ def test_m4_screens_and_answers():
                 "key": "twenty",
                 "label": "About 20\xa0kHz",
                 "why": "If 100\xa0MHz is 5\xa0kHz off, 400\xa0MHz is four times that: "
-                       "about 20\xa0kHz.",
+                "about 20\xa0kHz.",
             },
             {
                 "key": "one",
                 "label": "About 1\xa0kHz",
-                "why": "The share stays fixed, so a higher frequency means more kHz, "
-                "not fewer.",
+                "why": "The share stays fixed, so a higher frequency means more kHz, not fewer.",
             },
         ],
         "answer": "twenty",
     }
     assert lesson.cues == {
         "demo": {"picture": "Find a stripe that stays strong."},
-        "try": {"controls": "Tune a station. Tap Measure ppm."},
+        "try": {"controls": "Tap a strong stripe. Tap Measure ppm."},
         "observe": {"controls": "Find RAW beside Measure ppm."},
     }
     assert lesson.verdict == (
@@ -123,22 +122,23 @@ def test_m4_frame_copy():
     assert load_lesson_file(PACK).stages["frame"] == (
         "## A watch that gains time\n"
         "Imagine your watch gains one second every hour. Each hour has 3,600\xa0seconds. "
-        "Whatever interval you time, the watch adds the same share of it, one part in "
-        "3,600. That’s a fixed share.\n"
+        "Whatever interval you time, the watch adds the same share of it, one part in 3,600. "
+        "That’s a fixed share.\n"
         "\n"
         "## Counting in millionths\n"
-        "For a smaller error, imagine a watch that gains one second in a million seconds. "
-        "Its error is one part per million. You’ll see parts per million written as ppm.\n"
+        "For a smaller error, imagine a watch that gains one second in a million seconds. Its "
+        "error is one part per million. You’ll see parts per million written as ppm.\n"
         "\n"
         "## What the radio times\n"
-        "Each measurement the radio takes of an incoming wave is a sample. A clock sets "
-        "the pace for taking samples. If that pace is off by a fixed share, a tone’s "
-        "measured frequency is off by a fixed share too.\n"
+        "Each measurement the radio takes of an incoming wave is a sample. A clock sets the "
+        "pace for taking samples. If that pace is off by a fixed share, a tone’s measured "
+        "frequency is off by a fixed share too.\n"
         "\n"
         "## A tone to measure against\n"
-        "Stereo FM broadcasts carry separate left and right sound. They include a steady "
-        "tone called the stereo pilot. Its expected frequency is 19\xa0kHz. The Recon "
-        "compares what it measures with that number."
+        "Stereo FM broadcasts carry separate left and right sound. They include a steady tone "
+        "called the stereo pilot. Its expected frequency is 19\xa0kHz. It’s in the station’s "
+        "sound, not a stripe on the picture. The Recon compares what it measures with that "
+        "number."
     )
 
 
@@ -154,9 +154,8 @@ def test_m4_demo_copy():
 def test_m4_try_copy():
     assert load_lesson_file(PACK).stages["try"] == (
         "## Measure the clock\n"
-        "Tune to a strong FM station. Tap Measure ppm. Read the number "
-        "together with its + or − sign. If you see “no clear pilot”, try another "
-        "station.\n"
+        "Tap a strong stripe, then tap Measure ppm. Read the number together with its + or − "
+        "sign. If you see “no clear pilot”, try another station.\n"
         "\n"
         "## Worked example · a signed reading\n"
         "If you get no result, use +80\xa0ppm. That’s 80 parts in a million above zero. A "
@@ -192,14 +191,13 @@ def test_m4_explain_copy():
         "\n"
         "## How close is the tone?\n"
         "The panel says “pilot tolerance ±2\xa0Hz (±105\xa0ppm)”. A station may send its tone "
-        "up to 2\xa0Hz either side of 19,000\xa0Hz. That’s about 105 parts per million. So a "
-        "reading between −105 and +105\xa0ppm could come entirely from the station.\n"
+        "up to 2\xa0Hz either side of 19,000\xa0Hz. So a reading between −105 and +105\xa0ppm "
+        "could come entirely from the station. If you read +80\xa0ppm, the Recon may be right.\n"
         "\n"
         "## Two clocks in this Recon\n"
-        "The panel estimates the error of the clock that times your samples. A second "
-        "clock sets the frequency you tune to. On this radio, applying the sample "
-        "estimate to the dial actually moved stations farther from their expected "
-        "frequencies."
+        "The panel estimates the error of the clock that times your samples. A second clock "
+        "sets the frequency you tune to. On this radio, applying the sample estimate to the "
+        "dial moved stations farther from their expected frequencies."
     )
 
 

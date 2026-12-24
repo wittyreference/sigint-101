@@ -96,8 +96,8 @@ PILOT_TERMS = {
     "ptt": (57, 1),
     "noaa-weather-radio": (58, 2),
     "trace": (58, 4),
-    "moni": (58, 8),
-    "simplex": (58, 17),
+    "moni": (58, 9),
+    "simplex": (58, 16),
     "pixel": (1, 5),
 }
 TEACHING_SEEDS = set(PILOT_TERMS) | {
