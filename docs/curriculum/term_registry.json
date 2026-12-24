@@ -901,7 +901,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "Tap Capture baseline. Read base.",
+          "anchor": "Tap Capture baseline. No REF? Use −43 dB from the example.",
           "field": "text",
           "lesson": 3,
           "stage": "try"
@@ -931,7 +931,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "Tap Capture baseline. Read base.",
+          "anchor": "Tap Capture baseline. No REF? Use −43 dB from the example.",
           "field": "text",
           "lesson": 3,
           "stage": "try"
@@ -3111,7 +3111,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "Tap Capture baseline. Read base.",
+          "anchor": "Tap Capture baseline. No REF? Use −43 dB from the example.",
           "field": "text",
           "lesson": 3,
           "stage": "try"
@@ -3619,7 +3619,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "Tap Capture baseline. Read base.",
+          "anchor": "Tap Capture baseline. No REF? Use −43 dB from the example.",
           "field": "text",
           "lesson": 3,
           "stage": "try"
@@ -3649,7 +3649,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "Tap Capture baseline. Read base.",
+          "anchor": "Tap Capture baseline. No REF? Use −43 dB from the example.",
           "field": "text",
           "lesson": 3,
           "stage": "try"
@@ -3679,7 +3679,7 @@
       "show": {
         "kind": "panel:provenance",
         "locator": {
-          "anchor": "Read base",
+          "anchor": "Tap Capture baseline",
           "field": "text",
           "lesson": 3,
           "stage": "try"
