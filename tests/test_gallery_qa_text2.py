@@ -73,8 +73,8 @@ def test_l11_frame_says_where_the_cardputer_setup_is_covered_q32(lessons):
 
 def test_l4_observe_names_the_predicts_worked_case_q33(lessons):
     observe = lessons[4].stages["observe"]
-    assert "190 kHz is ten lots of 19 kHz" in observe
-    assert "Each lot contributes 3 Hz of error. Ten lots give you 30 Hz." in observe
+    assert "190\xa0kHz is ten lots of 19\xa0kHz" in observe
+    assert "Each lot contributes 3\xa0Hz of error. Ten lots give you 30\xa0Hz." in observe
     assert "the clock example" not in observe
 
 

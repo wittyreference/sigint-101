@@ -80,23 +80,24 @@ def test_m4_screens_and_answers():
     ]
     assert lesson.answer == ("bigger",)
     assert lesson.check == {
-        "prompt": "The dial’s error is a fixed share too. Say it reads 5 kHz high at 100 "
-        "MHz. About how far off is it near 400 MHz?",
+        "prompt": "The dial’s error is a fixed share too. Say it reads 5\xa0kHz high at 100\xa0"
+        "MHz. About how far off is it near 400\xa0MHz?",
         "choices": [
             {
                 "key": "five",
-                "label": "About 5 kHz",
+                "label": "About 5\xa0kHz",
                 "why": "A fixed share of a frequency four times higher is four times "
                 "as many kHz, not the same.",
             },
             {
                 "key": "twenty",
-                "label": "About 20 kHz",
-                "why": "If 100 MHz is 5 kHz off, 400 MHz is four times that: about 20 kHz.",
+                "label": "About 20\xa0kHz",
+                "why": "If 100\xa0MHz is 5\xa0kHz off, 400\xa0MHz is four times that: "
+                       "about 20\xa0kHz.",
             },
             {
                 "key": "one",
-                "label": "About 1 kHz",
+                "label": "About 1\xa0kHz",
                 "why": "The share stays fixed, so a higher frequency means more kHz, "
                 "not fewer.",
             },
@@ -120,7 +121,7 @@ def test_m4_screens_and_answers():
 def test_m4_frame_copy():
     assert load_lesson_file(PACK).stages["frame"] == (
         "## A watch that gains time\n"
-        "Imagine your watch gains one second every hour. Each hour has 3,600 seconds. "
+        "Imagine your watch gains one second every hour. Each hour has 3,600\xa0seconds. "
         "Whatever interval you time, the watch adds the same share of it, one part in "
         "3,600. That’s a fixed share.\n"
         "\n"
@@ -135,7 +136,7 @@ def test_m4_frame_copy():
         "\n"
         "## A tone to measure against\n"
         "Stereo FM broadcasts carry separate left and right sound. They include a steady "
-        "tone called the stereo pilot. Its expected frequency is 19 kHz. The Recon "
+        "tone called the stereo pilot. Its expected frequency is 19\xa0kHz. The Recon "
         "compares what it measures with that number."
     )
 
@@ -157,7 +158,7 @@ def test_m4_try_copy():
         "station.\n"
         "\n"
         "## Worked example · a signed reading\n"
-        "If you get no result, use +80 ppm. That’s 80 parts in a million above zero. A "
+        "If you get no result, use +80\xa0ppm. That’s 80 parts in a million above zero. A "
         "minus sign would put the estimate below zero."
     )
 
@@ -165,16 +166,16 @@ def test_m4_try_copy():
 def test_m4_predict_copy():
     assert load_lesson_file(PACK).stages["predict"] == (
         "## Question\n"
-        "Suppose the clock makes a 19 kHz tone read 3 Hz off. With the same fixed share "
-        "of error, would the error in Hz at 190 kHz be smaller, about the same or bigger?"
+        "Suppose the clock makes a 19\xa0kHz tone read 3\xa0Hz off. With the same fixed share "
+        "of error, would the error in Hz at 190\xa0kHz be smaller, about the same or bigger?"
     )
 
 
 def test_m4_observe_copy():
     assert load_lesson_file(PACK).stages["observe"] == (
         "## Worked example · count the shares\n"
-        "190 kHz is ten lots of 19 kHz. Each lot contributes 3 Hz of error. Ten lots give "
-        "you 30 Hz. The share in ppm stayed the same.\n"
+        "190\xa0kHz is ten lots of 19\xa0kHz. Each lot contributes 3\xa0Hz of error. Ten lots give "
+        "you 30\xa0Hz. The share in ppm stayed the same.\n"
         "\n"
         "## Read the small print\n"
         "Look for “correction RAW”. RAW means the Recon leaves the readings uncorrected. "
@@ -186,9 +187,9 @@ def test_m4_observe_copy():
 def test_m4_explain_copy():
     assert load_lesson_file(PACK).stages["explain"] == (
         "## How close is the tone?\n"
-        "The panel says “pilot tolerance ±2 Hz (±105 ppm)”. A station may send its tone "
-        "up to 2 Hz either side of 19,000 Hz. That’s about 105 parts per million. So a "
-        "reading between −105 and +105 ppm could come entirely from the station.\n"
+        "The panel says “pilot tolerance ±2\xa0Hz (±105\xa0ppm)”. A station may send its tone "
+        "up to 2\xa0Hz either side of 19,000\xa0Hz. That’s about 105 parts per million. So a "
+        "reading between −105 and +105\xa0ppm could come entirely from the station.\n"
         "\n"
         "## Two clocks in this Recon\n"
         "The panel estimates the error of the clock that times your samples. A second "
@@ -213,9 +214,9 @@ def test_m4_check_is_posed_in_dial_numbers():
     check = load_lesson_file(PACK).check
     assert check is not None
     assert [(choice["key"], choice["label"]) for choice in check["choices"]] == [
-        ("five", "About 5 kHz"),
-        ("twenty", "About 20 kHz"),
-        ("one", "About 1 kHz"),
+        ("five", "About 5\xa0kHz"),
+        ("twenty", "About 20\xa0kHz"),
+        ("one", "About 1\xa0kHz"),
     ]
     assert check["answer"] == "twenty"
     texts = [("prompt", check["prompt"])]

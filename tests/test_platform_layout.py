@@ -486,7 +486,8 @@ function prompts() {
   const range = document.createRange();
   let spaceWidth;
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const words = [...node.textContent.matchAll(/\S+/g)];
+    // A no-break space keeps the number and unit together for greedy wrapping.
+    const words = [...node.textContent.matchAll(/[\S\u00a0]+/g)];
     let last = null;
     for (const word of words) {
       range.setStart(node, word.index);
@@ -5862,4 +5863,4 @@ def test_pilot_painted_walk_in_receiver_states(course, browser, theme, lid, a1_r
                 options = lessons[lid].choices if screen.kind == "question" else (
                     lessons[lid].check["choices"])
                 for choice in options:
-                    assert choice["label"] in text
+                    assert " ".join(choice["label"].split()) in text

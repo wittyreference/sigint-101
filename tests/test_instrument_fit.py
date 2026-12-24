@@ -133,7 +133,7 @@ FIDELITY_PINS = [
      [r"panel that records your setup", r"REF shows the power in the bin nearest"], []),
     ("L04-try-no-pilot", 4, "try", [r"no clear pilot”, try another station"], []),
     ("L04-observe-ten-times-clock", 4, "observe",
-     [r"ten lots of 19 kHz", r"30 Hz", r"Measuring the clock doesn’t change the dial"], []),
+     [r"ten lots of 19\xa0kHz", r"30\xa0Hz", r"Measuring the clock doesn’t change the dial"], []),
     ("L06-frame-kit", 6, "frame",
      [r"20 to 88 cm", r"75 MHz to 1 GHz", r"fitted 915 MHz LoRa whip"], [r"1090", r"aircraft"]),
     # "÷" or "/": the narration font may not draw "÷", so the pin takes either sign.

@@ -1004,13 +1004,13 @@
         "clock error"
       ],
       "define": {
-        "anchor": "runs a little fast or slow",
+        "anchor": "a tone’s measured frequency is off by a fixed share",
         "field": "text",
         "lesson": 4,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "The clock error:",
+        "anchor": "A clock sets the pace",
         "field": "text",
         "lesson": 4,
         "stage": "frame"
@@ -1018,7 +1018,7 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "tap Measure ppm",
+          "anchor": "Tune a station. Tap Measure ppm",
           "field": "text",
           "lesson": 4,
           "stage": "try"
@@ -1138,16 +1138,16 @@
         "dial error"
       ],
       "define": {
-        "anchor": "the dial has its own, separate error",
+        "anchor": "moved stations farther from their expected frequencies",
         "field": "text",
         "lesson": 4,
-        "stage": "frame"
+        "stage": "explain"
       },
       "introduce": {
-        "anchor": "The tuning error",
+        "anchor": "A second clock sets the frequency you tune to",
         "field": "text",
         "lesson": 4,
-        "stage": "frame"
+        "stage": "explain"
       },
       "show": null
     },
@@ -2273,13 +2273,13 @@
         "parts per million"
       ],
       "define": {
-        "anchor": "a fixed share, counted in parts per million",
+        "anchor": "parts per million written as ppm",
         "field": "text",
         "lesson": 4,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "parts per million",
+        "anchor": "one part per million",
         "field": "text",
         "lesson": 4,
         "stage": "frame"
@@ -2287,10 +2287,10 @@
       "show": {
         "kind": "panel:ppm",
         "locator": {
-          "anchor": "The CLOCK · PPM panel uses it to estimate clock error",
+          "anchor": "That’s 80 parts in a million above zero",
           "field": "text",
           "lesson": 4,
-          "stage": "demo"
+          "stage": "try"
         },
         "parts": [
           "recon-sdr",
@@ -2724,7 +2724,7 @@
         "stage": "demo"
       },
       "introduce": {
-        "anchor": "each measurement is a sample",
+        "anchor": "Each measurement the radio takes",
         "field": "text",
         "lesson": 4,
         "stage": "frame"

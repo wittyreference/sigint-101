@@ -71,7 +71,7 @@ def test_every_pack_choice_has_a_key_and_a_label(unit1_lessons):
 
 def _sentences(text):
     """A stage's sentences: split after a full stop, question mark or bang and a space."""
-    return [s for s in re.split(r"(?<=[.?!])\s+", text) if s]
+    return [s.replace("\xa0", " ") for s in re.split(r"(?<=[.?!])\s+", text) if s]
 
 
 def _learner_text(lesson):
