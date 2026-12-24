@@ -3938,6 +3938,7 @@ function paintedSnapshot() {
   const activeChunks = [];
   const outsideChunks = [];
   const nonChipChunks = [];
+  const titleChunks = [], copyChunks = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const raw = node.textContent;
     if (!raw || !raw.trim()) continue;
@@ -3978,6 +3979,8 @@ function paintedSnapshot() {
     if (active && active.contains(el)) {
       activeChunks.push(text);
       if (!el.closest('.predict-chips')) nonChipChunks.push(text);
+      if (el.closest('.stage-panel__title')) titleChunks.push(text);
+      if (el.closest('.scroll-copy')) copyChunks.push(text);
     } else {
       const owner = el.closest('.stage-panel')?.dataset.screen || '?';
       outsideChunks.push(`s${owner}:${text}`);
@@ -3993,6 +3996,8 @@ function paintedSnapshot() {
     kind: active ? active.dataset.screenKind : null,
     text: activeChunks.join(' ').replace(/\\s+/g, ' ').trim(),
     nonChipText: nonChipChunks.join(' ').replace(/\\s+/g, ' ').trim(),
+    title: titleChunks.join(' '),
+    copy: copyChunks.join(' '),
     outside: outsideChunks,
   };
 }
@@ -4115,7 +4120,12 @@ def test_lesson_1_and_58_painted_text_walk(
               await frame();
             }}
             await frame();
+            if (Number(panel()?.dataset.screen) !== target) {{
+              errors.push(`Prev did not reach screen ${{target}}`);
+              break;
+            }}
           }}
+          const rewindPosts = window.__stagePosts;
           window.__stagePosts = [];
           window.__stageAborted = 0;
           snaps.push(paintedSnapshot());
@@ -4141,6 +4151,7 @@ def test_lesson_1_and_58_painted_text_walk(
             snaps,
             errors,
             posts: window.__stagePosts,
+            rewindPosts,
             aborted: window.__stageAborted,
             exposureVisible: $$('[data-exposure-notice]').filter(visible).length,
           }};
@@ -4159,6 +4170,8 @@ def test_lesson_1_and_58_painted_text_walk(
         assert res["aborted"] == 0, (lesson_id, mode)
         assert res["exposureVisible"] == 0, (lesson_id, mode)
         assert res["posts"] == expected_forward_posts, (lesson_id, mode, res["posts"])
+        # Every mode opens within the first step, so walking back to screen 1 saves nothing.
+        assert res["rewindPosts"] == [], (lesson_id, mode, res["rewindPosts"])
         snaps = res["snaps"]
         assert len(snaps) == len(screens), (lesson_id, mode, len(snaps))
 
@@ -4186,6 +4199,14 @@ def test_lesson_1_and_58_painted_text_walk(
             assert spec["text"] in painted, (
                 f"L{lesson_id} {mode} s{num}: full text not painted"
             )
+            # Title and copy hold their own words and no others.
+            if spec["kind"] in ("question", "check"):
+                assert snap["title"] == f"☭ {spec['text']}", (lesson_id, mode, num, snap["title"])
+            elif spec["kind"] != "instrument":
+                note = nudge if mode == "skipped" else expected_result
+                copy = f"{note} {spec['text']}" if num == result_num else spec["text"]
+                assert snap["title"] == spec["heading"], (lesson_id, mode, num, snap["title"])
+                assert snap["copy"] == copy, (lesson_id, mode, num, snap["copy"])
             # Nothing of another screen's text or distinct heading is painted.
             for other in screens:
                 if other["number"] == num:
@@ -4250,6 +4271,11 @@ def test_lesson_1_and_58_painted_text_walk(
                 )
 
 
+SAID = """
+const said = el => visible(el) ? el.textContent.trim() : null;
+"""
+
+
 def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
     """Learner-side browser proof of check/stage/predict refusals and failed-save notices."""
     import sigint101.app as app_mod
@@ -4277,7 +4303,7 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
         assert bad_chk.status_code == 400
         _ev(browser, "localStorage.removeItem('sigint101.revealed.58');")
         _open(browser, bad_chk.text, "dark", "normal")
-        snap = _probe(browser, """
+        snap = _probe(browser, SAID + """
           const p = panel();
           const mark = $('input[data-reveal-mark]');
           return {
@@ -4318,16 +4344,16 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
         assert bad_stage.status_code == 400
         _ev(browser, "localStorage.removeItem('sigint101.revealed.58');")
         _open(browser, bad_stage.text, "dark", "normal")
-        res = _probe(browser, """
+        res = _probe(browser, SAID + """
           const p = panel();
           const st = $('[data-choice-status]', p);
-          const before = st?.textContent.trim();
+          const before = said(st);
           window.dispatchEvent(new Event('pageshow'));
-          const afterPageshow = st?.textContent.trim();
+          const afterPageshow = said(st);
           const stored = localStorage.getItem('sigint101.revealed.58');
           const markVal = $('input[data-reveal-mark]')?.value;
           choose('narrower');
-          const afterPick = st?.textContent.trim();
+          const afterPick = said(st);
           return {
             screen: Number(p?.dataset.screen),
             before, afterPageshow, afterPick, stored, markVal,
@@ -4350,14 +4376,14 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
         )
         assert bad_chk2.status_code == 400
         _open(browser, bad_chk2.text, "dark", "normal")
-        res = _probe(browser, """
+        res = _probe(browser, SAID + """
           const p = panel();
           const st = $('[data-choice-status]', p);
-          const before = st?.textContent.trim();
+          const before = said(st);
           window.dispatchEvent(new Event('pageshow'));
-          const afterPageshow = st?.textContent.trim();
+          const afterPageshow = said(st);
           choose('lower-sql');
-          const afterPick = st?.textContent.trim();
+          const afterPick = said(st);
           return {screen: Number(p?.dataset.screen), before, afterPageshow, afterPick};
         """)
         assert res["screen"] == 11, res
@@ -4383,14 +4409,14 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             )
         assert r_pred_503.status_code == 503
         _open(browser, r_pred_503.text, "dark", "normal")
-        s4a = _probe(browser, """
+        s4a = _probe(browser, SAID + """
           const p = panel();
           window.dispatchEvent(new Event('pageshow'));
           return {
             screen: Number(p?.dataset.screen),
             checked: $('input[name="prediction"]:checked', p)?.value,
             disabled: $('.btn-commit', p)?.disabled,
-            status: $('[data-choice-status]', p)?.textContent.trim(),
+            status: said($('[data-choice-status]', p)),
           };
         """)
         assert s4a["screen"] == 4 and s4a["checked"] == "same" and s4a["disabled"] is False, s4a
@@ -4405,17 +4431,20 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             )
         assert r_pred_500.status_code == 500
         _open(browser, r_pred_500.text, "dark", "normal")
-        s4b = _probe(browser, """
+        s4b = _probe(browser, SAID + """
           const p = panel();
           window.dispatchEvent(new Event('pageshow'));
           return {
             screen: Number(p?.dataset.screen),
             committed: $('form', p)?.dataset.committedChoice,
-            status: $('[data-choice-status]', p)?.textContent.trim(),
+            otherForm: $$('[data-choice-status]').filter(el => !p.contains(el))
+              .map(el => el.textContent.trim()),
+            status: said($('[data-choice-status]', p)),
           };
         """)
         assert s4b["screen"] == 4 and s4b["committed"] == "narrower", s4b
         assert "event log could not be written" in s4b["status"], s4b
+        assert s4b["otherForm"] == ["Choose one answer"], s4b
 
         # 4c. Unanswered check 503 keeps notice.
         with patch.object(client.app.state.progress, "record_check", side_effect=db_boom):
@@ -4426,12 +4455,12 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             )
         assert r_chk_503.status_code == 503
         _open(browser, r_chk_503.text, "dark", "normal")
-        s4c = _probe(browser, """
+        s4c = _probe(browser, SAID + """
           const p = panel();
           window.dispatchEvent(new Event('pageshow'));
           return {
             screen: Number(p?.dataset.screen),
-            status: $('[data-choice-status]', p)?.textContent.trim(),
+            status: said($('[data-choice-status]', p)),
           };
         """)
         assert s4c["screen"] == 11 and "Saved progress unavailable" in s4c["status"], s4c
@@ -4445,17 +4474,20 @@ def test_lesson_58_refusals_and_failed_saves_in_browser(browser, tmp_path):
             )
         assert r_chk_500.status_code == 500
         _open(browser, r_chk_500.text, "dark", "normal")
-        s4d = _probe(browser, """
+        s4d = _probe(browser, SAID + """
           const p = panel();
           window.dispatchEvent(new Event('pageshow'));
           return {
             screen: Number(p?.dataset.screen),
             committed: $('form', p)?.dataset.committedChoice,
-            status: $('[data-choice-status]', p)?.textContent.trim(),
+            otherForm: $$('[data-choice-status]').filter(el => !p.contains(el))
+              .map(el => el.textContent.trim()),
+            status: said($('[data-choice-status]', p)),
           };
         """)
         assert s4d["screen"] == 11 and s4d["committed"] == "lower-sql", s4d
         assert "event log could not be written" in s4d["status"], s4d
+        assert s4d["otherForm"] == ["First call stays on record"], s4d
 
 
 def test_platform_layout_render_measure_walks_lesson_58_by_screen_number(course, browser):

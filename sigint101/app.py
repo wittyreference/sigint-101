@@ -2133,7 +2133,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 request,
                 lesson,
                 forced_stage=COMMIT_STAGE,
-                progress_notice=(
+                predict_notice=(
                     "Call saved, but the event log could not be written"
                     " — tap Next step to continue"
                 ),
@@ -2246,7 +2246,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
                 request,
                 lesson,
                 forced_stage=CHECK_STAGE,
-                progress_notice=(
+                check_notice=(
                     "Answer saved, but the event log could not be written"
                     " — tap Complete lesson to continue"
                 ),
