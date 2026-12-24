@@ -75,9 +75,9 @@ def test_m1_demo_text_and_cue_split_the_explanation_from_the_waterfall():
         "Look for a bright stripe that stays in place as new rows arrive. That can be a station."
     )
     assert lesson.cues == {
-        "demo": "Watch the top edge. A new row arrives about once a second.",
+        "demo": {"picture": "Watch the top edge. A new row arrives about once a second."},
     }
-    assert len(wrapped_lines(lesson.cues["demo"], 35)) <= 2
+    assert len(wrapped_lines(lesson.cues["demo"]["picture"], 35)) <= 2
 
 
 def test_m1_predict_asks_where_the_next_stripe_reads_on_the_dial():
@@ -146,7 +146,11 @@ def test_m1_says_noise_floor_or_nothing_never_grass_or_hd():
     texts = [
         ("concept", lesson.concept),
         *((f"stage:{stage}", body) for stage, body in lesson.stages.items()),
-        *((f"cue:{stage}", body) for stage, body in (getattr(lesson, "cues", None) or {}).items()),
+        *(
+            (f"cue:{stage}:{mode}", body)
+            for stage, modes in (getattr(lesson, "cues", None) or {}).items()
+            for mode, body in modes.items()
+        ),
         ("verdict", lesson.verdict),
         *((f"choice:{choice['key']}", choice["label"]) for choice in lesson.choices),
     ]

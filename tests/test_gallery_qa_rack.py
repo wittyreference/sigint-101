@@ -615,55 +615,58 @@ def test_a2_observe_call_chip_never_cut(course, browser, theme):
             continue
         checked += 1
         _open(browser, pages[lid]["committed"], theme)
-        _seek(browser, "observe")
+        observe_count = _panel_order(lesson).count("observe")
         labels = [c["label"] for c in lesson.choices]
-        issues = _probe(
-            browser,
-            f"""
-            const p = panel();
-            const chip = $('.observe-call', p);
-            if (!chip) return ['missing-observe-call (0px)'];
-            const title = $('.stage-panel__title', p);
-            const eyebrow = $('.stage-panel__eyebrow', p);
-            const pBox = rect(p);
-            const prefixes = {json.dumps(OBSERVE_PREFIXES)};
-            const labels = {json.dumps(labels)};
-            const out = [];
-            for (const prefix of prefixes) {{
-              for (const label of labels) {{
-                const b = document.createElement('b');
-                b.textContent = label;
-                chip.replaceChildren(document.createTextNode(prefix + ' '), b);
-                chip.hidden = false;
-                await frame();
-                await frame();
-                const cut = chip.scrollWidth - chip.clientWidth;
-                const cBox = rect(chip);
-                const tag = `${{prefix}} ${{label}}`;
-                if (cut > 0.5) {{
-                  out.push(`observe-call-cut[${{tag}}] (cut=${{cut.toFixed(1)}}px ` +
-                    `scroll=${{chip.scrollWidth}}px client=${{chip.clientWidth}}px)`);
+        for occ in range(observe_count):
+            _seek(browser, "observe", occ)
+            issues = _probe(
+                browser,
+                f"""
+                const p = panel();
+                const chip = $('.observe-call', p);
+                if (!chip) return ['missing-observe-call (0px)'];
+                const title = $('.stage-panel__title', p);
+                const eyebrow = $('.stage-panel__eyebrow', p);
+                const pBox = rect(p);
+                const prefixes = {json.dumps(OBSERVE_PREFIXES)};
+                const labels = {json.dumps(labels)};
+                const out = [];
+                for (const prefix of prefixes) {{
+                  for (const label of labels) {{
+                    const b = document.createElement('b');
+                    b.textContent = label;
+                    chip.replaceChildren(document.createTextNode(prefix + ' '), b);
+                    chip.hidden = false;
+                    await frame();
+                    await frame();
+                    const cut = chip.scrollWidth - chip.clientWidth;
+                    const cBox = rect(chip);
+                    const tag = `${{prefix}} ${{label}}`;
+                    if (cut > 0.5) {{
+                      out.push(`observe-call-cut[${{tag}}] (cut=${{cut.toFixed(1)}}px ` +
+                        `scroll=${{chip.scrollWidth}}px client=${{chip.clientWidth}}px)`);
+                    }}
+                    if (!inside(cBox, pBox)) {{
+                      const over = Math.max(
+                        pBox[0] - cBox[0], pBox[1] - cBox[1], cBox[2] - pBox[2], cBox[3] - pBox[3]
+                      );
+                      out.push(
+                        `observe-call-outside-panel[${{tag}}] (overflow=${{over.toFixed(1)}}px)`
+                      );
+                    }}
+                    if (title && visible(title) && !title.matches('.sr-only') &&
+                        overlaps(cBox, rect(title))) {{
+                      out.push(`observe-call-overlaps-title[${{tag}}]`);
+                    }}
+                    if (eyebrow && visible(eyebrow) && overlaps(cBox, rect(eyebrow))) {{
+                      out.push(`observe-call-overlaps-eyebrow[${{tag}}]`);
+                    }}
+                  }}
                 }}
-                if (!inside(cBox, pBox)) {{
-                  const over = Math.max(
-                    pBox[0] - cBox[0], pBox[1] - cBox[1], cBox[2] - pBox[2], cBox[3] - pBox[3]
-                  );
-                  out.push(
-                    `observe-call-outside-panel[${{tag}}] (overflow=${{over.toFixed(1)}}px)`
-                  );
-                }}
-                if (title && visible(title) && overlaps(cBox, rect(title))) {{
-                  out.push(`observe-call-overlaps-title[${{tag}}]`);
-                }}
-                if (eyebrow && visible(eyebrow) && overlaps(cBox, rect(eyebrow))) {{
-                  out.push(`observe-call-overlaps-eyebrow[${{tag}}]`);
-                }}
-              }}
-            }}
-            return out;
-            """,
-        )
-        offenders.extend(f"/lesson/{lid}:{theme}:{issue}" for issue in issues)
+                return out;
+                """,
+            )
+            offenders.extend(f"/lesson/{lid}:observe#{occ}:{theme}:{issue}" for issue in issues)
     assert checked > 0, "no lessons with an observe-call chip were found"
     assert not offenders, f"{len(offenders)} offenders:\n" + "\n".join(offenders)
 

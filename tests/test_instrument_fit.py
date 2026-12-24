@@ -103,17 +103,25 @@ HARDWARE_STAGES = [
 def test_hardware_instrument_narration_fits_band(lesson_id, stage):
     lesson = LESSONS[lesson_id]
     cues = getattr(lesson, "cues", None) or {}
-    if stage == "demo" and cues.get("demo"):
-        width, max_lines = CUE_WIDTH, CUE_MAX_LINES
-        text = cues["demo"]
-        kind = "demo cue"
-    else:
-        width, max_lines = band_limits(lesson)
-        text = lesson.stages[stage]
-        kind = stage
+    stage_cues = cues.get(stage)
+    if stage_cues:
+        items = (
+            [(f"{stage} {mode} cue", text) for mode, text in stage_cues.items()]
+            if isinstance(stage_cues, dict)
+            else [(f"{stage} cue", stage_cues)]
+        )
+        for kind, text in items:
+            lines = wrapped_lines(text, CUE_WIDTH)
+            assert fits_instrument_band(text, width=CUE_WIDTH, max_lines=CUE_MAX_LINES), (
+                f"L{lesson_id:02d} {kind} wraps to {len(lines)}/{CUE_MAX_LINES} lines at "
+                f"{CUE_WIDTH} chars ({len(text)} chars): {lines!r}"
+            )
+        return
+    width, max_lines = band_limits(lesson)
+    text = lesson.stages[stage]
     lines = wrapped_lines(text, width)
     assert fits_instrument_band(text, width=width, max_lines=max_lines), (
-        f"L{lesson_id:02d} {kind} wraps to {len(lines)}/{max_lines} lines at {width} chars "
+        f"L{lesson_id:02d} {stage} wraps to {len(lines)}/{max_lines} lines at {width} chars "
         f"({len(text)} chars): {lines!r}"
     )
 
