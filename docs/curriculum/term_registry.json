@@ -11,7 +11,8 @@
     "1.predict": {
       "uses": [
         "frequency",
-        "waterfall"
+        "waterfall",
+        "time-axis"
       ]
     },
     "10.check": {
@@ -747,24 +748,24 @@
         "band"
       ],
       "define": {
-        "anchor": "a stretch of frequencies, like the 88–108 MHz FM band",
+        "anchor": "a stretch of frequencies",
         "field": "text",
-        "lesson": 3,
+        "lesson": 1,
         "stage": "frame"
       },
       "introduce": {
         "anchor": "A band",
         "field": "text",
-        "lesson": 3,
+        "lesson": 1,
         "stage": "frame"
       },
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Keep the same span and gain",
+          "anchor": "The radio scans the band in eight pieces",
           "field": "text",
-          "lesson": 3,
-          "stage": "try"
+          "lesson": 1,
+          "stage": "demo"
         },
         "parts": [
           "recon-sdr",
@@ -807,21 +808,21 @@
         "bin"
       ],
       "define": {
-        "anchor": "sliced into narrow bins",
+        "anchor": "a narrow slice of frequencies called a bin",
         "field": "text",
         "lesson": 1,
-        "stage": "frame"
+        "stage": "demo"
       },
       "introduce": {
-        "anchor": "narrow bins",
+        "anchor": "called a bin",
         "field": "text",
         "lesson": 1,
-        "stage": "frame"
+        "stage": "demo"
       },
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Left to right is frequency, 88 to 108 MHz",
+          "anchor": "A thin black line marks the middle of a piece",
           "field": "text",
           "lesson": 1,
           "stage": "demo"
@@ -1360,13 +1361,13 @@
         "frequency"
       ],
       "define": {
-        "anchor": "that rate is its frequency",
+        "anchor": "how many times per second",
         "field": "text",
         "lesson": 1,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "radio wave repeats",
+        "anchor": "Its frequency",
         "field": "text",
         "lesson": 1,
         "stage": "frame"
@@ -1374,7 +1375,7 @@
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "read the frequency dial",
+          "anchor": "shows its frequency in MHz",
           "field": "text",
           "lesson": 1,
           "stage": "try"
@@ -2218,36 +2219,6 @@
         "parts": []
       }
     },
-    "pixel-energy": {
-      "aliases": [
-        "pixel energy"
-      ],
-      "define": {
-        "anchor": "is energy in one bin",
-        "field": "text",
-        "lesson": 1,
-        "stage": "frame"
-      },
-      "introduce": {
-        "anchor": "Each pixel",
-        "field": "text",
-        "lesson": 1,
-        "stage": "frame"
-      },
-      "show": {
-        "kind": "waterfall",
-        "locator": {
-          "anchor": "Within a row, color shows power: dark is weak, red is strong",
-          "field": "text",
-          "lesson": 1,
-          "stage": "demo"
-        },
-        "parts": [
-          "recon-sdr",
-          "ant500"
-        ]
-      }
-    },
     "portapack-audio": {
       "aliases": [
         "WFM",
@@ -2687,6 +2658,36 @@
         ]
       }
     },
+    "received-power": {
+      "aliases": [
+        "received power"
+      ],
+      "define": {
+        "anchor": "or signal strength",
+        "field": "text",
+        "lesson": 1,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "received power",
+        "field": "text",
+        "lesson": 1,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "where the radio hears less",
+          "field": "text",
+          "lesson": 1,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
     "receiver-comparison": {
       "aliases": [
         "receiver comparison"
@@ -2738,36 +2739,6 @@
           "anchor": "REF, a local FM station's level",
           "field": "text",
           "lesson": 3,
-          "stage": "demo"
-        },
-        "parts": [
-          "recon-sdr",
-          "ant500"
-        ]
-      }
-    },
-    "row-rate": {
-      "aliases": [
-        "row rate"
-      ],
-      "define": {
-        "anchor": "A new row goes at the top about once a second",
-        "field": "text",
-        "lesson": 1,
-        "stage": "frame"
-      },
-      "introduce": {
-        "anchor": "about once a second",
-        "field": "text",
-        "lesson": 1,
-        "stage": "frame"
-      },
-      "show": {
-        "kind": "waterfall",
-        "locator": {
-          "anchor": "A new row arrives about once a second",
-          "field": "text",
-          "lesson": 1,
           "stage": "demo"
         },
         "parts": [
@@ -2980,6 +2951,36 @@
         ]
       }
     },
+    "sweep": {
+      "aliases": [
+        "sweep"
+      ],
+      "define": {
+        "anchor": "One pass across the band, called a sweep",
+        "field": "text",
+        "lesson": 1,
+        "stage": "demo"
+      },
+      "introduce": {
+        "anchor": "called a sweep",
+        "field": "text",
+        "lesson": 1,
+        "stage": "demo"
+      },
+      "show": {
+        "kind": "waterfall",
+        "locator": {
+          "anchor": "Watch new rows enter at the top",
+          "field": "text",
+          "lesson": 1,
+          "stage": "demo"
+        },
+        "parts": [
+          "recon-sdr",
+          "ant500"
+        ]
+      }
+    },
     "talkgroup": {
       "aliases": [
         "talkgroup"
@@ -3015,21 +3016,21 @@
         "time axis"
       ],
       "define": {
-        "anchor": "goes at the top about once a second",
+        "anchor": "pushes older rows down",
         "field": "text",
         "lesson": 1,
-        "stage": "frame"
+        "stage": "demo"
       },
       "introduce": {
-        "anchor": "A new row goes at the top",
+        "anchor": "Each new row",
         "field": "text",
         "lesson": 1,
-        "stage": "frame"
+        "stage": "demo"
       },
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Top to bottom is time, newest row on top",
+          "anchor": "Watch new rows enter at the top",
           "field": "text",
           "lesson": 1,
           "stage": "demo"
@@ -3111,21 +3112,21 @@
         "waterfall"
       ],
       "define": {
-        "anchor": "pictures the FM band",
+        "anchor": "a waterfall",
         "field": "text",
         "lesson": 1,
-        "stage": "frame"
+        "stage": "demo"
       },
       "introduce": {
-        "anchor": "The waterfall",
+        "anchor": "This moving picture",
         "field": "text",
         "lesson": 1,
-        "stage": "frame"
+        "stage": "demo"
       },
       "show": {
         "kind": "waterfall",
         "locator": {
-          "anchor": "Next: the waterfall, a live picture of the FM radio band",
+          "anchor": "Watch new rows enter at the top",
           "field": "text",
           "lesson": 1,
           "stage": "demo"

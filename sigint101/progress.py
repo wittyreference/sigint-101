@@ -246,6 +246,12 @@ def is_retired_lesson(lessons, lesson_id: int) -> bool:
 # only when listed here AND the loaded lesson pack no longer offers that key.
 RETIRED_ANSWER_KEYS: frozenset[tuple[int, str, str]] = frozenset(
     {
+        (1, PREDICTION, "higher"),
+        (1, PREDICTION, "lower"),
+        (1, PREDICTION, "same"),
+        (1, PREDICTION_AFTER_REVEAL, "higher"),
+        (1, PREDICTION_AFTER_REVEAL, "lower"),
+        (1, PREDICTION_AFTER_REVEAL, "same"),
         (1, PREDICTION, "wider"),
         (1, PREDICTION, "narrower"),
         (1, PREDICTION_AFTER_REVEAL, "wider"),
