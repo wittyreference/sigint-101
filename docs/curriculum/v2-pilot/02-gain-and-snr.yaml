@@ -1,0 +1,111 @@
+# ABOUTME: Lesson pack M2 "Turn It Up" — the gain/SNR intro; SNR is the gap between a signal and
+# ABOUTME: the noise floor, how to compare the two marks as gain changes.
+
+id: 2
+slug: gain-and-snr
+title: "Turn It Up"
+type: intro
+concept: >-
+  Look for the widest useful gap. Once more gain stops helping, keep the setting steady and try another antenna position.
+requires_tx: false
+hardware: [rtl-sdr]
+panels: [gain]
+
+# spectrum.py: SweepRow.noise_floor_db, peak and snr_db.
+# _panels.html gain_meter and waterfall.js meterReading show smoothed levels.
+# The worked changes illustrate equal increases, not a specified gain step.
+stages:
+  frame: |-
+    ## What enters the radio
+    Your ANT500 is the antenna you can extend or shorten. The receiver’s first section, called the front end, takes in stations and background noise together and boosts both. Gain sets how much. The sections after it add noise of their own.
+
+    ## Reading power levels
+    The GAIN meter uses decibels (dB) to compare power. Higher numbers mean more power, even below zero. From −62 to −52 is a rise of 10 dB. That means ten times the power.
+
+    ## Two marks on the meter
+    The noise floor estimates the background level. FLOOR takes the middle value of all measured powers in a sweep, sorted from lowest to highest. PEAK takes the strongest. The meter smooths both readings across sweeps.
+
+    ## The gap between them
+    SNR means signal-to-noise ratio. On this meter it’s the gap for the whole sweep, not one station’s. Subtract FLOOR from PEAK to get SNR in dB.
+  demo: |-
+    ## Worked example · one setting
+    FLOOR reads −12 dB and PEAK reads 16 dB. From −12 up to 0 is 12 dB. From 0 up to 16 is 16 more. Together that’s 28 dB, so SNR reads 28 dB. Look for a stripe that might account for PEAK on the next picture.
+  try: |-
+    ## Change just the antenna
+    On AUTO the radio sets its own gain, which can hide the change. Tap + Gain four times to hold it at 20.7 dB. Read FLOOR, PEAK and SNR. Move the ANT500 a little, wait for several rows and read again. Put the antenna back. Meter empty? Use the worked example.
+  predict: |-
+    ## The middle of the range
+    At the lowest gain, the radio’s own noise covers the noise from outside. At high gain, the front end can get more than it can handle. That’s called overload. The question is about the range between, with the same signals coming in throughout.
+
+    ## Question
+    You raise GAIN one step. PEAK rises. What do you expect FLOOR to do?
+  observe: |-
+    ## Make one change
+    Keep the antenna still. If the setting reads AUTO, tap + Gain four times to reach 20.7 dB. Let the meter settle and read all three values. Tap + Gain once more and compare each value. Tap − Gain to step back.
+
+    ## Worked example · two settings
+    If the meter is empty, compare these readings.
+
+    Before FLOOR −12 PEAK 16 SNR 28 dB
+    After  FLOOR −8 PEAK 20 SNR 28 dB
+
+    Which marks moved? Did the gap change?
+  explain: |-
+    ## When the gap grows, and when it closes
+    From a low setting, more gain can widen the gap: stations climb out of the radio’s own noise. After that, FLOOR and PEAK rise together. In overload FLOOR may catch up with PEAK. The gap shrinks, weak stations can vanish and false stripes can appear.
+
+    ## A station in several places
+    Overload can also produce false copies of a strong station at other frequencies. Turn gain down and see whether the copies disappear.
+
+cues:
+  demo: {picture: "Look for a strong stripe in a row."}
+  try: {controls: "At 20.7 dB, move the ANT500. Compare SNR."}
+  observe: {controls: "At 20.7 dB, tap + Gain once."}
+
+# The predict stage offers keyboard-free, tap-to-choose answers (no on-screen keyboard at the
+# predict gate). Each is a {key, label}: the key is what the commit records, the label is what the
+# learner reads. They stay neutral on purpose — the correct answer lives in `explain`, sealed
+# behind the predict commit, so showing the choices never spoils the reveal.
+choices:
+  - {key: rises, label: Rises with it}
+  - {key: stays, label: Stays put}
+  - {key: sinks, label: Sinks lower}
+
+# The scored gate: the chip that matches the explain, and the one line the explain header prints.
+answer: [rises]
+verdict: >-
+  FLOOR rises in this example. The extra gain boosts the incoming noise along with the station.
+
+# The post-lesson check: one new situation on this lesson's idea (gain is not signal; the gap is),
+# scored after the explain. Each chip's `why` is the feedback for choosing it.
+check:
+  prompt: >-
+    You raise GAIN one step. FLOOR rises by 6 dB, but PEAK rises by only 2 dB. What should you do next?
+  choices:
+    - key: further-up
+      label: Raise GAIN again
+      why: The gap just shrank by 4 dB. More gain would likely shrink it further.
+    - key: back-down
+      label: Turn GAIN back down
+      why: The noise rose faster than the station, a sign of overload. One step back widens the gap again.
+    - key: wait
+      label: Leave it and wait
+      why: Waiting changes neither the gain nor the overload.
+  answer: back-down
+
+sources:
+  - title: "Power ratios in decibels"
+    url: "https://en.wikipedia.org/wiki/Decibel"
+    read: "2026-12-24"
+  - title: "ANT500 adjustable antenna"
+    url: "https://greatscottgadgets.com/ant500/"
+    read: "2026-12-24"
+  - title: "Gain and overload"
+    url: "https://www.rtl-sdr.com/sdrsharp-users-guide/"
+    read: "2026-12-24"
+  - title: "Front end limits"
+    url: "https://applied-ee.github.io/ee-notebook/docs/radio-rf/software-defined-radio/dynamic-range-and-front-end-limits"
+    read: "2026-12-24"
+  - title: "Noise from outside and from the receiver"
+    url: "https://play.fallows.ca/wp/radio/software-defined-radio/understanding-sdr-spectrum-noise-floor/"
+    read: "2026-12-24"
