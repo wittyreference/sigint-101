@@ -7,6 +7,8 @@
   var radio = document.querySelector("[data-status-radio]");
   var ppm = document.querySelector("[data-status-ppm]");
   var battery = document.querySelector(".readout--batt");
+  var readouts = document.querySelector(".statusbar__readouts");
+  var hideSnr = !!(readouts && readouts.hasAttribute && readouts.hasAttribute("data-hide-snr"));
   var snr = document.querySelector(".readout--snr");
 
   function setSnr(value) {
@@ -19,7 +21,10 @@
       snr = document.createElement("span");
       snr.className = "readout readout--snr readout__label";
       snr.title = "Live signal-to-noise ratio";
+      if (hideSnr) snr.hidden = true;
       battery.before(snr);
+    } else if (hideSnr) {
+      snr.hidden = true;
     }
     snr.textContent = "SNR " + value.toFixed(1) + " dB";
   }
