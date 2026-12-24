@@ -1,6 +1,11 @@
 # SIGINT 101 — STATUS
 
 ## NEXT ACTION (resume here)
+**Version 2 (started 2026-12-23):** short screens instead of one full one, and texts for a reader who is good with computers
+and new to radio. First change: lesson 1's demo is two screens of the same step, first the words, then the waterfall at 276 px
+instead of 92. A lesson file asks for it with `cues.demo`; saved progress and the scripts are unchanged. Not yet seen with a live
+signal on the reference Recon. Next: the pilot, seven lessons complete, then two readers before any other lesson changes.
+
 **Newest recorded deployment on the reference Recon: `6508196`, 2026-11-30**, for the
 learner capture re-run [owner] (`docs/audit/2026-11-27-hil/SUMMARY.md:78`). The rest of the
 11-30 bench ran on `2226fbf` (`docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:4`),

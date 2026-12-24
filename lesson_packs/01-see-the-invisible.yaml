@@ -20,9 +20,14 @@ stages:
     Each pixel is energy in one bin. A new row goes at the top about once a second. If fewer than
     three stripes show, use this worked dial: [left: 88 MHz | middle: 98 MHz | right: 108 MHz].
     These are positions, not stations.
-  demo: >-
-    On the waterfall, each pixel is energy in one bin. Watch a new row at the top about once a
-    second. A bright vertical stripe can be an FM station.
+  demo: |
+    Next: the waterfall, a live picture of the FM radio band.
+
+    Left to right is frequency, 88 to 108 MHz.
+    Top to bottom is time, newest row on top.
+    Within a row, color shows power: dark is weak, red is strong.
+
+    Look for a bright stripe that stays in place as new rows arrive. That can be a station.
   try: >-
     Tap a bright stripe at the left and read the frequency dial. Tap the next stripe and read it
     too. Fewer than three stripes? Read the first two Frame positions.
@@ -38,6 +43,9 @@ stages:
     in one bin, so a brighter stripe is a stronger signal at your antenna, not a wider one. Worked
     waterfall, top to bottom: [stripe] [no stripe] [stripe]. The middle rows show no detectable
     station at that frequency.
+
+cues:
+  demo: Watch the top edge. A new row arrives about once a second.
 
 # The predict chips ask which way frequency runs as the learner moves right on the waterfall.
 # Their labels stay neutral so they do not give away the explain.

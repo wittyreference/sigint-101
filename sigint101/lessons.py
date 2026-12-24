@@ -245,6 +245,7 @@ class Lesson:
     carries_radio_state: CarriesRadioState | None = None
     recordings: dict[str, str] = dataclass_field(default_factory=dict)
     visuals: dict[str, str] = dataclass_field(default_factory=dict)
+    cues: dict[str, str] = dataclass_field(default_factory=dict)
 
     @property
     def uses_stage_recording(self) -> bool:
@@ -933,6 +934,55 @@ def _parse_visuals(
     return visuals
 
 
+def _parse_cues(
+    data: dict,
+    required_stages: tuple[str, ...],
+    hardware: list,
+    panels: list,
+    recordings: dict[str, str],
+    visuals: dict[str, str],
+    ctx: str,
+) -> dict[str, str]:
+    """Validate optional `cues:` mapping; only a plain waterfall `demo` may carry a cue."""
+    if "cues" not in data:
+        return {}
+    raw = data["cues"]
+    if not isinstance(raw, dict):
+        raise LessonError(f"{ctx}: 'cues' must be a mapping")
+    if not raw:
+        raise LessonError(f"{ctx}: 'cues' must not be empty")
+    cues: dict[str, str] = {}
+    for stage, text in raw.items():
+        if stage != "demo":
+            raise LessonError(
+                f"{ctx}: cues key {stage!r} is not supported — only 'demo' may carry a cue"
+            )
+        if not isinstance(text, str) or not text.strip():
+            raise LessonError(f"{ctx}: cues[{stage!r}] must be non-empty text")
+        if "demo" not in required_stages:
+            raise LessonError(
+                f"{ctx}: cues['demo'] requires a lesson type with a 'demo' stage"
+            )
+        if "rtl-sdr" not in hardware:
+            raise LessonError(
+                f"{ctx}: cues['demo'] requires 'rtl-sdr' in hardware for a plain waterfall demo"
+            )
+        if panels:
+            raise LessonError(
+                f"{ctx}: cues['demo'] requires a plain waterfall demo with no extra panels"
+            )
+        if "demo" in recordings:
+            raise LessonError(
+                f"{ctx}: cues['demo'] cannot be combined with a recording on 'demo'"
+            )
+        if "demo" in visuals:
+            raise LessonError(
+                f"{ctx}: cues['demo'] cannot be combined with a visual on 'demo'"
+            )
+        cues[stage] = text.strip()
+    return cues
+
+
 def parse_lesson(data: dict) -> Lesson:
     """Turn parsed YAML into a Lesson, refusing anything half-defined.
 
@@ -1020,6 +1070,7 @@ def parse_lesson(data: dict) -> Lesson:
     stage_names = required + ((CHECK_STAGE,) if check else ())
     recordings = _parse_recordings(data, stage_names, ctx)
     visuals = _parse_visuals(data, required, hardware, panels, recordings, ctx)
+    cues = _parse_cues(data, required, hardware, panels, recordings, visuals, ctx)
 
     # Optional fields default to empty rather than None so the templates can iterate them
     # without guarding every one, and a pack can omit what it does not use. Only the stages
@@ -1049,6 +1100,7 @@ def parse_lesson(data: dict) -> Lesson:
         carries_radio_state=_parse_carries_radio_state(data, ctx),
         recordings=recordings,
         visuals=visuals,
+        cues=cues,
     )
 
 

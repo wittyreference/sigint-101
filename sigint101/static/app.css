@@ -910,6 +910,59 @@ body {
   align-self: stretch;
 }
 
+/* Split demo waterfall panel (cued demo): full-height 276x764 waterfall with no eyebrow, tune
+   strip or narration band; a short two-line cue sits in the fixed footer between Prev and Next. */
+.stage-panel--instrument.stage-panel--demo-waterfall {
+  grid-template-rows: minmax(0, 1fr) auto;
+  row-gap: 6px;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall > .instrument {
+  grid-row: 1;
+  gap: 6px;
+  overflow: hidden;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall > .instrument > .exposure-notice {
+  flex: none;
+  margin: 0;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall > .stage-foot {
+  grid-row: 2;
+  grid-template-rows: minmax(var(--touch), auto);
+}
+.stage-panel--instrument.stage-panel--demo-waterfall > .stage-foot > .btn {
+  align-self: end;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) > .instrument__row {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) .waterfall-wrap {
+  min-height: 0;
+  height: 100%;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) .waterfall__reason {
+  inset: 46px 10px 28px;
+  height: auto;
+  line-height: 1.3;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) .waterfall-wrap:has(> .waterfall__restart:not([hidden])) .waterfall__reason {
+  top: 92px;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) .waterfall-wrap:has(> .waterfall__restart:not([hidden])) .waterfall__restart {
+  top: 8px;
+  right: 8px;
+  width: auto;
+  height: var(--touch);
+  padding: 0 12px;
+  white-space: nowrap;
+  line-height: normal;
+}
+.stage-panel--instrument.stage-panel--demo-waterfall .instrument:not(.instrument--decode) .waterfall-wrap:has(> .waterfall__restart:not([hidden])) .waterfall__axis {
+  right: 0;
+  padding: 3px 10px;
+}
+
 /* Text stages (frame, explain and the no-radio stages) share the same title-and-eyebrow row so the
    reading body gets that vertical space. */
 .stage-panel:has(> .scroll-frame) {
@@ -2770,6 +2823,20 @@ footer.stage-foot:has(> [data-complete-status]:not(:empty)) {
   background: var(--surface);
   padding: 3px 6px;
   line-height: 1.2;
+}
+.stage-foot > .stage-foot__cue {
+  grid-row: 1;
+  grid-column: 2 / 4;
+  align-self: center;
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  color: var(--fg-dim);
+}
+.stage-foot:has(> [data-page-key]:not([hidden])) > .stage-foot__cue {
+  display: none;
 }
 .stage-foot > [data-nav="next"],
 .stage-foot > [data-complete] {

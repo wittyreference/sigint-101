@@ -1343,10 +1343,10 @@ def test_platform_layout_check_is_discovered():
     {}, {"greedyPrompts": False}, {"checkSizes": False}, {"controlDriftPx": 1.25},
     {"statusOverlap": True}, {"sendOverlap": True}, {"narrationWholeLine": False},
     {"nativeScrollbar": True}, {"pageKeysPresent": False}, {"pageKeysWork": False},
-    {"missingStages": ["10:try"]},
+    {"missingStages": ["10:try"]}, {"missingStages": ["1:demo#2"]},
 ], ids=["fits", "balanced-prompt", "wrong-check-size", "moved-control", "status-overlap",
         "send-overlap", "short-narration", "native-scrollbar", "missing-page-keys",
-        "inert-page-keys", "missing-stage"])
+        "inert-page-keys", "missing-stage", "missing-second-demo-panel"])
 def test_platform_layout_check_passes_and_fails(devtools, defect):
     """QA05, QA07, QA10a: report and return failure for each platform layout defect."""
     # DevTools answers the call measurePlatformLayout("<theme>") with the summary below.
@@ -1371,6 +1371,31 @@ def test_platform_layout_check_passes_and_fails(devtools, defect):
     assert all(re.fullmatch(r"VERDICT: (PASS|FAIL) - .+", line) for line in verdicts), verdicts
     assert any(line.startswith("VERDICT: FAIL - ") for line in verdicts) == bool(defect), verdicts
     _leaves_blank_before_closing(devtools.made[-1].settled())
+
+
+def test_platform_layout_docs_count_panels_not_steps():
+    """The platform-layout render check expects one id per rendered panel, including split demos."""
+    import importlib.util
+
+    path = render_tool("platform_layout")
+    render_dir = str(path.parent)
+    if render_dir not in sys.path:
+        sys.path.insert(0, render_dir)
+    spec = importlib.util.spec_from_file_location("render_platform_layout_under_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    docs = mod._build_course_docs()
+
+    expected = docs["expectedStages"]
+    total_panels = sum(
+        len(re.findall(r'<section\b[^>]*\bclass="[^"]*\bstage-panel\b[^"]*"[^>]*>', entry["walk"]))
+        for entry in docs["lessons"]
+    )
+    total_steps = sum(len(entry["order"]) for entry in docs["lessons"])
+    assert total_panels > total_steps, "lesson 1 split demo must render more panels than steps"
+    assert len(expected) == total_panels
+    m1_demo_entries = [item for item in expected if item == "1:demo" or item.startswith("1:demo#")]
+    assert m1_demo_entries == ["1:demo", "1:demo#2"]
 
 
 def test_decode_lessons_render_check_is_discovered_on_all_five_lesson_pages():

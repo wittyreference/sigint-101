@@ -38,8 +38,14 @@ def test_every_explain_fits_a_short_reveal(lesson_id):
                                              if lesson.needs_hardware))
 def test_every_instrument_narration_reads_while_watching(lesson_id):
     lesson = LESSONS[lesson_id]
+    cues = getattr(lesson, "cues", None) or {}
     long = {stage: _words(lesson.stages[stage]) for stage in INSTRUMENT_STAGES
             if stage in lesson.stages and _words(lesson.stages[stage]) > NARRATION_MAX_WORDS}
+    long.update({
+        f"cue:{stage}": _words(text)
+        for stage, text in cues.items()
+        if _words(text) > NARRATION_MAX_WORDS
+    })
     assert not long, (
         f"lesson {lesson_id} narration over {NARRATION_MAX_WORDS} words: {long}")
 
@@ -63,7 +69,8 @@ def _check_unsealed_copy(text: str) -> list[str]:
 @pytest.mark.parametrize("lesson_id", sorted(LESSONS))
 def test_no_lesson_pack_claims_stages_stay_hidden_until_prediction(lesson_id):
     lesson = LESSONS[lesson_id]
-    texts = [lesson.concept, lesson.verdict, *lesson.stages.values()]
+    cues = getattr(lesson, "cues", None) or {}
+    texts = [lesson.concept, lesson.verdict, *lesson.stages.values(), *cues.values()]
     if lesson.check:
         texts.append(lesson.check["prompt"])
         texts.extend(choice["why"] for choice in lesson.check["choices"])
@@ -113,7 +120,7 @@ def _unscoped_bench_power(text):
 @pytest.mark.parametrize("pack_name", ["11-lora.yaml", "28-meshtastic.yaml"])
 def test_lora_lessons_scope_the_8_dbm_setting_to_bench_setup(pack_name):
     pack = yaml.safe_load((PACK_DIR / pack_name).read_text(encoding="utf-8"))
-    fields = ("title", "concept", "stages", "choices", "verdict", "check")
+    fields = ("title", "concept", "stages", "cues", "choices", "verdict", "check")
     unscoped = [clause for text in _learner_copy([pack.get(field) for field in fields])
                 for clause in _unscoped_bench_power(text)]
     assert not unscoped, f"8 dBm applies to bench setup: {unscoped}"

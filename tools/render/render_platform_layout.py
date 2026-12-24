@@ -69,8 +69,11 @@ def _build_course_docs():
             progress = app.state.progress
             for lid, lesson in lessons.items():
                 order = list(lesson.stage_order)
+                cues = getattr(lesson, "cues", None) or {}
                 for st in order:
                     expected_stages.append(f"{lid}:{st}")
+                    if st == "demo" and cues.get("demo"):
+                        expected_stages.append(f"{lid}:{st}#2")
                 walk_html = client.get(f"/lesson/{lid}").text
                 entry = {
                     "id": lid,
@@ -336,20 +339,37 @@ async function measurePlatformLayout(expectedTheme) {
       }
     }
     if (panel.classList.contains('stage-panel--instrument')) {
-      const band = panel.querySelector('.instrument .stage-panel__body');
-      const copy = band?.querySelector('.scroll-copy');
-      if (!band || !copy) {
-        narrationWholeLine = false;
-      } else {
-        const cs = win.getComputedStyle(band);
-        const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.45;
-        const lines = lineRects(win, doc, copy);
-        const box = clientBox(band);
-        const inst = panel.querySelector('.instrument');
-        const instBox = inst ? clientBox(inst) : [0, 0, 800, 480];
-        if (band.clientHeight + 0.5 < lh ||
-            !lines.some(l => inside(l, box) && inside(l, instBox))) {
+      if (panel.classList.contains('stage-panel--demo-waterfall')) {
+        const cue = panel.querySelector('.stage-foot__cue');
+        const lines = cue ? lineRects(win, doc, cue) : [];
+        const tops = [];
+        for (const l of lines) {
+          if (!tops.some(t => Math.abs(t - l[1]) < 2)) tops.push(l[1]);
+        }
+        const footBox = clientBox(foot);
+        const cueBox = cue ? clientBox(cue) : null;
+        if (!cue || !visible(win, cue) || !tops.length || tops.length > 2 ||
+            cue.scrollHeight > cue.clientHeight + 1 || cue.scrollWidth > cue.clientWidth + 1 ||
+            lines.some(l => !inside(l, cueBox) || !inside(l, footBox) ||
+                            controls.some(c => overlaps(l, c)))) {
           narrationWholeLine = false;
+        }
+      } else {
+        const band = panel.querySelector('.instrument .stage-panel__body');
+        const copy = band?.querySelector('.scroll-copy');
+        if (!band || !copy) {
+          narrationWholeLine = false;
+        } else {
+          const cs = win.getComputedStyle(band);
+          const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.45;
+          const lines = lineRects(win, doc, copy);
+          const box = clientBox(band);
+          const inst = panel.querySelector('.instrument');
+          const instBox = inst ? clientBox(inst) : [0, 0, 800, 480];
+          if (band.clientHeight + 0.5 < lh ||
+              !lines.some(l => inside(l, box) && inside(l, instBox))) {
+            narrationWholeLine = false;
+          }
         }
       }
     }
@@ -385,13 +405,14 @@ async function measurePlatformLayout(expectedTheme) {
   try {
     for (const lesson of payload.lessons) {
       const {win, doc} = await loadDoc(lesson.walk, 'normal');
-      for (const stage of lesson.order) {
-        const panels = [...doc.querySelectorAll('.stage-panel')];
-        const target = panels.find(p => p.dataset.stage === stage);
-        if (!target) continue;
+      const panels = [...doc.querySelectorAll('.stage-panel')];
+      const stageCounts = {};
+      for (const target of panels) {
+        const stage = target.dataset.stage;
+        const occ = (stageCounts[stage] = (stageCounts[stage] || 0) + 1);
         panels.forEach(p => { p.hidden = (p !== target); });
         await Promise.resolve();
-        seenStages.add(`${lesson.id}:${stage}`);
+        seenStages.add(occ === 1 ? `${lesson.id}:${stage}` : `${lesson.id}:${stage}#${occ}`);
         if (stage === 'predict' || stage === 'check') {
           const count = stage === 'check' ? lesson.checkChoices : lesson.predictChoices;
           const pr = checkPrompt(win, doc, target, stage, count, false);

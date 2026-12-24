@@ -61,15 +61,23 @@ def test_m1_frame_and_try_are_the_editorial_texts():
     )
 
 
-def test_m1_demo_shows_pixel_bin_and_row_rate():
-    demo = _collapse(load_lesson_file(PACK).stages["demo"])
-    assert demo == (
-        "On the waterfall, each pixel is energy in one bin. Watch a new row at the top about "
-        "once a second. A bright vertical stripe can be an FM station."
+def test_m1_demo_text_and_cue_split_the_explanation_from_the_waterfall():
+    lesson = load_lesson_file(PACK)
+    assert lesson.stage_order == ("frame", "demo", "try", "predict", "observe", "explain",
+                                  "check")
+    assert lesson.stages["demo"] == (
+        "Next: the waterfall, a live picture of the FM radio band.\n"
+        "\n"
+        "Left to right is frequency, 88 to 108 MHz.\n"
+        "Top to bottom is time, newest row on top.\n"
+        "Within a row, color shows power: dark is weak, red is strong.\n"
+        "\n"
+        "Look for a bright stripe that stays in place as new rows arrive. That can be a station."
     )
-    assert "each pixel is energy in one bin" in demo
-    assert "about once a second" in demo
-    assert len(wrapped_lines(demo, 58)) <= 3
+    assert lesson.cues == {
+        "demo": "Watch the top edge. A new row arrives about once a second.",
+    }
+    assert len(wrapped_lines(lesson.cues["demo"], 35)) <= 2
 
 
 def test_m1_predict_asks_where_the_next_stripe_reads_on_the_dial():
@@ -138,6 +146,7 @@ def test_m1_says_noise_floor_or_nothing_never_grass_or_hd():
     texts = [
         ("concept", lesson.concept),
         *((f"stage:{stage}", body) for stage, body in lesson.stages.items()),
+        *((f"cue:{stage}", body) for stage, body in (getattr(lesson, "cues", None) or {}).items()),
         ("verdict", lesson.verdict),
         *((f"choice:{choice['key']}", choice["label"]) for choice in lesson.choices),
     ]

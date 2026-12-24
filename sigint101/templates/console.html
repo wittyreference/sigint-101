@@ -83,6 +83,51 @@
        data-prediction-committed="{{ '1' if prediction_committed else '0' }}"
        data-reveal-exposed="{{ '1' if reveal_exposed|default(false) else '0' }}"{% if exposure_unverified|default(false) %} data-exposure-unverified="1"{% endif %}{% if record_id|default('') %} data-record-id="{{ record_id }}"{% endif %}>
     {% for stage in lesson.stage_order %}
+      {%- if stage == 'demo' and lesson.cues.get('demo') -%}
+      {# A cued demo splits into two sibling panels of the same stage: first the explanation in
+         prose, then the plain waterfall on its own screen with the one-line cue in the footer. #}
+      <section class="stage-panel" data-stage="demo"{% if stage != cur %} hidden{% endif %}>
+          <div class="stage-panel__eyebrow">
+            Step {{ loop.index }} of {{ loop.length }} &middot; {{ stage|upper }}
+          </div>
+          <h1 class="stage-panel__title" tabindex="-1">What you are about to see</h1>
+          <div class="scroll-frame">
+            <div class="stage-panel__body">
+              <div class="scroll-copy">
+                <p class="exposure-notice" role="status" data-exposure-notice{% if not progress_notice %} hidden{% endif %}>{{ progress_notice or '' }}</p>
+                {% for para in lesson.stages[stage].split('\n\n') %}
+                <p>{% for line in para.split('\n') %}{% if not loop.first %}<br>{% endif %}{{ line }}{% endfor %}</p>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+          <footer class="stage-foot">
+            {{ prev_step(loop.first) }}
+            <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>
+            <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
+            {% if safety_notice and not lesson.uses_lora %}
+            {{ panels.safety_notice(safety_notice) }}
+            {% endif %}
+            <button class="btn btn--primary" type="button" data-nav="next">Show me</button>
+          </footer>
+        </section>
+      <section class="stage-panel stage-panel--instrument stage-panel--demo-waterfall" data-stage="demo" hidden>
+          <h1 class="stage-panel__title sr-only" tabindex="-1">{{ HEADINGS[stage] }}</h1>
+          <div class="instrument">
+            <p class="exposure-notice" role="status" data-exposure-notice{% if not progress_notice %} hidden{% endif %}>{{ progress_notice or '' }}</p>
+            <div class="instrument__row">
+              {{ panels.waterfall(tune_band, interactive=false, head_command=true) }}
+            </div>
+          </div>
+          <footer class="stage-foot" data-tune-strip data-step-hz="{{ step_hz|default(100000) }}">
+            {{ prev_step(loop.first) }}
+            <button class="stage-page-key" type="button" data-page-key="up" aria-label="Page up" hidden>&#9650;</button>
+            <button class="stage-page-key" type="button" data-page-key="down" aria-label="Page down" hidden>&#9660;</button>
+            <p class="stage-foot__cue" data-tune-caption>{{ lesson.cues['demo'] }}</p>
+            <button class="btn btn--primary tune__next" type="button" data-nav="next">Next step</button>
+          </footer>
+        </section>
+      {%- else %}
       <section class="stage-panel{% if stage in INSTRUMENT and lesson.needs_hardware %} stage-panel--instrument{% endif %}" data-stage="{{ stage }}"{% if stage != cur %} hidden{% endif %}>
           {# The eyebrow is the step and stage only. Reprinting the concept here squeezed the
              frame/explain bodies to a few px on the long-concept lessons and ate the instrument
@@ -807,6 +852,7 @@
             </footer>
           {% endif %}
         </section>
+      {%- endif %}
     {% endfor %}
   </div>
   {% if lesson.uses_apt or lesson.uses_sstv or lesson.uses_stage_recording %}

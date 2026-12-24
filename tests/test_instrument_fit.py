@@ -21,6 +21,8 @@ BAND_WIDTH = 58
 BAND_MAX_LINES = 3
 RADAR_WIDTH = 35
 RADAR_MAX_LINES = 7
+CUE_WIDTH = 35
+CUE_MAX_LINES = 2
 
 
 def wrapped_lines(text: str, width: int) -> list:
@@ -39,7 +41,8 @@ def band_limits(lesson) -> tuple:
 def fits_instrument_band(text: str, *, width: int = BAND_WIDTH,
                          max_lines: int = BAND_MAX_LINES) -> bool:
     """Whether `text` wraps within `max_lines` lines at `width` characters."""
-    return len(wrapped_lines(text, width)) <= max_lines
+    lines = wrapped_lines(text, width)
+    return len(lines) <= max_lines and all(len(line) <= width for line in lines)
 
 
 def test_fits_instrument_band_accepts_three_lines_and_rejects_four():
@@ -59,6 +62,22 @@ def test_fits_instrument_band_uses_narrow_tall_budget_beside_radar():
     assert fits_instrument_band(seven, width=RADAR_WIDTH, max_lines=RADAR_MAX_LINES)
     assert len(wrapped_lines(eight, RADAR_WIDTH)) == RADAR_MAX_LINES + 1
     assert not fits_instrument_band(eight, width=RADAR_WIDTH, max_lines=RADAR_MAX_LINES)
+
+
+def test_fits_instrument_band_uses_two_line_cue_budget_for_cued_demo():
+    two = "Watch the top edge. A new row arrives about once a second."
+    three = two + " Look for a bright stripe."
+    assert len(wrapped_lines(two, CUE_WIDTH)) == CUE_MAX_LINES
+    assert fits_instrument_band(two, width=CUE_WIDTH, max_lines=CUE_MAX_LINES)
+    assert len(wrapped_lines(three, CUE_WIDTH)) == CUE_MAX_LINES + 1
+    assert not fits_instrument_band(three, width=CUE_WIDTH, max_lines=CUE_MAX_LINES)
+
+
+def test_fits_instrument_band_refuses_a_single_word_longer_than_width():
+    assert fits_instrument_band("a" * CUE_WIDTH, width=CUE_WIDTH, max_lines=CUE_MAX_LINES)
+    assert not fits_instrument_band("a" * (CUE_WIDTH + 1), width=CUE_WIDTH, max_lines=CUE_MAX_LINES)
+    assert fits_instrument_band("a" * BAND_WIDTH)
+    assert not fits_instrument_band("a" * (BAND_WIDTH + 1))
 
 
 def test_no_radio_lessons_are_excluded_from_the_band_contract():
@@ -83,11 +102,18 @@ HARDWARE_STAGES = [
                          ids=lambda item: f"L{item:02d}" if isinstance(item, int) else item)
 def test_hardware_instrument_narration_fits_band(lesson_id, stage):
     lesson = LESSONS[lesson_id]
-    width, max_lines = band_limits(lesson)
-    text = lesson.stages[stage]
+    cues = getattr(lesson, "cues", None) or {}
+    if stage == "demo" and cues.get("demo"):
+        width, max_lines = CUE_WIDTH, CUE_MAX_LINES
+        text = cues["demo"]
+        kind = "demo cue"
+    else:
+        width, max_lines = band_limits(lesson)
+        text = lesson.stages[stage]
+        kind = stage
     lines = wrapped_lines(text, width)
-    assert len(lines) <= max_lines, (
-        f"L{lesson_id:02d} {stage} wraps to {len(lines)}/{max_lines} lines at {width} chars "
+    assert fits_instrument_band(text, width=width, max_lines=max_lines), (
+        f"L{lesson_id:02d} {kind} wraps to {len(lines)}/{max_lines} lines at {width} chars "
         f"({len(text)} chars): {lines!r}"
     )
 
