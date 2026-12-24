@@ -796,3 +796,19 @@ the order. Use `_sections`, `_question_section`, `_panel_order` and `lesson.pred
 ## 2026-12-24: A test runner that got an empty list
 **Finding.** `pytest` without a file runs the whole suite. A script that split a list of tests ran it five times at once, because the collection had failed and the list was empty. There is no `-n` on the development host, and `pytest | tail` ends with 0 all the same.
 **How to apply.** Stop on an empty list, use `xargs -r`, print pytest's own exit code and compare the number run with the number collected.
+
+## 2026-12-24: Save the newest state, not every step
+**Finding.** A queue that sent every step of a lesson in order brought old places back: after an answer that had moved the lesson on, and from a page restored from memory. Three review rounds went into it.
+**How to apply.** Where the server keeps only the last state, the page keeps one place and one mark "unsaved", sends one save at a time and then the newest, with `furthest` if the learner has been further. While an answer or Complete is on its way, nothing else goes out.
+
+## 2026-12-24: The lesson's words and the controls screen
+**Finding.** The controls screen hides panel headings (GAIN, CLOCK · PPM), and from AUTO one tap on + Gain goes to 0 dB. Texts that named a heading, or said "one tap up", sent the learner to nothing or the wrong way.
+**How to apply.** Name what is printed on the button, and play each instruction from the state in which the lesson starts (`LESSON_RADIO_BASELINE`: AUTO, unless the pack has `carries_radio_state`).
+
+## 2026-12-24: A question is one line of text
+**Finding.** The question is printed as one heading, so line breaks in the pack vanish and a small table runs together.
+**How to apply.** Write comparisons in a question as sentences: "Left: ... Right: ...".
+
+## 2026-12-24: Pictures that show what a finger never sees
+**Finding.** A scripted `click()` makes the browser draw the keyboard frame around each heading; a press or a touch doesn't. For a day the pictures showed boxes the course doesn't have.
+**How to apply.** Take pictures and test layout with real presses (`Input.dispatchMouseEvent`). A server left from an earlier run answers on the same port with the old code: check that yours came up.
