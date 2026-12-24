@@ -1,0 +1,112 @@
+# ABOUTME: Lesson pack M57 "Meet the Baofeng Handhelds" — Unit 14 intro comparing a UV-5R
+# ABOUTME: handheld's tuned audio against the Recon's default 88-108 MHz broadcast FM waterfall.
+
+id: 57
+slug: meet-baofeng
+title: "Meet the Baofeng Handhelds"
+type: intro
+concept: >-
+  Use the Recon to find activity across a band. Pick one frequency on the handheld when you want to hear what’s there.
+requires_tx: false
+hardware: [rtl-sdr, baofeng]
+panels: []
+predict_kind: knowledge
+
+# waterfall.js drawRow and tapToHz: full row and dial selection.
+# Retired keys for progress.py
+# PREDICTION: louder-audio, more-power
+# PREDICTION_AFTER_REVEAL: louder-audio, more-power
+stages:
+  frame: |-
+    ## Fit the antenna first
+    If you have a Baofeng UV-5R, fit its antenna to the top socket before turning it on. The key names here are for that model. With just the Recon, check that its antenna is fitted and follow the picture exercises.
+
+    ## Choose what a number means
+    A channel is a place on the dial. The handheld can save one in memory. VFO/MR switches between entering a frequency (VFO) and choosing a saved channel (MR). Try that key alone. On the Recon, find the dial reading in MHz.
+
+    ## Choose a row
+    Press A/B on the UV-5R to switch between the upper display (A) and lower display (B). Dual Watch, also called TDR, checks them in turn. There’s one receiver. With just the Recon, read the frequency you selected on its dial.
+  demo: |-
+    ## Find a place to listen
+    On the Recon, watch the FM band for a stripe you can follow from one row to the next. If you have broadcast FM playing on the UV-5R, look near its dial frequency. You can do this with the picture alone.
+  try: |-
+    ## Pick one stripe
+    Tap a stripe on the Recon. If none appear, tap the middle instead. Remember its MHz reading and where it falls on the picture. If your UV-5R is playing that frequency, listen for a moment. Otherwise use the dial reading alone.
+
+    ## Worked example · no stripe
+    Imagine a stripe halfway across the 88–108 MHz picture. Half of the 20 MHz span is 10 MHz. Add that to 88 MHz. You would read about 98 MHz on the Recon.
+  predict: |-
+    ## Question
+    Imagine you’re listening to one station on the handheld. With just the Recon, use the stripe you picked as that station. What can the Recon’s waterfall show you that the speaker can’t?
+  observe: |-
+    ## Compare one moment
+    Watch a new row arrive on the Recon. While the speaker plays one station, look to either side of its frequency. With just the Recon, cover everything except your stripe with your hands, then uncover the rest of the row.
+
+    ## Worked example · three stripes
+    Imagine a speaker playing speech from the middle station. In the same sweep the Recon draws three stripes, one near each end and one in the middle. Point to the two places you’d miss by listening only in the middle.
+  explain: |-
+    ## What a stripe leaves out
+    On the Recon you can count stripes in one sweep. A stripe gives you frequency and strength. To find a station’s name or tell how far away it is, you’d need more information.
+
+    ## When the speaker is quiet
+    Squelch is a gate that mutes the speaker when the signal is too weak. The UV-5R calls it SQL. Push-to-talk (PTT) is for sending. Leave it alone. On the Recon, review the frequencies you found.
+
+cues:
+  demo: {picture: "Follow one stripe down the picture."}
+  try: {controls: "Tap a stripe. Remember its MHz."}
+  observe: {picture: "Look to both sides of your stripe."}
+
+choices:
+  - {key: "station-names", label: "Read station names"}
+  - {key: "many-stations", label: "See many stations"}
+  - {key: "distance", label: "Read station distances"}
+
+answer: ["many-stations"]
+verdict: >-
+  See many stations. A single row covers frequencies on both sides of the one you’re hearing.
+
+check:
+  prompt: "In Channel mode, which key switches to typing a frequency?"
+  choices:
+    - key: "vfo-mr"
+      label: "VFO/MR mode key"
+      why: "VFO/MR switches between saved channels and typed frequencies."
+    - key: "ab"
+      label: "A/B row key"
+      why: "A/B picks the active row. TDR checks both rows in turn."
+    - key: "ptt"
+      label: "Push-to-talk (PTT)"
+      why: "PTT requests transmission. It does not change display modes."
+  answer: "vfo-mr"
+
+sources:
+  - title: "Baofeng UV-5R specifications"
+    url: "https://www.baofengradio.com/collections/uv-series/products/uv-5r"
+    read: "2026-12-08"
+  - title: "Baofeng UV-5R user manual"
+    url: "https://baofeng.s3.amazonaws.com/Baofeng_UV-5R_UV-5R-Plus_GT-3_Users_Manual.pdf"
+    read: "2026-12-08"
+  - title: "Baofeng 5RM user manual"
+    url: "https://device.report/manual/12571028"
+    read: "2026-12-08"
+  - title: "Baofeng UV-5RM Plus specifications"
+    url: "https://www.baofengradio.com/products/uv-5rm-plus"
+    read: "2026-12-08"
+  - title: "CHIRP classic UV-5R driver"
+    url: "https://github.com/kk7ds/chirp/blob/4f2aab8f/chirp/drivers/uv5r.py"
+    read: "2026-12-08"
+  - title: "rtl_power sweep code"
+    url: "https://github.com/osmocom/rtl-sdr/blob/v0.6.0/src/rtl_power.c#L408-L490"
+    read: "2026-12-08"
+  - title: "UV-5R community guide"
+    url: "https://www.miklor.com/UV5R/pdf/UV5R_v1.0.pdf"
+    read: "2026-12-24"
+  - title: "Squelch"
+    url: "https://en.wikipedia.org/wiki/Squelch"
+    read: "2026-12-24"
+  - title: "US FM channels"
+    url: "https://www.law.cornell.edu/cfr/text/47/73.201"
+    read: "2026-12-24"
+  - title: "Reading a spectrogram"
+    url: "https://pysdr.org/content/frequency_domain.html"
+    read: "2026-12-24"
