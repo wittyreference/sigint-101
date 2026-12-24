@@ -325,8 +325,10 @@
   }
 
   function liveSnr(poll, visible, reading) {
-    if (!visible || !poll || poll.code !== 200 || !poll.body.command || poll.body.stale ||
+    if (!visible || !poll || poll.code !== 200 || !poll.body.command ||
         poll.body.available === false) return null;
+    // While a sweep waits for its first pass the meter keeps its reading, and so does the bar.
+    if (poll.body.stale && !(poll.body.stale === "waiting" && reading)) return null;
     if (reading && Number.isFinite(reading.floor) && Number.isFinite(reading.peak)) {
       return shownSnr(reading.floor, reading.peak);
     }

@@ -1602,6 +1602,13 @@ test("shown SNR equals shown PEAK minus shown FLOOR on the meter and in the stat
   });
   assert.equal(panel.liveSnr(pollFor(-11.86, 16.36), true), 28.3);
   assert.equal(panel.liveSnr(pollFor(-11.94, 16.44), true), 28.3);
+  // After a gain tap the sweep waits for its first pass: the bar keeps what the meter keeps.
+  const waiting = pollFor(-11.86, 16.36);
+  waiting.body.stale = "waiting";
+  assert.equal(panel.liveSnr(waiting, true, { floor: -11.86, peak: 16.36 }), 28.3);
+  assert.equal(panel.liveSnr(waiting, true, null), null);
+  waiting.body.stale = "stalled";
+  assert.equal(panel.liveSnr(waiting, true, { floor: -11.86, peak: 16.36 }), null);
 
   // Live page with a gain meter: both the first sweep and an eased second sweep show the same
   // PEAK - FLOOR on the meter and in the status bar.
