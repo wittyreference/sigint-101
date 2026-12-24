@@ -50,10 +50,10 @@ stages:
     Bigger. The same share of ten times the frequency gives ten times the error in Hz.
 
     ## How close is the tone?
-    The panel says “pilot tolerance ±2 Hz (±105 ppm)”. A station may send its tone up to 2 Hz either side of 19,000 Hz. So a reading between −105 and +105 ppm could come entirely from the station. A result of +80 ppm can’t tell you whether the Recon’s clock or the station is off.
+    The panel says “pilot tolerance ±2 Hz (±105 ppm)”. A station may send its tone up to 2 Hz either side of 19,000 Hz. So a reading between −105 and +105 ppm could come entirely from the station. +80 ppm can’t show whether the Recon is off.
 
     ## Two clocks in this Recon
-    The panel estimates the error of the clock that times your samples. A second clock sets the frequency you tune to. On this radio, applying the sample estimate to the dial actually moved stations farther from their expected frequencies.
+    The panel estimates the error of the clock that times your samples. A second clock sets the frequency you tune to. On this radio, applying the sample estimate to the dial moved stations farther from their expected frequencies.
 
 cues:
   demo: {picture: "Find a stripe that stays strong."}
