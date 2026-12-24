@@ -728,10 +728,11 @@ def _planned_sweep_context(lesson) -> dict[str, str] | None:
     except TuneError:
         return None
     if lesson.tune:
+        digits = 3 if high_hz - low_hz < 1_000_000 else 1
         return {
-            "low": f"{low_hz / 1_000_000:.1f} MHz",
+            "low": f"{low_hz / 1_000_000:.{digits}f} MHz",
             "mid": f"Target {lesson.tune['center_hz'] / 1_000_000:.3f} MHz",
-            "high": f"{high_hz / 1_000_000:.1f} MHz",
+            "high": f"{high_hz / 1_000_000:.{digits}f} MHz",
         }
     mid_hz = (low_hz + high_hz) // 2
     return {

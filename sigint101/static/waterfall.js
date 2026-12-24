@@ -1066,7 +1066,8 @@
     p.axis.innerHTML = "";
     [body.freq_low, mid, body.freq_high].forEach(function (hz) {
       var el = document.createElement("span");
-      el.textContent = formatMHz(hz);
+      el.textContent = body.freq_high - body.freq_low < 1e6
+        ? (hz / 1e6).toFixed(3) + " MHz" : formatMHz(hz);
       p.axis.appendChild(el);
     });
   }

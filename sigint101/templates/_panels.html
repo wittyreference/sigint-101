@@ -45,9 +45,10 @@
                      the radio reports, otherwise blank. waterfall.js redraws it from each live span. #}
                   <div class="waterfall__axis" aria-hidden="true">
                     {% if tune_band %}
-                    <span>{{ "%.1f"|format(tune_band.low_hz / 1000000) }} MHz</span>
+                    {%- set edge = "%.3f" if tune_band.high_hz - tune_band.low_hz < 1000000 else "%.1f" %}
+                    <span>{{ edge|format(tune_band.low_hz / 1000000) }} MHz</span>
                     <span>{{ "%.3f"|format(tune_band.center_hz / 1000000) }} MHz</span>
-                    <span>{{ "%.1f"|format(tune_band.high_hz / 1000000) }} MHz</span>
+                    <span>{{ edge|format(tune_band.high_hz / 1000000) }} MHz</span>
                     {% endif %}
                   </div>
                 </div>
