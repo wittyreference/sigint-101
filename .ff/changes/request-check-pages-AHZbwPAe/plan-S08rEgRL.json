@@ -1,0 +1,7 @@
+{
+  "format": 2,
+  "kind": "fix",
+  "text": "# The request check also reads Sec-Fetch-Site\n\nWrong: The check in front of the routes reads Host and Origin, and a browser does not put an Origin on every request.\nCause: It leaves out the header in which a browser says how the asking page relates to the console.\nChange: When the browser marks a request as coming from another site, only opening one of the course's pages in a window is answered. An address typed by hand, the course's own pages and tools on the device are not touched. No route changes.\nTest: tests/test_request_check.py, red before the change.\nRisk: A page of another program on the device can link to the course, but not show it inside itself or read from it.\n",
+  "sequence": 1,
+  "by": "claude:lead"
+}

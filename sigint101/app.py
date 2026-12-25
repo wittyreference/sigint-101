@@ -1104,26 +1104,39 @@ def _asked_for_by_address(host: str) -> bool:
     return True
 
 
+def _is_own_request(scope) -> bool:
+    headers = Headers(scope=scope)
+    host, origin = headers.get("host", ""), headers.get("origin")
+    if not _asked_for_by_address(host):
+        return False
+    if origin is not None and origin.partition("://")[2].lower() != host.lower():
+        return False
+    if headers.get("sec-fetch-site") not in ("cross-site", "same-site"):
+        return True
+    return (scope["method"] == "GET" and not scope["path"].startswith("/api/")
+            and headers.get("sec-fetch-mode") == "navigate"
+            and headers.get("sec-fetch-dest") == "document")
+
+
 class _OwnRequests:
     """Answers only what is asked of the console itself, by its own pages or by the device's tools.
 
     The Host has to be an address or localhost. A browser names the page that sent a request in
-    Origin; when there is one, it has to be the console at that same Host. The device's own tools
-    send no Origin. The check stands in front of every route, so a refused request has no effect.
+    Origin; when there is one, it has to be the console at that same Host. Not every request
+    carries an Origin, so what the browser marks in Sec-Fetch-Site as coming from another site
+    (same-site is another port of this device) may only open one of the course's pages in a
+    window. The device's own tools send neither header, and an address typed by hand is marked
+    none. The check stands in front of every route, so a refused request has no effect.
     """
 
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http":
-            headers = Headers(scope=scope)
-            host, origin = headers.get("host", ""), headers.get("origin")
-            if not _asked_for_by_address(host) or (
-                    origin is not None and origin.partition("://")[2].lower() != host.lower()):
-                refusal = PlainTextResponse(_NOT_OWN_REQUEST, status_code=403)
-                await refusal(scope, receive, send)
-                return
+        if scope["type"] == "http" and not _is_own_request(scope):
+            refusal = PlainTextResponse(_NOT_OWN_REQUEST, status_code=403)
+            await refusal(scope, receive, send)
+            return
         await self.app(scope, receive, send)
 
 
