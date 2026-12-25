@@ -1,23 +1,31 @@
 # ABOUTME: Pins which requests the console answers: asked by address or localhost, by its own pages.
 # ABOUTME: A refused request gets 403 with a plain sentence and has no effect, whatever its route.
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
 from sigint101.app import create_app
+from sigint101.kiosk import KioskExit
 
 EXIT = "/api/kiosk/exit"
 
 
 @pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path / "data")) as asked:
+def exits():
+    """The calls that reached the exit handler: a stand-in, so no test closes a real kiosk."""
+    return []
+
+
+@pytest.fixture
+def client(tmp_path, exits):
+    def stand_in():
+        exits.append("called")
+        return KioskExit(flag=Path("none"), closed=(), reason="stand-in")
+
+    with TestClient(create_app(data_dir=tmp_path / "data", kiosk_exit=stand_in)) as asked:
         yield asked
-
-
-def _exits(tmp_path):
-    log = tmp_path / "data" / "events.jsonl"
-    return log.read_text(encoding="utf-8").count('"kiosk_exit"') if log.exists() else 0
 
 
 @pytest.mark.parametrize("host", [
@@ -47,18 +55,18 @@ def test_the_console_answers_to_no_other_name(client, host, path):
     ("[::1]:8008", "http://[::1]:8008"),
     ("127.0.0.1:8008", None),                       # curl and the device's own checks send none
 ])
-def test_the_consoles_own_pages_may_act(client, tmp_path, host, origin):
+def test_a_request_from_the_console_itself_acts(client, exits, host, origin):
     headers = {"Host": host} | ({"Origin": origin} if origin else {})
     assert client.post(EXIT, headers=headers).status_code != 403
-    assert _exits(tmp_path) == 1
+    assert exits == ["called"]
 
 
 @pytest.mark.parametrize("origin", [
     "https://course.example", "http://127.0.0.1:9000", "http://127.0.0.1", "http://localhost:8008",
     "http://127.0.0.1:8008.course.example", "null", "",
 ])
-def test_a_page_from_elsewhere_changes_nothing(client, tmp_path, origin):
+def test_a_page_from_elsewhere_changes_nothing(client, exits, origin):
     headers = {"Host": "127.0.0.1:8008", "Origin": origin}
     assert client.post(EXIT, headers=headers).status_code == 403
     assert client.get("/api/spectrum", headers=headers).status_code == 403
-    assert _exits(tmp_path) == 0
+    assert exits == []
