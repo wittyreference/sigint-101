@@ -1,0 +1,8 @@
+{
+  "command": "not run: no code changed",
+  "tried": "Documents only. The public-file, README and legal-text tests were run and pass; each sentence was compared with the code by a reader of another vendor, twice.",
+  "code": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "exitCode": null,
+  "sequence": 2,
+  "by": "claude:lead"
+}
