@@ -19,7 +19,8 @@ That decides how the texts are written. Every radio word is explained before it 
 ## How it teaches
 - **By doing.** The course sits on the instrument. A lesson uses the radio wherever the kit and the place allow it, and a
   recording or a worked example where they don't.
-- **Guess, look, learn why.** The learner makes a guess before the answer is shown. The guess gets no score.
+- **Guess, look, learn why.** The learner is asked for a guess before the answer is shown. The guess gets no score, and
+  the question can be passed over. Whether it was right is stored on the device.
 - **One idea a screen.** What a question needs stands on a screen before it.
 - **Honest.** A recording is called a recording. An empty band is shown empty. "No alert" never means "nothing is there".
 - **It warns and doesn't block.** Missing hardware or a quiet band is said plainly, and the lesson stays open.
@@ -40,8 +41,10 @@ That decides how the texts are written. Every radio word is explained before it 
 1. Two people try the first lessons in their short-screen form: one who knows the course, one who is new to it. What stops
    them is changed.
 2. The other lessons get the same form.
-3. An offline library opens from the same desktop, as an app of its own beside the course.
-4. Lessons on Meshtastic: the basics, everyday use, joining a group, finding faults.
+
+Also wanted, in no fixed order:
+- an offline library that opens from the same desktop, as an app of its own beside the course
+- one or more lessons on Meshtastic: the basics, everyday use, joining a group, finding faults
 
 ## Open
 - When is a lesson good enough? No measure is set for the two readers' trial.
