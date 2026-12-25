@@ -1317,7 +1317,9 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
         finally:
             await shutdown_console_state(app.state, trial=False)
 
-    app = FastAPI(title="SIGINT 101", lifespan=lifespan)
+    # The framework's own pages load scripts and fonts from the internet; nothing here uses them.
+    app = FastAPI(title="SIGINT 101", docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
     build_info = {
         **read_build(BASE_DIR.parent),
         "started_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

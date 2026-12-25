@@ -5921,3 +5921,9 @@ def test_a_measured_clock_error_is_still_there_after_locking_the_answer(tmp_path
             # The lesson sends the learner to this line after the page was loaded anew.
             assert page.count("pilot tolerance ±2 Hz (±105 ppm)") == panels
             assert "measured &mdash;" not in page
+
+
+@pytest.mark.parametrize("path", ["/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"])
+def test_the_framework_serves_no_pages_of_its_own(tmp_path, path):
+    # Its pages load scripts and fonts from the internet; the course's load nothing from there.
+    assert _client(tmp_path).get(path).status_code == 404
