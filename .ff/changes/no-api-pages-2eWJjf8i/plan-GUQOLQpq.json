@@ -1,0 +1,7 @@
+{
+  "format": 2,
+  "kind": "fix",
+  "text": "# The course serves no pages of its framework\n\nWrong: /docs and /redoc open on the course, and both load scripts and fonts from the internet; the course's pages load nothing from there.\nCause: FastAPI serves these pages, and the description they read at /openapi.json, unless it is told not to. The trial app switches them off, the course doesn't.\nChange: create_app switches the three off, as the trial app does. No lesson, page or tool uses them.\nTest: tests/test_app.py, red before the change: the four addresses answer 404.\nRisk: Someone who looked up the addresses of the API there reads sigint101/app.py from now on.\n",
+  "sequence": 1,
+  "by": "claude:lead"
+}
