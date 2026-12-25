@@ -1,0 +1,7 @@
+{
+  "format": 2,
+  "kind": "fix",
+  "text": "# The render check follows the short screens\n\nWrong: make render-check reports 18 of 658 screens as failed on main, and no lesson is broken.\nCause: The decode lessons' check looks for lesson 13's panel and its answers on the first screen of a step; they have screens of their own now. And the check refuses every write, so the course shows \"Place not saved\" on each screen, which pushes lesson 28's text out.\nChange: The check measures each screen of a step and asks for what its kind has to show; a step without its instrument or its question fails. The page answers the one call that saves the place by itself, so nothing is sent and the usual screen is measured. No lesson changes.\nTest: tests/test_render_decode_lessons.py, red before the change; make render-check, 18 failed before, none after; a picture made too tall on purpose is reported.\nRisk: The line \"Place not saved\" is no longer measured by accident on every screen.\n",
+  "sequence": 1,
+  "by": "claude:lead"
+}
