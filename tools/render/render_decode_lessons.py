@@ -64,6 +64,9 @@ PANEL_PARTS = {
     "[data-mesh-worked-example]": (".decoder__head", ".worked-mesh__row", ".worked-mesh__cap"),
 }
 
+# What a short screen may leave out: it shows a legend only where the learner needs one.
+OPTIONAL_ON_SHORT_SCREENS = ("[data-adsb-legend]",)
+
 MEASURE = r"""
 function box(el) {
   if (!el) return null;
@@ -120,7 +123,8 @@ function scrollDistance(el) {
   el.scrollTop = 0;
   return moved;
 }
-function measureDecodeStage(stage, screen, stepSelectors, forbiddenSelectors, panelParts) {
+function measureDecodeStage(stage, screen, stepSelectors, forbiddenSelectors, panelParts,
+                            optionalParts) {
   const all = [...document.querySelectorAll('.stage-panel')];
   all.forEach(p => { p.hidden = true; });
   const section = all.filter(p => p.dataset.stage === stage)[screen];
@@ -172,7 +176,8 @@ function measureDecodeStage(stage, screen, stepSelectors, forbiddenSelectors, pa
     const partSelectors = panelParts[selector] || [];
     const partsOk = !!el && partSelectors.every(partSel => {
       const matches = [...el.querySelectorAll(partSel)];
-      return matches.length > 0 && matches.every(node => {
+      if (!matches.length) return !!kind && optionalParts.includes(partSel);
+      return matches.every(node => {
         const pb = box(node);
         return visible(pb) && !clipped(node, pb);
       });
@@ -194,7 +199,9 @@ function measureDecodeStage(stage, screen, stepSelectors, forbiddenSelectors, pa
   const panelsOverlap = panels.every(p => p.present) && overlap(panels);
   const forbiddenFound = forbiddenSelectors.filter(selector => !!section.querySelector(selector));
 
-  const body = section.querySelector('.stage-panel__body');
+  // A short instrument screen says what to look for in one line in the footer.
+  const body = section.querySelector('.stage-panel__body') ||
+    (kind === 'instrument' ? section.querySelector('.stage-foot__cue') : null);
   const bodyBox = box(body);
   const readingOverflow = body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0;
   const readingScroll = scrollDistance(body);
@@ -315,7 +322,8 @@ def main(console):
                     measurements = []
                     for screen in range(count or 0):
                         args = ", ".join(json.dumps(arg) for arg in (
-                            stage, screen, expected, forbidden, PANEL_PARTS))
+                            stage, screen, expected, forbidden, PANEL_PARTS,
+                            OPTIONAL_ON_SHORT_SCREENS))
                         measurement = browser.ev(f"{MEASURE}\nmeasureDecodeStage({args})") or {}
                         measurements.append(measurement)
                         errors = failures(page, theme, stage, measurement)
