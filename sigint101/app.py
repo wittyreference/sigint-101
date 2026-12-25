@@ -16,6 +16,7 @@ from collections import Counter, OrderedDict, deque
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from ipaddress import ip_address
 from pathlib import Path
 from secrets import token_hex, token_urlsafe
 from time import monotonic
@@ -28,9 +29,17 @@ from uuid import uuid4
 
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .acars import AcarsDecoder, AcarsUnavailable
@@ -1027,6 +1036,10 @@ async def shutdown_console_state(state, *, trial: bool = False) -> list[str]:
     return state.shutdown_errors
 
 
+_NOT_OWN_REQUEST = ("SIGINT 101 answers only its own pages. "
+                    "Open the course by address: 127.0.0.1 or localhost, with its port.\n")
+
+
 class _Arrival:
     """Notes when each request reached the console, on the gate's monotonic clock (C81).
 
@@ -1075,6 +1088,43 @@ class _UncachedPages:
             await send(message)
 
         await self.app(scope, receive, send_uncached)
+
+
+def _asked_for_by_address(host: str) -> bool:
+    """Whether a Host header names the console as localhost or by an IP address, not by a name."""
+    name = re.sub(r":[0-9]+$", "", host)
+    if name.startswith("[") and name.endswith("]"):
+        name = name[1:-1]
+    if name.lower() == "localhost":
+        return True
+    try:
+        ip_address(name)
+    except ValueError:
+        return False
+    return True
+
+
+class _OwnRequests:
+    """Answers only what is asked of the console itself, by its own pages or by the device's tools.
+
+    The Host has to be an address or localhost. A browser names the page that sent a request in
+    Origin; when there is one, it has to be the console at that same Host. The device's own tools
+    send no Origin. The check stands in front of every route, so a refused request has no effect.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = Headers(scope=scope)
+            host, origin = headers.get("host", ""), headers.get("origin")
+            if not _asked_for_by_address(host) or (
+                    origin is not None and origin.partition("://")[2].lower() != host.lower()):
+                refusal = PlainTextResponse(_NOT_OWN_REQUEST, status_code=403)
+                await refusal(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 def arrival_ms(request) -> float | None:
@@ -1268,6 +1318,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     app.state.order_lock = threading.Lock()
     app.add_middleware(_Arrival)
     app.add_middleware(_UncachedPages)
+    app.add_middleware(_OwnRequests)    # in front of every route and static file
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
     def _audited_solo_by_id(solo_id: str):

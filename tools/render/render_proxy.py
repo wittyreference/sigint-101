@@ -102,6 +102,11 @@ def make_handler(upstream):
                 return
             headers = {key: value for key, value in self.headers.items()
                        if key.lower() not in HOP_BY_HOP and key.lower() != "host"}
+            # A browser names the page that loads a font in Origin. The console serves only its own
+            # pages, so this proxy's page is given the console's origin; any other stays as it is.
+            mine = f"http://127.0.0.1:{self.server.server_address[1]}"
+            headers = {key: origin if key.lower() == "origin" and value == mine else value
+                       for key, value in headers.items()}
             try:
                 conn = http.client.HTTPConnection(host, port, timeout=30)
                 conn.request(self.command, self.path, headers=headers)

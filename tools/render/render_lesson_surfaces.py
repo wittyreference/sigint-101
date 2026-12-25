@@ -39,7 +39,7 @@ def _render_committed_html() -> tuple[str, str, str]:
                 data_dir=Path(tmp),
                 probe=lambda: RadioProbe(False, "lsusb", "render check"),
             )
-            with TestClient(app) as client:
+            with TestClient(app, base_url="http://127.0.0.1") as client:
                 steps(client)
                 return client.get(f"/lesson/{lesson_id}").text
 

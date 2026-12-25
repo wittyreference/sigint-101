@@ -7,8 +7,20 @@ import os
 from pathlib import Path
 
 import pytest
+from starlette.testclient import TestClient
 
 pytest_plugins = ("tests.radio_fixtures",)
+
+# The console answers only to an address or localhost, and the test client asks by the made-up name
+# "testserver". Every test asks as the kiosk does, unless it names a base_url of its own.
+_client_init = TestClient.__init__
+
+
+def _ask_by_address(self, app, base_url="http://127.0.0.1:8008", *args, **kwargs):
+    _client_init(self, app, base_url, *args, **kwargs)
+
+
+TestClient.__init__ = _ask_by_address
 
 
 @pytest.fixture(autouse=True)

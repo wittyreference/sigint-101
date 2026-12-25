@@ -84,7 +84,7 @@ def _render_m39_fallback_html(shim: str) -> str:
             data_dir=Path(tmp),
             probe=lambda: RadioProbe(False, "lsusb", "render check"),
         )
-        with TestClient(app) as client:
+        with TestClient(app, base_url="http://127.0.0.1") as client:
             client.post("/api/predict?lesson_id=39", data={"prediction": "envelope-only"},
                         follow_redirects=False)
             html = client.get("/lesson/39").text
