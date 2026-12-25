@@ -128,27 +128,63 @@ def test_a_worked_scope_has_to_show_its_picture(tool):
     assert "[data-worked-picture]" not in tool.OPTIONAL_ON_SHORT_SCREENS
 
 
+ANSWER = {"text": "The answer."}
+KEEP = {"text": "What to keep."}
+NOT_SAVED = {"text": "Not saved.", "marked": True}
+
+
 @pytest.mark.parametrize("parts, shown", [
-    ([("The answer.", True, False), ("What to keep.", True, False)], True),
-    ([("The answer.", True, False), ("Not saved.", False, True)], True),
-    ([("The answer.", True, False), ("What to keep.", False, False)], False),
-    ([("What to keep.", False, False)], False),
-    ([("Not saved.", False, True)], False),
-    ([("  ", True, False)], False),
+    ([ANSWER, KEEP], True),
+    ([ANSWER, NOT_SAVED, {"text": "  "}], True),
+    ([ANSWER, {**KEEP, "rect": [0, 0, 0, 0]}], False),                 # no box: display none
+    ([ANSWER, {**KEEP, "style": {"visibility": "hidden"}}], False),
+    ([ANSWER, {**KEEP, "style": {"opacity": "0"}}], False),
+    ([ANSWER, {**KEEP, "style": {"overflowY": "hidden"}, "box": [0, 0, 700, 0]}], False),
+    ([ANSWER, {**KEEP, "style": {"overflowX": "clip"}, "box": [0, 0, 300, 30]}], False),
+    ([ANSWER, {**KEEP, "style": {"overflowY": "hidden"}}], True),      # room for all of it
+    ([ANSWER, {**KEEP, "style": {"display": "contents", "overflowY": "hidden"},
+               "box": [0, 0, 0, 0]}], True),
+    ([ANSWER, {**KEEP, "rect": [0, 900, 700, 930], "box": [0, 900, 700, 930]}], True),  # scrolls
+    ([NOT_SAVED], False),
+    ([{"text": "  "}], False),
 ])
-def test_text_a_style_hides_is_not_shown(tool, parts, shown):
-    # Each part: its text, whether the browser draws it, whether the page itself marks it hidden.
+def test_a_reading_screen_shows_all_its_text(tool, parts, shown):
     node = shutil.which("node")
     assert node, "node runs the panels' tests"
     ran = subprocess.run([node, "--input-type=module", "-e", tool.MEASURE + """
-      const parts = %s.map(([data, drawn, marked]) => ({
-        childNodes: [{nodeType: 3, data}],
-        checkVisibility: () => drawn,
+      const plain = {visibility: 'visible', opacity: '1', display: 'block',
+                     overflowX: 'visible', overflowY: 'visible'};
+      const element = (parentElement, bounds, style, marked) => ({
+        parentElement, style: {...plain, ...style}, clientLeft: 0, clientTop: 0,
+        clientWidth: bounds[2] - bounds[0], clientHeight: bounds[3] - bounds[1],
+        getBoundingClientRect: () => rect(bounds),
         closest: selector => (selector === '[hidden]' && marked ? {} : null),
+      });
+      const rect = ([left, top, right, bottom]) =>
+        ({left, top, right, bottom, width: right - left, height: bottom - top});
+      const line = [0, 0, 700, 30];
+      const panel = element(null, [0, 0, 800, 480], {overflowY: 'hidden'});
+      const body = element(panel, [0, 0, 700, 300], {overflowY: 'auto', overflowX: 'hidden'});
+      const texts = %s.map(part => ({
+        data: part.text, rect: part.rect || line,
+        parentElement: element(body, part.box || line, part.style, part.marked),
       }));
-      const body = {childNodes: [], querySelectorAll: () => parts, closest: () => null,
-                    checkVisibility: () => true};
-      console.log(JSON.stringify(wordsShown(body)));
+      globalThis.NodeFilter = {SHOW_TEXT: 4};
+      globalThis.getComputedStyle = el => el.style;
+      globalThis.document = {
+        createTreeWalker: (root, what) => {
+          if (root !== body || what !== 4) throw new Error('walks something else');
+          let at = -1;
+          return {nextNode: () => ++at < texts.length, get currentNode() { return texts[at]; }};
+        },
+        createRange: () => ({
+          selectNodeContents(text) { this.text = text; },
+          getBoundingClientRect() { return rect(this.text.rect); },
+        }),
+      };
+      const first = wordsShown(body);
+      panel.style.opacity = '0';
+      console.log(JSON.stringify([first, wordsShown(body)]));
     """ % json.dumps(parts)], capture_output=True, text=True, timeout=20)
     assert ran.returncode == 0, ran.stderr
-    assert json.loads(ran.stdout) is shown
+    assert json.loads(ran.stdout) == [shown, False]   # and never on a transparent screen

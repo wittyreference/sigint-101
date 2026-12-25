@@ -125,12 +125,34 @@ function scrollDistance(el) {
   el.scrollTop = 0;
   return moved;
 }
+function drawn(text, body) {
+  // The text itself is measured, not the element around it: that one can lack a box, or cut.
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  const t = box(range);
+  if (!t.width || !t.height) return false;
+  if (getComputedStyle(text.parentElement).visibility !== 'visible') return false;
+  let inBody = true;
+  for (let p = text.parentElement; p; p = p.parentElement) {
+    const {opacity, display, overflowX, overflowY} = getComputedStyle(p);
+    if (opacity === '0') return false;
+    if (p === body) inBody = false;   // the body may scroll, and its own place is measured apart
+    if (!inBody || display === 'contents') continue;
+    const r = box(p), cuts = ['hidden', 'clip'];
+    if (cuts.includes(overflowX) && (t.left < r.left - 1 || t.right > r.right + 1)) return false;
+    if (cuts.includes(overflowY) && (t.top < r.top - 1 || t.bottom > r.bottom + 1)) return false;
+  }
+  return true;
+}
 function wordsShown(body) {
   // Every piece of text has to be drawn, but for what the page itself marks hidden.
-  const written = [body, ...body.querySelectorAll('*')].filter(el => !el.closest('[hidden]') &&
-    [...el.childNodes].some(node => node.nodeType === 3 && node.data.trim()));
-  return written.length > 0 && written.every(el =>
-    el.checkVisibility({opacityProperty: true, visibilityProperty: true}));
+  const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const written = [];
+  while (walk.nextNode()) {
+    const text = walk.currentNode;
+    if (text.data.trim() && !text.parentElement.closest('[hidden]')) written.push(text);
+  }
+  return written.length > 0 && written.every(text => drawn(text, body));
 }
 function showScreen(stage, screen) {
   const all = [...document.querySelectorAll('.stage-panel')];
