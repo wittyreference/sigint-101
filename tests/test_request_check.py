@@ -91,6 +91,8 @@ def test_another_site_gets_nothing_but_a_page_in_a_window(client, site, path, mo
 def test_a_form_of_another_site_is_refused_though_it_opens_a_page(client, exits, site):
     assert client.post(EXIT, headers=_sent(site, "navigate", "document")).status_code == 403
     assert exits == []
+    page = client.post("/lesson/1", headers=_sent(site, "navigate", "document"))
+    assert page.status_code == 403                                # not the 405 of the page itself
 
 
 @pytest.mark.parametrize("site, path, mode, dest", [
