@@ -1,0 +1,7 @@
+{
+  "format": 2,
+  "kind": "chore",
+  "text": "# Three documents at the top of the repository\n\nChange: PRODUCT.md says what the course is for and for whom, DESIGN.md how it should look and feel, SECURITY.md how the\nrepository and the course are kept safe and how to report a problem. README.md links to them. No code, no lesson, no test changes.\n\nRules for the texts: a claim either holds in the code today or is a decision of the owner; what is not decided stands under\n\"Open\"; no legal text outside LEGAL-NOTICE.md; no lab name, host, address or person.\n\nChecks: tests/test_public_repo.py, tests/test_readme.py and the legal-text tests; a reader of another vendor compares each claim\nwith the code; the owner reads PRODUCT.md before the merge; private vulnerability reports are switched on before the merge.\n",
+  "sequence": 1,
+  "by": "claude:lead"
+}
