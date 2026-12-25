@@ -824,3 +824,27 @@ the order. Use `_sections`, `_question_section`, `_panel_order` and `lesson.pred
 ## 2026-12-24: Looking at another process's open files
 **Finding.** `os.path.realpath` on `/proc/PID/fd/N` raises when the file closes between its two looks. It failed a gate once in several runs.
 **How to apply.** Use `os.readlink` and take FileNotFoundError as "not this one".
+
+## 2026-12-25: A browser names the sending page when it loads a font
+**Finding.** Font requests carry an Origin even on the same site. A proxy in front of the console that kept its own Origin made the render checks measure a fallback typeface.
+**How to apply.** A proxy turns its own Origin into the console's.
+
+## 2026-12-25: A test that calls the real kiosk exit leaves a marker
+**Finding.** `sigint101-kiosk-exited` stays in the runtime folder of whoever ran the test.
+**How to apply.** Give `create_app` a stand-in `kiosk_exit`.
+
+## 2026-12-25: The render check isn't part of the gate
+**Finding.** `make render-check` was red on main for a day without anyone noticing. It sees each page with every write refused, so what the course shows only when saving fails was on every screen it measured.
+**How to apply.** Run it before each request that touches a screen, a style or a script, and compare with main: 688 pass on 2026-12-25.
+
+## 2026-12-25: Measure the text, not the element around it
+**Finding.** A check for hidden text that asked the elements passed a paragraph of no height and failed one with `display: contents`.
+**How to apply.** Take the text's own place from a Range, and look whether anything between it and the scrolling body cuts it.
+
+## 2026-12-25: A planted fault can be overridden
+**Finding.** A stronger style rule won over the planted one, and the check looked blind.
+**How to apply.** Plant with `!important`, in a copy of the tree, and look that the fault is there before trusting a green check.
+
+## 2026-12-25: rsync passes a closed folder's rights on
+**Finding.** `rsync -a root/ TARGET/` gives the target's `/` the 700 of the folder it came from.
+**How to apply.** `chmod 755` on the target afterwards.

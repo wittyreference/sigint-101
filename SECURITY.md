@@ -21,8 +21,8 @@ Fixes go into the `main` branch. There are no other maintained versions.
 ## The running course
 - **It has no login,** so it belongs on the device only. As installed, and with `make run`, it answers on `127.0.0.1`. Don't change
   that: whoever reaches the course can use it, and see and change what it has stored.
-- **It looks at where a request comes from.** The request has to name the device by address or as `localhost`. If the browser says
-  which page sent it, that has to be the course itself. Programs on the device can ask without saying so.
+- **It looks at where a request comes from.** The request has to name the device by address or as `localhost`. A web page from
+  elsewhere may link to the course, and nothing more. This rests on what the browser says; programs on the device can ask freely.
 - **What the learner does stays on the device.** Progress, answers, event logs and recordings are in the course's `data` folder.
   The browser's own profile and the system's log hold traces too. The course reports nothing to anyone, and the lesson pages load
   nothing from the internet.
