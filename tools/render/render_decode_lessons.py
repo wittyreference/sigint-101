@@ -58,7 +58,8 @@ FORBIDDEN_PANELS = {
 }
 
 PANEL_PARTS = {
-    "[data-adsb-worked-example]": (".decoder__head", ".radar__scope", "[data-adsb-legend]"),
+    "[data-adsb-worked-example]": (".decoder__head", ".radar__scope",
+                                    "[data-worked-picture]", "[data-adsb-legend]"),
     "[data-dmr-worked-example]": (".decoder__head", ".worked-dmr__item"),
     "[data-sstv-worked-example]": (".decoder__head", ".worked-sstv__body"),
     "[data-mesh-worked-example]": (".decoder__head", ".worked-mesh__row", ".worked-mesh__cap"),
@@ -117,18 +118,23 @@ function overlap(items) {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
 }
 function scrollDistance(el) {
-  if (!el) return 0;
+  // Only what the learner can scroll counts: a script moves hidden overflow too.
+  if (!el || !['auto', 'scroll'].includes(getComputedStyle(el).overflowY)) return 0;
   el.scrollTop = el.scrollHeight;
   const moved = el.scrollTop;
   el.scrollTop = 0;
   return moved;
 }
+function showScreen(stage, screen) {
+  const all = [...document.querySelectorAll('.stage-panel')];
+  const section = all.filter(p => p.dataset.stage === stage)[screen];
+  all.forEach(p => { p.hidden = p !== section; });
+}
 function measureDecodeStage(stage, screen, stepSelectors, forbiddenSelectors, panelParts,
                             optionalParts) {
   const all = [...document.querySelectorAll('.stage-panel')];
-  all.forEach(p => { p.hidden = true; });
   const section = all.filter(p => p.dataset.stage === stage)[screen];
-  if (!section) return {err: 'missing stage panel'};
+  if (!section || section.hidden) return {err: 'missing stage panel'};
   // A step is one screen, or several short ones of which each has a kind.
   const kind = section.dataset.screenKind || null;
   const expectedSelectors = kind && kind !== 'instrument' ? [] : stepSelectors;
@@ -203,6 +209,8 @@ function measureDecodeStage(stage, screen, stepSelectors, forbiddenSelectors, pa
   const body = section.querySelector('.stage-panel__body') ||
     (kind === 'instrument' ? section.querySelector('.stage-foot__cue') : null);
   const bodyBox = box(body);
+  const readingShown = !!body && !!body.textContent.trim() && visible(bodyBox) &&
+    getComputedStyle(body).visibility === 'visible';
   const readingOverflow = body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0;
   const readingScroll = scrollDistance(body);
   const instrument = section.matches('.stage-panel--instrument');
@@ -221,6 +229,7 @@ function measureDecodeStage(stage, screen, stepSelectors, forbiddenSelectors, pa
     panelsOverlap,
     forbiddenFound,
     narrationFits,
+    readingShown,
     readingOverflow,
     readingScroll,
   };
@@ -276,6 +285,8 @@ def failures(page, theme, stage, measurement):
     if not measurement.get("narrationFits"):
         errors.append("instrument narration clipped or hidden")
     reads = kind != "instrument" if kind else stage in ("frame", "explain")
+    if reads and kind != "question" and not measurement.get("readingShown"):
+        errors.append("nothing to read: the text is missing or out of sight")
     if (reads
             and measurement.get("readingOverflow", 0) > 1
             and measurement.get("readingScroll", 0) <= 0):
@@ -324,6 +335,9 @@ def main(console):
                         args = ", ".join(json.dumps(arg) for arg in (
                             stage, screen, expected, forbidden, PANEL_PARTS,
                             OPTIONAL_ON_SHORT_SCREENS))
+                        # Shown first and measured in a call of its own: the page's scripts put
+                        # things on a screen when it is shown (lesson 13's second aircraft).
+                        browser.ev(f"{MEASURE}\nshowScreen({json.dumps(stage)}, {screen})")
                         measurement = browser.ev(f"{MEASURE}\nmeasureDecodeStage({args})") or {}
                         measurements.append(measurement)
                         errors = failures(page, theme, stage, measurement)

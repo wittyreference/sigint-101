@@ -31,7 +31,8 @@ def _screen(stage, kind, *names, panels=(), **more):
             "kind": kind, "last": False, "controls": [_control(name) for name in names],
             "controlsOverlap": False, "panelsOverlap": False, "forbiddenFound": [],
             "panels": [{"selector": one, "present": True, "fits": True} for one in panels],
-            "narrationFits": True, "readingOverflow": 0, "readingScroll": 0, **more}
+            "narrationFits": True, "readingShown": True,
+            "readingOverflow": 0, "readingScroll": 0, **more}
 
 
 WORDS = _screen("demo", "text", "Back", "Prev", "Next step")
@@ -60,6 +61,8 @@ def _changed(screen, **changes):
     ("demo", _changed(PICTURE, panels=[]), "panel measurement count"),
     ("demo", _changed(PICTURE, narrationFits=False), "narration"),
     ("demo", _changed(WORDS, readingOverflow=40), "overflows without scrolling"),
+    ("demo", _changed(WORDS, readingShown=False), "nothing to read"),
+    ("explain", _changed(LAST, readingShown=False), "nothing to read"),
     ("demo", _changed(WORDS, controls=[_control("Back"), _control("Prev")]), "Next step"),
     ("predict", _changed(QUESTION, controls=QUESTION["controls"][:-1]), "Lock it in"),
     ("explain", _changed(LAST, controls=LAST["controls"][:-1]), "Complete lesson"),
@@ -107,11 +110,19 @@ def test_a_check_answers_a_saved_place_and_nothing_else(monkeypatch):
       globalThis.window = {fetch: input => { passed.push(String(input)); return 'passed on'; }};
       """ + script + """
       const save = await window.fetch('/api/stage?lesson_id=28', {method: 'POST'});
-      const other = ['/api/lora', '/api/opened?lesson_id=28', '/api/stages'];
-      const rest = other.map(path => window.fetch(path));
+      const post = {method: 'POST'};
+      const other = [['/api/lora', post], ['/api/opened?lesson_id=28', post], ['/api/stages', post],
+                     ['/api/stage', {}], ['http://127.0.0.1:9/api/stage', post]];
+      const rest = other.map(([path, init]) => window.fetch(path, init));
       console.log(JSON.stringify({ok: save.ok, body: await save.json(), rest, passed}));
     """], capture_output=True, text=True, timeout=20)
     assert ran.returncode == 0, ran.stderr
     assert json.loads(ran.stdout) == {
-        "ok": True, "body": {"recorded": True}, "rest": ["passed on"] * 3,
-        "passed": ["/api/lora", "/api/opened?lesson_id=28", "/api/stages"]}
+        "ok": True, "body": {"recorded": True}, "rest": ["passed on"] * 5,
+        "passed": ["/api/lora", "/api/opened?lesson_id=28", "/api/stages", "/api/stage",
+                   "http://127.0.0.1:9/api/stage"]}
+
+
+def test_a_worked_scope_has_to_show_its_picture(tool):
+    assert "[data-worked-picture]" in tool.PANEL_PARTS[EXAMPLE]
+    assert "[data-worked-picture]" not in tool.OPTIONAL_ON_SHORT_SCREENS

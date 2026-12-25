@@ -116,7 +116,9 @@ PLACE_SAVED = """
   const ask = window.fetch.bind(window);
   window.fetch = (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
-    if (url.pathname !== '/api/stage') return ask(input, init);
+    const saves = (init?.method || input.method || 'GET').toUpperCase() === 'POST' &&
+      url.origin === new URL(location.href).origin && url.pathname === '/api/stage';
+    if (!saves) return ask(input, init);
     return Promise.resolve(new Response('{"recorded": true}', {
       status: 200, headers: {'content-type': 'application/json'},
     }));
