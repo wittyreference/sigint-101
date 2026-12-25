@@ -70,3 +70,36 @@ def test_a_page_from_elsewhere_changes_nothing(client, exits, origin):
     assert client.post(EXIT, headers=headers).status_code == 403
     assert client.get("/api/spectrum", headers=headers).status_code == 403
     assert exits == []
+
+
+def _sent(site, mode, dest):
+    return {"Host": "127.0.0.1:8008", "Sec-Fetch-Site": site, "Sec-Fetch-Mode": mode,
+            "Sec-Fetch-Dest": dest}
+
+
+@pytest.mark.parametrize("site", ["cross-site", "same-site"])     # same-site: another port here
+@pytest.mark.parametrize("path, mode, dest", [
+    ("/api/spectrum", "no-cors", "image"), ("/api/spectrum", "cors", "empty"),
+    ("/api/spectrum", "navigate", "document"), ("/lesson/1", "navigate", "iframe"),
+    ("/lesson/1", "no-cors", "script"), ("/static/app.css", "no-cors", "style"),
+])
+def test_another_site_gets_nothing_but_a_page_in_a_window(client, site, path, mode, dest):
+    assert client.get(path, headers=_sent(site, mode, dest)).status_code == 403
+
+
+@pytest.mark.parametrize("site", ["cross-site", "same-site"])
+def test_a_form_of_another_site_is_refused_though_it_opens_a_page(client, exits, site):
+    assert client.post(EXIT, headers=_sent(site, "navigate", "document")).status_code == 403
+    assert exits == []
+
+
+@pytest.mark.parametrize("site, path, mode, dest", [
+    ("cross-site", "/lesson/1", "navigate", "document"),          # a link to the course
+    ("same-site", "/", "navigate", "document"),
+    ("none", "/lesson/1", "navigate", "document"),                # typed by hand, or the kiosk
+    ("none", "/api/battery", "navigate", "document"),
+    ("same-origin", "/api/battery", "cors", "empty"),             # the course's own page
+    ("same-origin", "/static/app.css", "no-cors", "style"),
+])
+def test_links_the_kiosk_and_the_courses_pages_are_served(client, site, path, mode, dest):
+    assert client.get(path, headers=_sent(site, mode, dest)).status_code == 200
