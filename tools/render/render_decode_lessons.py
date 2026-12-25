@@ -1,5 +1,5 @@
 # ABOUTME: Checks the five decode lessons (13, 24, 25, 27, 28) at 800x480 in all three themes.
-# ABOUTME: Verifies Back, Next/Commit, Complete, worked panels and live panels fit without clipping.
+# ABOUTME: Verifies Back, Next/Commit, Complete, worked and live panels fit, on every short screen.
 
 import json
 import os
@@ -120,10 +120,14 @@ function scrollDistance(el) {
   el.scrollTop = 0;
   return moved;
 }
-function measureDecodeStage(stage, expectedSelectors, forbiddenSelectors, panelParts) {
-  document.querySelectorAll('.stage-panel').forEach(p => { p.hidden = true; });
-  const section = document.querySelector(`.stage-panel[data-stage="${stage}"]`);
+function measureDecodeStage(stage, screen, stepSelectors, forbiddenSelectors, panelParts) {
+  const all = [...document.querySelectorAll('.stage-panel')];
+  all.forEach(p => { p.hidden = true; });
+  const section = all.filter(p => p.dataset.stage === stage)[screen];
   if (!section) return {err: 'missing stage panel'};
+  // A step is one screen, or several short ones of which each has a kind.
+  const kind = section.dataset.screenKind || null;
+  const expectedSelectors = kind && kind !== 'instrument' ? [] : stepSelectors;
   section.hidden = false;
 
   const back = control(document.querySelector('a.btn-back'), 'Back');
@@ -138,7 +142,7 @@ function measureDecodeStage(stage, expectedSelectors, forbiddenSelectors, panelP
   const controls = primary.slice();
   let controlsOverlap = overlap(primary);
 
-  if (stage === 'predict') {
+  if (stage === 'predict' && (!kind || kind === 'question')) {
     const chips = [...section.querySelectorAll('.predict-chip')];
     const chipControls = chips.map(chip =>
       control(chip, chip.querySelector('.predict-chip__key')?.textContent?.trim() || '?'));
@@ -202,6 +206,8 @@ function measureDecodeStage(stage, expectedSelectors, forbiddenSelectors, panelP
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
     theme: document.querySelector('.app')?.dataset.theme,
     stage: section.dataset.stage,
+    kind,
+    last: section === all[all.length - 1],
     controls,
     controlsOverlap,
     panels,
@@ -231,11 +237,13 @@ def failures(page, theme, stage, measurement):
         errors.append(f"stage {measurement.get('stage')!r} != {stage!r}")
 
     controls = measurement.get("controls", [])
+    kind = measurement.get("kind")   # None: the step is one screen and holds everything itself
     required = {"Back"}
     if stage != "frame":
         required.add("Prev")
-    required.add("Complete lesson" if stage == "explain" else "Next step")
-    if stage == "predict":
+    ends = stage == "explain" and (not kind or measurement.get("last"))
+    required.add("Complete lesson" if ends else "Next step")
+    if stage == "predict" and kind in (None, "question"):
         required.update(("A", "B", "C", "Lock it in"))
     if not required <= {item["name"] for item in controls}:
         errors.append(f"missing controls: {sorted(required - {item['name'] for item in controls})}")
@@ -246,7 +254,7 @@ def failures(page, theme, stage, measurement):
     if measurement.get("controlsOverlap"):
         errors.append("controls overlap")
 
-    expected = EXPECTED_PANELS.get((page, stage), ())
+    expected = EXPECTED_PANELS.get((page, stage), ()) if kind in (None, "instrument") else ()
     panels = measurement.get("panels", [])
     if len(panels) != len(expected):
         errors.append("panel measurement count mismatch")
@@ -260,10 +268,26 @@ def failures(page, theme, stage, measurement):
 
     if not measurement.get("narrationFits"):
         errors.append("instrument narration clipped or hidden")
-    if (stage in ("frame", "explain")
+    reads = kind != "instrument" if kind else stage in ("frame", "explain")
+    if (reads
             and measurement.get("readingOverflow", 0) > 1
             and measurement.get("readingScroll", 0) <= 0):
         errors.append("reading body overflows without scrolling")
+    return errors
+
+
+def step_failures(page, stage, measurements):
+    """What a whole step lacks: its screens, the one with the instrument, the one that asks."""
+    if not measurements:
+        return ["missing stage panel"]
+    kinds = [measurement.get("kind") for measurement in measurements]
+    if None in kinds:
+        return []
+    errors = []
+    if (page, stage) in EXPECTED_PANELS and "instrument" not in kinds:
+        errors.append("no instrument screen")
+    if stage == "predict" and "question" not in kinds:
+        errors.append("no question screen")
     return errors
 
 
@@ -284,15 +308,24 @@ def main(console):
                 for stage in stages:
                     expected = list(EXPECTED_PANELS.get((page, stage), ()))
                     forbidden = list(FORBIDDEN_PANELS.get((page, stage), ()))
-                    args = ", ".join(
-                        json.dumps(arg) for arg in (stage, expected, forbidden, PANEL_PARTS)
-                    )
-                    measurement = browser.ev(f"{MEASURE}\nmeasureDecodeStage({args})") or {}
-                    errors = failures(page, theme, stage, measurement)
-                    if errors:
-                        measurement["failures"] = errors
                     label = f"decode-lessons {theme} {page} {stage}"
-                    failed |= verdict(not errors, label, measurement)
+                    count = browser.ev(
+                        f"document.querySelectorAll('.stage-panel[data-stage=\"{stage}\"]').length"
+                    )
+                    measurements = []
+                    for screen in range(count or 0):
+                        args = ", ".join(json.dumps(arg) for arg in (
+                            stage, screen, expected, forbidden, PANEL_PARTS))
+                        measurement = browser.ev(f"{MEASURE}\nmeasureDecodeStage({args})") or {}
+                        measurements.append(measurement)
+                        errors = failures(page, theme, stage, measurement)
+                        if errors:
+                            measurement["failures"] = errors
+                        name = f"{label} screen {screen + 1}" if count > 1 else label
+                        failed |= verdict(not errors, name, measurement)
+                    errors = step_failures(page, stage, measurements)
+                    if errors:
+                        failed |= verdict(False, label, {"failures": errors})
         return int(failed)
     finally:
         leave_page(browser)

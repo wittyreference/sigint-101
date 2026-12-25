@@ -108,10 +108,27 @@ def check_navigation(client, method, params):
         raise CDPError(f"refusing to load {url} directly; pages load through the render proxy")
 
 
+# Every write is refused, so the course would say "Place not saved" on each screen, a line that a
+# learner sees only when saving fails. The page itself answers that one call instead: nothing is
+# sent, and the check measures the screen a learner sees.
+PLACE_SAVED = """
+(() => {
+  const ask = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+    if (url.pathname !== '/api/stage') return ask(input, init);
+    return Promise.resolve(new Response('{"recorded": true}', {
+      status: 200, headers: {'content-type': 'application/json'},
+    }));
+  };
+})();
+"""
+
+
 def block_console_api(c, exit_check=True):
     """Block every console API request on this page for as long as this client is attached.
 
-    Both commands must succeed (a protocol error raises), and only then is the client marked
+    Every command here must succeed (a protocol error raises), and only then is the client marked
     blocked, so no page loads before the block is in place. The block belongs to this DevTools
     session: it ends when the connection closes, while the page would stay loaded and polling.
     So the page is also left on about:blank before the client closes (leave_page), at the latest
@@ -121,6 +138,7 @@ def block_console_api(c, exit_check=True):
     """
     c.call("Network.enable")
     c.call("Network.setBlockedURLs", {"urls": [CONSOLE_API]})
+    c.call("Page.addScriptToEvaluateOnNewDocument", {"source": PLACE_SAVED})
     c.blocked = True
     if exit_check:
         atexit.register(_leave_at_exit, c)
