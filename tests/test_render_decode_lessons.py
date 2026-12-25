@@ -126,3 +126,29 @@ def test_a_check_answers_a_saved_place_and_nothing_else(monkeypatch):
 def test_a_worked_scope_has_to_show_its_picture(tool):
     assert "[data-worked-picture]" in tool.PANEL_PARTS[EXAMPLE]
     assert "[data-worked-picture]" not in tool.OPTIONAL_ON_SHORT_SCREENS
+
+
+@pytest.mark.parametrize("parts, shown", [
+    ([("The answer.", True, False), ("What to keep.", True, False)], True),
+    ([("The answer.", True, False), ("Not saved.", False, True)], True),
+    ([("The answer.", True, False), ("What to keep.", False, False)], False),
+    ([("What to keep.", False, False)], False),
+    ([("Not saved.", False, True)], False),
+    ([("  ", True, False)], False),
+])
+def test_text_a_style_hides_is_not_shown(tool, parts, shown):
+    # Each part: its text, whether the browser draws it, whether the page itself marks it hidden.
+    node = shutil.which("node")
+    assert node, "node runs the panels' tests"
+    ran = subprocess.run([node, "--input-type=module", "-e", tool.MEASURE + """
+      const parts = %s.map(([data, drawn, marked]) => ({
+        childNodes: [{nodeType: 3, data}],
+        checkVisibility: () => drawn,
+        closest: selector => (selector === '[hidden]' && marked ? {} : null),
+      }));
+      const body = {childNodes: [], querySelectorAll: () => parts, closest: () => null,
+                    checkVisibility: () => true};
+      console.log(JSON.stringify(wordsShown(body)));
+    """ % json.dumps(parts)], capture_output=True, text=True, timeout=20)
+    assert ran.returncode == 0, ran.stderr
+    assert json.loads(ran.stdout) is shown

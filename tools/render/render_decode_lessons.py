@@ -125,6 +125,13 @@ function scrollDistance(el) {
   el.scrollTop = 0;
   return moved;
 }
+function wordsShown(body) {
+  // Every piece of text has to be drawn, but for what the page itself marks hidden.
+  const written = [body, ...body.querySelectorAll('*')].filter(el => !el.closest('[hidden]') &&
+    [...el.childNodes].some(node => node.nodeType === 3 && node.data.trim()));
+  return written.length > 0 && written.every(el =>
+    el.checkVisibility({opacityProperty: true, visibilityProperty: true}));
+}
 function showScreen(stage, screen) {
   const all = [...document.querySelectorAll('.stage-panel')];
   const section = all.filter(p => p.dataset.stage === stage)[screen];
@@ -209,8 +216,7 @@ function measureDecodeStage(stage, screen, stepSelectors, forbiddenSelectors, pa
   const body = section.querySelector('.stage-panel__body') ||
     (kind === 'instrument' ? section.querySelector('.stage-foot__cue') : null);
   const bodyBox = box(body);
-  const readingShown = !!body && !!body.textContent.trim() && visible(bodyBox) &&
-    getComputedStyle(body).visibility === 'visible';
+  const readingShown = !!body && visible(bodyBox) && wordsShown(body);
   const readingOverflow = body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0;
   const readingScroll = scrollDistance(body);
   const instrument = section.matches('.stage-panel--instrument');
