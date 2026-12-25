@@ -1,0 +1,7 @@
+{
+  "format": 2,
+  "kind": "fix",
+  "text": "# One check for every request to the console\n\nWrong: The console has no rule of its own for which requests it answers.\nCause: It relied on listening on the device only.\nChange: A first step in front of all routes answers a request only if its Host is an IP address or localhost, and, if it names an Origin, only if that is the console itself. Anything else gets 403 and one sentence saying how to open the course. No route changes. The shared test setup asks for the console by address instead of the test client's made-up name.\nTest: tests/test_request_check.py, red before the change: hosts and origins that are served, those that are refused, no effect from a refused request, pages, API and static files alike.\nRisk: Something that opens the course by a machine's name would be refused. Kiosk, managed start, checks and render tools use 127.0.0.1 or localhost; an address in the network and a forwarded port on localhost keep working.\n",
+  "sequence": 1,
+  "by": "claude:lead"
+}
