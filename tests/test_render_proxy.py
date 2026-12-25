@@ -10,6 +10,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+import uvicorn
+
+from sigint101.app import create_app
 
 pytestmark = pytest.mark.slow
 
@@ -73,11 +76,12 @@ def console():
             server.shutdown()
 
 
-def _request(proxy, method, path):
+def _request(proxy, method, path, headers={}):
     host, port = proxy.split("//", 1)[1].split(":")
     conn = http.client.HTTPConnection(host, int(port), timeout=10)
     try:
-        conn.request(method, path, body=b"x" if method in ("POST", "PUT", "PATCH") else None)
+        conn.request(method, path, body=b"x" if method in ("POST", "PUT", "PATCH") else None,
+                     headers=headers)
         reply = conn.getresponse()
         return reply.status, reply.headers, reply.read()   # headers: case-insensitive names
     finally:
@@ -99,6 +103,33 @@ def test_a_redirect_stays_on_the_proxy(console):
     status, headers, _ = _request(proxy, "GET", "/operate")
     assert status == 303
     assert headers["Location"] == f"{proxy}/operate/waterfall"
+
+
+@pytest.fixture
+def real_console(tmp_path):
+    """The course itself on a loopback port of its own."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    config = uvicorn.Config(create_app(data_dir=tmp_path / "data"), log_level="error", ws="none")
+    server = uvicorn.Server(config)
+    worker = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+    worker.start()
+    try:
+        yield f"http://127.0.0.1:{listener.getsockname()[1]}"
+    finally:
+        server.should_exit = True
+        worker.join(timeout=10)
+        listener.close()
+
+
+@pytest.mark.parametrize("font", ["ptmono-latin.woff2", "russoone-latin.woff2"])
+def test_a_page_on_the_proxy_gets_the_courses_fonts(real_console, font):
+    # A browser names the sending page in Origin when it loads a font. On the proxy that page has
+    # the proxy's address, and the console serves only its own.
+    proxy = _module("render_proxy").serve_in_thread(real_console)
+    path = f"/static/fonts/{font}"
+    status, _, body = _request(proxy, "GET", path, {"Origin": proxy})
+    assert (status, body[:4]) == (200, b"wOF2")
+    assert _request(proxy, "GET", path, {"Origin": "http://course.example"})[0] == 403
 
 
 @pytest.mark.parametrize("path", ["/api/opened?lesson_id=1", "/api/decode", "/api", "/%61pi/stage",

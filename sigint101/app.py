@@ -1318,7 +1318,7 @@ def create_app(*, pack_dir=PACK_DIR, data_dir=DATA_DIR, probe=probe_rtlsdr,
     app.state.order_lock = threading.Lock()
     app.add_middleware(_Arrival)
     app.add_middleware(_UncachedPages)
-    app.add_middleware(_OwnRequests)    # added last, so it runs first
+    app.add_middleware(_OwnRequests)    # in front of every route and static file
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
     def _audited_solo_by_id(solo_id: str):
