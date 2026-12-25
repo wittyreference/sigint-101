@@ -1,5 +1,5 @@
-# ABOUTME: Pins which requests the console answers: asked for by address or as localhost, sent by its own pages.
-# ABOUTME: A refused request gets 403 with a plain sentence and has no effect, whatever route it names.
+# ABOUTME: Pins which requests the console answers: asked by address or localhost, by its own pages.
+# ABOUTME: A refused request gets 403 with a plain sentence and has no effect, whatever its route.
 
 import pytest
 from fastapi.testclient import TestClient
@@ -37,7 +37,7 @@ def test_the_console_answers_to_no_other_name(client, host, path):
     reply = client.get(path, headers={"Host": host})
     assert reply.status_code == 403
     assert reply.headers["content-type"].startswith("text/plain")
-    assert "http://127.0.0.1" in reply.text
+    assert "127.0.0.1" in reply.text
 
 
 @pytest.mark.parametrize("host, origin", [

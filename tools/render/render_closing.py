@@ -45,7 +45,7 @@ def _render_unsealed_l40_html() -> str:
             data_dir=data_dir,
             probe=lambda: RadioProbe(False, "lsusb", "render check"),
         )
-        with TestClient(app) as client:
+        with TestClient(app, base_url="http://127.0.0.1") as client:
             reply = client.post(
                 "/api/predict?lesson_id=40",
                 data={"prediction": app.state.lessons[40].answer[0]},

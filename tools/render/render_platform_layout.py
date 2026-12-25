@@ -64,7 +64,7 @@ def _build_course_docs():
             battery_gauge=_NoGauge(),
             power_notice_path=data / "power-notice",
         )
-        with TestClient(app) as client:
+        with TestClient(app, base_url="http://127.0.0.1") as client:
             untouched = next(lid for lid, item in lessons.items() if not item.check and lid != 10)
             progress = app.state.progress
             for lid, lesson in lessons.items():

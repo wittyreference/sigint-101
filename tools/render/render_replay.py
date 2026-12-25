@@ -207,7 +207,7 @@ def logbook_fixtures(data_dir):
     finally:
         with_progress.close()
     app = create_app(data_dir=data_dir, probe=lambda: RadioProbe(False, "lsusb", "render check"))
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         replay_only = client.get("/logbook").text
     stamp = mint({"kind": "reception", "ts": 124.0, "payload": {
         "instrument": "ism", "tool": "rtl_433", "command": "rtl_433 -d 0",
@@ -219,7 +219,7 @@ def logbook_fixtures(data_dir):
         progress.record_stamps([stamp])
     finally:
         progress.close()
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         both = client.get("/logbook").text
     return [replay_only, both]
 

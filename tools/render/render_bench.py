@@ -464,7 +464,7 @@ def missing_clip_unit_html(base_dir):
     data_dir.mkdir(parents=True, exist_ok=True)
     empty_recordings.mkdir(parents=True, exist_ok=True)
     app = create_app(data_dir=data_dir, recordings_dir=empty_recordings, probe=_no_radio)
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         return client.get("/unit/4").text
 
 
@@ -510,7 +510,7 @@ def passed_missing_clip_unit_html(base_dir):
     finally:
         prog.close()
     app = create_app(data_dir=data_dir, recordings_dir=empty_recordings, probe=_no_radio)
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         return client.get("/unit/4").text
 
 
@@ -568,7 +568,7 @@ def logbook_bench_html(base_dir):
     finally:
         prog.close()
     app = create_app(data_dir=data_dir, probe=_no_radio)
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         return client.get("/logbook").text
 
 
