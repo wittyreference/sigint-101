@@ -24,7 +24,7 @@ measuring device: large, plain, and never pretending. What the course is for sta
 - Across, one pixel for each measured value; down, a few pixels for each sweep. Nothing is filled in between, and nothing is
   drawn that wasn't measured.
 - Colour shows power, from blue (weak) through green and yellow to red (strong). In red-night the scale is red alone.
-  Texts say "colour", not "brightness": red is the strongest and is darker than yellow.
+  So a text should say "colour", not "brightness": red is the strongest and is darker than yellow. Some older texts don't yet.
 - If the radio can't be used, the screen says so and gives the reason. A quiet band is simply shown quiet.
 - Replayed signals carry the word REPLAY. They never count as a reception.
 
