@@ -53,3 +53,6 @@ setting up the radio and updating the kiosk.
 - `lesson_packs/` — one file per lesson
 - `tests/` — unit, integration, end-to-end
 - `ff.config.json` — feature-factory project config
+
+What the course is for: [PRODUCT.md](PRODUCT.md). How it looks and feels: [DESIGN.md](DESIGN.md).
+How it is kept safe, and how to report a problem: [SECURITY.md](SECURITY.md).
