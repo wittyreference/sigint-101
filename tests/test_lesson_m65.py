@@ -48,7 +48,7 @@ _LOCKOUT = re.compile(
     r" (?:first|before (?:you )?(?:continu|proceed)\w*)\b"
     r"|\b(?:cannot|can't|unable to) (?:continue|proceed|advance|complete)\b", re.I)
 _PRIVATE = re.compile(
-    r"\b(?:reference Nomad|Nomad|RC400L|Orbic Speed|RayCatcher|Kajeet|Verizon|Wireshark|macOS|"
+    r"\b(?:reference Nomad|RC400L|Orbic Speed|RayCatcher|Kajeet|Verizon|Wireshark|macOS|"
     r"Windows|tailnet)\b|(?:/home/|/srv/|[A-Z]:\\Users\\)"
     r"|\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b"
     r"|(?:\b(?:SSID|password|passphrase|admin password)\s*(?:=|:\s*[\"']?|is\s+[\"'])[^\s\"']+)"
@@ -171,7 +171,7 @@ def test_m65_states_power_and_ergonomics_without_nannying():
     assert len(re.findall(r"\bcomrade\b", frame, re.I)) == 1
     assert sum(len(re.findall(r"\bcomrade\b", text, re.I)) for text in _prose(lesson)) == 1
     _assert_cues(frame, r"own battery", r"separate USB-C (?:wall )?charger",
-                 r"(?:support|rest|set|put).{0,45}\bRecon\b", r"Hold the Orbic hotspot\.")
+                 r"(?:support|rest|set|put).{0,45}\bNomad\b", r"Hold the Orbic hotspot\.")
     legend = [s for s in _sentences(_plain(frame)) if re.search(r"\b(?:green|blue|white|yellow|"
                                                                r"orange|red)\b", s, re.I)]
     assert len(legend) == 1, legend

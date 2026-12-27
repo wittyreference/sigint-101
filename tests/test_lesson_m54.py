@@ -65,11 +65,11 @@ _TX_FRAME_ITEMS = {
     ),
     "separate antennas to avoid overloading the receiver": (
         r"\b(?:sending|transmitting|TX)\s+antenna\b[^.!?]*\b(?:close|near)\b[^.!?]*"
-        r"\bRecon\b[^.!?]*\boverload\b[^.!?]*\breceiver\b"
+        r"\bNomad\b[^.!?]*\boverload\b[^.!?]*\breceiver\b"
         r"[\s\S]*?\b(?:keep\s+(?:them|the antennas)\s+apart|separate\s+the\s+antennas)\b"
         r"|\b(?:keep\s+(?:them|the antennas)\s+apart|separate\s+the\s+antennas)\b[^.!?]*"
         r"\b(?:sending|transmitting|TX)\s+antenna\b[^.!?]*\b(?:close|near)\b[^.!?]*"
-        r"\bRecon\b[^.!?]*\boverload\b[^.!?]*\breceiver\b"
+        r"\bNomad\b[^.!?]*\boverload\b[^.!?]*\breceiver\b"
     ),
     "read along and advance without kit": (
         r"(?:\bNo kit(?: today)?\?|\bWithout (?:the )?kit,|\bIf the kit is (?:absent|missing),)"

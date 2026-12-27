@@ -83,7 +83,7 @@ PRIVATE_NAME_DIGESTS = frozenset({
     "f2d6d65037ccef21e0587e2f3703f06a8232bc2c8d9b3554504d2974b4b8362c",
     "071e75ab14d07ac59a0843becba7df78da35cb68bc7a50f68c7a5795f4570211",
     "8f1a5687a544653f0041f3646266aceae2e756ab861ddb60d867bb387a94e50f",
-    # the second Nomad's host name, which is also the login user on both Recons
+    # the second Nomad's host name, which is also the login user on both Nomads
     "f5e490b5eaf7c3c5ffd36b16c5e459e965b8a96b22ead6e86a0c54728ad9127c",
     # the droplet's host name
     "f2e0cb61d7cc17f8411aa030d6f3d551812656778da67b2233ba534b71fba9ec",
@@ -96,8 +96,9 @@ PRIVATE_NAME_DIGESTS = frozenset({
 PRIVATE_NAME_MAX_WORDS = 3
 WORD_RUN = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*")
 
+# The device is the Nomad to a learner; the word listed here is the edition's name.
 LEARNER_DEVICE_NAME_DIGESTS = frozenset({
-    "b684e5a7d5767cce17964ffa279952b91971d22dcafa7a9c17097d77a4135544",
+    "6b7d902199e960ef699051a48fef1214319517d6be498de768f1dc8a9a31ea38",
 })
 
 # Shrinking ledger. These lines record the base census, not line numbers a later edit must keep.
