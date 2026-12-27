@@ -187,7 +187,7 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
     - L1 "Narrower", L2 "Rises with it" and L8 "Released push-to-talk". The kiosk held the dongle,
       and then the reference Recon went offline.
     - The capture scripts are in `docs/audit/captures/2026-11-03/`. Run them when the reference
-      Recon is reachable and the course is closed. If the data disagrees, re-key to match the data.
+      Nomad is reachable and the course is closed. If the data disagrees, re-key to match the data.
     - L3 "No, they look alike" needs MC's antenna-off step (see Needed from MC).
   - Not yet re-rendered after the merge: L2, L7 and L8's new chips under #42's reveal header.
 - **Known small follow-ups (not in the cut line):**
@@ -203,7 +203,7 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
     state (#113). It still needs the live Orbic check;
   - in the tcpdump Flock path, a pcap parse error ends the reader while tcpdump keeps running,
     so the panel reads LIVE with nothing reading;
-  - scratch to remove on the reference Recon once it's back:
+  - scratch to remove on the reference Nomad once it's back:
     - the temporary `theme-wt` worktree and `fapchk` and `items-iq` directories;
     - the headless Chromium with profile `items-prof`, if it's still running (kill by PID).
 - **Original hand-over target: 2026-11-08.**
