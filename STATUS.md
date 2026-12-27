@@ -312,7 +312,7 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
    (UTC) with no look recorded. The bench found that `grim` cannot capture HDMI-A-1 [owner]
    (`docs/audit/2026-11-27-hil/SUMMARY.md:149`). NEXT ACTION records the headless checks.
 5. **Answered 2026-11-27.** Read the INA219 directly over I²C (`sigint101/battery.py:192`).
-6. The recipient Recon's arrival date, and a spare SD card for the reference Recon. The provision
+6. The recipient Nomad's arrival date, and a spare SD card for the reference Nomad. The provision
    proof is triage item 19.
 7. Paste the 11-01 written feedback list. Only 2 items from it made it into the record.
 
@@ -344,8 +344,8 @@ Sources are the owner's private plan, CLAUDE.md and the triage record.
 | Garden → rack → field (command strip, `/operate`, field card, solos) | MC's question 2026-11-02 | The rack and its command strip are on main (#15, `sigint101/templates/operate.html:149`), along with `/field`, audited solos and M40 Leave the Garden (`sigint101/app.py:4296`, `sigint101/app.py:5071`, `e58ce55`). | triage |
 
 ## Deferred live HIL (hardware or physical, not code)
-Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live capture needs:
-- **ADS-B M13:** a 1090 MHz antenna (the reference Recon's is deaf there: 0 CRC-valid of 411k
+Every pipeline below is HIL-proven "honest-empty" on the reference Nomad. A live capture needs:
+- **ADS-B M13:** a 1090 MHz antenna (the reference Nomad's is deaf there: 0 CRC-valid of 411k
   preambles).
 - **APRS M14:** a 2m antenna, plus local traffic.
 - **POCSAG M15:** a pager-band antenna, plus traffic.
@@ -409,7 +409,7 @@ Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live
 - **Recipe:**
   1. Run the server from the worktree with the harness background runner (a `nohup` from a
      tool call dies when the call returns): `--host <droplet tailnet address> --port 80xx`.
-  2. On the reference Recon, start a separate headless Chromium:
+  2. On the reference Nomad, start a separate headless Chromium:
      `--headless=new --no-sandbox --disable-gpu --password-store=basic --remote-allow-origins=*
      --remote-debugging-port=93xx --user-data-dir=/tmp/<you>-prof --disk-cache-size=1`.
      **`--password-store=basic` is mandatory.** Without it the kiosk session's GNOME keyring
@@ -421,18 +421,18 @@ Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live
 - **Always `Network.setCacheDisabled`.**
 - **Reach sealed stages** by POSTing a prediction first:
   `curl -X POST ".../api/predict?lesson_id=N" -d "prediction=<key>" -H "content-type: application/x-www-form-urlencoded"`.
-- **A LIVE dynamic panel** (lit waterfall) needs the server on the reference Recon and the
+- **A LIVE dynamic panel** (lit waterfall) needs the server on the reference Nomad and the
   real-sleep CDP capture recipe in `.claude/learnings.md`. `--virtual-time-budget` snapshots an
   empty panel.
 
 ## HIL targets
-- **The reference Recon** is PRIMARY. It is a stock Nomad 2 Recon
+- **The reference Nomad** is PRIMARY. It is a stock Nomad 2 Recon
   twin: RTL2832U (deaf at 1090 and 2m, attenuator stack on the SDR jack on 11-30 per
   `docs/audit/2026-11-27-hil/SUMMARY.md:128,141`), MeshAdv HAT (`/dev/ttyAMA0`) with a
   915 MHz whip on the LoRa jack, and the Flipper (fw 1.5.1, Marauder devboard on its GPIO) on
   `/dev/ttyACM0` when plugged in. The RTL8821CU dongle is unplugged: it browns out USB without a
   powered hub.
-- **The owner's second Recon** is the secondary. Its LoRa jack is not dead, and its broken antenna
+- **The owner's second Nomad** is the secondary. Its LoRa jack is not dead, and its broken antenna
   has been replaced (MC, 2026-11-16). Transmit is off and meshtasticd is disabled until MC
   re-enables them. Its reception since the new antenna is not tested.
 - **A lab Pi** has an ESP32 on `/dev/ttyACM1`. No Flipper.
@@ -446,7 +446,7 @@ Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live
 - `pkill -f`/`pgrep -f` over ssh match the ssh command's own argv. Kill by PID, or use the
   `[u]vicorn` bracket trick.
 - `rtl_power` printing "[R82XX] PLL not locked!" and "User cancel, exiting" is benign.
-- ☭ (U+262D) renders via a system-font fallback (DejaVu on the reference Recon), not our bundled
+- ☭ (U+262D) renders via a system-font fallback (DejaVu on the reference Nomad), not our bundled
   fonts. Confirm it on the recipient image or bundle an SVG.
 - Predict is the tightest screen at 800x480: keep prompts to ~35–40 words. Reading stages
   scroll (on main since #15); instrument stages must fit (CLAUDE.md Corrections).
