@@ -31,7 +31,7 @@ CORE2_BOOT_VERSION_PATTERN = "[flockyou] vN"
 CORE2_TOUCH_ZONES = ("A", "B", "C")
 
 _DISALLOWED_NAMES_RE = re.compile(
-    r"\breference\s+recon\b|\bnomad\b|\bmayhem\b|\bflockyou\s+(?:display\s+)?pro\b"
+    r"\breference\s+nomad\b|\brecon\b|\bmayhem\b|\bflockyou\s+(?:display\s+)?pro\b"
     r"|\batom\s+echo\b|\bcore2\b",
     re.I,
 )
@@ -277,15 +277,15 @@ def drive_lesson_through_routes(
 # --- semantic validators (paired fair rewordings vs false claims) -----------------------------
 
 _UNTETHERED_RE = re.compile(r"\bno\s+cable\b|\bwithout\s+a\s+cable\b|\bunplugged\b", re.I)
-_RECON_OFF_RE = re.compile(r"\bthe Nomad (?:is off|is powered down|has shut down)\b", re.I)
+_NOMAD_OFF_RE = re.compile(r"\bthe Nomad (?:is off|is powered down|has shut down)\b", re.I)
 _LIT_SEARCH_RE = re.compile(
     r"\b(?:lit|on)\b[^.?!]*\bsearch\s+screen\b|\bsearch\s+screen\b[^.?!]*\b(?:is\s+on|lit)\b",
     re.I,
 )
 _OWN_BATTERY_RE = re.compile(r"\b(?:own|internal|built[- ]in)\s+battery\b", re.I)
 _FALSE_POWER_SOURCE_RE = re.compile(
-    r"\bruns?\s+(?:only\s+)?(?:from|on)\s+(?:a\s+)?(?:wall\s+charger|power\s+bank|the\s+recon)\b"
-    r"|\bpowered\s+by\s+the\s+recon\b",
+    r"\bruns?\s+(?:only\s+)?(?:from|on)\s+(?:a\s+)?(?:wall\s+charger|power\s+bank|the\s+nomad)\b"
+    r"|\bpowered\s+by\s+the\s+nomad\b",
     re.I,
 )
 _DARK_VS_QUIET_RE = re.compile(
@@ -301,7 +301,7 @@ def _check_m73_power_observation(
     issues = []
     if not _UNTETHERED_RE.search(predict) or not _LIT_SEARCH_RE.search(predict):
         issues.append("predict must pose an untethered handheld with its search screen on")
-    if not _RECON_OFF_RE.search(verdict):
+    if not _NOMAD_OFF_RE.search(verdict):
         issues.append("verdict must show it can run with the reference Nomad switched off")
     if not _UNTETHERED_RE.search(observe) or not _LIT_SEARCH_RE.search(observe):
         issues.append("observe must link a lit search screen with no cable to own power")

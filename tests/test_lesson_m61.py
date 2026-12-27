@@ -54,7 +54,7 @@ _ANTENNA_OR_LOAD_FIRST_RE = re.compile(
     r"|\bantenna\s+or\s+load\b[^.?!]*\b(?:first|before\s+(?:keying|power|PTT))\b",
     re.I,
 )
-_SEPARATION_PROTECTS_RECON_RE = re.compile(
+_SEPARATION_PROTECTS_NOMAD_RE = re.compile(
     r"\b(?:apart|separated|separation)\b[^.?!]*\b(?:Nomad(?:'s)?\s+SDR\s+antenna|SDR\s+antenna)\b"
     r"[^.?!]*\bprotect\b[^.?!]*\binput\b"
     r"|\bkeep(?:ing)?\b[^.?!]*\bantenna\w*\s+apart\s+from\s+the\s+(?:reference\s+)?Nomad(?:'s)?"
@@ -141,7 +141,7 @@ def _check_m61_claims(
     antenna_match = _ANTENNA_OR_LOAD_FIRST_RE.search(frame)
     if not antenna_match:
         issues.append("frame must place fitting an antenna or load first")
-    if not _SEPARATION_PROTECTS_RECON_RE.search(frame):
+    if not _SEPARATION_PROTECTS_NOMAD_RE.search(frame):
         issues.append(
             "frame must teach separation from the Nomad's SDR antenna to protect its input"
         )

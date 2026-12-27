@@ -67,8 +67,8 @@ _COUNT_NO_REASON_RE = re.compile(
     re.I,
 )
 _RACK_LOG_SEPARATE_RE = re.compile(
-    r"\brack\s+log\b[^.?!]*\brecon's\s+(?:own\s+)?radio\b"
-    r"|\brecon's\s+log\b[^.?!]*\bown\s+radio\b",
+    r"\brack\s+log\b[^.?!]*\bnomad's\s+(?:own\s+)?radio\b"
+    r"|\bnomad's\s+log\b[^.?!]*\bown\s+radio\b",
     re.I,
 )
 _FALSE_KEY_CLAIMS_RE = re.compile(
@@ -156,7 +156,7 @@ _HEDGE_OR_GUIDE_HUNT_RE = re.compile(
 )
 _COURSE_WRITE_OR_BAD_STORAGE_RE = re.compile(
     r"\bcourse\s+(?:saves?|writes?)\s+(?:to\s+)?(?:the\s+)?handheld\b"
-    r"|\btap\s+save\s+on\s+the\s+recon\b"
+    r"|\btap\s+save\s+on\s+the\s+nomad\b"
     r"|\bsaved\s+on\s+the\s+(?:micro)?sd\s+card\b"
     r"|\bsaved\s+in\s+the\s+rack\s+log\b",
     re.I,

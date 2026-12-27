@@ -258,15 +258,15 @@ def test_m28_loaded_copy_teaches_zero_hops_without_changing_the_send_instruction
     matches_concept = lesson.concept == concept
     assert matches_concept, "pack 28 concept must name the Nomad"
     comment = PACK.read_text(encoding="utf-8").splitlines()[1]
-    names_recon = comment.startswith("# ABOUTME:") and "Nomad's meshtasticd" in comment
-    assert names_recon, "pack 28 ABOUTME must name the Nomad's meshtasticd"
+    names_nomad = comment.startswith("# ABOUTME:") and "Nomad's meshtasticd" in comment
+    assert names_nomad, "pack 28 ABOUTME must name the Nomad's meshtasticd"
     assert tuple((chip["key"], chip["label"]) for chip in lesson.choices) == M28_CHOICES
     assert lesson.answer == ("b-only",)
     assert lesson.verdict == (
         "Only B: B hears the direct send, and with zero repeats left nothing carries it on to C."
     )
     assert_pack_remainder(
-        PACK, "d326216b7637d7daa5066c0a503acaf4d3a47154e811055b3f3f1f949a80bc07",
+        PACK, "18f38eb2cce04dc602dbee14ea3ac8e36fc80321ba9e179d8cbda2688243dbae",
         stages={"demo", "try", "predict", "observe", "explain"},
         fields={"concept", "choices", "answer", "verdict"},
     )

@@ -86,7 +86,7 @@ def test_m69_teaches_backup_first_and_separate_computer_installer():
                  r"\bofficial\b", r"\bseparate computer\b", r"\bSystem Information\b")
 
 
-def test_m69_never_claims_auto_update_over_cellular_or_recon_usb():
+def test_m69_never_claims_auto_update_over_cellular_or_nomad_usb():
     assert PACK.is_file(), f"missing pack {PACK.name}"
     lesson = load_lesson_file(PACK)
     assert _update_claims_are_scoped(_prose(lesson))

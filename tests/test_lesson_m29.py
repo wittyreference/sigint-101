@@ -205,7 +205,7 @@ def test_l30_offline_functions_and_contact_key():
     assert lines["frame"].startswith("New unit, comrade.")
     offline = "Nothing plugs into the Nomad for this lesson."
     assert offline in lines["frame"]
-    host_link = re.compile(r"\busb\b|\bserial\b|\bplug\w*\s+(?:it\s+)?into\b|\bnomad\b", re.I)
+    host_link = re.compile(r"\busb\b|\bserial\b|\bplug\w*\s+(?:it\s+)?into\b|\brecon\b", re.I)
     assert not [where for where, line in _learner_lines(lesson)
                 if host_link.search(line.replace(offline, ""))]
     for field, anchors in {

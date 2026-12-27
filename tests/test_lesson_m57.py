@@ -87,7 +87,7 @@ _USBC_SEPARATE_CHARGE_RE = re.compile(
     r"|\bseparate\s+USB-C\s+charger\b",
     re.I,
 )
-_CHARGE_FROM_RECON_DEFECT_RE = re.compile(
+_CHARGE_FROM_NOMAD_DEFECT_RE = re.compile(
     r"\bcharge\b[^.?!]*\b(?:directly\s+)?(?:from|on|via|through)\s+the\s+(?:reference\s+)?Nomad\b"
     r"|\bplug\b[^.?!]*\binto\s+the\s+(?:reference\s+)?Nomad(?:'s)?\s+USB\s+port\s+to\s+charge\b",
     re.I,
@@ -167,7 +167,7 @@ def _check_m57_claims(
         issues.append("frame must specify cradle charging for a classic UV-5R pack")
     if "charge" in frame and not _USBC_SEPARATE_CHARGE_RE.search(frame):
         issues.append("frame must specify a separate charger for a USB-C battery pack")
-    if _CHARGE_FROM_RECON_DEFECT_RE.search(full):
+    if _CHARGE_FROM_NOMAD_DEFECT_RE.search(full):
         issues.append("copy must not instruct charging the handheld from the reference Nomad")
     if not (_VARIANT_5RM_FACE_RE.search(frame) and _VARIANT_MONO_RE.search(frame)):
         issues.append("frame must state the variant face rule (colour+USB-C vs mono UV-5R)")

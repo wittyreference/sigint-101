@@ -1,7 +1,7 @@
 u4-ism-bench.sigmf-meta
 u4-ism-bench.sigmf-data
 
-A 433.92 MHz ISM recording of the course author's own sensor, received with the reference Nomad;
+A 433.92 MHz ISM recording of the course author's own sensor, received with the reference Recon;
 receive-only. Captured 2026-12-07 08:34:23 UTC, 9.6 s at 250000 samples per second (cu8).
 It decodes with rtl_433 as model Acurite-Tower, id 16262 (Unit 4's bench key).
 

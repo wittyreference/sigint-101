@@ -628,7 +628,7 @@ class KitScanner:
                 local = _norm(clause)
                 parts = set(document_parts or ())
                 antennas = []
-                if re.search(_word("reference recon"), local):
+                if re.search(_word("reference nomad"), local):
                     claim.add(
                         issues, "class", "reference Nomad", 'learner copy names "reference Nomad"'
                     )
@@ -643,7 +643,7 @@ class KitScanner:
                             _optional_external(sentence_norm, _norm(key))
                             or re.search(r"\b(?:no|without|not a|pocket|own)\s*$", before)
                             or "that is the computer" in local
-                            or (key == "computer" and before.endswith("the recon is the "))
+                            or (key == "computer" and before.endswith("the nomad is the "))
                             or local[start:].startswith("phone radio")
                         ):
                             continue
@@ -924,7 +924,7 @@ def _collect_kit(manifest, packs, accept=None, cleared=None):
             )
     for part, aliases in manifest["aliases"].items():
         for alias in aliases:
-            if not _allowed(part, manifest["parts"].get(part)) or "reference recon" in _norm(alias):
+            if not _allowed(part, manifest["parts"].get(part)) or "reference nomad" in _norm(alias):
                 Claim("catalog:aliases", f"field:{part}", KIT_MANIFEST, alias).add(
                     issues, "class", part, f"invalid alias binding: {alias!r}"
                 )
@@ -1407,7 +1407,7 @@ def _try_claim_issues(sentence):
         pytest.param("Adjust the ANT500 to 20 MHz in small steps.", id="adjust-in-steps"),
         pytest.param(
             "Adjust the Nomad to 20 MHz in small steps with the stock ANT500.",
-            id="adjust-the-recon-stock",
+            id="adjust-the-nomad-stock",
         ),
         pytest.param(
             "Try centring the sweep at 20 MHz in small steps with the stock ANT500.",
@@ -1663,7 +1663,7 @@ def test_quickstart_kit_table_rows():
     problems.extend(
         f"{QUICKSTART}:{i}: use 'the Nomad' in the kit table"
         for i, row, _, _ in table
-        if "reference recon" in _norm(row)
+        if "reference nomad" in _norm(row)
     )
     assert not problems, "\n".join(problems)
 

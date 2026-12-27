@@ -20,7 +20,7 @@ PACK_M28 = PACK_DIR / "28-meshtastic.yaml"
 
 LONGTURBO_500 = re.compile(
     r"\blong\s*turbo\b[^.?!]*\b500\s*kHz\b|\b500\s*kHz\b[^.?!]*\blong\s*turbo\b", re.I)
-BENCH_LONG_TURBO = re.compile(r"\b(?:recon|bench|kit|box)\b[^.?!]*\blong\s*turbo\b", re.I)
+BENCH_LONG_TURBO = re.compile(r"\b(?:nomad|bench|kit|box)\b[^.?!]*\blong\s*turbo\b", re.I)
 LOCKOUT_PHRASE = re.compile(
     r"\byou\s+(?:may|must|can)\s+not\b|\byou\s+cannot\b|\bforbidden\b", re.I)
 

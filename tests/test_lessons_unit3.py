@@ -306,13 +306,13 @@ def test_unit3_names_no_part_off_the_kit(unit3_lessons):
         for where, text in _shown_fields(unit3_lessons[lid]).items():
             hits.extend((lid, where, match.group()) for pattern in OFF_KIT_WORDING
                         for match in pattern.finditer(_collapse(text)))
-            if "reference recon" in _collapse(text).lower():
+            if "reference nomad" in _collapse(text).lower():
                 hits.append((lid, where, "reference Nomad"))
     assert not hits, hits
-    assert all("reference recon" not in row.lower() for row in rows)
+    assert all("reference nomad" not in row.lower() for row in rows)
     sdr_row, = (row for row in rows if row.startswith("| ANT500 "))
     assert "the Nomad's" in sdr_row
-    assert "the recon's" in unit3_lessons[6].stages["frame"].lower()
+    assert "the nomad's" in unit3_lessons[6].stages["frame"].lower()
 
 
 def test_lesson_7_declares_the_gain_panel(tmp_path):

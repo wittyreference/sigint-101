@@ -124,8 +124,8 @@ def _address_free_row(count: int) -> dict:
 
 # --- semantic validators (paired fair rewordings vs false claims) -----------------------------
 
-_RECON_WIFI_ONLY_RE = re.compile(
-    r"\bpanel\b[^.?!]*\b(?:recon's\s+wi-?fi\s+radio|reads?\s+wi-?fi\s+only)\b",
+_NOMAD_WIFI_ONLY_RE = re.compile(
+    r"\bpanel\b[^.?!]*\b(?:nomad's\s+wi-?fi\s+radio|reads?\s+wi-?fi\s+only)\b",
     re.I,
 )
 _OPTIONAL_HANDHELD_BLE_RE = re.compile(
@@ -156,7 +156,7 @@ def _check_m75_independent_sources(concept: str, explain: str) -> list[str]:
     combined = " ".join((concept, explain))
     if not re.search(r"\bown\s+radio\b", concept, re.I):
         issues.append("concept must state each device listens with its own radio")
-    if not _RECON_WIFI_ONLY_RE.search(explain):
+    if not _NOMAD_WIFI_ONLY_RE.search(explain):
         issues.append("explain must state the Flock panel reads only the Nomad's Wi-Fi radio")
     if not re.search(r"\bpanel\s+reads?\s+wi-?fi\s+only\b", explain, re.I):
         issues.append("explain must state the panel reads Wi-Fi only (no BLE)")
@@ -242,7 +242,7 @@ def _assert_flock_predict_matches_wifi(html: str, *, tool: str) -> None:
 # --- tests ------------------------------------------------------------------------------------
 
 
-def test_flock_panel_reads_only_reference_recon_wifi():
+def test_flock_panel_reads_only_reference_nomad_wifi():
     fair_concept = "The handheld and the Nomad each listen with their own radio."
     fair_explain = (
         "The Flock panel shows matches from the Nomad's Wi-Fi radio. The radios can listen on "
