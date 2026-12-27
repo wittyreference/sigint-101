@@ -848,3 +848,23 @@ the order. Use `_sections`, `_question_section`, `_panel_order` and `lesson.pred
 ## 2026-12-25: rsync passes a closed folder's rights on
 **Finding.** `rsync -a root/ TARGET/` gives the target's `/` the 700 of the folder it came from.
 **How to apply.** `chmod 755` on the target afterwards.
+
+## 2026-12-27: A rehearsal presses what the reader presses
+**Finding.** Exit was called directly in the rehearsal, so nobody saw that the home screen, and Exit with it, could not be reached with the recorded signal.
+**How to apply.** Walk the rehearsal with real presses from the first screen to Exit.
+
+## 2026-12-27: An always-on-top window covers a full-screen page
+**Finding.** A status panel of the desktop lay over the course. Only a picture taken on the device showed it.
+**How to apply.** Take a picture of the device's own screen after the start. Such a window may have no name: find it by its class.
+
+## 2026-12-27: A word in an old test can be a rule
+**Finding.** The learner scan banned the device's other name on purpose; the test wasn't out of date.
+**How to apply.** Read where a test comes from before changing it, and turn the rule round on purpose.
+
+## 2026-12-27: A renamed word also lives inside patterns
+**Finding.** Replacing "Recon" left the word in lower case and inside search patterns. Twelve tests went red. Five bans stayed green and could no longer fail, because they still looked for the old word. One test expected a line of `deploy/provision.sh` that had not been changed.
+**How to apply.** Search for the letters alone, whatever the case, in every folder. A ban that looks for the old word needs a look of its own, since it never goes red.
+
+## 2026-12-27: The gate needs the commit in its mirror
+**Finding.** The gate finds a branch's commit only after a review order on that very commit has put it there.
+**How to apply.** Order the review first, then the gate, both on the same pushed commit.
