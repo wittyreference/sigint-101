@@ -126,7 +126,7 @@ def _check_m28_bench_setup(text: str) -> list:
 
 
 def test_m28_bench_setup_probe_rejects_defects_and_accepts_rewordings():
-    fair = ("The reference Recon runs Long Turbo (500 kHz). "
+    fair = ("The reference Nomad runs Long Turbo (500 kHz). "
             "Bench provisioning limits transmit power to 8 dBm.")
     assert _check_m28_bench_setup(fair) == []
     assert _check_m28_bench_setup(fair.replace("8 dBm", "30 dBm"))

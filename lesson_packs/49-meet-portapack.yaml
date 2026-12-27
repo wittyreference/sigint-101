@@ -6,7 +6,7 @@ slug: meet-portapack
 title: "Meet the PortaPack"
 type: intro
 concept: >-
-  The HackRF is the radio. The PortaPack adds a screen and controls. The Recon listens on a
+  The HackRF is the radio. The PortaPack adds a screen and controls. The Nomad listens on a
   separate radio.
 requires_tx: false
 hardware: []
@@ -16,7 +16,7 @@ predict_kind: knowledge
 stages:
   frame: >-
     Comrade, meet the kit. The HackRF is the kit's radio: it picks up signals. The PortaPack adds a
-    screen and controls, and together they work in your hand. The Recon is a separate unit with its
+    screen and controls, and together they work in your hand. The Nomad is a separate unit with its
     own antenna and its own radio. If the kit is missing or off, read along and tap Next step.
   demo: >-
     Find the port marked ANT. Choose the sliding metal rod. Check its plug for a center pin and
@@ -25,14 +25,14 @@ stages:
     charger with the USB cable that fits.
   try: >-
     On the PortaPack's screen, turn the wheel to move the highlight. Press the center to open
-    Receive, or tap Receive. The Recon takes no part: this screen belongs to the kit. Use the kit's
+    Receive, or tap Receive. The Nomad takes no part: this screen belongs to the kit. Use the kit's
     back arrow to return to the main menu.
   predict: >-
-    Imagine the Recon is switched off in its bag. The kit's sliding metal rod is out and you open
+    Imagine the Nomad is switched off in its bag. The kit's sliding metal rod is out and you open
     Receive on the kit. Can the kit still pick up a station?
   observe: >-
     Check that each device has its own antenna and that no cable joins them. The kit shows its own
-    Receive menu. The Recon shows this lesson.
+    Receive menu. The Nomad shows this lesson.
   explain: >-
     Yes, it works alone. The HackRF is the radio. The SMA plug has a center pin. ANT takes that
     plug. CLKIN and CLKOUT carry timing signals. The kit runs on battery. Its card holds captures
@@ -43,12 +43,12 @@ stages:
     evidence. A fresh matching row shows receipt on that receiver only; the other can miss it.
 
 choices:
-  - {key: "needs-recon", label: "No, it needs the Recon"}
+  - {key: "needs-recon", label: "No, it needs the Nomad"}
   - {key: "works-alone", label: "Yes, it works alone"}
   - {key: "cable-only", label: "Only with a cable"}
 
 answer: ["works-alone"]
-verdict: "Yes, it works alone: the HackRF inside the kit is its own radio and needs no Recon."
+verdict: "Yes, it works alone: the HackRF inside the kit is its own radio and needs no Nomad."
 
 sources:
   - title: "Great Scott Gadgets HackRF One documentation"

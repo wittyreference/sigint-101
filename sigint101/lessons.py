@@ -101,7 +101,7 @@ BAND_MAP_STATUSES = ("replay-only",)
 BAND_MAP_NOTE_MAX_CHARS = 44
 
 # What a lesson tile says the learner must bring, keyed by the pack's `hardware:` names. The
-# RTL-SDR and host Wi-Fi radio are built into the Recon, so they earn no badge. LoRa's radio is
+# RTL-SDR and host Wi-Fi radio are built into the Nomad, so they earn no badge. LoRa's radio is
 # built in too, but its lessons need the Cardputer with its LoRa cap, so that is the badge.
 BUILT_IN_HARDWARE = ("rtl-sdr", "wifi")
 HARDWARE_BADGES = {

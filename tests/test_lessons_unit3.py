@@ -297,7 +297,7 @@ def test_lesson_7_overload_stays_in_explain(unit3_lessons):
 
 
 def test_unit3_names_no_part_off_the_kit(unit3_lessons):
-    # The reference Recon is the test target; its learner copy calls it the Recon.
+    # The reference Nomad is the test target; its learner copy calls it the Nomad.
     quickstart = (REPO_ROOT / "docs" / "quickstart.md").read_text(encoding="utf-8")
     rows = [row for row in quickstart.splitlines()
             if row.startswith(("| ANT500 telescopic antenna", "| Fitted 915 MHz LoRa whip"))]
@@ -307,11 +307,11 @@ def test_unit3_names_no_part_off_the_kit(unit3_lessons):
             hits.extend((lid, where, match.group()) for pattern in OFF_KIT_WORDING
                         for match in pattern.finditer(_collapse(text)))
             if "reference recon" in _collapse(text).lower():
-                hits.append((lid, where, "reference Recon"))
+                hits.append((lid, where, "reference Nomad"))
     assert not hits, hits
     assert all("reference recon" not in row.lower() for row in rows)
     sdr_row, = (row for row in rows if row.startswith("| ANT500 "))
-    assert "the Recon's" in sdr_row
+    assert "the Nomad's" in sdr_row
     assert "the recon's" in unit3_lessons[6].stages["frame"].lower()
 
 

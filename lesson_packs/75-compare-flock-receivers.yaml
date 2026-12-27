@@ -1,12 +1,12 @@
 # ABOUTME: Lesson M75 "Compare Two Receivers" (Unit 16) — side-by-side comparison of the handheld
-# ABOUTME: and the Recon's Flock panel: baseline vs changes, independent radios, and quiet states.
+# ABOUTME: and the Nomad's Flock panel: baseline vs changes, independent radios, and quiet states.
 
 id: 75
 slug: compare-flock-receivers
 title: "Compare Two Receivers"
 type: consolidation
 concept: >-
-  The handheld and the Recon each listen with their own radio. In this kit, the Wi-Fi monitor is
+  The handheld and the Nomad each listen with their own radio. In this kit, the Wi-Fi monitor is
   the Marauder board for your Flipper Zero.
 requires_tx: false
 hardware: [wifi-monitor]

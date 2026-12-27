@@ -1,4 +1,4 @@
-# ABOUTME: Lesson M18 "The Camera's Fingerprint" — read a Flock detections recording on the Recon
+# ABOUTME: Lesson M18 "The Camera's Fingerprint" — read a Flock detections recording on the Nomad
 # ABOUTME: and check why a full match requires both MAC prefix and probe-request IE order on one probe.
 
 id: 18
@@ -25,7 +25,7 @@ stages:
     Last lesson you learned what a quiet detector cannot tell you. The kit's Wi-Fi monitor is the
     Marauder board for your Flipper Zero. It listens for probes, the short messages devices send
     while looking for networks. The MAC prefix is the first half of a device's hardware address, a
-    hint about its maker. Here you read a recording on the Recon.
+    hint about its maker. Here you read a recording on the Nomad.
   demo: >-
     MAC prefix: first half of the hardware address. IE fingerprint: the order of information
     elements in a probe. See a prefix-only flag beside a full match.

@@ -71,12 +71,12 @@ regenerate these tables and update the registered references in learner text.
 | 58 | Listening: Weather and Calling | L58 | L41 |
 | 59 | Programming With CHIRP | L59 | L42 |
 | 60 | One Shared Channel Plan | L60 | L43 |
-| 61 | Handheld Beside the Recon | L61 | L44 |
+| 61 | Handheld Beside the Nomad | L61 | L44 |
 | 62 | Channels and Firmware | L62 | L45 |
 | 65 | Meet the Orbic | L65 | L46 |
 | 66 | Rayhunter's Web Page | L66 | L47 |
 | 67 | Reading the Result | L67 | L48 |
-| 68 | Side by Side With the Recon | L68 | L49 |
+| 68 | Side by Side With the Nomad | L68 | L49 |
 | 69 | Updating Rayhunter | L69 | L50 |
 | 73 | Meet the Handheld | L73 | L51 |
 | 74 | Read the Alert | L74 | L52 |

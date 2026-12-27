@@ -1,4 +1,4 @@
-# ABOUTME: Guards Side by Side With the Recon's separate SDR view and optional network handoff.
+# ABOUTME: Guards Side by Side With the Nomad's separate SDR view and optional network handoff.
 # ABOUTME: Walks Unit 15's real stage and completion routes with and without a prediction.
 
 import re
@@ -53,7 +53,7 @@ def test_m68_pack_is_a_valid_consolidation_lesson():
     lesson = load_lesson_file(PACK)
     _assert_pack_contract(lesson, lid=68, slug="orbic-with-recon", live=True,
                           order=CONSOLIDATION_STAGES)
-    assert lesson.title == "Side by Side With the Recon"
+    assert lesson.title == "Side by Side With the Nomad"
 
 
 def test_m68_teaches_sdr_independence_and_observe_checks_band_sweep():
@@ -63,7 +63,7 @@ def test_m68_teaches_sdr_independence_and_observe_checks_band_sweep():
     _assert_cues(lesson.stages["observe"], r"Operator mode", r"Band sweep",
                  r"\bwhile\b.{0,22}\bOrbic\b.{0,16}\brecord\w*")
     explain = lesson.stages["explain"]
-    _assert_cues(explain, r"^It keeps running, and the Recon still receives other signals\.",
+    _assert_cues(explain, r"^It keeps running, and the Nomad still receives other signals\.",
                  r"Band sweep", r"Tower clues", r"\b(?:separate|one view at a time)\b",
                  r"(?:SDR|receiver).{0,35}\b(?:free|available|independent)\b|"
                  r"\b(?:free|available|independent)\b.{0,30}\b(?:SDR|receiver)\b")
@@ -86,7 +86,7 @@ def test_m68_states_exact_exit_path_switch_back_and_rack_log_honesty():
                  r"Next step.*Unit 14.*\bHome\b.*Exit SIGINT 101.*Tap again"
                  r".*Wi-?Fi.*reopen.*(?:lesson|tile)")
     explain = lesson.stages["explain"]
-    _assert_cues(explain, r"\bthis Recon\b", r"(?:own|its) battery|separate (?:wall )?charger",
+    _assert_cues(explain, r"\bthis Nomad\b", r"(?:own|its) battery|separate (?:wall )?charger",
                  r"\b(?:no|without|offline|loses?)\b.{0,19}\binternet\b|\binternet\b.{0,17}"
                  r"\b(?:unavailable|offline)\b", r"(?:switch|return|rejoin).{0,38}usual Wi-?Fi",
                  r"\bLOG\b", r"\bfirst\b.{0,20}\b(?:read|seen|sees|reads)\b|"
@@ -99,7 +99,7 @@ def test_m68_states_exact_exit_path_switch_back_and_rack_log_honesty():
     assert not _separate_reads_and_radios(["A new LOG entry proves there was fresh RF."])
     assert _separate_reads_and_radios([
         "A new LOG entry does not prove a new radio event.",
-        "The LOG time is when this Recon first read the warning, even on an older recording.",
+        "The LOG time is when this Nomad first read the warning, even on an older recording.",
     ])
 
 

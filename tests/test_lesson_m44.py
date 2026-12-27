@@ -33,7 +33,7 @@ from tests.test_lora_send import LoRaConfig, Radio
 from tests.test_templates import _css_decl, _section
 
 PACK = PACK_DIR / "44-match-radios.yaml"
-# Targets for accepting the reference Recon, not live observations or learner copy.
+# Targets for accepting the reference Nomad, not live observations or learner copy.
 BENCH_REGION = "US"
 BENCH_PRESET = "Long Turbo"
 BENCH_SLOT_MODE = "explicit"
@@ -64,9 +64,9 @@ def test_comparison_before_prediction():
                     "[Primary: default group] [Extra: another group]")
     _assert_ordered("L44 Demo", demo, "frequency slot is a place in the band",
                     "Read region, preset and slot below the LoRa list",
-                    "Worked: the Recon's Slot N and LoRa Info (N) mean one slot")
+                    "Worked: the Nomad's Slot N and LoRa Info (N) mean one slot")
     _assert_ordered("L44 Try", attempt, "Auto picks a slot from the primary chat name",
-                    "Compare the numbered slot in LoRa Info and on the Recon",
+                    "Compare the numbered slot in LoRa Info and on the Nomad",
                     "Auto shows no number; note it and go on")
     prerequisite = _load_m43()
     _check_intro(prerequisite, 43)
@@ -79,15 +79,15 @@ def test_comparison_before_prediction():
              primary=r"\bprimary chat channel\b[^.]*\bdefault group\b")
     _matches(demo, slot=r"\bfrequency slot\b[^.]*\b(?:place|position)\b[^.]*\bband\b",
              readback=r"\b(?:read|check) region, preset and slot\b[^.]*\bLoRa list\b",
-             worked_readback=r"\bWorked:\s*the Recon's Slot N and LoRa Info \(N\) mean one slot\b")
+             worked_readback=r"\bWorked:\s*the Nomad's Slot N and LoRa Info \(N\) mean one slot\b")
     _matches(attempt,
              auto=r"\bAuto\b[^.]*\b(?:picks?|selects?|chooses?)\b[^.]*\bslot\b[^.]*\bprimary\b[^.]*\bname\b",
              explicit_comparison=rf"\bcompare\b[^.]*\b(?:numbered|explicit) slot\b[^.]*"
-             rf"\b{re.escape(LORA_INFO_SCREEN)}\b[^.]*\bthe Recon\b",
+             rf"\b{re.escape(LORA_INFO_SCREEN)}\b[^.]*\bthe Nomad\b",
              auto_signpost=r"\bAuto\b[^.]*\bno number\b[^.]*\bnote it\b")
     _matches(explain,
              numbered_slot=rf"\b{re.escape(LORA_INFO_SCREEN)}\b[^.]*\bnumbered slot\b[^.]*"
-             r"\bparentheses\b.*\bcompare\b[^.]*\bthe Recon readout\b",
+             r"\bparentheses\b.*\bcompare\b[^.]*\bthe Nomad readout\b",
              configured_not_chosen=(
                  r"\bAuto\b[^.]*\b(?:isn['’]t|is not|doesn['’]t show|does not show)\b"
                  r"[^.]*\bchosen slot\b"
@@ -107,7 +107,7 @@ def test_comparison_before_prediction():
              unrelated_or_unreadable=r"\bunrelated\b[^.]*\b(?:encrypted|unreadable)\b[^.]*"
              r"\b(?:isn['’]t|is not)\b[^.]*\byour text\b",
              reception_not_path=r"\bfresh matching row\b[^.]*\breceipt\b[^.]*\bnot the path\b")
-    _matches(observe, step_away=r"\bset the Recon down and step away\b",
+    _matches(observe, step_away=r"\bset the Nomad down and step away\b",
              avoid_earlier_row=r"\b(?:phrase|text)\b[^.]*\bnot in the list\b"
              r"|\bnote the latest row\b",
              new_match=r"\b(?:send|look for)\b[^.]*\bphrase\b.*\bnew row\b",

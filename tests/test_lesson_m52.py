@@ -34,15 +34,15 @@ def test_m52_uses_adsb_fixed_tune_and_in_band_antenna():
     check_pack(
         PACK, lesson, identity=(52, "portapack-adsb", "Two Views of the Sky", "consolidation"),
         hardware=["rtl-sdr", "portapack"], panels=["adsb"], fit=((58, 3), (35, 7)),
-        choices=[("kit-list", "Kit aircraft list"), ("scope", "The Recon's ring plot"),
-                 ("sweep", "The Recon's waterfall")],
+        choices=[("kit-list", "Kit aircraft list"), ("scope", "The Nomad's ring plot"),
+                 ("sweep", "The Nomad's waterfall")],
         answer="scope",
         verdict="The ring plot uses both positions to show the aircraft's distance and direction.",
     )
     assert lesson.tune is not None
     assert {key: lesson.tune.get(key) for key in _TUNE} == _TUNE
     assert_in_order(lesson.stages["operate"], "Switch the kit off", "Fit a 700–2700 MHz antenna",
-                    "Switch on", "Open Receive, then ADS-B", "No kit or app? Watch the Recon.")
+                    "Switch on", "Open Receive, then ADS-B", "No kit or app? Watch the Nomad.")
     assert "No dot? Read the scope's message." in lesson.stages["observe"]
     explain = lesson.stages["explain"]
     assert "It needs the aircraft's position and the receiver's own position" in explain

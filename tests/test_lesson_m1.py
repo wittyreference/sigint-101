@@ -115,7 +115,7 @@ def test_m1_screens_and_answers():
 def test_m1_frame_copy():
     assert load_lesson_file(PACK).stages["frame"] == (
         "## Your radio\n"
-        "The Recon is the computer and radio you’re using. Its receiver picks up radio waves "
+        "The Nomad is the computer and radio you’re using. Its receiver picks up radio waves "
         "through an antenna. Software does much of the work of reading them. That’s a "
         "software-defined radio (SDR). The one inside is an RTL-SDR.\n"
         "\n"

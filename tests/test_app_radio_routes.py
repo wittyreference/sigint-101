@@ -607,7 +607,7 @@ def test_decoder_empty_bus_refusal_names_no_waterfall_and_fits_64_chars(
 @pytest.mark.parametrize("path,factory,build,key,kind", SDR_DECODER_ROUTES, ids=SDR_DECODER_IDS)
 def test_a_deauthorized_radio_lsusb_still_lists_gives_no_radio(
         tmp_path, path, factory, build, key, kind):
-    # R19 on the reference Recon: lsusb lists the built-in RTL2832U, sysfs has it authorized=0,
+    # R19 on the reference Nomad: lsusb lists the built-in RTL2832U, sysfs has it authorized=0,
     # and the tool that tries to open it dies with usb_claim_interface error -5.
     root = sysfs_tree(tmp_path / "usb", ("1-1.2", "0bda:2838", "0"))
 

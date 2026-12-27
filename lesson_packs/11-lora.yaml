@@ -1,5 +1,5 @@
 # ABOUTME: Lesson pack M11 "Below the Noise Floor" — LoRa chirp spread spectrum, a signal decoded
-# ABOUTME: from under the noise with processing gain, read off the Recon's own meshtastic radio.
+# ABOUTME: from under the noise with processing gain, read off the Nomad's own meshtastic radio.
 
 id: 11
 slug: lora
@@ -10,7 +10,7 @@ concept: >-
   "de-chirps" it, collapsing the spread-out signal into one narrow tone while the noise stays
   spread and low. That processing gain lets a packet decode at a negative SNR, below the noise
   floor, where a plain data signal as wide would be lost and a waterfall shows nothing. It is why
-  LoRa reaches kilometers on a small battery, and the code the Recon's own mesh radio speaks.
+  LoRa reaches kilometers on a small battery, and the code the Nomad's own mesh radio speaks.
 requires_tx: false
 hardware: [lora]
 panels: [lora]
@@ -22,17 +22,17 @@ stages:
     Tonight, the strangest carrier yet. You have seen one blink off, one shift its pitch, one
     swell in height. LoRa does none of these — it sweeps, a chirp sliding across the band, and the
     receiver de-chirps it, collapsing the spread chirp into one narrow tone while noise stays flat
-    (see the worked picture above). No waterfall tonight: the Recon's own mesh radio listens for
+    (see the worked picture above). No waterfall tonight: the Nomad's own mesh radio listens for
     packets — short bursts of data — sent from the Cardputer with its LoRa cap. The console only
-    listens. For the Recon to hear it in the US LoRa band, region, Long Turbo preset and chat
+    listens. For the Nomad to hear it in the US LoRa band, region, Long Turbo preset and chat
     channel must match. The Cardputer is a pocket keyboard computer; Unit 11 covers its setup in
     full. No Cardputer, or transmit still off? Follow the worked picture.
   demo: >-
-    Watch — hands off. The Recon's LoRa radio logs sender, message and SNR — often NEGATIVE,
+    Watch — hands off. The Nomad's LoRa radio logs sender, message and SNR — often NEGATIVE,
     weaker than the noise, yet decoded whole where plain data is gone.
   try: >-
     Fit the antenna before power. On the Cardputer (LoRa cap), type a text, press Enter to send,
-    and repeat at least 50 cm from the Recon. An empty list is the honest answer.
+    and repeat at least 50 cm from the Nomad. An empty list is the honest answer.
   predict: >-
     On matching Long Turbo radios, a packet arrives twelve dB below the noise floor. Can it still
     decode cleanly? Lock it in.

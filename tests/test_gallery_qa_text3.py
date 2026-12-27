@@ -540,7 +540,7 @@ def test_steps_point_only_at_examples_that_exist_new35(lessons):
 
     expected_p44_demo = (
         "A frequency slot is a place in the band. Read region, preset and slot below the LoRa "
-        "list. Worked: the Recon's Slot N and LoRa Info (N) mean one slot."
+        "list. Worked: the Nomad's Slot N and LoRa Info (N) mean one slot."
     )
     if _plain(p44_demo_raw) != expected_p44_demo:
         failures.append(
@@ -567,7 +567,7 @@ def test_steps_point_only_at_examples_that_exist_new35(lessons):
     if "Use the Predict example" in p44_explain:
         failures.append("pack 44 explain still points to Predict example")
 
-    if not p52_operate.endswith("No kit or app? Watch the Recon. Its scope may stay empty."):
+    if not p52_operate.endswith("No kit or app? Watch the Nomad. Its scope may stay empty."):
         failures.append(f"pack 52 operate ending mismatch: {p52_operate!r}")
 
     for stage, raw in (("demo", p44_demo_raw), ("try", p44_try_raw), ("observe", p44_obs_raw)):

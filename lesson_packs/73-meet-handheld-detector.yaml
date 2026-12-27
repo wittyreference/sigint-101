@@ -6,7 +6,7 @@ slug: meet-handheld-detector
 title: "Meet the Handheld"
 type: intro
 concept: >-
-  The handheld runs the detector on its own. The Recon shows the lesson, not a copy of the handheld
+  The handheld runs the detector on its own. The Nomad shows the lesson, not a copy of the handheld
   screen.
 requires_tx: false
 hardware: []
@@ -38,7 +38,7 @@ stages:
     [Flock count 2] → [same row count 3]. That change belongs to the rack's radio. If the handheld
     is absent, tap Next step.
   explain: >-
-    Until its charge runs out: the handheld runs from its own battery, whether or not the Recon is
+    Until its charge runs out: the handheld runs from its own battery, whether or not the Nomad is
     on. A separate USB-C charger charges it. The side light shows power, not a match. Hold the left
     button to turn the handheld off. The bottom button restarts it. The firmware decides what the
     touch zones, speaker and motor do. A readable note is a record you can open later. Copy the
@@ -46,7 +46,7 @@ stages:
     Takeaway: keep a reading with its source and reason.
 
 choices:
-  - {key: "recon-on", label: "As long as the Recon stays on"}
+  - {key: "recon-on", label: "As long as the Nomad stays on"}
   - {key: "built-in-battery", label: "Until its charge runs out"}
   - {key: "cable", label: "Only while a cable is attached"}
 
@@ -54,7 +54,7 @@ predict_kind: knowledge
 answer: ["built-in-battery"]
 verdict: >-
   Until its charge runs out: with no cable attached, the handheld runs on its own battery, even
-  after the Recon is off.
+  after the Nomad is off.
 
 sources:
   - title: "M5Stack Core2 hardware reference (touch zones, USB-C, battery, speaker, vibration, power light and separate power/reset controls)"

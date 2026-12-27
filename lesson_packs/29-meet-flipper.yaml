@@ -1,12 +1,12 @@
 # ABOUTME: Lesson M29 "Meet the Flipper" — what the Flipper Zero and its Marauder board each do
-# ABOUTME: on their own, shown from a recording on the Recon with no cable link.
+# ABOUTME: on their own, shown from a recording on the Nomad with no cable link.
 
 id: 29
 slug: meet-flipper
 title: "Meet the Flipper"
 type: intro
 concept: >-
-  The Flipper Zero and its Marauder board are different instruments. The Recon can show both from a
+  The Flipper Zero and its Marauder board are different instruments. The Nomad can show both from a
   recording.
 requires_tx: false
 hardware: [flipper]
@@ -25,7 +25,7 @@ stages:
     New unit, comrade. From the mesh we move to signals at arm's length and keys you touch.
     The Flipper Zero is your pocket tool for short-range radios and wired
     protocols, the rules devices use on their contacts. The kit adds the Marauder board you met in
-    the camera lesson. Tonight you see what each can do on its own. Nothing plugs into the Recon
+    the camera lesson. Tonight you see what each can do on its own. Nothing plugs into the Nomad
     for this lesson.
   demo: >-
     See the Flipper Zero handle a short-range signal and a wired connection. Beside it, the

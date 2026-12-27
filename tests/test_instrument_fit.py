@@ -149,7 +149,7 @@ FIDELITY_PINS = [
     ("L08-try-hold-against-fm", 8, "try", [r"hold it against\b[^:]*\bFM"], []),
     ("L09-observe-go-back", 9, "observe", [r"go back to 433\.92"], []),
     ("L11-try-cardputer-send", 11, "try",
-     [r"Cardputer", r"press Enter to send", r"repeat", r"at least 50 cm from the Recon"],
+     [r"Cardputer", r"press Enter to send", r"repeat", r"at least 50 cm from the Nomad"],
      [r"\bNomad\b"]),
     ("L12-demo-ps-eight-characters", 12, "demo",
      [r"the PS, eight characters"], [r"PS, 8 chars"]),

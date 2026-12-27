@@ -31,7 +31,7 @@ def _update_claims_are_scoped(fields):
                          r"\b(?:cellular|mobile data)\b.{0,35}\b(?:auto[- ]?updat\w*|"
                          r"automatic\w*.{0,16}updat\w*)\b|"
                          r"\b(?:install\w*|updat\w*|flash\w*)\b.{0,46}"
-                         r"\b(?:on|from|through|via|using)\b.{0,14}\b(?:the |this )?Recon\b",
+                         r"\b(?:on|from|through|via|using)\b.{0,14}\b(?:the |this )?Nomad\b",
                          sentence, re.I):
                 if not re.search(r"\b(?:not|never|no|cannot|rather than|instead of)\b|n't\b",
                                  sentence, re.I):
@@ -93,8 +93,8 @@ def test_m69_never_claims_auto_update_over_cellular_or_recon_usb():
     _assert_cues(lesson.stages["explain"], r"\b(?:own|its)\s+battery\b|"
                  r"\bseparate (?:USB-C |wall )?charger\b", r"\bseparate computer\b")
     assert not _update_claims_are_scoped(["Rayhunter auto-updates over cellular."])
-    assert not _update_claims_are_scoped(["Run the installer from this Recon's USB port."])
+    assert not _update_claims_are_scoped(["Run the installer from this Nomad's USB port."])
     assert _update_claims_are_scoped([
         "Rayhunter does not auto-update over mobile data.",
-        "Use a separate computer, not the Recon, for the installer. Power it from its own battery.",
+        "Use a separate computer, not the Nomad, for the installer. Power it from its own battery.",
     ])

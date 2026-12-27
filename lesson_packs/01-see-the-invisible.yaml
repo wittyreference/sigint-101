@@ -11,7 +11,7 @@ requires_tx: false
 hardware: [rtl-sdr]
 panels: []
 
-# Recon receiver: provenance.py (internal SDR), spectrum.py (rtl_power).
+# Nomad receiver: provenance.py (internal SDR), spectrum.py (rtl_power).
 # waterfall.js: drawRow, binColour, colour, themeRamp and tapToHz.
 # spectrum.py parse_line masks the centre. Eight pieces and edge losses appear in
 # tests/fixtures/rtl_power/fm-88-108-125k.csv.
@@ -21,7 +21,7 @@ panels: []
 stages:
   frame: |-
     ## Your radio
-    The Recon is the computer and radio you’re using. Its receiver picks up radio waves through an antenna. Software does much of the work of reading them. That’s a software-defined radio (SDR). The one inside is an RTL-SDR.
+    The Nomad is the computer and radio you’re using. Its receiver picks up radio waves through an antenna. Software does much of the work of reading them. That’s a software-defined radio (SDR). The one inside is an RTL-SDR.
 
     ## Counting waves
     A wave repeats. Its frequency tells you how many times per second. One repeat per second is one hertz (Hz). A thousand Hz makes one kHz. A million Hz makes one MHz.

@@ -26,7 +26,7 @@ predict_kind: knowledge
 stages:
   predict: |-
     ## A width to measure with
-    Here a channel is a slot on the dial, not a saved frequency. In the US broadcast FM band, each channel gets 200 kHz. Use that width as your ruler. You only need the Recon for this comparison.
+    Here a channel is a slot on the dial, not a saved frequency. In the US broadcast FM band, each channel gets 200 kHz. Use that width as your ruler. You only need the Nomad for this comparison.
 
     ## Where to find forecasts
     NOAA Weather Radio is a US service that broadcasts weather forecasts. It has seven channels from 162.400 to 162.550 MHz. The first two channel centers are 162.400 and 162.425 MHz. Think about fitting separate signals around those centers.
@@ -47,7 +47,7 @@ stages:
     If it still plays broadcast FM, leave with CALL (UV-5R) or SK1 (5RM). If a UV-5R shows a channel number at the right, press VFO/MR once, then type your stripe’s frequency, like 162475. On a 5RM, hold 0 for 3 seconds for its weather channels, then hold # for 3 seconds to scan. It stops on an active one.
 
     ## Listen with the gate open
-    Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice. With just the Recon, follow the stripe through several rows.
+    Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice. With just the Nomad, follow the stripe through several rows.
 
     ## Compare with half the picture
     Find both edges of one stripe in a row. What part of half the picture does it fill? Turn that part of 200 kHz into a number. If the edges are hard to see, use the worked example.
@@ -56,13 +56,13 @@ stages:
     Nothing stands out? Imagine a stripe that fills one twentieth of a 400 kHz picture. Divide 400 by 20 to get 20 kHz. Ten of those would fit side by side in a 200 kHz channel. The stripe is made up for practice.
   explain: |-
     ## Why expect a narrow stripe?
-    NOAA lists seven channel centers just 25 kHz apart. A 200 kHz signal centered on the middle one would stretch past both end channels. That makes a much narrower stripe a reasonable prediction on the Recon.
+    NOAA lists seven channel centers just 25 kHz apart. A 200 kHz signal centered on the middle one would stretch past both end channels. That makes a much narrower stripe a reasonable prediction on the Nomad.
 
     ## Worked example · FM voice
     The US Federal Communications Commission gives a worked example of 16 kHz for FM voice communication. That’s less than a tenth of a 200 kHz broadcast channel. It illustrates the scale. It gives no exact width for Weather Radio.
 
     ## Set the gate
-    On both handhelds, menu 0 is SQL. It runs from 0 to 9. A lower number lets weaker signals through, and at 0 the gate stays open. With a high number the speaker can stay quiet although the Recon shows a stripe.
+    On both handhelds, menu 0 is SQL. It runs from 0 to 9. A lower number lets weaker signals through, and at 0 the gate stays open. With a high number the speaker can stay quiet although the Nomad shows a stripe.
 
     ## Direct calls
     Simplex means talking directly from radio to radio on one frequency. The ARRL, the US association of radio amateurs, lists 146.520 MHz for simplex calls and 446.000 MHz as a national simplex frequency. Try listening there with your handheld.

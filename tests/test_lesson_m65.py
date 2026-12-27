@@ -48,7 +48,7 @@ _LOCKOUT = re.compile(
     r" (?:first|before (?:you )?(?:continu|proceed)\w*)\b"
     r"|\b(?:cannot|can't|unable to) (?:continue|proceed|advance|complete)\b", re.I)
 _PRIVATE = re.compile(
-    r"\b(?:reference Recon|Nomad|RC400L|Orbic Speed|RayCatcher|Kajeet|Verizon|Wireshark|macOS|"
+    r"\b(?:reference Nomad|Nomad|RC400L|Orbic Speed|RayCatcher|Kajeet|Verizon|Wireshark|macOS|"
     r"Windows|tailnet)\b|(?:/home/|/srv/|[A-Z]:\\Users\\)"
     r"|\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b"
     r"|(?:\b(?:SSID|password|passphrase|admin password)\s*(?:=|:\s*[\"']?|is\s+[\"'])[^\s\"']+)"
@@ -196,7 +196,7 @@ def test_m65_describes_display_and_panel_honestly():
                      r"(?:recording|records).{0,32}(?:no warning|no alert)")
     if colours and capable:
         _assert_cues(lesson.stages["frame"], r"\bpatterns?\b", r"\bsupport\w*|when available")
-    _assert_cues(" ".join(_prose(lesson)), r"(?:Recon|console|panel).{0,55}\bin words\b")
+    _assert_cues(" ".join(_prose(lesson)), r"(?:Nomad|console|panel).{0,55}\bin words\b")
     _assert_cues(lesson.stages["demo"], r"(?:no warning|no alert|empty)", r"\bUNAVAILABLE\b",
                  r"(?:no|failed|couldn't|cannot|can't).{0,24}(?:live read|reach|read|answer)",
                  r"Next step")
@@ -252,7 +252,7 @@ def test_m65_never_calls_link_receive_only_and_prints_no_credentials():
     _assert_copy_boundaries(lesson)
     sentences = [sentence for field in _prose(lesson) for sentence in _sentences(field)]
     assert any(_orbic_talks(s) for s in sentences)
-    assert any(re.search(r"\b(?:console|Recon|panel)\b", s, re.I) and ONLY_READS.search(s)
+    assert any(re.search(r"\b(?:console|Nomad|panel)\b", s, re.I) and ONLY_READS.search(s)
                for s in sentences)
     claims = [clause for sentence in sentences for clause in _clauses(sentence)
               # Receiving broadcast nouns without a SIM is not a claim about sending them.

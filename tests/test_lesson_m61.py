@@ -1,4 +1,4 @@
-# ABOUTME: Contract and claim tests for Lesson 61 ("Handheld Beside the Recon").
+# ABOUTME: Contract and claim tests for Lesson 61 ("Handheld Beside the Nomad").
 # ABOUTME: Guards 2m simplex waterfall math, L28 transmit template, overload honesty, and sources.
 
 from __future__ import annotations
@@ -55,9 +55,9 @@ _ANTENNA_OR_LOAD_FIRST_RE = re.compile(
     re.I,
 )
 _SEPARATION_PROTECTS_RECON_RE = re.compile(
-    r"\b(?:apart|separated|separation)\b[^.?!]*\b(?:Recon(?:'s)?\s+SDR\s+antenna|SDR\s+antenna)\b"
+    r"\b(?:apart|separated|separation)\b[^.?!]*\b(?:Nomad(?:'s)?\s+SDR\s+antenna|SDR\s+antenna)\b"
     r"[^.?!]*\bprotect\b[^.?!]*\binput\b"
-    r"|\bkeep(?:ing)?\b[^.?!]*\bantenna\w*\s+apart\s+from\s+the\s+(?:reference\s+)?Recon(?:'s)?"
+    r"|\bkeep(?:ing)?\b[^.?!]*\bantenna\w*\s+apart\s+from\s+the\s+(?:reference\s+)?Nomad(?:'s)?"
     r"\s+SDR\s+antenna\b",
     re.I,
 )
@@ -143,7 +143,7 @@ def _check_m61_claims(
         issues.append("frame must place fitting an antenna or load first")
     if not _SEPARATION_PROTECTS_RECON_RE.search(frame):
         issues.append(
-            "frame must teach separation from the Recon's SDR antenna to protect its input"
+            "frame must teach separation from the Nomad's SDR antenna to protect its input"
         )
     call_match = _CALL2M_LOW_RE.search(frame)
     if not call_match:
@@ -196,7 +196,7 @@ def _check_m61_claims(
 
 def _load_pack():
     assert PACK.is_file(), (
-        f"missing Lesson 61 pack ({PACK.name}): must teach Handheld Beside the Recon"
+        f"missing Lesson 61 pack ({PACK.name}): must teach Handheld Beside the Nomad"
     )
     return load_lesson_file(PACK)
 
@@ -212,7 +212,7 @@ def test_m61_pack_is_a_valid_intro_lesson_on_2m_simplex_waterfall():
     lesson = _load_pack()
     assert lesson.id == 61
     assert lesson.slug == "baofeng-with-recon"
-    assert lesson.title == "Handheld Beside the Recon"
+    assert lesson.title == "Handheld Beside the Nomad"
     assert lesson.type == "intro"
     assert lesson.stage_order == (*REQUIRED_STAGES["intro"], "check")
     assert lesson.hardware == ["rtl-sdr", "baofeng"]
@@ -273,7 +273,7 @@ def test_m61_follows_m28_transmit_template_and_honest_overload_scope():
     good_a = {
         "frame": (
             "The course never keys the radio. The course never changes radio settings. Fit an "
-            "antenna or load first. Keep the transmitting antenna apart from the Recon's SDR "
+            "antenna or load first. Keep the transmitting antenna apart from the Nomad's SDR "
             "antenna to protect its input. If CALL2M is saved, select it in Channel (MR) mode, "
             "Low power, for simplex. TXP is the transmit power setting. Hold PTT, pause, speak, "
             "release, then listen. PTT requests transmission on a transmit-enabled channel. A "
@@ -292,7 +292,7 @@ def test_m61_follows_m28_transmit_template_and_honest_overload_scope():
     good_b = {
         "frame": (
             "This course does not key the handheld and does not change radio settings. Attach an "
-            "antenna or load before keying, and keep antennas apart from the Recon's SDR antenna "
+            "antenna or load before keying, and keep antennas apart from the Nomad's SDR antenna "
             "to protect its input. Pick saved Low on CALL2M (TXP sets power), then hold PTT, "
             "pause, speak, release and listen. PTT requests transmission on a transmit-enabled "
             "channel; a receive-only weather memory or BCL on a busy frequency can inhibit it, "
@@ -326,7 +326,7 @@ def test_m61_follows_m28_transmit_template_and_honest_overload_scope():
         frame=(
             "The course never keys the radio. The course never changes radio settings. Select "
             "CALL2M with Low power (TXP). Hold PTT, pause, speak, release, then listen. Fit an "
-            "antenna or load first. Keep the transmitting antenna apart from the Recon's SDR "
+            "antenna or load first. Keep the transmitting antenna apart from the Nomad's SDR "
             "antenna to protect its input. PTT requests transmission on a transmit-enabled "
             "channel; BCL on a busy channel can stop it, and VOX can key when enabled. "
             "Use 2 m and 70 cm. See LEGAL-NOTICE.md."
@@ -375,8 +375,8 @@ def test_m61_cites_baofeng_arrl_and_rtlsdr_sources():
         date.fromisoformat(read_val)
         urls.append(url)
         if "rtl-sdr.com" in url:
-            assert not re.search(r"\b(?:Recon|survival\s+limit|damage\s+rating)\b", title, re.I), (
-                f"RTL-SDR citation must stay external background, not a Recon rating: {title!r}"
+            assert not re.search(r"\b(?:Nomad|survival\s+limit|damage\s+rating)\b", title, re.I), (
+                f"RTL-SDR citation must stay external background, not a Nomad rating: {title!r}"
             )
 
     assert any("baofeng" in u or "device.report/manual/" in u for u in urls), (

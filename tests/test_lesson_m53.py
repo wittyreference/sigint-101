@@ -52,9 +52,9 @@ def test_m53_uses_runtime_dial_and_only_framing_in_course_evidence():
     check_pack(
         PACK, lesson, identity=(53, "portapack-pocsag", "Two Views of a Page", "consolidation"),
         hardware=[], panels=[],
-        choices=[("sweep", "The Recon's waterfall"), ("kit", "Kit message view"),
-                 ("framing", "The Recon's page log")],
-        answer="framing", verdict="The page log on the Recon shows framing without message words.",
+        choices=[("sweep", "The Nomad's waterfall"), ("kit", "Kit message view"),
+                 ("framing", "The Nomad's page log")],
+        answer="framing", verdict="The page log on the Nomad shows framing without message words.",
     )
     assert lesson.tune is None
     stages = lesson.stages
@@ -65,7 +65,7 @@ def test_m53_uses_runtime_dial_and_only_framing_in_course_evidence():
                     "fit a 700–2700 MHz antenna or the telescopic whip for lower UHF", "Switch on",
                     f"Open Receive, then {BENCH_POCSAG_APP_LABEL}", "Match the dial")
     assert "This step shows only the lesson text." in stages["observe"]
-    assert_in_order(stages["explain"], "The Recon shows framing", "page type",
+    assert_in_order(stages["explain"], "The Nomad shows framing", "page type",
                     "speed (bit rate) and length", "The kit can also display the message.",
                     "Compare decoder activity and the kind of evidence, not the words")
 

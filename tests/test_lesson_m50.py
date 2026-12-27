@@ -74,10 +74,10 @@ def test_m50_reads_a_station_without_retuning_the_sweep():
         verdict="Just the 96.3 one: the listening app turns one tuned signal into sound.",
     )
     assert lesson.tune is None
-    assert "No kit today? Watch the Recon or tap Next step." in lesson.stages["frame"]
+    assert "No kit today? Watch the Nomad or tap Next step." in lesson.stages["frame"]
     assert_in_order(lesson.stages["demo"], BENCH_LOOKING_GLASS_MENU, "open Looking Glass",
                     "MIN to 88 MHz", "MAX to 108 MHz", "SPECTR, the scrolling waterfall")
-    assert_in_order(lesson.stages["try"], "Tap the Recon's dial for stations",
+    assert_in_order(lesson.stages["try"], "Tap the Nomad's dial for stations",
                     "Read a listed frequency", "tap Cancel",
                     "Find it on the PortaPack's waterfall.")
 

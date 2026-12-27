@@ -1,5 +1,5 @@
 # ABOUTME: Lesson pack M51 "Save a Signal" — Unit 13 I/Q capture on the PortaPack:
-# ABOUTME: recording C16 and TXT file pairs on the microSD card beside the Recon's live FM sweep.
+# ABOUTME: recording C16 and TXT file pairs on the microSD card beside the Nomad's live FM sweep.
 
 id: 51
 slug: portapack-capture
@@ -22,9 +22,9 @@ stages:
     Rate, the sample rate, to 500 kHz.
   try: >-
     Start recording on the kit, then tap Stop after a few seconds. Read the file name and dropped
-    (missed) samples. The Recon keeps sweeping.
+    (missed) samples. The Nomad keeps sweeping.
   predict: >-
-    The kit finishes a save. The Recon shows its own waterfall the whole time, and no cable joins
+    The kit finishes a save. The Nomad shows its own waterfall the whole time, and no cable joins
     the two. You want to find the saved capture. Where will you look?
   observe: >-
     Go back to the kit's main menu. Open Utilities, File Manager, then the CAPTURES folder. Find
@@ -34,12 +34,12 @@ stages:
     frequency, the middle of the slice you recorded, and the sample rate, how fast the kit took
     samples. A missing or full card can leave no file pair. A failed save can leave an incomplete
     pair. A dropped count means samples are missing. These are save results, not signs of a quiet
-    band. The Recon reads neither file. Takeaway: a saved file and a live display are different
+    band. The Nomad reads neither file. Takeaway: a saved file and a live display are different
     evidence.
 
 choices:
   - {key: "kit-card", label: "The microSD card"}
-  - {key: "console-disk", label: "The Recon's disk"}
+  - {key: "console-disk", label: "The Nomad's disk"}
   - {key: "usb-disk", label: "A computer's disk"}
 
 answer: ["kit-card"]

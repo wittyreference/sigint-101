@@ -13,7 +13,7 @@ from sigint101.decode import (
     parse_decode_line,
 )
 
-# Real rtl_433 -F json output shapes. The ASK line is one captured live on the reference Recon
+# Real rtl_433 -F json output shapes. The ASK line is one captured live on the reference Nomad
 # from an Acurite-Tower weather sensor; the FSK line is rtl_433's documented FSK shape, which
 # reports the two mark/space tones as freq1 and freq2 (the whole point of M10) rather than one
 # freq.
@@ -220,7 +220,7 @@ def test_parse_tolerates_a_malformed_frequency_without_inventing_one():
 
 # --- one reception per transmission, however many copies rtl_433 prints -------------------------
 
-# A real capture: 75 s of `rtl_433 -f 433920000 -F json -M level -d 0` on the reference Recon
+# A real capture: 75 s of `rtl_433 -f 433920000 -F json -M level -d 0` on the reference Nomad
 # (2026-11-02), each line prefixed with its arrival time (epoch s). The Acurite-Tower sends every
 # reading three times in one burst and rtl_433 prints all three, byte-identical, within 6 ms; the
 # next burst comes ~17 s later carrying the same 16.0 °C / 42 % — a new reading that happens to

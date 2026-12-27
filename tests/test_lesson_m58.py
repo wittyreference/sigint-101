@@ -416,7 +416,7 @@ def test_m58_screens_and_answers():
     assert [s.text for s in lesson.screens] == [
         "Here a channel is a slot on the dial, not a saved frequency. In the US broadcast FM "
         "band, each channel gets 200\xa0kHz. Use that width as your ruler. You only need the "
-        "Recon for this comparison.",
+        "Nomad for this comparison.",
         "NOAA Weather Radio is a US service that broadcasts weather forecasts. It has seven "
         "channels from 162.400 to 162.550\xa0MHz. The first two channel centers are 162.400 "
         "and 162.425\xa0MHz. Think about fitting separate signals around those centers.",
@@ -438,7 +438,7 @@ def test_m58_screens_and_answers():
         "frequency, like 162475. On a 5RM, hold 0 for 3 seconds for its weather channels, "
         "then hold # for 3 seconds to scan. It stops on an active one.",
         "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) "
-        "to open that gate and listen for a voice. With just the Recon, follow the stripe "
+        "to open that gate and listen for a voice. With just the Nomad, follow the stripe "
         "through several rows.",
         "Find both edges of one stripe in a row. What part of half the picture does it fill? "
         "Turn that part of 200\xa0kHz into a number. If the edges are hard to see, use the "
@@ -449,13 +449,13 @@ def test_m58_screens_and_answers():
         "Compare a stripe with half a row.",
         "NOAA lists seven channel centers just 25\xa0kHz apart. A 200\xa0kHz signal centered "
         "on the middle one would stretch past both end channels. That makes a much narrower "
-        "stripe a reasonable prediction on the Recon.",
+        "stripe a reasonable prediction on the Nomad.",
         "The US Federal Communications Commission gives a worked example of 16\xa0kHz for FM "
         "voice communication. That’s less than a tenth of a 200\xa0kHz broadcast channel. It "
         "illustrates the scale. It gives no exact width for Weather Radio.",
         "On both handhelds, menu 0 is SQL. It runs from 0 to 9. A lower number lets weaker "
         "signals through, and at 0 the gate stays open. With a high number the speaker can "
-        "stay quiet although the Recon shows a stripe.",
+        "stay quiet although the Nomad shows a stripe.",
         "Simplex means talking directly from radio to radio on one frequency. The ARRL, the "
         "US association of radio amateurs, lists 146.520\xa0MHz for simplex calls and "
         "446.000\xa0MHz as a national simplex frequency. Try listening there with your "

@@ -191,7 +191,7 @@ def test_a_second_watchdog_in_the_same_session_stands_down(box):
 
 
 # --- the watchdog's lock stays with the watchdog ----------------------------------
-# On the reference Recon a restarted watchdog's `flock -n` failed and it exited without a word: a
+# On the reference Nomad a restarted watchdog's `flock -n` failed and it exited without a word: a
 # process the killed watchdog had started still held the lock it took on fd 9.
 
 
@@ -584,7 +584,7 @@ def test_install_with_no_profile_at_all_still_succeeds(box):
 
 
 # --- install.sh hands the running watchdog over to the launcher it installs -----------
-# On the reference Recon a watchdog that had run for two weeks kept the old launcher in memory, so
+# On the reference Nomad a watchdog that had run for two weeks kept the old launcher in memory, so
 # after a deploy the kiosk relaunched at the old 780x460 until someone restarted the watchdog.
 
 
@@ -726,7 +726,7 @@ def test_install_with_no_watchdog_running_starts_none(box):
     assert len([ln for ln in result.stdout.splitlines() if "next launch" in ln]) == 1
 
 
-# The launcher the reference Recon runs today (main at 3004a03, byte for byte). Its watch loop's
+# The launcher the reference Nomad runs today (main at 3004a03, byte for byte). Its watch loop's
 # children inherit the lock, so its `sleep 10` holds it for a while after the watchdog is stopped.
 DEPLOYED_LAUNCHER = REPO / "tests" / "fixtures" / "kiosk" / "start-kiosk-3004a03.sh"
 
@@ -769,7 +769,7 @@ def _old_install(box, text):
 
 
 def test_install_hands_over_from_the_deployed_launcher_whose_sleep_holds_the_lock(box):
-    """The first deploy of this change finds a watchdog on the Recon's launcher: once it is
+    """The first deploy of this change finds a watchdog on the Nomad's launcher: once it is
     stopped, its sleep still holds the lock for up to 10 s (4 s here). install.sh must wait for
     it, or the new watchdog stands down and the box is left with none."""
     box.alive.touch()
@@ -1519,7 +1519,7 @@ def test_the_lock_wait_keeps_to_its_deadline_however_slow_the_scans(box):
 
 def test_the_reviewed_launcher_list_names_exactly_the_reviewed_launchers():
     """One frozen list, read by install.sh's helper at run time: the shipped launcher, the one
-    the reference Recon runs (3004a03), and the managed wrapper enrollment installs."""
+    the reference Nomad runs (3004a03), and the managed wrapper enrollment installs."""
     import hashlib
     helper = _helper_module()
     listed = helper.reviewed_digests()

@@ -27,18 +27,18 @@ ITEMS = {
         pack=49,
         teaching=(
             (49, "frame", "The HackRF is the kit's radio: it picks up signals."),
-            (49, "frame", "The Recon is a separate unit with its own antenna and its own radio."),
-            (49, "try", "The Recon takes no part: this screen belongs to the kit."),
+            (49, "frame", "The Nomad is a separate unit with its own antenna and its own radio."),
+            (49, "try", "The Nomad takes no part: this screen belongs to the kit."),
         ),
         stem=(
-            "Imagine the Recon is switched off in its bag. The kit's sliding metal rod is out "
+            "Imagine the Nomad is switched off in its bag. The kit's sliding metal rod is out "
             "and you open Receive on the kit. Can the kit still pick up a station?"
         ),
-        choices=(("needs-recon", "No, it needs the Recon"), ("works-alone", "Yes, it works alone"),
+        choices=(("needs-recon", "No, it needs the Nomad"), ("works-alone", "Yes, it works alone"),
                  ("cable-only", "Only with a cable")),
         answer=("works-alone",),
         verdict=(
-            "Yes, it works alone: the HackRF inside the kit is its own radio and needs no Recon."
+            "Yes, it works alone: the HackRF inside the kit is its own radio and needs no Nomad."
         ),
         opener="Yes, it works alone. The HackRF is the radio.",
     ),
@@ -153,7 +153,7 @@ ITEMS = {
         ),
         stem=(
             "Imagine you key the same handheld twice on 146.520 MHz: once right beside the "
-            "Recon's SDR antenna, once across the room. Which key-up is more likely to smear the "
+            "Nomad's SDR antenna, once across the room. Which key-up is more likely to smear the "
             "sweep? Lock it in."
         ),
         choices=(("near", "The nearer one"), ("far", "The farther one"), ("same", "Both the same")),
@@ -206,9 +206,9 @@ ITEMS = {
     ),
     "L68": Item(
         pack=68,
-        teaching=((66, "demo", "It never uses the Recon's SDR."),),
+        teaching=((66, "demo", "It never uses the Nomad's SDR."),),
         stem=(
-            "The APRS decoder is holding the Recon's SDR. You open the Rayhunter panel and let "
+            "The APRS decoder is holding the Nomad's SDR. You open the Rayhunter panel and let "
             "it poll. What happens to the decoder? Lock it in."
         ),
         choices=(("sdr-paused", "It loses the SDR"), ("sdr-free", "It keeps running"),
@@ -218,7 +218,7 @@ ITEMS = {
             "It keeps running: Rayhunter runs on the Orbic over Wi-Fi and leaves the built-in "
             "SDR free."
         ),
-        opener="It keeps running, and the Recon still receives other signals.",
+        opener="It keeps running, and the Nomad still receives other signals.",
     ),
     "L19": Item(
         pack=39,

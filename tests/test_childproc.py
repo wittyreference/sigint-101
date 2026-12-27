@@ -341,7 +341,7 @@ RTL_433_PROTOCOLS = ("Registered 186 out of 223 device decoding protocols [ 1-4 
 
 
 def test_an_error_line_outranks_start_up_narration_in_the_reason():
-    # C50, R19 on the reference Recon: the claim error and the protocol list were the last two
+    # C50, R19 on the reference Nomad: the claim error and the protocol list were the last two
     # lines, and the list alone filled the 160 characters the reason keeps.
     assert len(RTL_433_PROTOCOLS) > childproc.TAIL_CHARS
     proc = _Ended(["rtl_433"], 2)

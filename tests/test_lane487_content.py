@@ -226,9 +226,9 @@ LESSON_STAGE_REPLACEMENTS = [
     pytest.param(
         "51-portapack-capture.yaml",
         "predict",
-        "The kit finishes a save. The Recon shows its own waterfall the whole time, and no cable "
+        "The kit finishes a save. The Nomad shows its own waterfall the whole time, and no cable "
         "joins the two. You want to find the saved capture. Where will you look?",
-        "The kit finishes a save. The Recon shows its own waterfall the whole time, and no cable "
+        "The kit finishes a save. The Nomad shows its own waterfall the whole time, and no cable "
         "joins the two. You want to find the saved pairs of signal samples. "
         "Where will you look for both files?",
         None,
@@ -266,7 +266,7 @@ LESSON_STAGE_REPLACEMENTS = [
         "75-compare-flock-receivers.yaml",
         "explain",
         "The Flock panel shows matches from the Wi-Fi monitor.",
-        "The Flock panel shows matches from the Recon's Wi-Fi radio.",
+        "The Flock panel shows matches from the Nomad's Wi-Fi radio.",
         None,
         None,
         id="change-28-l75-explain-wifi-monitor",
@@ -359,7 +359,7 @@ def test_change_25_apt_replay_panel_uses_l27_and_keeps_lesson_24_href():
 def test_change_26_unit4_solo_hardware_note_names_ant500():
     u4 = next(solo for solo in SOLOS if solo.id == "u4-solo")
     note = u4.legs[0].hardware_note
-    assert note == "The Recon's ANT500 suffices indoors; no extra antenna needed."
+    assert note == "The Nomad's ANT500 suffices indoors; no extra antenna needed."
     assert "Stock kit and whip suffice indoors" not in note
 
 
@@ -446,5 +446,5 @@ def test_changed_routes_render_updated_copy(tmp_path):
         solo = client.get("/unit/4/solo")
         assert solo.status_code == 200
         solo_text = _collapse(unescape(solo.text))
-        assert "The Recon's ANT500 suffices indoors; no extra antenna needed." in solo_text
+        assert "The Nomad's ANT500 suffices indoors; no extra antenna needed." in solo_text
         assert "Stock kit and whip suffice indoors" not in solo_text

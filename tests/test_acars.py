@@ -12,7 +12,7 @@ from sigint101.acars import (
 )
 
 # Real acarsdec 3.7 '-o 4' JSON lines, captured by decoding acarsdec's own test.wav on
-# the reference Recon (its station_id renamed).
+# the reference Nomad (its station_id renamed).
 # One message carries free text (an H1 report from AF7728); the link-test/ack messages carry none.
 WITH_TEXT = (
     '{"timestamp":1793151825.5348461,"station_id":"recon","channel":0,"freq":131.550,'

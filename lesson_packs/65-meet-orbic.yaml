@@ -7,7 +7,7 @@ title: Meet the Orbic
 type: intro
 concept: >-
   The Orbic hotspot runs Rayhunter on its own battery or a separate USB-C wall charger, away from
-  the Recon's USB ports. It records on its own. Over Wi-Fi, the console names the reported state
+  the Nomad's USB ports. It records on its own. Over Wi-Fi, the console names the reported state
   in words.
 requires_tx: false
 hardware: [orbic-rayhunter]
@@ -15,13 +15,13 @@ panels: [rayhunter]
 predict_kind: knowledge
 stages:
   frame: >-
-    New unit, comrade. Rest the Recon on a surface. Hold the Orbic hotspot. A hotspot shares a
+    New unit, comrade. Rest the Nomad on a surface. Hold the Orbic hotspot. A hotspot shares a
     mobile connection over Wi-Fi. Its 4G LTE modem talks to cell towers. The Electronic Frontier
     Foundation (EFF) makes Rayhunter to flag unusual tower behavior. A fake tower is a cell-site
     simulator. Rayhunter watches the control plane, the messages that manage the modem's link to
     the tower. A SIM card is the chip for mobile service. Rayhunter's SIM-dependent checks need a
     seated SIM card, not a paid plan. Power the Orbic from its own battery or a separate USB-C wall
-    charger, away from the Recon's USB ports. With the line on, green (colorblind blue) means
+    charger, away from the Nomad's USB ports. With the line on, green (colorblind blue) means
     recording with no warning shown, white means stopped, and yellow, orange or red mark Low,
     Medium or High, with patterns on supported builds. The console reads reports in words.
   demo: >-

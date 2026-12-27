@@ -304,12 +304,12 @@ def test_m3_screens_and_answers():
 def test_m3_frame_copy():
     assert load_lesson_file(PACK).stages["frame"] == (
         "## One station to check\n"
-        "A reference is a station you normally hear well and use for comparison. Your Recon "
+        "A reference is a station you normally hear well and use for comparison. Your Nomad "
         "already has one set up. On PROVENANCE, the panel that records your setup, REF shows "
         "the power in the bin nearest that station’s frequency.\n"
         "\n"
         "## Which frequency counts\n"
-        "The panel shows the frequency REF uses. It’s 106.5\xa0MHz unless your Recon is set "
+        "The panel shows the frequency REF uses. It’s 106.5\xa0MHz unless your Nomad is set "
         "up for another station. Tapping another stripe changes the dial. REF keeps checking "
         "its own frequency as long as it’s in view.\n"
         "\n"

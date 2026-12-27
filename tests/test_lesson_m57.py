@@ -88,8 +88,8 @@ _USBC_SEPARATE_CHARGE_RE = re.compile(
     re.I,
 )
 _CHARGE_FROM_RECON_DEFECT_RE = re.compile(
-    r"\bcharge\b[^.?!]*\b(?:directly\s+)?(?:from|on|via|through)\s+the\s+(?:reference\s+)?Recon\b"
-    r"|\bplug\b[^.?!]*\binto\s+the\s+(?:reference\s+)?Recon(?:'s)?\s+USB\s+port\s+to\s+charge\b",
+    r"\bcharge\b[^.?!]*\b(?:directly\s+)?(?:from|on|via|through)\s+the\s+(?:reference\s+)?Nomad\b"
+    r"|\bplug\b[^.?!]*\binto\s+the\s+(?:reference\s+)?Nomad(?:'s)?\s+USB\s+port\s+to\s+charge\b",
     re.I,
 )
 _VARIANT_5RM_FACE_RE = re.compile(
@@ -168,7 +168,7 @@ def _check_m57_claims(
     if "charge" in frame and not _USBC_SEPARATE_CHARGE_RE.search(frame):
         issues.append("frame must specify a separate charger for a USB-C battery pack")
     if _CHARGE_FROM_RECON_DEFECT_RE.search(full):
-        issues.append("copy must not instruct charging the handheld from the reference Recon")
+        issues.append("copy must not instruct charging the handheld from the reference Nomad")
     if not (_VARIANT_5RM_FACE_RE.search(frame) and _VARIANT_MONO_RE.search(frame)):
         issues.append("frame must state the variant face rule (colour+USB-C vs mono UV-5R)")
     if not _FM_KEYS_DEMO_RE.search(demo):
@@ -185,7 +185,7 @@ def _check_m57_claims(
         issues.append(f"explain must distinguish {UV5R_MEMORIES} vs {UV5RM_MEMORIES} channels")
     if not (
         _QUIET_OR_MISSING_EXIT_RE.search(try_text) and _QUIET_OR_MISSING_EXIT_RE.search(observe)
-    ) and not ("If none appear, tap the middle" in try_text and "With just the Recon" in observe):
+    ) and not ("If none appear, tap the middle" in try_text and "With just the Nomad" in observe):
         issues.append("try and observe must tell the learner how to continue when quiet or missing")
     return issues
 
@@ -295,7 +295,7 @@ def test_m57_distinguishes_ab_from_tdr_and_covers_antenna_and_models():
         "frame": (
             "New unit, comrade. Fit the antenna before power. A colour screen and USB-C mark the "
             "later 5RM family; treat a mono-screen handheld as a UV-5R. Charge a classic pack in "
-            "its cradle. For a USB-C pack, use a separate USB-C charger and leave the Recon's USB "
+            "its cradle. For a USB-C pack, use a separate USB-C charger and leave the Nomad's USB "
             "free. VFO/MR switches between typing a frequency and picking a saved channel. A/B "
             "picks the top or bottom row. Dual watch (TDR, menu 7 on documented models) checks "
             "both rows in turn."
@@ -304,7 +304,7 @@ def test_m57_distinguishes_ab_from_tdr_and_covers_antenna_and_models():
         "try_text": "Press VFO/MR and A/B. No handheld or no trace? Tap Next step.",
         "observe": "Handheld plays one channel. Only one working or no trace? Tap Next step.",
         "explain": (
-            "The Recon sweeps 20 MHz in eight 2.5 MHz hops into one row. On a classic UV-5R, "
+            "The Nomad sweeps 20 MHz in eight 2.5 MHz hops into one row. On a classic UV-5R, "
             "SQL runs 0 to 9 and memory holds 128 channels. Documented UV-5RM sets hold 999 "
             "channels."
         ),
@@ -343,8 +343,8 @@ def test_m57_distinguishes_ab_from_tdr_and_covers_antenna_and_models():
         for i in _mutate(frame=good_a["frame"] + " Press A/B for dual watch.")
     )
     assert any(
-        "charging the handheld from the reference Recon" in i
-        for i in _mutate(frame=good_a["frame"] + " Charge the battery directly from the Recon.")
+        "charging the handheld from the reference Nomad" in i
+        for i in _mutate(frame=good_a["frame"] + " Charge the battery directly from the Nomad.")
     )
     assert any(
         "instantaneous capture" in i
@@ -358,7 +358,7 @@ def test_m57_distinguishes_ab_from_tdr_and_covers_antenna_and_models():
     )
     assert any(
         "FM key variants" in i
-        for i in _mutate(demo="The Recon sweeps 88-108 MHz on a documented 5RM.")
+        for i in _mutate(demo="The Nomad sweeps 88-108 MHz on a documented 5RM.")
     )
     assert any(
         "TDR" in i
@@ -430,46 +430,46 @@ def test_m57_screens_and_answers():
     assert [s.text for s in lesson.screens] == [
         "A Baofeng is a handheld radio. Screw its antenna onto the top socket before you turn "
         "it on. The key on the side called Push-to-talk (PTT) is for sending. Leave it alone. "
-        "No handheld? Every step also works with just the Recon.",
+        "No handheld? Every step also works with just the Nomad.",
         "A screen in one color, lit blue, orange or purple, means a UV-5R. A full-color "
         "screen and a USB-C socket mean a 5RM. A few of their keys have different names, so "
         "you’ll see both.",
         "The handheld can save frequencies in memory. A saved one is called a channel. VFO/MR "
         "switches between typing a frequency (VFO) and picking a saved channel (MR). Try that "
-        "key alone. With just the Recon, read on.",
+        "key alone. With just the Nomad, read on.",
         "The handheld shows two frequencies, one above the other. A/B picks the one you use. "
         "Dual Watch, also called TDR, checks both in turn. There’s only one receiver, so you "
         "never hear both at once.",
-        "On the Recon, watch the FM band for a steady stripe. On the handheld, tap CALL "
+        "On the Nomad, watch the FM band for a steady stripe. On the handheld, tap CALL "
         "(UV-5R) or SK1 (5RM) for broadcast FM. Keep it short: holding that key sets off an "
         "alarm, which some settings also transmit. Type a station’s frequency, or search with "
         "*SCAN (UV-5R) or # (5RM). No handheld? The picture is enough.",
         "Follow one stripe down the picture.",
-        "Tap a stripe on the Recon. If none appear, tap the middle instead. Remember its MHz "
+        "Tap a stripe on the Nomad. If none appear, tap the middle instead. Remember its MHz "
         "reading and where it falls on the picture. If your handheld is playing that "
         "frequency, listen for a moment. Otherwise use the dial reading alone.",
         "Imagine a stripe halfway across the 88–108\xa0MHz picture. Half of the 20\xa0MHz "
         "span is 10\xa0MHz. Add that to 88\xa0MHz. You would read about 98\xa0MHz on the "
-        "Recon.",
+        "Nomad.",
         "Tap a stripe. Remember its MHz.",
         "The speaker plays one station. What can the waterfall show you at the same moment "
         "that the speaker can’t?",
-        "Watch a new row arrive on the Recon. While the speaker plays one station, look to "
-        "either side of its frequency. With just the Recon, look only at your stripe first, "
+        "Watch a new row arrive on the Nomad. While the speaker plays one station, look to "
+        "either side of its frequency. With just the Nomad, look only at your stripe first, "
         "then at the whole row.",
         "Imagine a speaker playing speech from the middle station. In the same sweep the "
-        "Recon draws three stripes, one near each end and one in the middle. Point to the two "
+        "Nomad draws three stripes, one near each end and one in the middle. Point to the two "
         "places you’d miss by listening only in the middle.",
         "Look to both sides of your stripe.",
-        "On the Recon you can count stripes in one sweep. A stripe gives you frequency and "
+        "On the Nomad you can count stripes in one sweep. A stripe gives you frequency and "
         "strength. To find a station’s name or tell how far away it is, you’d need more "
         "information.",
         "Squelch is a gate that mutes the speaker when a signal is too weak. Your handheld "
         "calls it SQL. A quiet speaker doesn’t have to mean an empty frequency. In the next "
         "lesson you’ll open that gate.",
-        "Use the Recon to find activity across a band. Pick one frequency on the handheld "
+        "Use the Nomad to find activity across a band. Pick one frequency on the handheld "
         "when you want to hear what’s there.",
-        "The Recon shows three stripes. Your handheld plays the middle one. How do you hear "
+        "The Nomad shows three stripes. Your handheld plays the middle one. How do you hear "
         "the left one?",
     ]
     assert lesson.choices == [
@@ -483,7 +483,7 @@ def test_m57_screens_and_answers():
         "you’re hearing."
     )
     assert lesson.check == {
-        "prompt": "The Recon shows three stripes. Your handheld plays the middle one. How do "
+        "prompt": "The Nomad shows three stripes. Your handheld plays the middle one. How do "
         "you hear the left one?",
         "choices": [
             {

@@ -6,7 +6,7 @@ slug: send-handheld-text
 title: "Send a Handheld Text"
 type: intro
 concept: >-
-  Send from the Cardputer with its LoRa cap. The LoRa panel on the Recon can show receipt. A reply
+  Send from the Cardputer with its LoRa cap. The LoRa panel on the Nomad can show receipt. A reply
   can arrive back at the Cardputer.
 requires_tx: false
 hardware: []
@@ -28,20 +28,20 @@ stages:
     meshtastic --port PORT --get lora.tx_enabled (no computer? Use Explain).
   try: >-
     Tap G0 from Cardputer Home for the received-text view shown in Meet the Cardputer. Open
-    Operator mode > LoRa on the Recon before sending. Set the Recon down and step away. With
+    Operator mode > LoRa on the Nomad before sending. Set the Nomad down and step away. With
     transmit on, type a fresh phrase. Tab, G0 for the shared chat channel, Enter to confirm, Enter
     to send. No Cardputer? Trace the steps.
   predict: >-
-    A fresh reply comes back from the Recon instead of another sent line. Where on the Cardputer
+    A fresh reply comes back from the Nomad instead of another sent line. Where on the Cardputer
     can you check the reply?
   observe: >-
     On the Cardputer, tap G0 to LoRa Info. Region selects a band. Read the region there. On the
-    Recon, check the fresh phrase in the LoRa list. Back returns to Home. If a reply arrives, find
+    Nomad, check the fresh phrase in the LoRa list. Back returns to Home. If a reply arrives, find
     it in Recent Messages on the Cardputer. A device absent or transmit off? Use Explain.
   explain: >-
     A fresh reply appears in Recent Messages. A draft or sent line only tells you about your
     Cardputer. An old node entry is not a receipt. Worked exchange: [Cardputer sends Check] →
-    [LoRa on the Recon: Check] → [Cardputer Recent Messages: Reply]. The cap's +22 dBm rating is
+    [LoRa on the Nomad: Check] → [Cardputer Recent Messages: Reply]. The cap's +22 dBm rating is
     separate from the bench setting. Bench power: up to 8 dBm; 0 means full default power. Worked
     settings: [bench power 8 dBm] → [transmit enabled]. The bench already sets the band and slot.
     A preset bundles range and speed settings. LoRa Info shows the preset in use. No receipt? Check

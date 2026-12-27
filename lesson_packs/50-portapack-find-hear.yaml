@@ -1,5 +1,5 @@
 # ABOUTME: Lesson pack M50 "Find It, Then Hear It" — Unit 13 FM band comparison using
-# ABOUTME: Looking Glass and WFM audio on the PortaPack alongside the Recon's FM sweep.
+# ABOUTME: Looking Glass and WFM audio on the PortaPack alongside the Nomad's FM sweep.
 
 id: 50
 slug: portapack-find-hear
@@ -18,13 +18,13 @@ stages:
     Sweep the public FM band from 88 to 108 MHz. A spectrum shows signal strength by frequency. A
     waterfall adds a row for each sweep. The kit's FM listening app, WFM, turns the one station you
     tune into sound. A waterfall shows power; it plays no sound. Extend the kit's telescopic whip
-    fully. A short whip can still pick up a strong station. No kit today? Watch the Recon or tap
+    fully. A short whip can still pick up a strong station. No kit today? Watch the Nomad or tap
     Next step.
   demo: >-
     On the kit's main menu, open Looking Glass. Set MIN to 88 MHz and MAX to 108 MHz. Pick SPECTR,
     the scrolling waterfall. Compare the two sweeps.
   try: >-
-    Tap the Recon's dial for stations. Read a listed frequency, then tap Cancel. Find it on the
+    Tap the Nomad's dial for stations. Read a listed frequency, then tap Cancel. Find it on the
     PortaPack's waterfall. Then open Receive, Audio, WFM and listen.
   predict: >-
     Two stations draw equal stripes, at 96.3 and 101.5 MHz. You tune the kit's listening app to

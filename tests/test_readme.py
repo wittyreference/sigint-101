@@ -61,7 +61,7 @@ def test_every_make_target_the_readme_names_exists():
 
 
 def test_every_script_and_document_the_readme_names_exists():
-    # Paths are written from the checkout's top, as ./x, or under the Recon's ~/sigint-101.
+    # Paths are written from the checkout's top, as ./x, or under the Nomad's ~/sigint-101.
     named = set(re.findall(r"(?:\./|~/sigint-101/)?((?:[\w-]+/)*[\w.-]+\.(?:sh|md))", README))
     assert named, "README.md names no script or document"
     missing = sorted(p for p in named if not (REPO / p).is_file())
