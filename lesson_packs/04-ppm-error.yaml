@@ -6,7 +6,7 @@ slug: ppm-error
 title: "The Number on the Dial"
 type: intro
 concept: >-
-  A fixed share means more hertz at higher frequencies. Use the pilot to estimate sample timing and check this Recon’s dial separately.
+  A fixed share means more hertz at higher frequencies. Use the pilot to estimate sample timing and check this Nomad’s dial separately.
 requires_tx: false
 hardware: [rtl-sdr]
 panels: [ppm]
@@ -26,7 +26,7 @@ stages:
     Each measurement the radio takes of an incoming wave is a sample. A clock sets the pace for taking samples. If that pace is off by a fixed share, a tone’s measured frequency is off by a fixed share too.
 
     ## A tone to measure against
-    Stereo FM broadcasts carry separate left and right sound. They include a steady tone called the stereo pilot. Its expected frequency is 19 kHz. It’s in the station’s sound, not a stripe on the picture. The Recon compares what it measures with that number.
+    Stereo FM broadcasts carry separate left and right sound. They include a steady tone called the stereo pilot. Its expected frequency is 19 kHz. It’s in the station’s sound, not a stripe on the picture. The Nomad compares what it measures with that number.
   demo: |-
     ## Choose a strong station
     Look for a stripe that stands out across several rows. Remember where it is. Color can help you find a strong signal. It can’t tell you whether the station carries a pilot.
@@ -44,15 +44,15 @@ stages:
     190 kHz is ten lots of 19 kHz. Each lot contributes 3 Hz of error. Ten lots give you 30 Hz. The share in ppm stayed the same.
 
     ## Read the small print
-    Look for “correction RAW”. RAW means the Recon leaves the readings uncorrected. Measuring the clock doesn’t change the dial. If you have a result, find the line about pilot tolerance, the allowed variation in the tone.
+    Look for “correction RAW”. RAW means the Nomad leaves the readings uncorrected. Measuring the clock doesn’t change the dial. If you have a result, find the line about pilot tolerance, the allowed variation in the tone.
   explain: |-
     ## Why the error is bigger
     Bigger. The same share of ten times the frequency gives ten times the error in Hz.
 
     ## How close is the tone?
-    The panel says “pilot tolerance ±2 Hz (±105 ppm)”. A station may send its tone up to 2 Hz either side of 19,000 Hz. So a reading between −105 and +105 ppm could come entirely from the station. If you read +80 ppm, the Recon may be right.
+    The panel says “pilot tolerance ±2 Hz (±105 ppm)”. A station may send its tone up to 2 Hz either side of 19,000 Hz. So a reading between −105 and +105 ppm could come entirely from the station. If you read +80 ppm, the Nomad may be right.
 
-    ## Two clocks in this Recon
+    ## Two clocks in this Nomad
     The panel estimates the error of the clock that times your samples. A second clock sets the frequency you tune to. On this radio, applying the sample estimate to the dial moved stations farther from their expected frequencies.
 
 cues:

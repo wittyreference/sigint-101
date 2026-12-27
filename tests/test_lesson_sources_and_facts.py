@@ -20,7 +20,7 @@ PACK_M28 = PACK_DIR / "28-meshtastic.yaml"
 
 LONGTURBO_500 = re.compile(
     r"\blong\s*turbo\b[^.?!]*\b500\s*kHz\b|\b500\s*kHz\b[^.?!]*\blong\s*turbo\b", re.I)
-BENCH_LONG_TURBO = re.compile(r"\b(?:recon|bench|kit|box)\b[^.?!]*\blong\s*turbo\b", re.I)
+BENCH_LONG_TURBO = re.compile(r"\b(?:nomad|bench|kit|box)\b[^.?!]*\blong\s*turbo\b", re.I)
 LOCKOUT_PHRASE = re.compile(
     r"\byou\s+(?:may|must|can)\s+not\b|\byou\s+cannot\b|\bforbidden\b", re.I)
 
@@ -126,7 +126,7 @@ def _check_m28_bench_setup(text: str) -> list:
 
 
 def test_m28_bench_setup_probe_rejects_defects_and_accepts_rewordings():
-    fair = ("The reference Recon runs Long Turbo (500 kHz). "
+    fair = ("The reference Nomad runs Long Turbo (500 kHz). "
             "Bench provisioning limits transmit power to 8 dBm.")
     assert _check_m28_bench_setup(fair) == []
     assert _check_m28_bench_setup(fair.replace("8 dBm", "30 dBm"))

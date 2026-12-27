@@ -73,7 +73,7 @@ LONGFAST = re.compile(r"\blong[\s_-]?fast\b", re.I)
 LONG_TURBO = re.compile(r"\blong[\s_-]?turbo\b", re.I)
 
 
-def test_m11_frame_names_the_region_and_preset_the_cardputer_shares_with_the_recon():
+def test_m11_frame_names_the_region_and_preset_the_cardputer_shares_with_the_nomad():
     # A Meshtastic node sends nothing until its region is set, and nodes need the same region and
     # modem preset to communicate. Provisioning sets the kit to US / LONG_TURBO, so the second node
     # must match Long Turbo — never LongFast.
@@ -95,11 +95,11 @@ def test_m11_try_keeps_its_distance_and_the_path_with_no_second_node():
     assert re.search(r"\bno Cardputer\b", lesson.stages["frame"], re.I)
 
 
-def test_m11_try_measures_the_50_cm_from_the_recon():
-    # The half metre keeps a close transmitter from overloading the Recon's own LoRa receiver.
+def test_m11_try_measures_the_50_cm_from_the_nomad():
+    # The half metre keeps a close transmitter from overloading the Nomad's own LoRa receiver.
     lesson = load_lesson_file(PACK)
-    assert f"{LORA_BENCH_SPACING} from the Recon" in lesson.stages["try"], (
-        "Try must measure the half-metre spacing from the Recon")
+    assert f"{LORA_BENCH_SPACING} from the Nomad" in lesson.stages["try"], (
+        "Try must measure the half-metre spacing from the Nomad")
 
 
 # SF11's limit, about -17 dB: Semtech gives -17.5 dB as the typical LoRa demodulator SNR at
@@ -189,7 +189,7 @@ def test_m11_try_names_the_bench_send_step_after_antenna_and_before_repetition()
     attempt = load_lesson_file(PACK).stages["try"]
     assert attempt.startswith("Fit the antenna before power.")
     ordered = ("Cardputer (LoRa cap)", LORA_SEND_STEP, "repeat",
-               f"{LORA_BENCH_SPACING} from the Recon")
+               f"{LORA_BENCH_SPACING} from the Nomad")
     assert all(part in attempt for part in ordered)
     positions = [attempt.index(part) for part in ordered]
     assert positions == sorted(positions)
@@ -211,12 +211,12 @@ def test_m11_scores_a_conditional_clean_decode():
         "Short and Medium presets fail sooner.")
 
 
-def test_m11_learner_copy_and_comments_use_the_recon():
+def test_m11_learner_copy_and_comments_use_the_nomad():
     lesson = load_lesson_file(PACK)
     comments = re.findall(r"(?m)^[ \t]*#.*|[ \t]#.*", PACK.read_text(encoding="utf-8"))
     fields = [*(text for _, text in _learner_text(lesson)), *lesson.hints, *comments]
-    old_name_found = any(re.search(r"\bNomad\b", field, re.I) for field in fields)
-    assert not old_name_found, "Use the Recon consistently in learner copy and comments"
+    old_name_found = any(re.search(r"\brecon\b", field, re.I) for field in fields)
+    assert not old_name_found, "Use the Nomad consistently in learner copy and comments"
 
 
 def test_m11_renders_the_worked_dechirp_picture(tmp_path, monkeypatch):
@@ -226,9 +226,9 @@ def test_m11_renders_the_worked_dechirp_picture(tmp_path, monkeypatch):
              "possible clean decode")
 
 
-def test_m11_panel_names_the_recon_and_does_not_send(tmp_path, monkeypatch):
+def test_m11_panel_names_the_nomad_and_does_not_send(tmp_path, monkeypatch):
     with _unit46_client(tmp_path, monkeypatch) as client:
         html = _lesson_page(client, 11, "try")
     assert "data-lora-send" not in html
     panel = _only(_view(html, "try"), "data-lora-panel")
-    assert panel.attrs.get("aria-label") == "Live LoRa packets the Recon received"
+    assert panel.attrs.get("aria-label") == "Live LoRa packets the Nomad received"

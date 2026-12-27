@@ -1,10 +1,10 @@
 # SIGINT 101
 
 A touch-screen, learn-by-doing course that takes a newcomer to radio to competent
-signals-intelligence fundamentals, running on the Recon and its kit, with your own Flipper Zero
+signals-intelligence fundamentals, running on the Nomad and its kit, with your own Flipper Zero
 (not shipped).
 
-The console *is* the curriculum: lessons use the Recon's radios, recordings and worked examples to
+The console *is* the curriculum: lessons use the Nomad's radios, recordings and worked examples to
 read the spectrum, tell modulations apart, tune an antenna, and decode real signals. Later units
 hand you the kit's other radios. The course never turns transmit on; the lessons that send show
 you how.
@@ -33,8 +33,8 @@ To run them offline, set `SIGINT101_RTL_AIS_SOURCE` to an already patched checko
 With Chromium installed, run `make render-check` for the 800×480 layout checks. It starts its own scratch console on a free loopback port with a throwaway data folder, and stops it afterwards, so the console on 8008 (its learner state and its radio) is never touched.
 Use `make render-check RENDER_URL=http://127.0.0.1:8009` to measure a console that is already running instead.
 
-### A fresh Recon
-On the Recon's stock Debian Bookworm, with a network connection, as the user the desktop logs in
+### A fresh Nomad
+On the Nomad's stock Debian Bookworm, with a network connection, as the user the desktop logs in
 as (not root):
 
 ```

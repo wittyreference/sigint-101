@@ -29,7 +29,7 @@ That decides how the texts are written. Every radio word is explained before it 
 ## What it is made of
 - 54 lessons in 15 units, in teaching order: the [curriculum](docs/curriculum/README.md)
 - study questions from the official Technician exam pool, as practice. They unlock nothing and lock nothing
-- the device: a Raspberry Pi with a touch screen, a receiver and a LoRa radio, called the Recon, and the kit's other radios:
+- the device: a Raspberry Pi with a touch screen, a receiver and a LoRa radio, called the Nomad, and the kit's other radios:
   the [quick start](docs/quickstart.md)
 
 ## What it is not
@@ -49,4 +49,4 @@ Also wanted, in no fixed order:
 ## Open
 - When is a lesson good enough? No measure is set for the two readers' trial.
 - Which lessons matter most if time is short? No order is set beyond the teaching order.
-- Is the course meant for other devices than the Recon? Not decided.
+- Is the course meant for other devices than the Nomad? Not decided.

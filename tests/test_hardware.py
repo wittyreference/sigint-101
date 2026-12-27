@@ -50,7 +50,7 @@ def test_dongle_on_usb_is_present(tmp_path):
     class Result:
         stdout = "Bus 001 Device 004: ID 0bda:2838 Realtek RTL2838 DVB-T"
 
-    # No sysfs tree, so the host's own /sys (a deauthorized radio on the Recon) cannot leak in.
+    # No sysfs tree, so the host's own /sys (a deauthorized radio on the Nomad) cannot leak in.
     probe = probe_rtlsdr(which=_which_for("lsusb"), run=lambda *a, **k: Result(),
                          sysfs_root=tmp_path / "no-sysfs")
     assert probe.present is True
@@ -256,7 +256,7 @@ def test_unconfirmed_presence_is_not_a_confirmed_absence(available):
 
 # --- C50: a radio the kernel has deauthorized is not a radio the tools can open ----------------
 
-# lsusb on the reference Recon after `echo 0 > /sys/bus/usb/devices/<port>/authorized`: the
+# lsusb on the reference Nomad after `echo 0 > /sys/bus/usb/devices/<port>/authorized`: the
 # deauthorized RTL2832U is still listed, but no tool can claim it (usb_claim_interface error -5).
 LSUSB_WITH_RADIO = ("Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub\n"
                     "Bus 001 Device 004: ID 0bda:2838 Realtek Semiconductor Corp. RTL2838 DVB-T\n")

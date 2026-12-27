@@ -36,9 +36,9 @@
       "text": "set rate, the sample rate, to 500 khz"
     },
     {
-      "id": "lesson:52|2a1bd73ba710293a43ff72168d913041a57fa2cedfc4a2bd35c63d3fda6a673d",
+      "id": "lesson:52|d71317d21703905f13478bec7e42dafdeee4d6ce8072e591547af5b4176dcd50",
       "reason": "Compares the ANT500's rating with the ADS-B frequency to explain an empty scope, not to set the antenna or tune the radio.",
-      "text": "the recon's ant500 is rated only to 1 ghz, below ads-b's 1090 mhz, so the recon's scope can stay empty while the kit lists aircraft"
+      "text": "the nomad's ant500 is rated only to 1 ghz, below ads-b's 1090 mhz, so the nomad's scope can stay empty while the kit lists aircraft"
     },
     {
       "id": "lesson:57|d291b59d8643cbf9033e4be12a83567b4ca92b07ec5261bb261a2e702785c390",

@@ -1891,7 +1891,7 @@ def test_step_power_warns_and_continues_when_unit_start_or_restart_fails(box, tm
     sec1 = _power_section(first.stdout)
     assert "  WARN   " in sec1 and "did not start" in sec1
     assert "Meshtastic LoRa defaults" in first.stdout
-    assert "Stock Recon pieces" in first.stdout
+    assert "Stock Nomad pieces" in first.stdout
     assert "Hand-over hygiene" in first.stdout
 
     # Mutate an installed file so the second run tries to restart; must also warn and continue.
@@ -2025,7 +2025,7 @@ def test_f6_refused_user_daemon_reload_on_disabled_update_warns_and_continues(bo
     sec = _power_section(res.stdout)
     assert "  WARN   " in sec and "daemon-reload" in sec
     assert "Meshtastic LoRa defaults" in res.stdout
-    assert "Stock Recon pieces" in res.stdout
+    assert "Stock Nomad pieces" in res.stdout
     assert "Hand-over hygiene" in res.stdout
 
 
@@ -2141,7 +2141,7 @@ def test_r4_f6_refused_user_reload_warns_on_both_enabled_and_disabled_updates(bo
         else:
             assert "--user restart sigint101-power-notice.service" not in b.calls()
         assert "Meshtastic LoRa defaults" in res.stdout
-        assert "Stock Recon pieces" in res.stdout
+        assert "Stock Nomad pieces" in res.stdout
         assert "Hand-over hygiene" in res.stdout
 
 

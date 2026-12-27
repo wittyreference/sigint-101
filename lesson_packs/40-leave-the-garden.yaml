@@ -29,7 +29,7 @@ stages:
     The ISM panel shows STOPPED when its decoder cannot open a dongle already held by another
     program. A quiet panel that is listening is different. When you work outside the course, use
     the real command on the field card. Follow the operate steps to hand the dongle back. This frees
-    only the Recon's SDR; kit with its own radio keeps running, and later units hand it to you. In
+    only the Nomad's SDR; kit with its own radio keeps running, and later units hand it to you. In
     the field, start kit that records or searches on its own battery first, check a known station
     before trusting a quiet band, then give the SDR to one decoder at a time. Tap Complete lesson
     whether or not you ran the command.

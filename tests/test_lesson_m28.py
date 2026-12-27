@@ -205,7 +205,7 @@ M28_FRAME = (
     '"Below the Noise Floor," comrade. Meshtastic nodes '
     "join channels and relay short encrypted messages beyond direct range. The box ships with "
     "transmit off; the course never turns it on for you; you switch it on yourself, here. Bench "
-    "provisioning keeps the Recon on US Long Turbo, 500 kHz in the 902–928 MHz band, with an "
+    "provisioning keeps the Nomad on US Long Turbo, 500 kHz in the 902–928 MHz band, with an "
     "8 dBm ceiling. To reach Terminal, exit SIGINT 101 from Home and open Terminal from the "
     "desktop menu; reopen SIGINT 101 from the desktop when done. Fit the LoRa antenna "
     f"first, then run this in Terminal — {TX_ENABLE_CMD}"
@@ -251,22 +251,22 @@ def test_m28_loaded_copy_teaches_zero_hops_without_changing_the_send_instruction
         "network built on top of that radio. Nodes announce themselves, join named channels, "
         "and pass short encrypted text to each other — and a message hops node to node, each "
         "relay knocking down its hop limit, to reach a node far beyond your own range. "
-        "meshtasticd already runs on the Recon's LoRa radio; the lora panel lists what it "
-        "received — each node the Recon heard, the SNR it arrived at, and its text or an "
+        "meshtasticd already runs on the Nomad's LoRa radio; the lora panel lists what it "
+        "received — each node the Nomad heard, the SNR it arrived at, and its text or an "
         "honest encrypted note — without ever touching the SDR."
     )
     matches_concept = lesson.concept == concept
-    assert matches_concept, "pack 28 concept must name the Recon"
+    assert matches_concept, "pack 28 concept must name the Nomad"
     comment = PACK.read_text(encoding="utf-8").splitlines()[1]
-    names_recon = comment.startswith("# ABOUTME:") and "Recon's meshtasticd" in comment
-    assert names_recon, "pack 28 ABOUTME must name the Recon's meshtasticd"
+    names_nomad = comment.startswith("# ABOUTME:") and "Nomad's meshtasticd" in comment
+    assert names_nomad, "pack 28 ABOUTME must name the Nomad's meshtasticd"
     assert tuple((chip["key"], chip["label"]) for chip in lesson.choices) == M28_CHOICES
     assert lesson.answer == ("b-only",)
     assert lesson.verdict == (
         "Only B: B hears the direct send, and with zero repeats left nothing carries it on to C."
     )
     assert_pack_remainder(
-        PACK, "d326216b7637d7daa5066c0a503acaf4d3a47154e811055b3f3f1f949a80bc07",
+        PACK, "18f38eb2cce04dc602dbee14ea3ac8e36fc80321ba9e179d8cbda2688243dbae",
         stages={"demo", "try", "predict", "observe", "explain"},
         fields={"concept", "choices", "answer", "verdict"},
     )

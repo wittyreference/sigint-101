@@ -14,11 +14,11 @@ README = PACKS.parent / "README.md"
 
 ANT500_KIT_ROW = (
     "| ANT500 telescopic antenna (75 MHz–1 GHz, 20–88 cm, SMA male) | "
-    "Ships on the Recon's SDR jack. M6–M7 antennas, plus FM reception for M1–M4 and M12 |"
+    "Ships on the Nomad's SDR jack. M6–M7 antennas, plus FM reception for M1–M4 and M12 |"
 )
 LORA_WHIP_KIT_ROW = (
     "| Fitted 915 MHz LoRa whip (about 17 cm) | "
-    "Stays on the Recon's LoRa jack whenever it is powered. "
+    "Stays on the Nomad's LoRa jack whenever it is powered. "
     "The fixed 915 MHz example in M6; live radio for M11, M28 and M44 |"
 )
 

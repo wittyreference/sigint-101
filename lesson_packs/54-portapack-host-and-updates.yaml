@@ -20,7 +20,7 @@ stages:
     transmit on. To send, fit the antenna or a load first. In Settings, open TX Limit and clear
     Disable TX. Load a capture in Replay, check the frequency shown, then press Play. The HackRF
     tunes 1 MHz to 6 GHz. Its output is up to about 15 dBm below 2.7 GHz, and less above. A sending
-    antenna close to the Recon's antenna can overload its receiver, so keep them apart. No kit
+    antenna close to the Nomad's antenna can overload its receiver, so keep them apart. No kit
     today? Read along and tap Next step.
   demo: >-
     On the PortaPack's main menu, find Receive and HackRF. Receive is the kit listening on its own.

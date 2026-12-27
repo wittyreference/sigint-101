@@ -65,11 +65,11 @@ _TX_FRAME_ITEMS = {
     ),
     "separate antennas to avoid overloading the receiver": (
         r"\b(?:sending|transmitting|TX)\s+antenna\b[^.!?]*\b(?:close|near)\b[^.!?]*"
-        r"\bRecon\b[^.!?]*\boverload\b[^.!?]*\breceiver\b"
+        r"\bNomad\b[^.!?]*\boverload\b[^.!?]*\breceiver\b"
         r"[\s\S]*?\b(?:keep\s+(?:them|the antennas)\s+apart|separate\s+the\s+antennas)\b"
         r"|\b(?:keep\s+(?:them|the antennas)\s+apart|separate\s+the\s+antennas)\b[^.!?]*"
         r"\b(?:sending|transmitting|TX)\s+antenna\b[^.!?]*\b(?:close|near)\b[^.!?]*"
-        r"\bRecon\b[^.!?]*\boverload\b[^.!?]*\breceiver\b"
+        r"\bNomad\b[^.!?]*\boverload\b[^.!?]*\breceiver\b"
     ),
     "read along and advance without kit": (
         r"(?:\bNo kit(?: today)?\?|\bWithout (?:the )?kit,|\bIf the kit is (?:absent|missing),)"
@@ -106,7 +106,7 @@ def test_m54_frame_teaches_transmit_as_lesson_28_does():
         "In Replay, open the capture, verify the frequency, then tap Play.",
         "The HackRF covers 1 MHz–6 GHz.",
         "Output tops out at roughly 15 dBm under 2.7 GHz, and drops above that.",
-        "A transmitting antenna near the Recon can overload its receiver. Keep the antennas apart.",
+        "A transmitting antenna near the Nomad can overload its receiver. Keep the antennas apart.",
         "Without the kit, follow the text and press Next step.",
     )
     good = " ".join(fair)
@@ -125,7 +125,7 @@ def test_m54_frame_teaches_transmit_as_lesson_28_does():
         "In Replay, open the capture, tap Play, then verify the frequency.",
         "The HackRF covers a wide range.",
         "The power stays level across the tuning range.",
-        "The transmitting antenna can sit next to the Recon.",
+        "The transmitting antenna can sit next to the Nomad.",
         "Without the kit, come back later.",
     )
     for position, (item, defect) in enumerate(zip(_TX_FRAME_ITEMS, defects, strict=True)):

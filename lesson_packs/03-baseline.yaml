@@ -21,10 +21,10 @@ sweep_gain: 20.7
 stages:
   frame: |-
     ## One station to check
-    A reference is a station you normally hear well and use for comparison. Your Recon already has one set up. On PROVENANCE, the panel that records your setup, REF shows the power in the bin nearest that station’s frequency.
+    A reference is a station you normally hear well and use for comparison. Your Nomad already has one set up. On PROVENANCE, the panel that records your setup, REF shows the power in the bin nearest that station’s frequency.
 
     ## Which frequency counts
-    The panel shows the frequency REF uses. It’s 106.5 MHz unless your Recon is set up for another station. Tapping another stripe changes the dial. REF keeps checking its own frequency as long as it’s in view.
+    The panel shows the frequency REF uses. It’s 106.5 MHz unless your Nomad is set up for another station. Tapping another stripe changes the dial. REF keeps checking its own frequency as long as it’s in view.
 
     ## A reading to keep
     A baseline is a reading saved when you know the setup works. The panel calls it base. Use the same receiver, reference, gain, bin width and span to compare a new reading with it.

@@ -1,0 +1,7 @@
+{
+  "format": 2,
+  "kind": "fix",
+  "text": "# The course calls its radio computer the Nomad\n\nWrong: The first sentence of lesson 1 says \"The Recon is the computer and radio you're using\". Its first user calls the device the Nomad, and so do its maker and its own status panel; \"Recon\" is only the name of the edition.\nCause: The course shortened the maker's full name, \"Nomad 2, Recon Edition\", to its last part.\nChange: Everything a learner or reader sees says Nomad: lessons, panels, messages, README, PRODUCT.md, the curriculum papers. The maker's full name stays where it is meant. Names no learner sees stay as they are: file names, kit keys such as recon-sdr, stored data. Dated records (audits, old plans, STATUS history) stay as written.\nTest: tests/test_device_name.py, red before the change; make render-check; the tests of all lessons.\nRisk: A sentence that named both words, or a test that forbade \"Nomad\" in lessons; both are looked at one by one.\n",
+  "sequence": 1,
+  "by": "claude:lead"
+}

@@ -1,12 +1,12 @@
-# ABOUTME: Lesson M68 compares the Orbic and Recon while leaving the built-in SDR free.
+# ABOUTME: Lesson M68 compares the Orbic and Nomad while leaving the built-in SDR free.
 # ABOUTME: Pairing is optional, and the rack's LOG records when a warning was first read.
 
 id: 68
 slug: orbic-with-recon
-title: Side by Side With the Recon
+title: Side by Side With the Nomad
 type: consolidation
 concept: >-
-  Joining the Recon's Wi-Fi to the Orbic's network mirrors Rayhunter's reported state in words
+  Joining the Nomad's Wi-Fi to the Orbic's network mirrors Rayhunter's reported state in words
   and newest-first warnings on this screen while leaving the built-in RTL-SDR free for other bands.
 requires_tx: false
 hardware: [orbic-rayhunter]
@@ -14,7 +14,7 @@ panels: [rayhunter]
 predict_kind: knowledge
 stages:
   predict: >-
-    The APRS decoder is holding the Recon's SDR. You open the Rayhunter panel and let it poll. What
+    The APRS decoder is holding the Nomad's SDR. You open the Rayhunter panel and let it poll. What
     happens to the decoder? Lock it in.
   operate: >-
     Not paired? Tap Next step. To pair on battery, tap Unit 14, Home, “Exit SIGINT 101,” then
@@ -23,12 +23,12 @@ stages:
     If paired, compare both screens. In Operator mode, check Band sweep while the Orbic records.
     A quiet band is fine.
   explain: >-
-    It keeps running, and the Recon still receives other signals. Operator mode shows one view at a
+    It keeps running, and the Nomad still receives other signals. Operator mode shows one view at a
     time. Band sweep uses the built-in SDR. Tower clues reads reports over Wi-Fi, leaving the SDR
     free. Only the Orbic talks to cell towers. While the panel polls, the rack's LOG line shows the
-    last warning with the local time this Recon first read it, possibly from an earlier recording.
+    last warning with the local time this Nomad first read it, possibly from an earlier recording.
     There is no Logbook badge for Rayhunter. Run the Orbic on its battery or a separate charger.
-    While on the Orbic's Wi-Fi the Recon has no internet. When finished, switch the Recon back to
+    While on the Orbic's Wi-Fi the Nomad has no internet. When finished, switch the Nomad back to
     your usual Wi-Fi. Takeaway: compare the screens while the SDR stays free.
 choices:
   - {key: "sdr-paused", label: "It loses the SDR"}

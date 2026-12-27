@@ -146,7 +146,7 @@ def test_m7_and_m13_never_call_the_antenna_deaf(pack):
     assert not claims, f"{pack} still calls the antenna deaf: {claims}"
 
 
-# The reference Recon's ANT500 is the adjustable example; its fitted LoRa whip is the fixed one.
+# The reference Nomad's ANT500 is the adjustable example; its fitted LoRa whip is the fixed one.
 # Pin the worked picture, the rule with units and the answer-first explanation even off the air.
 #
 # "÷" or "/": the green keeps "/" if the narration font does not draw "÷", so every comparison
@@ -157,7 +157,7 @@ M6_CONCEPT = "Wavelength in meters = 300 ÷ MHz. A quarter wave is one fourth of
 M6_FRAME = (
     "You set the gain and checked the clock; now the part that comes before both: the antenna. "
     "Tonight, comrade, meet wavelength, the distance a radio wave travels in one cycle. The "
-    "Recon's ANT500 telescopes from 20 to 88 cm and is rated 75 MHz to 1 GHz. Beside it, the "
+    "Nomad's ANT500 telescopes from 20 to 88 cm and is rated 75 MHz to 1 GHz. Beside it, the "
     "fitted 915 MHz LoRa whip is about 17 cm and stays on its jack. It serves one higher band. "
     "The Demo picture works even if the sweep is blank."
 )

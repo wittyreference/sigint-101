@@ -188,12 +188,12 @@ def test_m49_identifies_ant_and_fits_antenna_before_power():
     lesson = _load_pack()
     check_pack(PACK, lesson, identity=(49, "meet-portapack", "Meet the PortaPack", "intro"),
                hardware=[], panels=[],
-               choices=[("needs-recon", "No, it needs the Recon"),
+               choices=[("needs-recon", "No, it needs the Nomad"),
                         ("works-alone", "Yes, it works alone"),
                         ("cable-only", "Only with a cable")],
                answer="works-alone",
                verdict=("Yes, it works alone: the HackRF inside the kit is its own radio "
-                        "and needs no Recon."))
+                        "and needs no Nomad."))
     assert lesson.tune is None
     assert lesson.stages["frame"].startswith("Comrade,")
     assert len(COMRADE_RE.findall(lesson.stages["frame"])) == 1
@@ -213,10 +213,10 @@ def test_m49_identifies_ant_and_fits_antenna_before_power():
 def test_m49_separate_charge_and_uncabled_observe_match_prediction():
     lesson = _load_pack()
     assert "a separate charger with the USB cable that fits" in lesson.stages["demo"]
-    assert "Imagine the Recon is switched off in its bag." in lesson.stages["predict"]
+    assert "Imagine the Nomad is switched off in its bag." in lesson.stages["predict"]
     assert_in_order(lesson.stages["observe"], "each device has its own antenna",
                     "no cable joins them", "The kit shows its own Receive menu",
-                    "The Recon shows this lesson")
+                    "The Nomad shows this lesson")
     assert lesson.answer == ("works-alone",)
     explain = lesson.stages["explain"]
     antenna_lines = re.split(r"(?<=[.!?])\s+", explain)

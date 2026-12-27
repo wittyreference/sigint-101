@@ -76,7 +76,7 @@ def _payload_without_gear_part_name(payload):
 
 SOLO_KIT = {
     5: ("rev-u5-2", "rev-u5-3",
-        "The ANT500 on the Recon's SDR covers VHF air-band; near a window or outdoors helps."),
+        "The ANT500 on the Nomad's SDR covers VHF air-band; near a window or outdoors helps."),
     8: ("rev-u8-2", "rev-u8-3",
         "The shipped ANT500 telescopic antenna covers the 70 cm band; clear sky outdoors helps "
         "for orbital passes."),

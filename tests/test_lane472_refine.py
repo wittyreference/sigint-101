@@ -76,7 +76,7 @@ PREDICTIONS = {
     73: (
         "You charged the handheld, unplugged it and carried it to a field with no outlet. Its "
         "search screen is on. How long can it keep searching?",
-        [("recon-on", "As long as the Recon stays on"),
+        [("recon-on", "As long as the Nomad stays on"),
          ("built-in-battery", "Until its charge runs out"),
          ("cable", "Only while a cable is attached")],
         "built-in-battery",
@@ -107,9 +107,9 @@ REVEALS = {
     ),
     73: (
         "Until its charge runs out: the handheld runs from its own battery, whether or not the "
-        "Recon is on.",
+        "Nomad is on.",
         "Until its charge runs out: with no cable attached, the handheld runs on its own battery, "
-        "even after the Recon is off.",
+        "even after the Nomad is off.",
     ),
 }
 

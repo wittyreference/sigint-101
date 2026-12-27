@@ -33,7 +33,7 @@ def test_m51_save_steps_find_c16_and_txt_with_center_and_rate():
     check_pack(
         PACK, lesson, identity=(51, "portapack-capture", "Save a Signal", "intro"),
         hardware=["rtl-sdr", "portapack"], panels=[], fit=((58, 3),),
-        choices=[("kit-card", "The microSD card"), ("console-disk", "The Recon's disk"),
+        choices=[("kit-card", "The microSD card"), ("console-disk", "The Nomad's disk"),
                  ("usb-disk", "A computer's disk")],
         answer="kit-card",
         verdict="The capture and the matching information file stay on the kit's card.",
@@ -44,7 +44,7 @@ def test_m51_save_steps_find_c16_and_txt_with_center_and_rate():
                     "C16 (sample-pair format)",
                     f"Set Rate, the sample rate, to {BENCH_CAPTURE_RATE_KHZ} kHz")
     assert_in_order(stages["try"], "Start recording on the kit", f"tap {BENCH_CAPTURE_STOP_LABEL}",
-                    "file name and dropped (missed) samples", "The Recon keeps sweeping")
+                    "file name and dropped (missed) samples", "The Nomad keeps sweeping")
     assert_in_order(stages["observe"], *BENCH_CAPTURE_PATH, "Find the C16 and TXT pair",
                     "Selecting C16 opens Replay")
     assert_in_order(stages["explain"], "C16 file holds the sample pairs",
@@ -61,7 +61,7 @@ def test_m51_failed_or_partial_save_never_claims_reception():
     assert "A failed save can leave an incomplete pair." in explain
     assert "A dropped count means samples are missing." in explain
     assert "These are save results, not signs of a quiet band." in explain
-    assert "The Recon reads neither file." in explain
+    assert "The Nomad reads neither file." in explain
 
 
 def test_m51_frozen_predict_keeps_the_sealed_frame_without_a_strip(tmp_path):

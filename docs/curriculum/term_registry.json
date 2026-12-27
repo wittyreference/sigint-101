@@ -1996,7 +1996,7 @@
       "show": {
         "kind": "handheld",
         "locator": {
-          "anchor": "Tap a stripe on the Recon. If none appear, tap the middle instead. Remember its MHz reading and where it falls on the picture. If your handheld is playing that frequency, listen for a moment. Otherwise use the dial reading alone.",
+          "anchor": "Tap a stripe on the Nomad. If none appear, tap the middle instead. Remember its MHz reading and where it falls on the picture. If your handheld is playing that frequency, listen for a moment. Otherwise use the dial reading alone.",
           "field": "text",
           "lesson": 57,
           "stage": "try"
@@ -3282,13 +3282,13 @@
         "RAW"
       ],
       "define": {
-        "anchor": "Look for “correction RAW”. RAW means the Recon leaves the readings uncorrected.",
+        "anchor": "Look for “correction RAW”. RAW means the Nomad leaves the readings uncorrected.",
         "field": "text",
         "lesson": 4,
         "stage": "observe"
       },
       "introduce": {
-        "anchor": "Look for “correction RAW”. RAW means the Recon leaves the readings uncorrected.",
+        "anchor": "Look for “correction RAW”. RAW means the Nomad leaves the readings uncorrected.",
         "field": "text",
         "lesson": 4,
         "stage": "observe"
@@ -3435,7 +3435,7 @@
         "rayhunter wifi separation"
       ],
       "define": {
-        "anchor": "It never uses the Recon's SDR",
+        "anchor": "It never uses the Nomad's SDR",
         "field": "text",
         "lesson": 66,
         "stage": "demo"
@@ -3579,16 +3579,16 @@
     },
     "recon": {
       "aliases": [
-        "Recon"
+        "Nomad"
       ],
       "define": {
-        "anchor": "The Recon is the computer and radio you’re using.",
+        "anchor": "The Nomad is the computer and radio you’re using.",
         "field": "text",
         "lesson": 1,
         "stage": "frame"
       },
       "introduce": {
-        "anchor": "The Recon is the computer and radio you’re using.",
+        "anchor": "The Nomad is the computer and radio you’re using.",
         "field": "text",
         "lesson": 1,
         "stage": "frame"
@@ -3596,7 +3596,7 @@
       "show": {
         "kind": "example",
         "locator": {
-          "anchor": "The Recon is the computer and radio you’re using.",
+          "anchor": "The Nomad is the computer and radio you’re using.",
           "field": "text",
           "lesson": 1,
           "stage": "frame"
@@ -3969,7 +3969,7 @@
       "show": {
         "kind": "handheld",
         "locator": {
-          "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice. With just the Recon, follow the stripe through several rows.",
+          "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice. With just the Nomad, follow the stripe through several rows.",
           "field": "text",
           "lesson": 58,
           "stage": "observe"
@@ -3998,7 +3998,7 @@
       "show": {
         "kind": "handheld",
         "locator": {
-          "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice. With just the Recon, follow the stripe through several rows.",
+          "anchor": "Squelch mutes the speaker when a signal is too weak. Hold MONI (UV-5R) or SK2 (5RM) to open that gate and listen for a voice. With just the Nomad, follow the stripe through several rows.",
           "field": "text",
           "lesson": 58,
           "stage": "observe"

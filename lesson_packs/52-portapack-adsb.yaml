@@ -1,5 +1,5 @@
 # ABOUTME: Lesson pack M52 "Two Views of the Sky" — Unit 13 ADS-B consolidation comparing
-# ABOUTME: the PortaPack's 1090 MHz aircraft list with the Recon's live ADS-B ring plot.
+# ABOUTME: the PortaPack's 1090 MHz aircraft list with the Nomad's live ADS-B ring plot.
 
 id: 52
 slug: portapack-adsb
@@ -18,28 +18,28 @@ predict_kind: knowledge
 
 stages:
   predict: >-
-    Both receivers hear the same aircraft and get its position. The Recon knows its own position
+    Both receivers hear the same aircraft and get its position. The Nomad knows its own position
     too. You want to read the aircraft's distance and direction at a glance. Which view puts both
     on one plot?
   operate: >-
     Switch the kit off. Fit a 700–2700 MHz antenna. Switch on. Open Receive, then ADS-B for
-    aircraft reports. No kit or app? Watch the Recon. Its scope may stay empty.
+    aircraft reports. No kit or app? Watch the Nomad. Its scope may stay empty.
   observe: >-
-    Compare the kit's aircraft list with the Recon's ring plot (scope). No dot? Read the scope's
+    Compare the kit's aircraft list with the Nomad's ring plot (scope). No dot? Read the scope's
     message. Tap Next step when ready.
   explain: >-
     The scope uses rings for distance and angle for direction. It needs the aircraft's position and
     the receiver's own position to place a dot. The kit lists aircraft and counts reports for each
     one. A map needs its own files. A missing or gray ADS-B entry can mean a build needs matching
     app files on the card. Check the installed version first. Each radio hears through its own
-    antenna. The Recon's ANT500 is rated only to 1 GHz, below ADS-B's 1090 MHz, so the Recon's
+    antenna. The Nomad's ANT500 is rated only to 1 GHz, below ADS-B's 1090 MHz, so the Nomad's
     scope can stay empty while the kit lists aircraft.
     Takeaway: compare the same aircraft when you can find it on both screens.
 
 choices:
   - {key: "kit-list", label: "Kit aircraft list"}
-  - {key: "scope", label: "The Recon's ring plot"}
-  - {key: "sweep", label: "The Recon's waterfall"}
+  - {key: "scope", label: "The Nomad's ring plot"}
+  - {key: "sweep", label: "The Nomad's waterfall"}
 
 answer: ["scope"]
 verdict: "The ring plot uses both positions to show the aircraft's distance and direction."

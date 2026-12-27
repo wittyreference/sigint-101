@@ -127,7 +127,7 @@ test("direct send outcomes describe the acknowledgement without a broadcast clai
   assert.equal(panel.sendOutcome({ status: "no-ack" }), "No acknowledgment from the destination.");
 });
 
-// Synthetic readback, not the reference Recon's hand-over slot or a channel centre.
+// Synthetic readback, not the reference Nomad's hand-over slot or a channel centre.
 const explicitSlot = {
   settings_read: true, region: "US", preset: "LONG_TURBO", use_preset: true,
   channel_num: 3, override_frequency_mhz: 0, frequency_offset_mhz: 0,

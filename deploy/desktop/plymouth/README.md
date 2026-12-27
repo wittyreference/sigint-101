@@ -47,4 +47,4 @@ Pre-rendered 800x480 artwork and Plymouth `script` theme for the SpecFive Nomad 
 
 ## Acceptance
 
-Offline scripted tests run against throwaway roots with faked boot boundaries. On-unit acceptance (cold-boot 800x480 splash and desktop wallpaper after Exit on the reference Recon) belongs to the engineering manager and is not satisfied by offline test runs.
+Offline scripted tests run against throwaway roots with faked boot boundaries. On-unit acceptance (cold-boot 800x480 splash and desktop wallpaper after Exit on the reference Nomad) belongs to the engineering manager and is not satisfied by offline test runs.

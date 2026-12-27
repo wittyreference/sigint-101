@@ -154,15 +154,15 @@ def test_l53_operate_names_the_telescopic_whip_q43(lessons):
     ) in lessons[53].stages["operate"]
 
 
-def test_l52_explain_names_the_recons_ant500_q44(lessons):
+def test_l52_explain_names_the_nomads_ant500_q44(lessons):
     assert (
-        "The Recon's ANT500 is rated only to 1 GHz, below ADS-B's 1090 MHz, so the Recon's scope "
+        "The Nomad's ANT500 is rated only to 1 GHz, below ADS-B's 1090 MHz, so the Nomad's scope "
         "can stay empty while the kit lists aircraft."
     ) in lessons[52].stages["explain"]
     rows = json.loads(ACCEPT_FIXTURE.read_text(encoding="utf-8"))["accept"]
-    expected_id = "lesson:52|2a1bd73ba710293a43ff72168d913041a57fa2cedfc4a2bd35c63d3fda6a673d"
+    expected_id = "lesson:52|d71317d21703905f13478bec7e42dafdeee4d6ce8072e591547af5b4176dcd50"
     expected_text = (
-        "the recon's ant500 is rated only to 1 ghz, below ads-b's 1090 mhz, so the recon's scope "
+        "the nomad's ant500 is rated only to 1 ghz, below ads-b's 1090 mhz, so the nomad's scope "
         "can stay empty while the kit lists aircraft"
     )
     matches = [row for row in rows if row["id"] == expected_id]
@@ -196,7 +196,7 @@ def test_l66_uses_the_panels_not_recording_words_q49(lessons):
     assert lesson.stages["observe"].startswith("If recording, tap Stop on the web page.")
     assert lesson.stages["demo"] == (
         "Watch the panel. It checks every few seconds and shows whether the Orbic records. "
-        "It cannot start or stop one. It never uses the Recon's SDR."
+        "It cannot start or stop one. It never uses the Nomad's SDR."
     )
 
 

@@ -79,11 +79,11 @@ LINKTYPE_RADIOTAP = 127
 # compared. Only names already in the repository's history are listed: a digest of a short name is
 # easy to reverse, so listing a name that was never published would publish it.
 PRIVATE_NAME_DIGESTS = frozenset({
-    # the reference Recon's name, written with a hyphen and as one word, and its host name
+    # the reference Nomad's name, written with a hyphen and as one word, and its host name
     "f2d6d65037ccef21e0587e2f3703f06a8232bc2c8d9b3554504d2974b4b8362c",
     "071e75ab14d07ac59a0843becba7df78da35cb68bc7a50f68c7a5795f4570211",
     "8f1a5687a544653f0041f3646266aceae2e756ab861ddb60d867bb387a94e50f",
-    # the second Recon's host name, which is also the login user on both Recons
+    # the second Nomad's host name, which is also the login user on both Nomads
     "f5e490b5eaf7c3c5ffd36b16c5e459e965b8a96b22ead6e86a0c54728ad9127c",
     # the droplet's host name
     "f2e0cb61d7cc17f8411aa030d6f3d551812656778da67b2233ba534b71fba9ec",
@@ -96,8 +96,9 @@ PRIVATE_NAME_DIGESTS = frozenset({
 PRIVATE_NAME_MAX_WORDS = 3
 WORD_RUN = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*")
 
+# The device is the Nomad to a learner; the word listed here is the edition's name.
 LEARNER_DEVICE_NAME_DIGESTS = frozenset({
-    "b684e5a7d5767cce17964ffa279952b91971d22dcafa7a9c17097d77a4135544",
+    "6b7d902199e960ef699051a48fef1214319517d6be498de768f1dc8a9a31ea38",
 })
 
 # Shrinking ledger. These lines record the base census, not line numbers a later edit must keep.
@@ -108,7 +109,7 @@ KNOWN_LEARNER_NAME_HITS = frozenset()
 #     swapped for look-alikes;
 #   - a hyphenated name split across a line end: each line is read on its own;
 #   - a name of several words run together with no separator, or in CamelCase: only the
-#     reference Recon's one-word spelling is listed;
+#     reference Nomad's one-word spelling is listed;
 #   - a machine or plan the list does not hold: a new host's name has to be added as a digest. A
 #     name that is also a common word (a lab host named after its board, the owner's host
 #     registry) is not listed, as it would flag fair text, so it is left to a person;
@@ -351,7 +352,7 @@ def test_no_tracked_file_uses_pacific_time():
 def test_no_tracked_file_names_the_owners_machines_or_private_plans():
     found = private_name_findings()
     assert not found, ("tracked files name one of the owner's machines or private plans; write "
-                       "what it is instead (\"the reference Recon\", \"a lab Pi\", \"the private "
+                       "what it is instead (\"the reference Nomad\", \"a lab Pi\", \"the private "
                        "plan\"). If a line holds no such name, a fair word there spells one: write "
                        "it another way, for example with a space before a model number. Where "
                        "(the names are withheld): " + ", ".join(found))
@@ -359,7 +360,7 @@ def test_no_tracked_file_names_the_owners_machines_or_private_plans():
 
 # The commit the name guard was made against: main as it stood when the item was confirmed. Its
 # CLAUDE.md and provision.sh named the owner's machines and plan on these lines, and one fixture
-# file under tests/fixtures/battery/ named the reference Recon in its own name.
+# file under tests/fixtures/battery/ named the reference Nomad in its own name.
 NAMED_COMMIT = "8cb6aae3e7cfa0397a269adde0d320d58e3e0a8a"
 
 
@@ -755,7 +756,7 @@ def test_no_learner_text_carries_the_listed_device_name():
     markup = (
         f'<!-- {word} -->\n{{# {word} #}}\n<div\n data-note="{word}">\n'
         f'<span>{word}</span><script>{word}</script><style>{word}</style>\n'
-        'the Recon / the console</div>'
+        'the Nomad / the console</div>'
     )
     assert [where for *_, where in _template_name_hits("x.html", markup, MADE_UP_NAMES)] == [
         "x.html:4 (data-note)", "x.html:5 (text)",
@@ -764,22 +765,22 @@ def test_no_learner_text_carries_the_listed_device_name():
     script = (
         f'// "{word}"\n/* "{word}" */\nconst a = "// {word}";\n'
         f'const b = {tick}/* {word} */{tick};\n'
-        f'const c = {tick}the console: $\u007b"{word}"\u007d{tick};\nconst d = "the Recon";'
+        f'const c = {tick}the console: $\u007b"{word}"\u007d{tick};\nconst d = "the Nomad";'
     )
     assert [where for *_, where in _script_name_hits("x.js", script, MADE_UP_NAMES)] == [
         "x.js:3", "x.js:4", "x.js:5",
     ]
-    assert _doc_name_hits("x.md", f"the Recon\n{word}\nthe console", MADE_UP_NAMES) == [
+    assert _doc_name_hits("x.md", f"the Nomad\n{word}\nthe console", MADE_UP_NAMES) == [
         ("doc", "x.md", "text", "x.md:2"),
     ]
-    probe_solo = SimpleNamespace(id="example", title="the Recon", legs=[
+    probe_solo = SimpleNamespace(id="example", title="the Nomad", legs=[
         SimpleNamespace(slot=0, band_label="band", clue="the console", hardware_note=word),
     ])
     assert _solo_name_hits([probe_solo], MADE_UP_NAMES, f"\nkit(hardware_note={word!r})") == [
         ("solo", "sigint101/solos.py", "leg 0 hardware_note",
          "sigint101/solos.py:2 (example leg 0 hardware_note)"),
     ]
-    assert not names_a_private_machine_or_plan("the Recon and the console", digests=MADE_UP_NAMES)
+    assert not names_a_private_machine_or_plan("the Nomad and the console", digests=MADE_UP_NAMES)
 
     digests = LEARNER_DEVICE_NAME_DIGESTS
     solo_source = (REPO / "sigint101" / "solos.py").read_text(encoding="utf-8")
@@ -830,7 +831,7 @@ def test_a_private_machine_or_plan_name_is_found(line):
 
 
 @pytest.mark.parametrize("line", [
-    "the reference Recon is the working target",
+    "the reference Nomad is the working target",
     "lab-boxes and a lab box",                      # a longer word; a space between the words
     "38-lab-bench.yaml",                            # a lesson file that shares a word
     "kit50 and kit",                                # a longer and a shorter word
@@ -841,9 +842,9 @@ def test_a_line_that_names_no_private_machine_or_plan_is_left_alone(line):
 
 
 @pytest.mark.parametrize("line", [
-    "Each pin is the commit the reference Recon runs",
-    "The reference Recon is the WORKING HIL target; the second Recon is the deaf one.",
-    "The owner's lab boxes (a Recon for the SDR, a Pi for the Flipper)",
+    "Each pin is the commit the reference Nomad runs",
+    "The reference Nomad is the WORKING HIL target; the second Nomad is the deaf one.",
+    "The owner's lab boxes (a Nomad for the SDR, a Pi for the Flipper)",
     "Dev runs on the droplet",
     "the owner's private plan, kept outside this repository",
     "a stock SpecFive Nomad 2 Recon on a Raspberry Pi 5 or a Pi 4",

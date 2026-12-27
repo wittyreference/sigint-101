@@ -65,8 +65,8 @@ def _check_prose(raw):
     prose = "\n".join(" ".join(s.split()) for key, value in raw.items()
                       if key != "sources" for s in _strings(value))
     assert not re.search(r"\bkit[ -]+card\b", prose, re.I)
-    assert not re.search(r"\b(?:reference Recon|SpecFive|Nomad)\b", prose, re.I)
-    assert not re.search(r"(?<!\bthe )\bRecon\b", prose, re.I)
+    assert not re.search(r"\b(?:reference Nomad|SpecFive)\b", prose, re.I)
+    assert not re.search(r"(?<!\bthe )\bNomad\b", prose, re.I)
     assert not LOCKOUT.search(prose)
     assert not re.search(r"\bLesson\s+\d+\b", prose, re.I)
     _assert_neutral(prose)
@@ -288,5 +288,5 @@ def test_text_only_and_missing_cardputer(tmp_path):
             assert ANTENNA_NOTICE not in html
             _matches(_section(html, "demo"), missing_cardputer=r"\bno Cardputer\b[^.]*\bpicture\b")
             _matches(_section(html, "observe"),
-                     text_only=r"\b(?:the Recon|the console)\b[^.]*\bas text\b")
+                     text_only=r"\b(?:the Nomad|the console)\b[^.]*\bas text\b")
             _walk_intro(client, 41, "/lesson/43", prediction)

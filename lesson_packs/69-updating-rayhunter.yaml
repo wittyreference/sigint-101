@@ -33,13 +33,13 @@ stages:
     first? Lock it in.
   observe: >-
     Notice what stays separate. Saving your recordings first protects your logs before any software
-    change. Running EFF's official installer from a separate computer keeps the Recon's USB ports
+    change. Running EFF's official installer from a separate computer keeps the Nomad's USB ports
     clear and leaves the course out of the update.
   explain: >-
     Keep a copy of the saved recordings you want before updating. Backing up recordings from
     Rayhunter's web page first protects your logs if an update resets storage. The Orbic does not
     auto-update Rayhunter over cellular, and the course does not install or update software. Power
-    the Orbic from its own battery or a separate charger, not the Recon's USB ports. After backing
+    the Orbic from its own battery or a separate charger, not the Nomad's USB ports. After backing
     up, get the official download from EFF's release page on a separate computer, run EFF's
     installer per that release's guide (over Wi-Fi or USB to that computer), and verify the new
     version under System Information. Takeaway: save your recordings first, then update only from

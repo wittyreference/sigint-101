@@ -31,7 +31,7 @@ CORE2_BOOT_VERSION_PATTERN = "[flockyou] vN"
 CORE2_TOUCH_ZONES = ("A", "B", "C")
 
 _DISALLOWED_NAMES_RE = re.compile(
-    r"\breference\s+recon\b|\bnomad\b|\bmayhem\b|\bflockyou\s+(?:display\s+)?pro\b"
+    r"\breference\s+nomad\b|\brecon\b|\bmayhem\b|\bflockyou\s+(?:display\s+)?pro\b"
     r"|\batom\s+echo\b|\bcore2\b",
     re.I,
 )
@@ -277,15 +277,15 @@ def drive_lesson_through_routes(
 # --- semantic validators (paired fair rewordings vs false claims) -----------------------------
 
 _UNTETHERED_RE = re.compile(r"\bno\s+cable\b|\bwithout\s+a\s+cable\b|\bunplugged\b", re.I)
-_RECON_OFF_RE = re.compile(r"\bthe Recon (?:is off|is powered down|has shut down)\b", re.I)
+_NOMAD_OFF_RE = re.compile(r"\bthe Nomad (?:is off|is powered down|has shut down)\b", re.I)
 _LIT_SEARCH_RE = re.compile(
     r"\b(?:lit|on)\b[^.?!]*\bsearch\s+screen\b|\bsearch\s+screen\b[^.?!]*\b(?:is\s+on|lit)\b",
     re.I,
 )
 _OWN_BATTERY_RE = re.compile(r"\b(?:own|internal|built[- ]in)\s+battery\b", re.I)
 _FALSE_POWER_SOURCE_RE = re.compile(
-    r"\bruns?\s+(?:only\s+)?(?:from|on)\s+(?:a\s+)?(?:wall\s+charger|power\s+bank|the\s+recon)\b"
-    r"|\bpowered\s+by\s+the\s+recon\b",
+    r"\bruns?\s+(?:only\s+)?(?:from|on)\s+(?:a\s+)?(?:wall\s+charger|power\s+bank|the\s+nomad)\b"
+    r"|\bpowered\s+by\s+the\s+nomad\b",
     re.I,
 )
 _DARK_VS_QUIET_RE = re.compile(
@@ -301,8 +301,8 @@ def _check_m73_power_observation(
     issues = []
     if not _UNTETHERED_RE.search(predict) or not _LIT_SEARCH_RE.search(predict):
         issues.append("predict must pose an untethered handheld with its search screen on")
-    if not _RECON_OFF_RE.search(verdict):
-        issues.append("verdict must show it can run with the reference Recon switched off")
+    if not _NOMAD_OFF_RE.search(verdict):
+        issues.append("verdict must show it can run with the reference Nomad switched off")
     if not _UNTETHERED_RE.search(observe) or not _LIT_SEARCH_RE.search(observe):
         issues.append("observe must link a lit search screen with no cable to own power")
     if not _DARK_VS_QUIET_RE.search(observe):
@@ -313,7 +313,7 @@ def _check_m73_power_observation(
         issues.append("verdict must name the handheld's own battery")
     combined = " ".join((predict, observe, explain, verdict))
     if _FALSE_POWER_SOURCE_RE.search(combined):
-        issues.append("claims external or Recon power instead of the handheld's own battery")
+        issues.append("claims external or Nomad power instead of the handheld's own battery")
     return issues
 
 
@@ -386,17 +386,17 @@ def test_untethered_power_key_matches_observation():
         "With no cable connected, a lit search screen shows own power. "
         "A dark screen is different from a search screen with no alert.",
         "The handheld runs from its own battery.",
-        "Without a cable, it runs on its own battery when the Recon is powered down.",
+        "Without a cable, it runs on its own battery when the Nomad is powered down.",
     )
     assert _check_m73_power_observation(*fair_args) == []
     recon_on = fair_args[3].replace("powered down", "on")
-    assert "verdict must show it can run with the reference Recon switched off" in (
+    assert "verdict must show it can run with the reference Nomad switched off" in (
         _check_m73_power_observation(*fair_args[:3], recon_on)
     )
     assert _check_m73_power_observation(
         fair_args[0],
         fair_args[1],
-        "The handheld runs from a wall charger or is powered by the Recon.",
+        "The handheld runs from a wall charger or is powered by the Nomad.",
         "It runs from a wall charger.",
     )
 
@@ -408,7 +408,7 @@ def test_untethered_power_key_matches_observation():
         "search screen is on. How long can it keep searching?"
     )
     assert [(c["key"], c["label"]) for c in lesson.choices] == [
-        ("recon-on", "As long as the Recon stays on"),
+        ("recon-on", "As long as the Nomad stays on"),
         ("built-in-battery", "Until its charge runs out"),
         ("cable", "Only while a cable is attached"),
     ]

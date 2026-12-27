@@ -70,7 +70,7 @@ def test_m4_screens_and_answers():
         ("observe", "instrument", "Observe"),
         ("explain", "result", "Why the error is bigger"),
         ("explain", "text", "How close is the tone?"),
-        ("explain", "text", "Two clocks in this Recon"),
+        ("explain", "text", "Two clocks in this Nomad"),
         ("explain", "takeaway", "Takeaway"),
         ("check", "check", "Check"),
     ]
@@ -114,7 +114,7 @@ def test_m4_screens_and_answers():
     )
     assert lesson.concept == (
         "A fixed share means more hertz at higher frequencies. Use the pilot to estimate "
-        "sample timing and check this Recon’s dial separately."
+        "sample timing and check this Nomad’s dial separately."
     )
 
 
@@ -137,7 +137,7 @@ def test_m4_frame_copy():
         "## A tone to measure against\n"
         "Stereo FM broadcasts carry separate left and right sound. They include a steady tone "
         "called the stereo pilot. Its expected frequency is 19\xa0kHz. It’s in the station’s "
-        "sound, not a stripe on the picture. The Recon compares what it measures with that "
+        "sound, not a stripe on the picture. The Nomad compares what it measures with that "
         "number."
     )
 
@@ -178,7 +178,7 @@ def test_m4_observe_copy():
         "you 30\xa0Hz. The share in ppm stayed the same.\n"
         "\n"
         "## Read the small print\n"
-        "Look for “correction RAW”. RAW means the Recon leaves the readings uncorrected. "
+        "Look for “correction RAW”. RAW means the Nomad leaves the readings uncorrected. "
         "Measuring the clock doesn’t change the dial. If you have a result, find the line "
         "about pilot tolerance, the allowed variation in the tone."
     )
@@ -192,9 +192,9 @@ def test_m4_explain_copy():
         "## How close is the tone?\n"
         "The panel says “pilot tolerance ±2\xa0Hz (±105\xa0ppm)”. A station may send its tone "
         "up to 2\xa0Hz either side of 19,000\xa0Hz. So a reading between −105 and +105\xa0ppm "
-        "could come entirely from the station. If you read +80\xa0ppm, the Recon may be right.\n"
+        "could come entirely from the station. If you read +80\xa0ppm, the Nomad may be right.\n"
         "\n"
-        "## Two clocks in this Recon\n"
+        "## Two clocks in this Nomad\n"
         "The panel estimates the error of the clock that times your samples. A second clock "
         "sets the frequency you tune to. On this radio, applying the sample estimate to the "
         "dial moved stations farther from their expected frequencies."

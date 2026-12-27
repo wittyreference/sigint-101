@@ -33,7 +33,7 @@ def lessons():
         ),
         pytest.param(
             40, "explain",
-            "Follow the operate steps to hand the dongle back. This frees only the Recon's SDR; "
+            "Follow the operate steps to hand the dongle back. This frees only the Nomad's SDR; "
             "kit with its own radio keeps running, and later units hand it to you. In the field, "
             "start kit that records or searches on its own battery first, check a known station "
             "before trusting a quiet band, then give the SDR to one decoder at a time. Tap "
@@ -44,7 +44,7 @@ def lessons():
         pytest.param(
             76, "explain",
             "if it has one. On a field walk, start the Orbic recording and this handheld first, "
-            "check a known station on the Recon, then compare with the PortaPack or the Marauder "
+            "check a known station on the Nomad, then compare with the PortaPack or the Marauder "
             "board, noting each reading's time and source. Takeaway:",
             "if it has one. Takeaway:",
             id="03-l76-explain",
@@ -99,8 +99,8 @@ def lessons():
         ),
         pytest.param(
             52, "explain",
-            "Each radio hears through its own antenna. The Recon's ANT500 is rated only to 1 GHz, "
-            "below ADS-B's 1090 MHz, so the Recon's scope can stay empty while the kit lists "
+            "Each radio hears through its own antenna. The Nomad's ANT500 is rated only to 1 GHz, "
+            "below ADS-B's 1090 MHz, so the Nomad's scope can stay empty while the kit lists "
             "aircraft.",
             None,
             id="11-l52-explain",
@@ -117,15 +117,15 @@ def test_lane489_readme_intro():
     actual = " ".join(opening.split())
     expected = (
         "A touch-screen, learn-by-doing course that takes a newcomer to radio to competent "
-        "signals-intelligence fundamentals, running on the Recon and its kit, with your own "
-        "Flipper Zero (not shipped). The console *is* the curriculum: lessons use the Recon's "
+        "signals-intelligence fundamentals, running on the Nomad and its kit, with your own "
+        "Flipper Zero (not shipped). The console *is* the curriculum: lessons use the Nomad's "
         "radios, recordings and worked examples to read the spectrum, tell modulations apart, "
         "tune an antenna, and decode real signals. Later units hand you the kit's other radios. "
         "The course never turns transmit on; the lessons that send show you how."
     )
     previous = (
         "A touch-screen, learn-by-doing course that takes a complete beginner to competent "
-        "signals-intelligence fundamentals, running on the Recon paired with your own Flipper "
+        "signals-intelligence fundamentals, running on the Nomad paired with your own Flipper "
         "Zero (not shipped). The console *is* the curriculum: each lesson drives the device's "
         "real radios — read the spectrum, tell modulations apart, tune an antenna, and decode "
         "real signals — then transmit once you're ready."

@@ -2,7 +2,7 @@
 
 ## NEXT ACTION (resume here)
 **Version 2 (started 2026-12-23):** short screens instead of one full one, and texts for a reader who is good with computers
-and new to radio. **Next: two readers try the seven pilot lessons 01, 02, 03, 04, 13, 57, 58, before any other lesson changes.**
+and new to radio. **Next: the first reader does lessons 1 to 4 on a Nomad's own screen, a newcomer after that; no other lesson changes before.**
 - Done: lesson 1's demo is two screens, first the words, then the waterfall at 276 px (#324).
 - Done: a lesson step can be several short screens, proved on lessons 58 and 1 (#325).
 - Done: a step with the radio is words, a picture to watch and a screen with the controls, proved on lesson 2 (#326, gate passed,
@@ -12,9 +12,17 @@ and new to radio. **Next: two readers try the seven pilot lessons 01, 02, 03, 04
 - Done: the seven pilot lessons have their new texts, 16 to 19 short screens each (#328, gate passed, 7,493 tests).
 - Done: a learner's place and answer survive a failed save (#329).
 - Done: what four blind readings found true and tripping in those seven lessons is mended; lesson 3 holds its own gain (`sweep_gain`).
-- Open: nothing of version 2 has been seen on a device.
+- Done: the console answers only requests asked for by address or localhost and sent by its own pages; another site can link to the
+  course and nothing more; the framework's own pages are off (#332, #334, #335).
+- Done: `make render-check` follows the short screens, 688 checks (#333). The gate doesn't run it: run it before each request.
+- Done: PRODUCT.md, DESIGN.md and SECURITY.md say what the course is for, how it looks and how it is kept safe (#331).
+- Done: version 2 was started on a Nomad's own screen on 2026-12-27 with the recorded signal: lesson 1's waterfall and Exit seen,
+  everything that was on the device before still there.
+- Decided by the owner on 2026-12-27: the course calls its device **the Nomad**, everywhere. `tests/test_device_name.py` holds it.
+  "Recon" stays in the maker's full name, in file names, stored keys and dated records such as the ones below.
+- Open: nobody has yet done a whole lesson of version 2 on a device.
 
-**Newest recorded deployment on the reference Recon: `6508196`, 2026-11-30**, for the
+**Newest recorded deployment on the reference Nomad: `6508196`, 2026-11-30**, for the
 learner capture re-run [owner] (`docs/audit/2026-11-27-hil/SUMMARY.md:78`). The rest of the
 11-30 bench ran on `2226fbf` (`docs/audit/2026-11-27-hil/kiosk-checks-20261129/prov-check-2226fbf.txt:4`),
 after nine deploys in the 11-29 set and `71ff5d6` on 11-27 (`docs/audit/2026-11-27-hil/SUMMARY.md:116`, `docs/audit/2026-11-27-hil/kiosk-checks-20261127/r03-provision-check.log:21`).
@@ -114,7 +122,7 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
   SIGINT 101** closes it, leaving the desktop: Wi-Fi menu, terminal, files, on-screen keyboard.
   A **SIGINT 101** desktop icon and menu entry reopen it. The watchdog reopens only after a crash,
   never after Exit. Built on `desktop-exit` (PR against ux-polish). The switch was proved on the
-  reference Recon in #32. The install steps are in Reference Recon / kiosk operations below.
+  reference Recon in #32. The install steps are in Reference Nomad / kiosk operations below.
 - **Since the sprint (2026-11-02/03; its code went into `ux-polish`, in main since #15):**
   - #29 provision: Flock monitor mode is opt-in (`--with-flock-adapter`). On the reference Recon the
     RTL8821CU dongle in monitor mode browned out USB (192 over-current events in 2 min, 23
@@ -179,7 +187,7 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
     - L1 "Narrower", L2 "Rises with it" and L8 "Released push-to-talk". The kiosk held the dongle,
       and then the reference Recon went offline.
     - The capture scripts are in `docs/audit/captures/2026-11-03/`. Run them when the reference
-      Recon is reachable and the course is closed. If the data disagrees, re-key to match the data.
+      Nomad is reachable and the course is closed. If the data disagrees, re-key to match the data.
     - L3 "No, they look alike" needs MC's antenna-off step (see Needed from MC).
   - Not yet re-rendered after the merge: L2, L7 and L8's new chips under #42's reveal header.
 - **Known small follow-ups (not in the cut line):**
@@ -195,7 +203,7 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
     state (#113). It still needs the live Orbic check;
   - in the tcpdump Flock path, a pcap parse error ends the reader while tcpdump keeps running,
     so the panel reads LIVE with nothing reading;
-  - scratch to remove on the reference Recon once it's back:
+  - scratch to remove on the reference Nomad once it's back:
     - the temporary `theme-wt` worktree and `fapchk` and `items-iq` directories;
     - the headless Chromium with profile `items-prof`, if it's still running (kill by PID).
 - **Original hand-over target: 2026-11-08.**
@@ -304,7 +312,7 @@ weather-sensor ID and Flipper name in the test fixtures are made up).
    (UTC) with no look recorded. The bench found that `grim` cannot capture HDMI-A-1 [owner]
    (`docs/audit/2026-11-27-hil/SUMMARY.md:149`). NEXT ACTION records the headless checks.
 5. **Answered 2026-11-27.** Read the INA219 directly over I²C (`sigint101/battery.py:192`).
-6. The recipient Recon's arrival date, and a spare SD card for the reference Recon. The provision
+6. The recipient Nomad's arrival date, and a spare SD card for the reference Nomad. The provision
    proof is triage item 19.
 7. Paste the 11-01 written feedback list. Only 2 items from it made it into the record.
 
@@ -336,8 +344,8 @@ Sources are the owner's private plan, CLAUDE.md and the triage record.
 | Garden → rack → field (command strip, `/operate`, field card, solos) | MC's question 2026-11-02 | The rack and its command strip are on main (#15, `sigint101/templates/operate.html:149`), along with `/field`, audited solos and M40 Leave the Garden (`sigint101/app.py:4296`, `sigint101/app.py:5071`, `e58ce55`). | triage |
 
 ## Deferred live HIL (hardware or physical, not code)
-Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live capture needs:
-- **ADS-B M13:** a 1090 MHz antenna (the reference Recon's is deaf there: 0 CRC-valid of 411k
+Every pipeline below is HIL-proven "honest-empty" on the reference Nomad. A live capture needs:
+- **ADS-B M13:** a 1090 MHz antenna (the reference Nomad's is deaf there: 0 CRC-valid of 411k
   preambles).
 - **APRS M14:** a 2m antenna, plus local traffic.
 - **POCSAG M15:** a pager-band antenna, plus traffic.
@@ -353,8 +361,8 @@ Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live
   both ways [owner]. The delivered case remains open (`docs/audit/2026-11-27-hil/kiosk-checks-20261127/r39p/send/r39-send2.png`, `docs/audit/2026-11-27-hil/SUMMARY.md:113,140`).
 - **Flipper M29+:** the Flipper plugged in (M9's carrier blink was captured 10-27).
 
-## Reference Recon / kiosk operations
-- **Access:** `ssh <user>@<reference Recon's address>`. Its login user, host name and address
+## Reference Nomad / kiosk operations
+- **Access:** `ssh <user>@<reference Nomad's address>`. Its login user, host name and address
   are in the owner's private host notes.
 - **The panel is self-starting** (`deploy/install.sh`, idempotent; re-run it after changing
   `deploy/`).
@@ -365,7 +373,7 @@ Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live
     `$XDG_RUNTIME_DIR/sigint101-kiosk-exited`. It removes the tty1 kiosk it set up before #15
     (the `~/.profile` hook and `~/.local/bin/sigint101-kiosk`, labwc + a looping Chromium).
     `provision.sh` boots the box to the desktop with autologin.
-  - In the last recorded Recon deployment (#32, from `ux-polish`), the box autologs in to the Pi
+  - In the last recorded Nomad deployment (#32, from `ux-polish`), the box autologs in to the Pi
     desktop. The XDG autostart runs `/usr/local/bin/sigint101-course watch`, which reopens the kiosk Chromium
     (profile `~/.config/chromium-kiosk`) unless Exit wrote
     `$XDG_RUNTIME_DIR/sigint101-kiosk-exited`. The desktop icon runs `sigint101-course open`.
@@ -375,7 +383,7 @@ Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live
   - **Restart the server:** `systemctl --user restart sigint101`, which also reloads lesson
     YAML.
   - **Manual server on 8008:** `systemctl --user stop sigint101` first.
-- **Deploy an already-published branch** (`main` for NEXT ACTION): on the reference Recon,
+- **Deploy an already-published branch** (`main` for NEXT ACTION): on the reference Nomad,
   `cd ~/sigint-101 && git fetch origin <branch> && git checkout -f -B <branch> FETCH_HEAD`,
   then restart the server. The clone has no `origin/<branch>` refs: use FETCH_HEAD.
 - **Screenshot the real panel:** `grim` could not capture HDMI-A-1 in the bench sittings
@@ -401,7 +409,7 @@ Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live
 - **Recipe:**
   1. Run the server from the worktree with the harness background runner (a `nohup` from a
      tool call dies when the call returns): `--host <droplet tailnet address> --port 80xx`.
-  2. On the reference Recon, start a separate headless Chromium:
+  2. On the reference Nomad, start a separate headless Chromium:
      `--headless=new --no-sandbox --disable-gpu --password-store=basic --remote-allow-origins=*
      --remote-debugging-port=93xx --user-data-dir=/tmp/<you>-prof --disk-cache-size=1`.
      **`--password-store=basic` is mandatory.** Without it the kiosk session's GNOME keyring
@@ -413,18 +421,18 @@ Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live
 - **Always `Network.setCacheDisabled`.**
 - **Reach sealed stages** by POSTing a prediction first:
   `curl -X POST ".../api/predict?lesson_id=N" -d "prediction=<key>" -H "content-type: application/x-www-form-urlencoded"`.
-- **A LIVE dynamic panel** (lit waterfall) needs the server on the reference Recon and the
+- **A LIVE dynamic panel** (lit waterfall) needs the server on the reference Nomad and the
   real-sleep CDP capture recipe in `.claude/learnings.md`. `--virtual-time-budget` snapshots an
   empty panel.
 
 ## HIL targets
-- **The reference Recon** is PRIMARY. It is a stock Nomad 2 Recon
+- **The reference Nomad** is PRIMARY. It is a stock Nomad 2 Recon
   twin: RTL2832U (deaf at 1090 and 2m, attenuator stack on the SDR jack on 11-30 per
   `docs/audit/2026-11-27-hil/SUMMARY.md:128,141`), MeshAdv HAT (`/dev/ttyAMA0`) with a
   915 MHz whip on the LoRa jack, and the Flipper (fw 1.5.1, Marauder devboard on its GPIO) on
   `/dev/ttyACM0` when plugged in. The RTL8821CU dongle is unplugged: it browns out USB without a
   powered hub.
-- **The owner's second Recon** is the secondary. Its LoRa jack is not dead, and its broken antenna
+- **The owner's second Nomad** is the secondary. Its LoRa jack is not dead, and its broken antenna
   has been replaced (MC, 2026-11-16). Transmit is off and meshtasticd is disabled until MC
   re-enables them. Its reception since the new antenna is not tested.
 - **A lab Pi** has an ESP32 on `/dev/ttyACM1`. No Flipper.
@@ -438,7 +446,7 @@ Every pipeline below is HIL-proven "honest-empty" on the reference Recon. A live
 - `pkill -f`/`pgrep -f` over ssh match the ssh command's own argv. Kill by PID, or use the
   `[u]vicorn` bracket trick.
 - `rtl_power` printing "[R82XX] PLL not locked!" and "User cancel, exiting" is benign.
-- ☭ (U+262D) renders via a system-font fallback (DejaVu on the reference Recon), not our bundled
+- ☭ (U+262D) renders via a system-font fallback (DejaVu on the reference Nomad), not our bundled
   fonts. Confirm it on the recipient image or bundle an SVG.
 - Predict is the tightest screen at 800x480: keep prompts to ~35–40 words. Reading stages
   scroll (on main since #15); instrument stages must fit (CLAUDE.md Corrections).

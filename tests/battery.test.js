@@ -7,7 +7,7 @@ const { readFileSync } = require("node:fs");
 const { runInNewContext } = require("node:vm");
 const b = require("../sigint101/static/battery.js");
 
-// A real /api/battery answer from the reference Recon on charge (2026-11-03).
+// A real /api/battery answer from the reference Nomad on charge (2026-11-03).
 const REAL = { present: true, percent: 92, voltage: 12.328, current_a: 0.114,
                charging: true, low: false };
 

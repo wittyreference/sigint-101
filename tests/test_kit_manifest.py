@@ -628,22 +628,22 @@ class KitScanner:
                 local = _norm(clause)
                 parts = set(document_parts or ())
                 antennas = []
-                if re.search(_word("reference recon"), local):
+                if re.search(_word("reference nomad"), local):
                     claim.add(
-                        issues, "class", "reference Recon", 'learner copy names "reference Recon"'
+                        issues, "class", "reference Nomad", 'learner copy names "reference Nomad"'
                     )
                 for start, end, kind, key in self.hits(local):
                     before = local[:start]
                     if kind == "external" or (
                         kind == "off_list" and _norm(key) in _EXTERNAL_DEVICES
                     ):
-                        # Optional permission must be in this sentence. Do not count the Recon's
+                        # Optional permission must be in this sentence. Do not count the Nomad's
                         # computer or the Orbic's phone radio as external equipment.
                         if (
                             _optional_external(sentence_norm, _norm(key))
                             or re.search(r"\b(?:no|without|not a|pocket|own)\s*$", before)
                             or "that is the computer" in local
-                            or (key == "computer" and before.endswith("the recon is the "))
+                            or (key == "computer" and before.endswith("the nomad is the "))
                             or local[start:].startswith("phone radio")
                         ):
                             continue
@@ -924,7 +924,7 @@ def _collect_kit(manifest, packs, accept=None, cleared=None):
             )
     for part, aliases in manifest["aliases"].items():
         for alias in aliases:
-            if not _allowed(part, manifest["parts"].get(part)) or "reference recon" in _norm(alias):
+            if not _allowed(part, manifest["parts"].get(part)) or "reference nomad" in _norm(alias):
                 Claim("catalog:aliases", f"field:{part}", KIT_MANIFEST, alias).add(
                     issues, "class", part, f"invalid alias binding: {alias!r}"
                 )
@@ -1244,7 +1244,7 @@ def _kit_controls():
         "Replay the ANT500 capture at 1090 MHz.",
         "1090 MHz is above the ANT500's rated range of 75 MHz to 1 GHz.",
         "Set Rate, the sample rate, to 500 kHz.",
-        "The Recon sweeps 20 MHz in steps with no audio.",
+        "The Nomad sweeps 20 MHz in steps with no audio.",
         "The span includes a 2 m simplex segment.",
     )
     for words in reviewed:
@@ -1296,8 +1296,8 @@ def _kit_controls():
     _quickstart_row(scanner, issues, 1, "Orbic", "L26", {26: 39})
     assert set(issues) == {f"kit.quickstart_label|doc:{QUICKSTART}|row:Orbic|L26"}
     issues = {}
-    _quickstart_row(scanner, issues, 1, "Orbic", "Set it next to the reference Recon.", {26: 19})
-    assert set(issues) == {f"kit.class|doc:{QUICKSTART}|row:Orbic|reference Recon"}
+    _quickstart_row(scanner, issues, 1, "Orbic", "Set it next to the reference Nomad.", {26: 19})
+    assert set(issues) == {f"kit.class|doc:{QUICKSTART}|row:Orbic|reference Nomad"}
     _check_comparer("kit")
 
 
@@ -1406,8 +1406,8 @@ def _try_claim_issues(sentence):
                      id="comparison-then-tune"),
         pytest.param("Adjust the ANT500 to 20 MHz in small steps.", id="adjust-in-steps"),
         pytest.param(
-            "Adjust the Recon to 20 MHz in small steps with the stock ANT500.",
-            id="adjust-the-recon-stock",
+            "Adjust the Nomad to 20 MHz in small steps with the stock ANT500.",
+            id="adjust-the-nomad-stock",
         ),
         pytest.param(
             "Try centring the sweep at 20 MHz in small steps with the stock ANT500.",
@@ -1427,7 +1427,7 @@ def _try_claim_issues(sentence):
         pytest.param("The ANT500 on a 2 m amateur band.", id="amateur-band-length"),
         pytest.param("Set the sample rate to 500 kHz.", id="plain-sample-rate"),
         pytest.param(
-            "Use a 20 MHz wide sweep on the Recon to compare it with the single channel.",
+            "Use a 20 MHz wide sweep on the Nomad to compare it with the single channel.",
             id="use-wide-note",
         ),
         pytest.param("1090 MHz is above the ANT500's rated range of 75 MHz to 1 GHz.",
@@ -1439,9 +1439,9 @@ def _try_claim_issues(sentence):
         ),
         pytest.param("Set Rate, the sample rate, to 500 kHz.", id="unlisted-sample-rate-target"),
         pytest.param(
-            "The Recon sweeps 20 MHz in steps with no audio.", id="unlisted-sweep-in-steps"
+            "The Nomad sweeps 20 MHz in steps with no audio.", id="unlisted-sweep-in-steps"
         ),
-        pytest.param("The Recon sweep is 20 MHz wide.", id="unlisted-sweep-width"),
+        pytest.param("The Nomad sweep is 20 MHz wide.", id="unlisted-sweep-width"),
         pytest.param("The span includes a 2 m simplex segment.", id="unlisted-simplex-segment"),
         pytest.param("The ANT500 is rated 75 MHz to 1 GHz, so 1.2 GHz is outside its rated range.",
                      id="unlisted-rating-then-comparison"),
@@ -1455,7 +1455,7 @@ def test_kit_range_exemptions_need_the_claims_own_wording(sentence):
     "sentence",
     [
         pytest.param(
-            "Use a wide sweep on the Recon to compare it with the single channel.",
+            "Use a wide sweep on the Nomad to compare it with the single channel.",
             id="use-without-width",
         ),
         pytest.param("Tune the ANT500 to 146.520 MHz in small steps.", id="tune-in-rating"),
@@ -1493,11 +1493,11 @@ def test_kit_accept_list_clears_only_the_pinned_sentence():
     assert "accept" in inspect.signature(KitScanner).parameters
     assert "_pin" in globals()
     control, manifest = _kit_control_scanner()
-    width = "Use a 20 MHz wide sweep on the Recon to compare it with the single channel"
+    width = "Use a 20 MHz wide sweep on the Nomad to compare it with the single channel"
     dash = "The ANT500 sweep is 20 MHz wide — not a tune"
     mixed = (
         "The ANT500 sweep is 20 MHz wide with a test fixture and a Flipper Zero "
-        "on the reference Recon"
+        "on the reference Nomad"
     )
     entries = (width, dash, mixed, "The ANT500 at 100 MHz", "An unmatched sentence")
     keys = {
@@ -1529,7 +1529,7 @@ def test_kit_accept_list_clears_only_the_pinned_sentence():
     assert len(witnesses) == 1 and "30 MHz" in next(iter(witnesses))
     assert set(scan(mixed + ".")) == {
         "kit.off_list|lesson:1|stage:try|test fixture",
-        "kit.class|lesson:1|stage:try|reference Recon",
+        "kit.class|lesson:1|stage:try|reference Nomad",
         "kit.owner_label|lesson:1|stage:try|flipper-zero",
     }
     assert scanner.cleared == {keys[text] for text in (width, dash, mixed)}
@@ -1552,7 +1552,7 @@ def test_kit_live_stock_is_structure_not_wording(stage, hardware, uses_apt, band
     scanner, manifest = _kit_control_scanner()
     pack = Pack(1, {"hardware": hardware}, "control.yaml", 1)
     lesson = SimpleNamespace(hardware=hardware, uses_apt=uses_apt, band_map=band_map)
-    sentence = "Adjust the Recon to 20 MHz in small steps."
+    sentence = "Adjust the Nomad to 20 MHz in small steps."
     claim = Claim(pack.scope, f"stage:{stage}", pack.source, sentence, pack)
     stock = _live_stock(pack, lesson, claim, manifest)
     assert stock == expected
@@ -1661,9 +1661,9 @@ def test_quickstart_kit_table_rows():
         if order != sorted(order):
             problems.append("the owned rows are not in their documented order")
     problems.extend(
-        f"{QUICKSTART}:{i}: use 'the Recon' in the kit table"
+        f"{QUICKSTART}:{i}: use 'the Nomad' in the kit table"
         for i, row, _, _ in table
-        if "reference recon" in _norm(row)
+        if "reference nomad" in _norm(row)
     )
     assert not problems, "\n".join(problems)
 

@@ -67,8 +67,8 @@ _COUNT_NO_REASON_RE = re.compile(
     re.I,
 )
 _RACK_LOG_SEPARATE_RE = re.compile(
-    r"\brack\s+log\b[^.?!]*\brecon's\s+(?:own\s+)?radio\b"
-    r"|\brecon's\s+log\b[^.?!]*\bown\s+radio\b",
+    r"\brack\s+log\b[^.?!]*\bnomad's\s+(?:own\s+)?radio\b"
+    r"|\bnomad's\s+log\b[^.?!]*\bown\s+radio\b",
     re.I,
 )
 _FALSE_KEY_CLAIMS_RE = re.compile(
@@ -92,7 +92,7 @@ def _check_m76_saved_record_key(concept: str, explain: str, verdict: str) -> lis
     if not (_COUNT_NO_REASON_RE.search(explain) and _COUNT_NO_REASON_RE.search(verdict)):
         issues.append("explain and verdict must state a screen count does not keep the reason")
     if not (_RACK_LOG_SEPARATE_RE.search(explain) and _RACK_LOG_SEPARATE_RE.search(verdict)):
-        issues.append("explain and verdict must distinguish the Recon's rack LOG as its own radio")
+        issues.append("explain and verdict must distinguish the Nomad's rack LOG as its own radio")
     if _FALSE_KEY_CLAIMS_RE.search(combined):
         issues.append("falsely presents an inaccessible handheld history as readable")
     return issues
@@ -156,7 +156,7 @@ _HEDGE_OR_GUIDE_HUNT_RE = re.compile(
 )
 _COURSE_WRITE_OR_BAD_STORAGE_RE = re.compile(
     r"\bcourse\s+(?:saves?|writes?)\s+(?:to\s+)?(?:the\s+)?handheld\b"
-    r"|\btap\s+save\s+on\s+the\s+recon\b"
+    r"|\btap\s+save\s+on\s+the\s+nomad\b"
     r"|\bsaved\s+on\s+the\s+(?:micro)?sd\s+card\b"
     r"|\bsaved\s+in\s+the\s+rack\s+log\b",
     re.I,
@@ -189,16 +189,16 @@ def test_saved_record_key_matches_explain():
     fair = (
         "A note of the match reason keeps the clue in a record you can open later.",
         "A screen count does not keep the match reason. A note keeps the reason and is something "
-        "you can read later. The rack LOG shows the latest reading logged by the Recon's radio.",
+        "you can read later. The rack LOG shows the latest reading logged by the Nomad's radio.",
         "A note of the reason can still be read after restart. A count has no reason, and the "
-        "rack log is from the Recon's own radio.",
+        "rack log is from the Nomad's own radio.",
     )
     reworded = (
         "The note records the reason so you can read it tomorrow.",
         "A screen count has no reason. A note records the reason you saw where you can open it "
-        "later. The Recon's LOG only keeps readings from its own radio.",
+        "later. The Nomad's LOG only keeps readings from its own radio.",
         "Read the note of the reason tomorrow. The count has no reason and the rack log is from "
-        "the Recon's radio.",
+        "the Nomad's radio.",
     )
     assert _check_m76_saved_record_key(*fair) == []
     assert _check_m76_saved_record_key(*reworded) == []
@@ -235,7 +235,7 @@ def test_saved_record_key_matches_explain():
                     "before a restart", "read tomorrow", "find that reason")
     assert [(c["key"], c["label"]) for c in lesson.choices] == [
         ("count-note", "Note of the count"),
-        ("rack-only-log", "Log on the Recon"),
+        ("rack-only-log", "Log on the Nomad"),
         ("reason-note", "Note of the reason"),
     ]
     assert lesson.answer == ("reason-note",)
@@ -245,9 +245,9 @@ def test_saved_record_key_matches_explain():
     _assert_ordered("L76 Explain", lesson.stages["explain"],
                     "A screen count does not keep the match reason",
                     "finished save keeps the session through a restart", "USB reads live matches",
-                    "A note keeps the reason", "rack LOG", "the Recon's radio")
+                    "A note keeps the reason", "rack LOG", "the Nomad's radio")
     _assert_ordered("L76 verdict", lesson.verdict, "A note of the reason", "after restart",
-                    "count has no reason", "rack log", "the Recon's own radio")
+                    "count has no reason", "rack log", "the Nomad's own radio")
 
     issues = _check_m76_saved_record_key(lesson.concept, lesson.stages["explain"], lesson.verdict)
     assert issues == [], f"L76 saved-record key issues: {issues}"
@@ -313,7 +313,7 @@ def test_save_is_device_side_only_and_optional():
     fair_exp = "A note keeps the reason you saw."
     assert _check_m76_optional_and_no_hedge(fair_op, fair_obs, fair_exp) == []
     assert _check_m76_optional_and_no_hedge(
-        "If your firmware guide names a Save button, tap Save on the Recon to write to the "
+        "If your firmware guide names a Save button, tap Save on the Nomad to write to the "
         "handheld.",
         "Use the printed guide in the kit to open records saved on the microSD card.",
         "Records are saved in the rack LOG.",
@@ -365,7 +365,7 @@ _REVISED_ITEMS = {
     ),
     76: (
         "consolidation",
-        (("live-count", "Live screen count"), ("recon-log", "Log on the Recon"),
+        (("live-count", "Live screen count"), ("recon-log", "Log on the Nomad"),
          ("saved-record", "Saved match record")),
         "saved-record",
         ("count-note", "rack-only-log", "reason-note"),

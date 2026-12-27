@@ -255,7 +255,7 @@ def test_sources_and_predict():
     lesson = parse_lesson(raw)
     _check_intro(lesson, 43)
     _check_teaching_order(41, 43)
-    _assert_ordered("L43 Predict", lesson.stages["predict"], "fresh reply", "the Recon",
+    _assert_ordered("L43 Predict", lesson.stages["predict"], "fresh reply", "the Nomad",
                     "Cardputer", "check the reply")
     assert [(c["key"], c["label"]) for c in lesson.choices] == [
         ("draft", "Draft screen"), ("sender", "Sent screen"), ("receiver", MESSAGE_PAGE),
@@ -279,13 +279,13 @@ def _check_m43_exchange(attempt, observe):
     for claim, text, pattern in (
         ("receiver opened before sending", attempt,
          rf"\b{PAGE_FROM_HOME} from Cardputer Home\b.*?\breceived-text view\b"
-         r".*?\bOperator mode > LoRa on the Recon before sending\b"),
+         r".*?\bOperator mode > LoRa on the Nomad before sending\b"),
         ("send keys and order", attempt,
          rf"\b{DESTINATION_KEY}\b[^.]*\b{NEXT_DESTINATION_KEY}\b[^.]*\bshared chat channel\b"
          rf"[^.]*\b{CONFIRM_KEY}\b[^.]*\bconfirm\b[^.]*\b{SEND_KEY}\b[^.]*\bsend\b"),
-        ("receipt on the reference Recon without a reply", observe,
-         r"\bthe Recon\b[^.?!]*\bfresh phrase in the LoRa list\b"
-         r"|\bfresh phrase in the LoRa list on the Recon\b"),
+        ("receipt on the reference Nomad without a reply", observe,
+         r"\bthe Nomad\b[^.?!]*\bfresh phrase in the LoRa list\b"
+         r"|\bfresh phrase in the LoRa list on the Nomad\b"),
         ("optional incoming reply on the Cardputer", observe,
          rf"\bif (?:a )?reply arrives\b[^.?!]*\b{MESSAGE_PAGE} on the Cardputer\b"),
     ):
@@ -294,19 +294,19 @@ def _check_m43_exchange(attempt, observe):
     reply = re.search(r"\bif (?:a )?reply arrives\b", observe, re.I)
     receipt = re.search(r"\bfresh phrase in the LoRa list\b", observe, re.I)
     if reply and receipt and reply.start() < receipt.start():
-        issues.append("receipt on the reference Recon without a reply")
+        issues.append("receipt on the reference Nomad without a reply")
     return issues
 
 
 def test_peer_receipt_and_missing_paths(tmp_path):
     fair_try = (
         f"Use {PAGE_FROM_HOME} from Cardputer Home to open the received-text view. "
-        f"Open Operator mode > LoRa on the Recon before sending. Type, then {DESTINATION_KEY}, "
+        f"Open Operator mode > LoRa on the Nomad before sending. Type, then {DESTINATION_KEY}, "
         f"{NEXT_DESTINATION_KEY} for the shared chat channel, "
         f"{CONFIRM_KEY} to confirm, {SEND_KEY} to send."
     )
     fair_observe = (
-        f"Look for the fresh phrase in the LoRa list on the Recon. "
+        f"Look for the fresh phrase in the LoRa list on the Nomad. "
         f"If a reply arrives, open {MESSAGE_PAGE} on the Cardputer."
     )
     assert _check_m43_exchange(fair_try, fair_observe) == []
@@ -317,8 +317,8 @@ def test_peer_receipt_and_missing_paths(tmp_path):
         (fair_try.replace("to open the received-text view", "") + " Read that view after Predict.",
          fair_observe, "receiver opened before sending"),
         (fair_try, f"If a reply arrives, check {MESSAGE_PAGE} on the Cardputer and then look for "
-         "the fresh phrase in the LoRa list on the Recon.",
-         "receipt on the reference Recon without a reply"),
+         "the fresh phrase in the LoRa list on the Nomad.",
+         "receipt on the reference Nomad without a reply"),
     ):
         assert claim in _check_m43_exchange(attempt, observe), claim
 
@@ -326,7 +326,7 @@ def test_peer_receipt_and_missing_paths(tmp_path):
     _check_intro(lesson, 43)
     _check_teaching_order(41, 43)
     _, demo, attempt, _, observe, explain = (lesson.stages[stage] for stage in INTRO)
-    open_rack = "Operator mode > LoRa on the Recon before sending"
+    open_rack = "Operator mode > LoRa on the Nomad before sending"
     rendered = []
     for prediction in (None, "receiver"):
         data_dir = tmp_path / (prediction or "skip")
@@ -367,7 +367,7 @@ def test_peer_receipt_and_missing_paths(tmp_path):
     _assert_ordered(
         "L43 Try", attempt, f"{PAGE_FROM_HOME} from Cardputer Home",
         "received-text view shown in Meet the Cardputer",
-        open_rack, "Set the Recon down and step away", "With transmit on",
+        open_rack, "Set the Nomad down and step away", "With transmit on",
         DESTINATION_KEY, f"{NEXT_DESTINATION_KEY} for the shared chat channel",
         f"{CONFIRM_KEY} to confirm", f"{SEND_KEY} to send", "No Cardputer? Trace the steps",
     )
@@ -376,7 +376,7 @@ def test_peer_receipt_and_missing_paths(tmp_path):
                     f"{MESSAGE_PAGE} on the Cardputer",
                     "device absent or transmit off? Use Explain")
     _assert_ordered("L43 Explain", explain, "draft or sent line", "old node entry is not a receipt",
-                    "Worked exchange:", "[LoRa on the Recon: Check]",
+                    "Worked exchange:", "[LoRa on the Nomad: Check]",
                     f"[Cardputer {MESSAGE_PAGE}: Reply]",
                     "A preset bundles range and speed settings")
     _matches(explain, draft_vs_sent=r"\bdraft\b[^.]*\bsent line\b[^.]*\bCardputer\b")
@@ -389,6 +389,6 @@ def test_peer_receipt_and_missing_paths(tmp_path):
         assert "device absent or transmit off? Use Explain" in _section(html, "observe")
         _matches(unescape(_section(html, "demo")), missing_computer=_NO_COMPUTER)
         _assert_ordered("L43 rendered worked exchange", unescape(worked),
-                        "[LoRa on the Recon: Check]", f"[Cardputer {MESSAGE_PAGE}: Reply]")
+                        "[LoRa on the Nomad: Check]", f"[Cardputer {MESSAGE_PAGE}: Reply]")
         _assert_ordered("L43 rendered no-computer alternative", unescape(worked),
                         "[bench power 8 dBm]", "[transmit enabled]")
