@@ -7,10 +7,9 @@
 # ============================================
 # Claude Code passes tool input as JSON on stdin, not env vars.
 # Capture it before anything else consumes stdin.
-HOOK_INPUT=""
-if [ ! -t 0 ]; then
-    HOOK_INPUT="$(cat)"
-fi
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/_read-stdin.sh"
+read_hook_stdin HOOK_INPUT || true
 
 # Extract file path and session ID from JSON input
 FILE_PATH=""
@@ -32,6 +31,7 @@ fi
 _check_compact_pending() {
     local HOOK_DIR="$(dirname "${BASH_SOURCE[0]}")"
     source "$HOOK_DIR/_meta-mode.sh"
+    ff_can_write_state || exit 0
     local MARKER
     if [ "$CLAUDE_META_MODE" = "true" ]; then
         MARKER="$PROJECT_ROOT/.meta/.compact-pending"
@@ -53,9 +53,6 @@ fi
 # ============================================
 # SESSION FILE TRACKING (for doc flywheel)
 # ============================================
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 # Source environment detection for meta-aware paths
 source "$SCRIPT_DIR/_meta-mode.sh"
@@ -166,6 +163,9 @@ source "$SCRIPT_DIR/_emit-event.sh"
 EMIT_SESSION_ID="$HOOK_SESSION_ID"
 emit_event "file_write" "$(jq -nc --arg fp "$REL_PATH" '{file_path: $fp}')"
 
+# After a tool call a session reads additionalContext alone, and only where stdout is one JSON object.
+NOTES=""
+
 # ============================================
 # AUTO-LINT (CONFIG-DRIVEN)
 # ============================================
@@ -177,12 +177,23 @@ if [ -n "$LINT_FIX_CMD" ] && [ -f "$FILE_PATH" ]; then
     # Skip node_modules and other excluded paths
     if [[ ! "$FILE_PATH" =~ node_modules|\.min\.|dist/|build/ ]]; then
         # Run lint fix command with the file path
-        LINT_OUTPUT=$($LINT_FIX_CMD "$FILE_PATH" 2>&1)
+        # A project linter may rewrite its input or create a cache in cwd.
+        [[ "$FILE_PATH" = /* ]] || FILE_PATH="$PWD/$FILE_PATH"
+        # Judged by where the file really lies. Inside .git there is no worktree, and nothing to lint.
+        # The linter gets that file, too: one that writes a new file in place of the old would replace a link.
+        REAL_FILE=$(realpath "$FILE_PATH" 2>/dev/null || echo "$FILE_PATH")
+        FILE_DIR=$(dirname "$REAL_FILE")
+        FILE_REPO=$(git_at "$FILE_DIR" rev-parse --show-toplevel 2>/dev/null)
+        if [ -n "$FILE_REPO" ]; then
+            [ "$FILE_REPO" -ef "$PROJECT_ROOT" ] || exit 0
+        elif git_at "$FILE_DIR" rev-parse --absolute-git-dir >/dev/null 2>&1; then
+            exit 0
+        fi
+        LINT_OUTPUT=$(cd "$PROJECT_ROOT" && $LINT_FIX_CMD "$REAL_FILE" 2>&1)
         LINT_EXIT=$?
 
         if [ $LINT_EXIT -ne 0 ] && [ -n "$LINT_OUTPUT" ]; then
-            echo "Linter found issues in $(basename "$FILE_PATH"):"
-            echo "$LINT_OUTPUT" | head -20
+            NOTES="Linter found issues in $(basename "$FILE_PATH"):"$'\n'"$(echo "$LINT_OUTPUT" | head -20)"$'\n'
         fi
     fi
 fi
@@ -196,20 +207,18 @@ if [ -f "$FILE_PATH" ] && [ -f "$SCRIPT_DIR/_config-reader.sh" ]; then
     HEADER_PATTERN=$(ff_config ".fileHeaders.pattern" "ABOUTME:" 2>/dev/null)
 
     # Only check source files that require headers (skip tests)
-    if ff_requires_header "$REL_CHECK" 2>/dev/null && [[ ! "$REL_CHECK" =~ (\.test\.|\.spec\.|__tests__|/tests?/) ]]; then
+    if ff_requires_header "$REL_CHECK" 2>/dev/null && ! ff_is_test_file "$REL_CHECK"; then
         HEADER_COUNT=$(head -5 "$FILE_PATH" | grep -c "$HEADER_PATTERN" || true)
         REQUIRED_LINES=$(ff_config ".fileHeaders.requiredLines" "2" 2>/dev/null)
         if [ "$HEADER_COUNT" -eq 0 ]; then
-            echo "" >&2
-            echo "Note: $(basename "$FILE_PATH") is missing $HEADER_PATTERN comment." >&2
-            echo "Consider adding at the top of the file:" >&2
-            echo "  // $HEADER_PATTERN [What this file does]" >&2
-            echo "  // $HEADER_PATTERN [Additional context]" >&2
+            NOTES="${NOTES}Note: $(basename "$FILE_PATH") is missing $HEADER_PATTERN comment. Consider saying at the top what the file does ($REQUIRED_LINES line(s) with $HEADER_PATTERN)."
         elif [ "$HEADER_COUNT" -lt "$REQUIRED_LINES" ]; then
-            echo "" >&2
-            echo "Note: $(basename "$FILE_PATH") has only $HEADER_COUNT $HEADER_PATTERN line(s) ($REQUIRED_LINES recommended)." >&2
+            NOTES="${NOTES}Note: $(basename "$FILE_PATH") has only $HEADER_COUNT $HEADER_PATTERN line(s) ($REQUIRED_LINES recommended)."
         fi
     fi
 fi
 
+if [ -n "$NOTES" ]; then
+    printf '%s' "$NOTES" | jq -Rsc '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:.}}'
+fi
 exit 0

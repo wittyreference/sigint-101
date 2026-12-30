@@ -37,22 +37,22 @@ Search these sources using grep (case-insensitive, with `-C 3` context):
 
 3. **Design decisions** — `DESIGN_DECISIONS.md`
    - Architectural choices with context, rationale, and alternatives
-   - Entries follow `## D<N>: Title` format
+   - Entries follow `## Decision N: Title` format
 
 4. **Plan index** — `~/.claude/plans/INDEX.md`
    - Auto-generated index of all plan files with titles, dates, and summaries
    - Enables finding past decisions without knowing opaque plan filenames
 
-5. **Operational gotchas** — `.claude/references/operational-gotchas.md`
+5. **Operational gotchas** — the project's gotcha docs, if it keeps any (`docs/gotchas.md`, a `.claude/references/*-gotchas.md`)
    - Cross-cutting issues and workarounds
 
-6. **Doc map** — `.claude/references/doc-map.md`
+6. **Doc map** — `.claude/references/doc-map.md` (source area → documentation file)
    - Concept-to-file mapping for cross-cutting topics
 
-5. **Domain CLAUDE.md files** — Search all `**/CLAUDE.md` files in the project
+7. **Domain CLAUDE.md files** — Search all `**/CLAUDE.md` files in the project
    - Domain-specific patterns, gotchas, and conventions
 
-6. **Auto-memory** — User's project-specific auto-memory file
+8. **Auto-memory** — User's project-specific auto-memory file
    - Cross-session persistent memory
 
 ## Output Format

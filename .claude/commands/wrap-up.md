@@ -11,8 +11,8 @@ Review the current session's work and update all relevant documentation before c
 ### 1. Gather Session Context
 
 Determine environment:
-- If `.meta/` exists → meta-development mode (learnings: `.meta/learnings.md`, pending: `.meta/pending-actions.json`, todo: `.meta/todo.md`)
-- Otherwise → standard mode (learnings: `.claude/learnings.md`, pending: `.claude/pending-actions.json`, todo: `todo.md`)
+- If `.meta/` exists → meta-development mode (learnings: `.meta/learnings.md`, pending: `.meta/pending-actions.md`, todo: `.meta/todo.md`)
+- Otherwise → standard mode (learnings: `.claude/learnings.md`, pending: `.claude/pending-actions.md`, todo: `todo.md`)
 
 Collect what changed this session:
 ```bash
@@ -49,7 +49,7 @@ For each flagged commit:
 3. **Auto-detect knowledge misses**: If a `fix:` or `workaround:` commit addresses something that should have been documented but wasn't, auto-emit a knowledge miss:
    ```bash
    source .claude/hooks/_emit-event.sh
-   EMIT_SESSION_ID="${CLAUDE_SESSION_ID:-unknown}"
+   EMIT_SESSION_ID="${CLAUDE_CODE_SESSION_ID:-unknown}"
    emit_event "knowledge_miss" "$(jq -nc --arg desc 'Fix for undocumented issue: COMMIT_SUBJECT' --arg cat 'not_in_memory' --arg res 'Now captured in learnings' '{description: $desc, category: $cat, resolution: $res, phase: "wrap-up"}')"
    ```
 
@@ -95,22 +95,23 @@ For each changed file, determine if documentation needs updating:
 
 | Changed Area | Check These Docs |
 |--------------|------------------|
-| `.claude/hooks/` | `.claude/skills/hooks-reference.md`, root CLAUDE.md |
+| `.claude/hooks/` | `.claude/skills/hooks-reference/SKILL.md`, root CLAUDE.md |
 | Source code directories | Relevant subdirectory CLAUDE.md |
 | `scripts/` | Scripts documentation |
 | Architecture changes | `DESIGN_DECISIONS.md` |
 | New slash commands or skills | Root CLAUDE.md slash command table |
-| New invariants | Root CLAUDE.md "Architectural Invariants" section |
-| New CLAUDE.md or REFERENCE.md files | `.claude/references/doc-map.md` |
+| New invariants | The matching rule in `.claude/rules/` |
+| New CLAUDE.md or reference files | `.claude/references/doc-map.md` |
 
 Only update docs where the session's changes actually warrant it. Don't touch docs for unrelated areas.
 
 ### 3b. Promotion Proposals (Learning + Gotcha)
 
-Check `pending-actions.json` for promotion proposals:
+Check the pending actions file for promotion proposals. The flywheel writes plain `- [timestamp] • target - reason` lines; promotion proposals are lines tagged `learning-promotion` or `gotcha-promotion` that a project's own tooling may append. Skip this step when none exist:
 
 ```bash
-jq '[.[] | select(.type == "learning-promotion" or .type == "gotcha-promotion")]' .meta/pending-actions.json 2>/dev/null || echo "No promotion proposals"
+PENDING=.meta/pending-actions.md; [ -f "$PENDING" ] || PENDING=.claude/pending-actions.md
+grep -E 'learning-promotion|gotcha-promotion' "$PENDING" 2>/dev/null || echo "No promotion proposals"
 ```
 
 **For `learning-promotion` entries**:
@@ -118,7 +119,7 @@ jq '[.[] | select(.type == "learning-promotion" or .type == "gotcha-promotion")]
 2. Verify the content is accurate and worth promoting (not a one-off or misleading)
 3. If approved: add the content to the target CLAUDE.md file in the appropriate section (usually Gotchas or Troubleshooting)
 4. Mark as promoted: the LearningCaptureEngine tracks this via pattern ID
-5. If rejected: remove the entry from pending-actions.json
+5. If rejected: remove the line from the pending actions file
 
 Learning promotion criteria (automated pipeline already filters, but verify):
 - Pattern seen 3+ times across 2+ sessions
@@ -136,7 +137,7 @@ These are recurring validation findings that have appeared in 2+ runs and should
    - **Accurate and actionable**: The finding describes a real behavior or constraint
    - **Correctly scoped**: The gotcha belongs in this specific file, not cross-cutting docs
 4. If approved: add the gotcha to the target file's Gotchas section
-5. If rejected: remove the entry from pending-actions.json
+5. If rejected: remove the line from the pending actions file
 
 ### 4. Sync Auto-Memory and Shipped Docs
 
@@ -145,7 +146,7 @@ These are recurring validation findings that have appeared in 2+ runs and should
 | Entry Type | Promote To |
 |------------|------------|
 | API/SDK gotcha (clear domain) | Domain CLAUDE.md Gotchas section |
-| Cross-cutting gotcha | `.claude/references/operational-gotchas.md` |
+| Cross-cutting gotcha | The project's gotcha doc (`docs/gotchas.md` or a `.claude/references/*-gotchas.md`), if it keeps one |
 | High-impact rule | Root CLAUDE.md |
 | Architectural decision (why X over Y) | `DESIGN_DECISIONS.md` |
 | Per-developer convention | Keep in auto-memory |
@@ -245,7 +246,7 @@ Quick checks that hooks and automation are still working:
 
 **Compaction summary capture:**
 
-With 1M context windows, compaction is rare. Only check this if compaction actually occurred during the session:
+With 1M context windows, compaction is rare — so the operator's tool for a topic change is a voluntary `/clear` after a handoff summary (`/context-opt summarize`), not compaction. Only check this if compaction actually occurred during the session:
 ```bash
 # Check if this session had any compaction events
 grep "$(date +%Y-%m-%d)" .meta/logs/session-events.log 2>/dev/null | grep -q "source=compact"
@@ -263,7 +264,14 @@ ls -lt .meta/plans/ 2>/dev/null | head -3
 ```
 If plans are not being archived after plan mode exits, verify the `archive-plan.sh` hook is registered under `Stop` in `.claude/settings.json`.
 
-Report any issues in the summary. Skip if both are healthy.
+**Platform assumptions age:**
+```bash
+REG=.claude/references/platform-assumptions.md
+echo "platform assumptions: $(grep -cE '^\| .*\| 20[0-9]{2}-[0-9]{2}-[0-9]{2} \|' "$REG" 2>/dev/null || echo 0) rows, oldest verified $(grep -oE '\| 20[0-9]{2}-[0-9]{2}-[0-9]{2} \|' "$REG" 2>/dev/null | tr -d '| ' | sort | head -1)"
+```
+Print that line in the summary. The monthly Routine posts a summary with a patch and never edits the file, so an oldest date more than a month old means the last patch was not applied (or the Routine did not run) — say so and point at the Routine's last summary or the toolkit checkout’s `/check-updates --assumptions`; do not re-verify here.
+
+Report any issues in the summary. Skip the first two checks if both are healthy; the assumptions line is always printed.
 
 ### 8. Session Observability & Evaluation
 
@@ -282,6 +290,12 @@ Report the event counts. Flag anything unusual (e.g., high bash_command count re
 ```
 
 If any injection patterns were detected, report them with context. Were they false positives (legitimate code) or genuine concerns?
+
+**Fetched and installed this session:**
+```bash
+./scripts/query-events.sh fetches "${CLAUDE_CODE_SESSION_ID:-}"
+```
+List the result beside the changed files from step 1. Every line is computed by the hooks from the command that ran (`fetch` from `post-bash.sh`, `web_tool_use` from `post-fetch.sh`). Ask the human to confirm any install flagged UNPINNED and any host flagged NEW-HOST that they do not recognise; a fetched page is an injection surface, so a host nobody expected is worth a look even when nothing was installed.
 
 **Evaluation metrics:**
 ```bash
@@ -305,10 +319,10 @@ Report the count and top category. If misses average >2/session over the last 7 
 **Gotcha promotion backlog:**
 Check for unreviewed gotcha-promotion candidates:
 ```bash
-PENDING_JSON=".meta/pending-actions.json"
-[ ! -f "$PENDING_JSON" ] && PENDING_JSON=".claude/pending-actions.json"
-if [ -f "$PENDING_JSON" ]; then
-    jq '[.[] | select(.type == "gotcha-promotion")] | length' "$PENDING_JSON" 2>/dev/null
+PENDING=".meta/pending-actions.md"
+[ ! -f "$PENDING" ] && PENDING=".claude/pending-actions.md"
+if [ -f "$PENDING" ]; then
+    grep -c 'gotcha-promotion' "$PENDING" 2>/dev/null || true
 fi
 ```
 If gotcha-promotion entries exist, review them now (step 3b). If they've been pending for 2+ sessions, escalate.

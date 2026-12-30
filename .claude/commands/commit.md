@@ -40,9 +40,10 @@ fi
 Read the test command from `ff.config.json` (`.testing.command`):
 
 ```bash
-TEST_CMD=$(jq -r '.testing.command // "npm test"' ff.config.json 2>/dev/null)
-eval "$TEST_CMD"
+TEST_CMD=$(jq -erj '.testing.command | select(type == "string") | select(test("\\S"))' ff.config.json) && eval "$TEST_CMD"
 ```
+
+If the block fails without having run a test, the config is missing or unreadable, or it names no `testing.command`: say which, and ask before you commit without a test run. That is not a pass.
 
 ### 3. ABOUTME Comments
 
@@ -86,7 +87,7 @@ git commit -m "$(cat <<'EOF'
 - Detail 1
 - Detail 2
 
-Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+Co-Authored-By: <the attribution line the session provides — the model's name, then <noreply@anthropic.com>>
 EOF
 )"
 ```
@@ -114,8 +115,8 @@ If the committed work completes a todo item, check it off.
 ### 2. Pending Actions
 
 Determine the pending actions path:
-- If `.meta/` directory exists: `.meta/pending-actions.json`
-- Otherwise: `.claude/pending-actions.json`
+- If `.meta/` directory exists: `.meta/pending-actions.md`
+- Otherwise: `.claude/pending-actions.md`
 
 If the file has entries, mention any doc update suggestions related to the committed files.
 

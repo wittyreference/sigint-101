@@ -30,14 +30,8 @@ portable_sed_i() {
 #
 # Prints file modification time as epoch seconds.
 # Returns "0" if the file doesn't exist or stat fails.
-#
-# GNU must be tried FIRST: GNU stat treats `-f %m` as "filesystem status of a
-# file named %m" — it exits 1 (so the fallback still runs) but floods stdout
-# with filesystem info, and command substitution captures BOTH commands'
-# stdout, so the BSD-first order poisons the result with unparseable text.
-# BSD stat rejects `-c` cleanly on stderr with nothing on stdout, so
-# GNU-first is safe on every platform.
 portable_stat_mtime() {
+    # GNU first: on Linux "stat -f" means the file system and prints text before it fails.
     stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0
 }
 

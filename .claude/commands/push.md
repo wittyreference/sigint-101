@@ -1,6 +1,6 @@
 ---
 description: Push changes via pull request. Use when user wants to push, upload, or sync changes to GitHub.
-allowed-tools: Bash(git:*), Bash(gh:*), Bash(jq:*), Bash(make:*), Bash(pytest:*), Read, Grep, AskUserQuestion
+allowed-tools: Bash(git:*), Bash(gh:*), Bash(jq:*), Bash(eval:*), Bash(npm:*), Read, Grep, AskUserQuestion
 ---
 
 # Push via Pull Request
@@ -21,14 +21,13 @@ If there are uncommitted changes, warn the user and suggest `/commit` first.
 
 ### 2. Test Suite
 
-Run the project's configured test command (same source of truth /ship uses):
+Read the test command from `ff.config.json` (`.testing.command`):
 
 ```bash
-TEST_CMD=$(jq -r '.testing.command // "make test"' ff.config.json 2>/dev/null)
-$TEST_CMD
+TEST_CMD=$(jq -erj '.testing.command | select(type == "string") | select(test("\\S"))' ff.config.json) && eval "$TEST_CMD"
 ```
 
-All tests must pass before pushing.
+All tests must pass before pushing. If the block fails without having run a test, the config is missing or unreadable, or it names no `testing.command`: say which, and stop. That is not a pass.
 
 ### 3. gh CLI
 
@@ -60,8 +59,7 @@ UNPUSHED=$(git log --oneline origin/main..HEAD)
    ```
    Branch naming: derive from commit messages using conventional format (`feat/thing`, `fix/thing`, `docs/thing`). For mixed types, use the dominant one.
 3. **Push the branch**: `git push -u origin <branch-name>`
-4. **Switch back to main**: `git checkout main`
-5. Continue to **Create PR** below.
+4. Stay on the pushed branch through **Create PR** and **Merge** so HEAD names the pushed commit.
 
 ### If on a feature/worktree branch
 
@@ -110,12 +108,8 @@ Report results. If checks are still running, tell the user and ask if they want 
 
 Ask the user for confirmation, then:
 
-`--squash`, never `--merge`: a GitHub-side merge commit is built on GitHub's servers and
-stamps the account's primary email, bypassing the local identity hook.
-A squash takes its author from the commits being squashed. See CLAUDE.md, identity invariant.
-
 ```bash
-gh pr merge <pr-number> --squash --delete-branch
+gh pr merge <pr-number> --merge --delete-branch --match-head-commit "$(git rev-parse HEAD)"
 ```
 
 After merge, sync local main:
