@@ -1,0 +1,8 @@
+{
+  "command": ".venv/bin/pytest -q",
+  "exitCode": 1,
+  "time": "2026-12-30T09:45:51Z",
+  "sources": {},
+  "sequence": 5,
+  "by": "claude:harness-lead"
+}
