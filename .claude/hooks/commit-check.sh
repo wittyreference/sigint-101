@@ -1640,6 +1640,78 @@ cmd_status() {
     exit 0
 }
 
+# What git's hook does: judges the commit whose git process is $2. It runs in a subshell of the entry point below, so an
+# exit in here ends the judgement alone.
+run_hook() {
+    MODE=hook
+    [ "${CLAUDECODE:-}" = "1" ] && IS_SESSION=true
+    GIT_PID="${2:-}"
+    PASS_OP=false
+    operation "$GIT_PID"
+    GIT_W=" ${W[*]} "
+    GIT_EXACT="$EXACT"
+    GIT_W1="${W[1]:-}"
+    [ "$OP" != merge ] || ! continues || OP=commit-by-merge
+    case "$OP" in
+        merge|pull|cherry-pick|revert|rebase|am) PASS_OP=true ;;
+        commit)
+            parent_pid=$(ps -o ppid= -p "$GIT_PID" 2>/dev/null | tr -d ' ')
+            if [ -n "$parent_pid" ]; then
+                operation "$parent_pid"
+                if [[ "$OP" = rebase || "$OP" = cherry-pick || "$OP" = revert ]]; then
+                    continues || PASS_OP=true
+                fi
+            fi
+            ;;
+    esac
+
+    if [ "$PASS_OP" = false ]; then
+        # Always judge the committing worktree, ignoring inherited PROJECT_ROOT/CLAUDE_LOGS_DIR.
+        WORKTREE_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
+        unset PROJECT_ROOT CLAUDE_LOGS_DIR CLAUDE_META_MODE CLAUDE_META_DIR \
+              CLAUDE_PENDING_ACTIONS CLAUDE_LEARNINGS CLAUDE_PLANS_DIR CLAUDE_LEARNING_DIR
+        export PROJECT_ROOT="$WORKTREE_ROOT"
+        export CLAUDE_PROJECT_DIR="$WORKTREE_ROOT"
+
+        if preflight_project_checks; then
+            check_symlinks
+            if [ "$CANT_JUDGE" -eq 0 ]; then
+                run_project_checks
+            fi
+        fi
+
+        # ============================================
+        # COMMIT CHECKLIST PROMPT (Non-blocking)
+        # ============================================
+        echo "" >&2
+        echo "COMMIT CHECKLIST" >&2
+        echo "  [ ] Updated todo if applicable?" >&2
+        echo "  [ ] Captured learnings?" >&2
+        echo "  [ ] Design decision documented if architectural?" >&2
+        echo "" >&2
+
+        # Emit one structured event per finding that went through (never commit text).
+        if [ "${#EV_CHECK[@]}" -gt 0 ]; then
+            head_sha=$(cc_git rev-parse --verify HEAD 2>/dev/null || echo "unborn")
+            # The process number tells this commit's events from an earlier one's that git gave up after the hook.
+            EMIT_SESSION_ID="git-hook-$$"
+            source "$SCRIPT_DIR/_emit-event.sh" 2>/dev/null
+            for ((idx = 0; idx < ${#EV_CHECK[@]}; idx++)); do
+                ev_payload=$(jq -nc \
+                    --arg check "${EV_CHECK[$idx]}" \
+                    --argjson tier "${EV_TIER[$idx]}" \
+                    --arg head "$head_sha" \
+                    --arg reason "${EV_REASON[$idx]}" \
+                    '{check:$check, tier:$tier, head:$head, reason:$reason, mechanism:$reason}' 2>/dev/null) || ev_payload=""
+                if [ -z "$ev_payload" ] || ! emit_event "bypass_used" "$ev_payload" 2>/dev/null; then
+                    echo "commit-check: could not log bypass_used event for ${EV_CHECK[$idx]} (tier ${EV_TIER[$idx]}, reason ${EV_REASON[$idx]})." >&2
+                fi
+            done
+        fi
+    fi
+    return 0
+}
+
 # ============================================
 # ENTRYPOINT
 # ============================================
@@ -1707,72 +1779,13 @@ case "${1:-}" in
         run_project_checks
         ;;
     --hook)
-        MODE=hook
-        [ "${CLAUDECODE:-}" = "1" ] && IS_SESSION=true
-        GIT_PID="${2:-}"
-        PASS_OP=false
-        operation "$GIT_PID"
-        GIT_W=" ${W[*]} "
-        GIT_EXACT="$EXACT"
-        GIT_W1="${W[1]:-}"
-        [ "$OP" != merge ] || ! continues || OP=commit-by-merge
-        case "$OP" in
-            merge|pull|cherry-pick|revert|rebase|am) PASS_OP=true ;;
-            commit)
-                parent_pid=$(ps -o ppid= -p "$GIT_PID" 2>/dev/null | tr -d ' ')
-                if [ -n "$parent_pid" ]; then
-                    operation "$parent_pid"
-                    if [[ "$OP" = rebase || "$OP" = cherry-pick || "$OP" = revert ]]; then
-                        continues || PASS_OP=true
-                    fi
-                fi
-                ;;
-        esac
-
-        if [ "$PASS_OP" = false ]; then
-            # Always judge the committing worktree, ignoring inherited PROJECT_ROOT/CLAUDE_LOGS_DIR.
-            WORKTREE_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
-            unset PROJECT_ROOT CLAUDE_LOGS_DIR CLAUDE_META_MODE CLAUDE_META_DIR \
-                  CLAUDE_PENDING_ACTIONS CLAUDE_LEARNINGS CLAUDE_PLANS_DIR CLAUDE_LEARNING_DIR
-            export PROJECT_ROOT="$WORKTREE_ROOT"
-            export CLAUDE_PROJECT_DIR="$WORKTREE_ROOT"
-
-            if preflight_project_checks; then
-                check_symlinks
-                if [ "$CANT_JUDGE" -eq 0 ]; then
-                    run_project_checks
-                fi
-            fi
-
-            # ============================================
-            # COMMIT CHECKLIST PROMPT (Non-blocking)
-            # ============================================
-            echo "" >&2
-            echo "COMMIT CHECKLIST" >&2
-            echo "  [ ] Updated todo if applicable?" >&2
-            echo "  [ ] Captured learnings?" >&2
-            echo "  [ ] Design decision documented if architectural?" >&2
-            echo "" >&2
-
-            # Emit one structured event per finding that went through (never commit text).
-            if [ "${#EV_CHECK[@]}" -gt 0 ]; then
-                head_sha=$(cc_git rev-parse --verify HEAD 2>/dev/null || echo "unborn")
-                # The process number tells this commit's events from an earlier one's that git gave up after the hook.
-                EMIT_SESSION_ID="git-hook-$$"
-                source "$SCRIPT_DIR/_emit-event.sh" 2>/dev/null
-                for ((idx = 0; idx < ${#EV_CHECK[@]}; idx++)); do
-                    ev_payload=$(jq -nc \
-                        --arg check "${EV_CHECK[$idx]}" \
-                        --argjson tier "${EV_TIER[$idx]}" \
-                        --arg head "$head_sha" \
-                        --arg reason "${EV_REASON[$idx]}" \
-                        '{check:$check, tier:$tier, head:$head, reason:$reason, mechanism:$reason}' 2>/dev/null) || ev_payload=""
-                    if [ -z "$ev_payload" ] || ! emit_event "bypass_used" "$ev_payload" 2>/dev/null; then
-                        echo "commit-check: could not log bypass_used event for ${EV_CHECK[$idx]} (tier ${EV_TIER[$idx]}, reason ${EV_REASON[$idx]})." >&2
-                    fi
-                done
-            fi
-        fi
+        # Whoever reads git's output may be gone (git commit ... 2>&1 | head -1), and a line written then ends the writer
+        # by SIGPIPE. So the text is collected and printed once, in a subshell whose end changes nothing: the exit code is
+        # the judgement's alone. No trap on PIPE: the pipelines in here count on it.
+        hook_rc=0
+        hook_text=$(run_hook "$@" 2>&1) || hook_rc=$?
+        [ -z "$hook_text" ] || (printf '%s\n' "$hook_text" >&2)
+        [ "$hook_rc" -eq 0 ] || exit "$hook_rc"
         ;;
     *)
         echo "Usage: $(basename "$0") {install|uninstall|status|--guard|--guard-links|--hook PID}" >&2

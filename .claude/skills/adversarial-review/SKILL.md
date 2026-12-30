@@ -28,7 +28,7 @@ Launch general-purpose agents (1-3 depending on scope) to gather facts — they 
 
 - **Codebase evidence**: What exists today? What are the current pain points? What has been tried?
 - **External research**: What does the literature say? What have peers done? What's the state of the art?
-- **Quantitative data**: Sizes, counts, frequencies, costs, timelines — not vibes; each recorded as a fenced ```measurement block (three labeled lines: `claim: …`, `command: …`, `output: …`) so `scripts/verify-claims.js --measurements` can re-execute it
+- **Quantitative data**: Sizes, counts, frequencies, costs, timelines — not vibes; each recorded as a fenced ```measurement block (three labeled lines: `claim: …`, `command: …`, `output: …`) so that it can be run again (`scripts/verify-claims.js --measurements` lists them)
 
 Write the initial assessment to the plan file with these sections:
 
@@ -131,7 +131,7 @@ Instructions to include in the agent prompt:
 
 After the arbiter completes:
 
-1. Run `node scripts/verify-claims.js <plan file> --mode report --measurements --urls --emit` and carry its CORRECTED, UNMEASURED, BROKEN, and QUOTE-NOT-FOUND lines into Part I
+1. Run `node scripts/verify-claims.js <plan file> --mode report --measurements --urls --emit`. It runs none of the recorded commands: run each `[TO-RUN]` one yourself, one Bash call each, and only if it does nothing but read, and correct the numbers that differ. Carry the corrections and its UNMEASURED, BROKEN, and QUOTE-NOT-FOUND lines into Part I
 2. Update the plan file with consolidated summaries of all four perspectives
 3. Link to full unabridged reviews (kept as separate agent-generated files)
 4. Present the arbiter's final recommendation with the key contradiction resolutions

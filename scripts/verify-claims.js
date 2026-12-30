@@ -8,7 +8,7 @@
 // without judgment:
 //   • file-reference claims: a backtick path `foo/bar.js` that should exist
 //   • recorded measurements (--measurements): a fenced ```measurement block
-//     (claim / command / output) whose read-only command the harness re-runs
+//     (claim / command / output) whose command is listed for the session to run
 //   • recorded sources (--urls): a fenced ```source block (url / quote / access)
 //     whose page the harness opens and greps for the quote
 // Claims needing semantic judgment (does this design actually hold?) are NOT
@@ -19,8 +19,8 @@
 // Why this subset matters: the canonical failure of this very project — the
 // "knowledge_miss=3" claim that drove an early plan and was wrong — was a
 // NUMERIC claim an agent estimated instead of measuring. A recorded measurement
-// makes the harness output the number of record at the artifact's exit point
-// (a plan file, a review report), before an estimate cascades.
+// can be run again at the artifact's exit point (a plan file, a review report),
+// before an estimate cascades.
 //
 // Usage: node scripts/verify-claims.js <artifact-path> [--mode report|plan] [--emit] [--json] [--measurements] [--urls] [--url-only]
 //                                      [--fixture-host=<name>.test=<ip>]...
@@ -29,14 +29,12 @@
 //   --mode plan    forward-looking artifact: missing files are future work
 //                  (QUALIFIED, informational) — a plan legitimately references
 //                  files it will create, so these are NOT flagged as errors.
-//   --measurements re-execute each ```measurement block: VERIFIED when the harness
-//                  output matches the recorded output; CORRECTED when it differs —
-//                  the block's output is rewritten in place and the nearest ###
-//                  heading above it is prefixed "[CORRECTED: agent said X, harness
-//                  got Y]"; SKIPPED when the command is outside the read-only
-//                  allowlist (never run). Also prints "UNMEASURED numeric claims: N"
-//                  — aggregate numbers ("29 commands", "40%") in finding sections
-//                  that carry no measurement block.
+//   --measurements list each ```measurement block: TO-RUN with its command and the
+//                  recorded output, MALFORMED when it has no command line. No command
+//                  is run here: a project's guards see only the node process, so the
+//                  session runs each one itself and corrects what differs. Also prints
+//                  "UNMEASURED numeric claims: N" — aggregate numbers ("29 commands",
+//                  "40%") in finding sections that carry no measurement block.
 //   --urls         open each ```source block with curl: RESOLVES / GATED / BROKEN,
 //                  and for a page that resolves, QUOTE-FOUND / QUOTE-NOT-FOUND for
 //                  the recorded verbatim quote (tags stripped, whitespace folded);
@@ -51,8 +49,8 @@
 //   --fixture-host=<name>.test=<ip>  resolve a test fixture's .test name to this
 //                  address instead of asking DNS; a fixture's loopback address passes
 //                  the guard. Repeatable; the run prints the map it used.
-//   --emit  emit a knowledge_miss event per CORRECTED file reference or
-//           measurement, and per BROKEN / QUOTE-NOT-FOUND source (report mode)
+//   --emit  emit a knowledge_miss event per CORRECTED file reference, and per
+//           BROKEN / QUOTE-NOT-FOUND source (report mode)
 //   --json  machine-readable output
 //
 // The mode distinction is load-bearing: running this on a plan in `report` mode
@@ -157,103 +155,40 @@ function emitMiss(description, resolution) {
   } catch { /* emit is best-effort */ }
 }
 
-// ── Measurement re-execution (--measurements) ──
+// ── Recorded measurements (--measurements) ──
 // An agent that asserts an aggregate about the repo records it as a fenced block:
 //   ```measurement
 //   claim: 29 command files
 //   command: ls .claude/commands/*.md | wc -l
 //   output: 29
 //   ```
-// The harness re-runs the command and its output becomes the number of record.
-// Only read-only commands run: every pipeline segment's first token must be in
-// the allowlist, with no chaining, substitution, or output redirection. Anything
-// else is SKIPPED and never executed.
-const READ_ONLY_FIRST_TOKENS = new Set(['wc', 'grep', 'ls', 'find', 'git', 'stat', 'du', 'jq', 'cat', 'head', 'tail', 'sed', 'sort', 'uniq', 'tr', 'cut']);
-const GIT_READ_ONLY = new Set(['ls-files', 'log', 'rev-parse', 'diff', 'show', 'grep', 'status', 'blame']);
-// sed is admitted only as `sed -n <print-script> <files>`: a line-range or /regex/ address followed by p.
-// -i, -e, -f, and the w / W / e script commands are write or execution paths and are SKIPPED.
-const SED_PRINT_SCRIPT = /^["']?(?:[0-9,;$+~ ]*p|\/(?:[^\/\\]|\\.)*\/p)["']?$/;
-function isReadOnlyCommand(cmd) {
-  const stripped = String(cmd || '').replace(/2>&1|2>\/dev\/null/g, '');
-  if (!stripped.trim() || /[;&`\n>]|\$\(|<\(|\|\|/.test(stripped)) return false;
-  return stripped.split('|').every((segment) => {
-    const tokens = segment.trim().split(/\s+/);
-    const first = tokens[0];
-    const rest = tokens.slice(1);
-    if (!READ_ONLY_FIRST_TOKENS.has(first)) return false;
-    // Flag-level write paths on otherwise read-only tools.
-    if (rest.some((t) => /^--output|^--in-place|^--open-files-in-pager/.test(t))) return false;
-    if (first === 'git' && (!GIT_READ_ONLY.has(rest[0]) || rest.some((t) => t.startsWith('-O')))) return false;
-    if (first === 'sed' && (rest[0] !== '-n' || !rest[1] || !SED_PRINT_SCRIPT.test(rest[1]) || rest.slice(2).some((t) => t.startsWith('-')))) return false;
-    if (first === 'sort' && rest.some((t) => /^-[a-zA-Z]*o/.test(t))) return false;
-    if (first === 'uniq' && rest.filter((t) => !t.startsWith('-')).length > 1) return false;
-    if (first === 'find' && /-(delete|exec|execdir|ok|okdir|fprint\w*|fls)\b/.test(segment)) return false;
-    if (first === 'tail' && rest.some((t) => /^-[a-zA-Z]*[fF]|^--follow/.test(t))) return false;
-    return true;
-  });
-}
-function normalizeOutput(value) {
-  return String(value || '').replace(/\r/g, '').split('\n').map((l) => l.trim().replace(/\s+/g, ' ')).filter((l) => l.length).join('\n');
-}
-function runReadOnly(cmd) {
-  try {
-    return normalizeOutput(execSync(cmd, { cwd: REPO_ROOT, shell: '/bin/bash', encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }));
-  } catch (e) {
-    // A non-zero exit (grep -c with no match, for one) still produced the output that matters.
-    return normalizeOutput(e && e.stdout ? e.stdout : '');
-  }
-}
-const MEASURE_RE = /```measurement\n([\s\S]*?)```/g;
+// An agent wrote these commands, and a project can keep files from being read. Its guards
+// judge the session's own tool calls, not what node starts, so nothing is run here.
+// The closing fence stands on a line of its own, so a command may hold backticks. Windows line ends count too.
+const MEASURE_RE = /^[ \t]*```measurement[ \t]*\r?\n([\s\S]*?)^[ \t]*```[ \t]*\r?$/gm;
 const UNMEASURED_RE = /\b\d+(?:\s*%|\s+(?:hooks?|commands?|skills?|rules?|files?|tests?|scripts?|lines?|tokens?|KB|MB)\b)/gi;
 let measurement = null;
 if (MEASURE) {
-  const items = [];
-  const edits = []; // { start, end, replacement } against the original text, applied back to front
-  let mm;
-  while ((mm = MEASURE_RE.exec(text)) !== null) {
-    const body = mm[1];
-    const claim = (body.match(/^claim:\s*(.*)$/m) || [null, ''])[1].trim();
-    const command = (body.match(/^command:\s*(.*)$/m) || [null, ''])[1].trim();
-    const outIdx = body.search(/^output:/m);
-    const recorded = outIdx >= 0 ? normalizeOutput(body.slice(outIdx).replace(/^output:\s*/, '')) : '';
-    if (!command) { items.push({ status: 'SKIPPED', claim, command: '(none)', recorded, reason: 'malformed block (no command line)' }); continue; }
-    if (!isReadOnlyCommand(command)) { items.push({ status: 'SKIPPED', claim, command, recorded, reason: 'outside the read-only allowlist, not run' }); continue; }
-    const actual = runReadOnly(command);
-    if (actual === recorded) { items.push({ status: 'VERIFIED', claim, command, recorded }); continue; }
-    items.push({ status: 'CORRECTED', claim, command, recorded, actual });
-    // The harness number becomes the number of record: rewrite the block's output in place and
-    // prefix the nearest ### heading above the block so the correction is visible in the finding.
-    const fenceLen = '```measurement\n'.length;
-    const closeAt = mm.index + mm[0].length - 3;
-    const outputStart = outIdx >= 0 ? mm.index + fenceLen + outIdx : closeAt;
-    edits.push({ start: outputStart, end: closeAt, replacement: 'output: ' + actual + '\n' });
-    const headingIdx = text.lastIndexOf('\n### ', mm.index);
-    const at = headingIdx >= 0 ? headingIdx + '\n### '.length : (text.startsWith('### ') ? '### '.length : -1);
-    if (at >= 0) {
-      const said = (recorded.split('\n')[0] || '(empty)').slice(0, 40);
-      const got = (actual.split('\n')[0] || '(empty)').slice(0, 40);
-      edits.push({ start: at, end: at, replacement: `[CORRECTED: agent said ${said}, harness got ${got}] ` });
-    }
-  }
+  const items = [...text.matchAll(MEASURE_RE)].map(([, body]) => {
+    const claim = (body.match(/^[ \t]*claim:[ \t]*(.*)$/m) || [null, ''])[1].trim();
+    const command = (body.match(/^[ \t]*command:[ \t]*(.*)$/m) || [null, ''])[1].trim();
+    const outIdx = body.search(/^[ \t]*output:/m);
+    const recorded = outIdx >= 0 ? body.slice(outIdx).replace(/^\s*output:\s*/, '').trim() : '';
+    return { status: command ? 'TO-RUN' : 'MALFORMED', claim, command, recorded };
+  });
   // UNMEASURED: aggregate numbers in finding sections that carry no measurement block. This is the
   // base-rate instrument for the required-field decision; it drops nothing.
   let unmeasured = 0;
   for (const section of text.split(/^(?=### )/m)) {
     // A section is measured only when at least one of its blocks carries a command; a claim-only block does not count.
-    const measured = [...section.matchAll(/```measurement\n([\s\S]*?)```/g)].some((b) => /^command:\s*\S/m.test(b[1]));
+    const measured = [...section.matchAll(MEASURE_RE)].some((b) => /^[ \t]*command:[ \t]*\S/m.test(b[1]));
     if (measured) continue;
     const hits = (section.match(UNMEASURED_RE) || []).length;
     unmeasured += hits > 0 ? hits : (/\[UNMEASURED\]/.test(section) ? 1 : 0);
   }
-  if (edits.length) {
-    let rewritten = text;
-    for (const e of edits.sort((a, b) => b.start - a.start)) rewritten = rewritten.slice(0, e.start) + e.replacement + rewritten.slice(e.end);
-    fs.writeFileSync(artifactPath, rewritten);
-  }
   measurement = {
-    verified: items.filter((i) => i.status === 'VERIFIED').length,
-    corrected: items.filter((i) => i.status === 'CORRECTED').length,
-    skipped: items.filter((i) => i.status === 'SKIPPED').length,
+    toRun: items.filter((i) => i.status === 'TO-RUN').length,
+    malformed: items.filter((i) => i.status === 'MALFORMED').length,
     unmeasured,
     items,
   };
@@ -521,11 +456,10 @@ if (JSON_OUT) {
   }
   if (divergent === 0) console.log('  no mechanically-falsifiable divergences found');
   if (measurement) {
-    console.log(`Measurement re-execution: VERIFIED: ${measurement.verified}, CORRECTED: ${measurement.corrected}, SKIPPED: ${measurement.skipped}`);
+    console.log(`Recorded measurements: TO-RUN: ${measurement.toRun}, MALFORMED: ${measurement.malformed} (nothing was run; run each command yourself)`);
     for (const it of measurement.items) {
-      const tail = it.status === 'CORRECTED' ? ` — agent said ${it.recorded.split('\n')[0]}, harness got ${it.actual.split('\n')[0]}`
-        : it.status === 'SKIPPED' ? ` — ${it.reason}` : '';
-      console.log(`  [${it.status}] ${it.claim} — \`${it.command}\`${tail}`);
+      const tail = it.command ? ` — \`${it.command}\` — recorded: ${it.recorded.split('\n')[0]}` : ' — no command line';
+      console.log(`  [${it.status}] ${it.claim}${tail}`);
     }
     console.log(`UNMEASURED numeric claims: ${measurement.unmeasured}`);
   }
@@ -543,12 +477,6 @@ if (JSON_OUT) {
 if (EMIT && MODE === 'report') {
   for (const f of divergentFindings) {
     emitMiss(`claim verification: ${f.kind} '${f.claim}' — ${f.detail}`, `verdict ${f.verdict} by verify-claims on ${path.basename(artifactPath)}`);
-  }
-  if (measurement) {
-    for (const it of measurement.items.filter((i) => i.status === 'CORRECTED')) {
-      emitMiss(`measurement corrected: '${it.claim}' — agent said ${it.recorded.split('\n')[0]}, harness got ${it.actual.split('\n')[0]}`,
-        `command re-executed by verify-claims --measurements on ${path.basename(artifactPath)}`);
-    }
   }
   if (sources) {
     for (const it of sources.items.filter((i) => i.status === 'BROKEN' || i.quote_status === 'QUOTE-NOT-FOUND')) {
