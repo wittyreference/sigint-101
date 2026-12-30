@@ -9,7 +9,7 @@ Use the capture-promote-clear workflow for knowledge management.
 
 ## 1. Capture
 
-Add discoveries to the learnings file (see Meta-Development Mode in CLAUDE.md for path):
+Add discoveries to the learnings file (`.meta/learnings.md` when `.meta/` exists, else `.claude/learnings.md`):
 
 - Type system gotchas or API quirks
 - Debugging insights and root causes

@@ -48,8 +48,9 @@ claude --dangerously-skip-permissions
 A permission mode decides what prompts; it does not decide what the session may reach. Two facts shape a profile:
 deny rules block in every mode, including `bypassPermissions`, while an allow rule only removes a prompt in the modes
 that prompt <!-- verified: code.claude.com/docs/en/permission-modes 2026-09-09 -->, and `permissions.allow` lists
-merge across settings files <!-- verified: code.claude.com/docs/en/settings 2026-09-09 --> — this repository's own
-`settings.json` already allows bare `WebFetch`, so a project allow list adds to that, never narrows it. Restrict with
+merge across settings files <!-- verified: code.claude.com/docs/en/settings 2026-09-09 -->. Whether `.claude/settings.json`
+allows bare `WebFetch` depends on the project: check it first, then decide. A project allow list adds to existing
+allow rules rather than narrowing them. Restrict with
 deny rules and the sandbox allowlist:
 
 ```json
@@ -103,7 +104,9 @@ Removes budget/turn limits, auto-approves phase transitions. Session summary dis
 Run Claude Code non-interactively with `claude -p`: no terminal UI, no human input. This toolkit ships no wrapper script; the invocations below are the whole mechanism. <!-- verified: code.claude.com/docs/en/cli-reference 2026-09-08 -->
 
 ```bash
+git check-ignore -q .claude/autonomous-sessions/ || printf '\n.claude/autonomous-sessions/\n' >> .gitignore
 mkdir -p .claude/autonomous-sessions
+git check-ignore -q .claude/autonomous-sessions/ || { echo "Refusing to log: .claude/autonomous-sessions/ is not gitignored" >&2; exit 1; }
 TS=$(date -u +%Y%m%d-%H%M%S)
 
 # One-off task, bounded, machine-readable, logged for triage
@@ -132,6 +135,6 @@ Task prompts worth keeping in a file, one line each, so a pipeline can pick them
 - `claude -p` prints and exits — no terminal UI, no countdown, no acknowledgment prompt; the acknowledgment is the `--dangerously-skip-permissions` flag in your pipeline
 - `--max-turns` bounds the run (print mode only; no limit by default; the run exits with an error when the limit is reached)
 - `--output-format stream-json` gives a machine-readable event stream and, under `-p`, requires `--verbose` (the CLI refuses the pair otherwise — reproduced on the installed CLI, not a statement of the reference page); `json` gives one result object
-- Redirect the stream to `.claude/autonomous-sessions/headless-<timestamp>.log` (gitignored) so `factory-triage` can read the last tool call
+- Add `.claude/autonomous-sessions/` to `.gitignore` first, then redirect the stream to `.claude/autonomous-sessions/headless-<timestamp>.log` so `factory-triage` can read the last tool call
 
 > **Note**: Agent teams should NOT be used in autonomous overnight runs. Teammates cannot resume sessions, so if a teammate's session is interrupted, its work is lost. Keep team tasks small enough to complete in one session.

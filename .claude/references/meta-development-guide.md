@@ -9,7 +9,7 @@ This is a quick-start for developing **the harness itself** — its hooks, rules
 ## The session loop
 
 1. **Recall** before you start — `/recall <topic>` surfaces prior decisions, gotchas, and learnings so you don't re-derive (or re-break) something already settled.
-2. **Work** in an isolated worktree, not the main checkout (see the mistakes list). Make the change; let the hooks enforce the invariants.
+2. **Work** in an isolated worktree, not the main checkout. Working in a worktree is our custom; no guard blocks the main checkout. Make the change and let the hooks check the other invariants.
 3. **Wrap up** — `/wrap-up` flushes learnings, surfaces pending doc actions, updates the decisions log, and archives the plan. Do this at the end of every session; it is what feeds the durable substrate the *next* session recalls from.
 
 ## Commit discipline
@@ -29,7 +29,7 @@ Commit at the granularity of a **coherent unit of functionality**, not one commi
 
 ## The things you'll get wrong (from experience)
 
-1. **Editing on the main tree.** The pre-write and pre-bash hooks block writes and commits on the main checkout — start a worktree first. This is deliberate isolation for concurrent sessions, not a bug.
+1. **Editing on the main checkout.** No guard blocks writes or commits there. Working in a worktree is our custom so concurrent sessions do not step on each other — start a worktree first.
 2. **Skipping the test-before-code gate.** Jumping straight to implementation on a net-new function hits a block, by design. Write the failing test first.
 3. **Resolving paths from `cwd`.** A hook or script that trusts `$PWD` breaks the instant it runs from a worktree or subdirectory. Anchor a sourced hook to its own file location; anchor a standalone script to the git root.
 4. **Tracking files under `.meta/`.** It's a symlink to a local-only repo; staging a path under it can convert it to a real directory and lose uncommitted state. Write there freely; never `git add` it.

@@ -5,7 +5,8 @@
 # Usage: scripts/check-shipped-refs.sh [--root DIR] [--quiet] [--allow REGEX]
 #
 # Sources: CLAUDE.md, .claude/rules/*.md, .claude/skills/*/SKILL.md, .claude/commands/*.md,
-# .claude/references/*.md, and every $PROJECT_ROOT/… or $SCRIPT_DIR/… script path a hook invokes.
+# .claude/references/*.md, .claude/workflows/*.md, every $PROJECT_ROOT/… or $SCRIPT_DIR/… script
+# path a hook invokes, and slash commands referenced in docs or printed by hooks.
 #
 # What counts as a reference: a token ending in .md, .sh, or .js that is backticked, sits in a
 # Markdown table cell, or is path-qualified inside a fenced code block. A bare name in prose is an
@@ -52,9 +53,23 @@ done
 ALLOW_RE='(^|/)\.meta/|~|\$|<|\{|\[|\.\.\.|pending-actions\.(md|json)|learnings(-archive)?\.md|(^|/)todo\.md|\.session-|\.claude/logs/|\.update-cache/|harness-reviews/|hostile-reviews/|\.claude/editorial-review/|^editorial-review/|autonomous-sessions/|settings\.local\.json|node_modules/|(^|/)foo|your-|(^|/)examples?(\.(md|sh|js))?($|/)|placeholder|platform-patterns\.md|^SKILL\.md$|^MEMORY\.md$|^INDEX\.md$|^REFERENCE\.md$|^ONBOARDING\.md$|^GOTCHAS\.md$|^docs/gotchas\.md$|YYYY|slug|^phase-[0-9]|^SWEEP-RESULTS\.md$|^audit-log\.md$|edit-list\.md$|^src/|^lib/|^__tests__/'
 [ -n "$EXTRA_ALLOW" ] && ALLOW_RE="$ALLOW_RE|$EXTRA_ALLOW"
 CONDITIONAL_RE='\b[Ii]f\b.*\b(exist|exists|present|any|kept|keeps|available)\b|if present|if any|not shipped|not implemented|could add|future|planned|2>/dev/null'
+# Claude Code's built-in slash commands referenced in shipped docs.
+# Add a new built-in command here if check-shipped-refs refuses a real Claude Code command.
+CLAUDE_CODE_COMMANDS="clear code-review compact context model plan rename resume"
+SYS_DIRS="bin etc lib lib64 sbin tmp usr var"
 
 DEAD=0
+DEAD_CMD=0
 DUPS=0
+
+is_known_cmd() {
+    local name="$1"
+    [ -f "$ROOT/.claude/commands/$name.md" ] && return 0
+    [ -f "$ROOT/.claude/skills/$name/SKILL.md" ] && return 0
+    case " $CLAUDE_CODE_COMMANDS " in *" $name "*) return 0 ;; esac
+    case " $SYS_DIRS " in *" $name "*) return 0 ;; esac
+    return 1
+}
 
 exists_in_tree() {
     local tok="$1"
@@ -68,7 +83,7 @@ exists_in_tree() {
 }
 
 # --- 1. Referenced paths in the shipped docs ---
-for src in "$ROOT"/CLAUDE.md "$ROOT"/.claude/rules/*.md "$ROOT"/.claude/skills/*/SKILL.md "$ROOT"/.claude/commands/*.md "$ROOT"/.claude/references/*.md; do
+for src in "$ROOT"/CLAUDE.md "$ROOT"/.claude/rules/*.md "$ROOT"/.claude/skills/*/SKILL.md "$ROOT"/.claude/commands/*.md "$ROOT"/.claude/references/*.md "$ROOT"/.claude/workflows/*.md; do
     [ -f "$src" ] || continue
     rel="${src#$ROOT/}"
     in_fence=false
@@ -100,6 +115,90 @@ for src in "$ROOT"/CLAUDE.md "$ROOT"/.claude/rules/*.md "$ROOT"/.claude/skills/*
     done < "$src"
 done
 
+# --- 1b. Slash commands in the shipped docs ---
+for src in "$ROOT"/CLAUDE.md "$ROOT"/.claude/rules/*.md "$ROOT"/.claude/skills/*/SKILL.md "$ROOT"/.claude/commands/*.md "$ROOT"/.claude/references/*.md "$ROOT"/.claude/workflows/*.md; do
+    [ -f "$src" ] || continue
+    rel="${src#$ROOT/}"
+    awk_rc=0
+    awk_out=$(awk '
+    BEGIN { in_fence = 0 }
+    /^```/ { in_fence = !in_fence; next }
+    in_fence { next }
+    {
+        split("", seen)
+        rest = $0
+        while (length(rest) > 0) {
+            idx = index(rest, "`")
+            has_code = 0
+            if (idx == 0) {
+                prose = rest
+                rest = ""
+            } else {
+                bt_len = 0
+                while (substr(rest, idx + bt_len, 1) == "`") bt_len++
+                delim = substr(rest, idx, bt_len)
+                prose = substr(rest, 1, idx - 1)
+                after = substr(rest, idx + bt_len)
+                close_idx = index(after, delim)
+                if (close_idx == 0) {
+                    prose = rest
+                    rest = ""
+                } else {
+                    code = substr(after, 1, close_idx - 1)
+                    rest = substr(after, close_idx + bt_len)
+                    has_code = 1
+                }
+            }
+            p = prose
+            while (match(p, /(^|[^A-Za-z0-9_])[RrUuWw][A-Za-z]+[ \t]+\/[A-Za-z][A-Za-z0-9_-]*/)) {
+                seg = substr(p, RSTART, RLENGTH)
+                after_char = substr(p, RSTART + RLENGTH, 1)
+                after2 = substr(p, RSTART + RLENGTH, 2)
+                s = seg
+                sub(/^[^A-Za-z0-9_]*/, "", s)
+                verb = tolower(s)
+                sub(/[ \t].*$/, "", verb)
+                cmd = s
+                sub(/^[^\/]*\//, "", cmd)
+                if (verb == "run" || verb == "use" || verb == "with") {
+                    if (after_char != "/" && !(after2 ~ /^\.[A-Za-z0-9]/)) {
+                        if (length(cmd) > 1 && !seen[cmd]++) {
+                            print NR ":" cmd
+                        }
+                    }
+                }
+                p = substr(p, RSTART + RLENGTH)
+            }
+            if (has_code) {
+                c = code
+                sub(/^[ \t]+/, "", c)
+                sub(/[ \t].*$/, "", c)
+                if (c ~ /^\/[A-Za-z][A-Za-z0-9_-]*$/) {
+                    cmd = substr(c, 2)
+                    if (length(cmd) > 1 && !seen[cmd]++) {
+                        print NR ":" cmd
+                    }
+                }
+            }
+        }
+    }
+    ' "$src") || awk_rc=$?
+    if [ "$awk_rc" -ne 0 ]; then
+        echo "check-shipped-refs: awk failed while scanning $rel (exit $awk_rc)" >&2
+        exit 1
+    fi
+    [ -n "$awk_out" ] || continue
+    while IFS=: read -r ln cmd; do
+        [ -n "$cmd" ] || continue
+        is_known_cmd "$cmd" && continue
+        line_text=$(sed -n "${ln}p" "$src")
+        printf '%s\n' "$line_text" | grep -qE "$CONDITIONAL_RE" && continue
+        case "$line_text" in *'├──'*|*'└──'*|*'│'*) continue ;; esac
+        DEAD=$((DEAD + 1)); DEAD_CMD=$((DEAD_CMD + 1))
+        echo "DEAD-REF    $rel:$ln /$cmd"
+    done <<< "$awk_out"
+done
+
 # --- 2. Script paths the hooks invoke ---
 for hook in "$ROOT"/.claude/hooks/*.sh; do
     [ -f "$hook" ] || continue
@@ -118,6 +217,97 @@ for hook in "$ROOT"/.claude/hooks/*.sh; do
     done < <(grep -n -o -E '"?\$\{?(PROJECT_ROOT|SCRIPT_DIR|HOOK_DIR)\}?/[A-Za-z0-9_./-]+\.(sh|js)"?($|[^A-Za-z0-9_])' "$hook" 2>/dev/null | sed -E 's/[^A-Za-z0-9_"]$//' | sort -u)
 done
 
+# --- 2b. Slash commands printed by hooks ---
+for hook in "$ROOT"/.claude/hooks/*.sh; do
+    [ -f "$hook" ] || continue
+    rel="${hook#$ROOT/}"
+    awk_rc=0
+    awk_out=$(awk '
+    BEGIN { in_heredoc = 0; delim = ""; strip_tabs = 0; sq = sprintf("%c", 39) }
+    {
+        lines[NR] = $0
+        line = $0
+        is_print = 0
+        if (in_heredoc) {
+            check = line
+            if (strip_tabs) sub(/^\t+/, "", check)
+            if (check == delim) {
+                in_heredoc = 0
+                delim = ""
+                strip_tabs = 0
+                next
+            }
+            is_print = 1
+        } else {
+            if (line ~ /^[ \t]*#/) next
+            if (match(line, /(^|[ \t])<<-?[ \t]*('\''[A-Za-z_][A-Za-z0-9_]*'\''|"[A-Za-z_][A-Za-z0-9_]*"|\\[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*)([ \t;&|)>]|$)/)) {
+                tok = substr(line, RSTART, RLENGTH)
+                sub(/^[ \t]*/, "", tok)
+                sub(/[ \t;&|)>]$/, "", tok)
+                strip_tabs = (substr(tok, 1, 3) == "<<-") ? 1 : 0
+                d = tok
+                sub(/^<<-?[ \t]*/, "", d)
+                gsub(/["\\]/, "", d)
+                gsub(sq, "", d)
+                if (length(d) > 0) {
+                    in_heredoc = 1
+                    delim = d
+                }
+            }
+            if (line ~ /(^|[^A-Za-z0-9_-])(echo|printf)([ \t]|$)/) {
+                is_print = 1
+            }
+        }
+        if (is_print) {
+            split("", seen)
+            p = line
+            pos = 0
+            while (match(p, /(^|[^A-Za-z0-9_])[Rr]un[ \t]+\/[A-Za-z][A-Za-z0-9_-]*/)) {
+                seg = substr(p, RSTART, RLENGTH)
+                after_char = substr(p, RSTART + RLENGTH, 1)
+                after2 = substr(p, RSTART + RLENGTH, 2)
+                before = substr(line, 1, pos + RSTART - 1)
+                cmd = seg
+                sub(/^[^\/]*\//, "", cmd)
+                if (after_char != "/" && !(after2 ~ /^\.[A-Za-z0-9]/)) {
+                    cond = 0
+                    want = ".claude/commands/" cmd ".md"
+                    for (k = NR - 1; k >= 1 && k >= NR - 3; k--) {
+                        prev = lines[k]
+                        if (prev ~ /^[ \t]*(fi|else)([ \t;#]|$)/ || prev ~ /;[ \t]*(fi|else)([ \t;&|#]|$)/) break
+                        if (prev ~ /(^|[^A-Za-z0-9_])(if|elif)[ \t]/ && index(prev, want) > 0 && !(prev ~ /![ \t]*(-[efr]|\[)/)) {
+                            cond = 1
+                            break
+                        }
+                    }
+                    if (!cond && before ~ /(^|[^A-Za-z0-9_])if[ \t]/ && index(before, want) > 0 && !(before ~ /![ \t]*(-[efr]|\[)/) && !(before ~ /;[ \t]*(fi|else)([ \t;&|#]|$)/)) {
+                        cond = 1
+                    }
+                    if (!cond && !seen[cmd]++) {
+                        print NR ":" cmd
+                    }
+                }
+                pos += RSTART + RLENGTH - 1
+                p = substr(p, RSTART + RLENGTH)
+            }
+        }
+    }
+    ' "$hook") || awk_rc=$?
+    if [ "$awk_rc" -ne 0 ]; then
+        echo "check-shipped-refs: awk failed while scanning $rel (exit $awk_rc)" >&2
+        exit 1
+    fi
+    [ -n "$awk_out" ] || continue
+    while IFS=: read -r ln cmd; do
+        [ -n "$cmd" ] || continue
+        is_known_cmd "$cmd" && continue
+        line_text=$(sed -n "${ln}p" "$hook")
+        printf '%s\n' "$line_text" | grep -qE "$CONDITIONAL_RE" && continue
+        DEAD=$((DEAD + 1)); DEAD_CMD=$((DEAD_CMD + 1))
+        echo "DEAD-REF    $rel:$ln /$cmd"
+    done <<< "$awk_out"
+done
+
 # --- 3. CLAUDE.md blocks whose first bullet is duplicated verbatim in a rule (report only) ---
 if [ -f "$ROOT/CLAUDE.md" ] && ls "$ROOT"/.claude/rules/*.md >/dev/null 2>&1; then
     heading=""; want_bullet=false
@@ -134,6 +324,9 @@ if [ -f "$ROOT/CLAUDE.md" ] && ls "$ROOT"/.claude/rules/*.md >/dev/null 2>&1; th
     done < "$ROOT/CLAUDE.md"
 fi
 
+if [ "$DEAD_CMD" -gt 0 ]; then
+    echo "note: Claude Code's built-in commands are listed in CLAUDE_CODE_COMMANDS in scripts/check-shipped-refs.sh" >&2
+fi
 [ "$QUIET" = true ] || echo "check-shipped-refs: $DEAD dead reference(s), $DUPS duplicate block(s) under $ROOT"
 [ "$DEAD" -eq 0 ] || exit 1
 exit 0

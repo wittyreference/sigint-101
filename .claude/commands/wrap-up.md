@@ -107,7 +107,7 @@ Only update docs where the session's changes actually warrant it. Don't touch do
 
 ### 3b. Promotion Proposals (Learning + Gotcha)
 
-Check the pending actions file for promotion proposals. The flywheel writes plain `- [timestamp] • target - reason` lines; promotion proposals are lines tagged `learning-promotion` or `gotcha-promotion` that a project's own tooling may append. Skip this step when none exist:
+Check the pending actions file for promotion proposals. The flywheel writes `- [timestamp] • target - reason` lines and `- (note) [time] • target - reason` lines (which only ask); promotion proposals are lines tagged `learning-promotion` or `gotcha-promotion` that a project's own tooling may append. Skip this step when none exist:
 
 ```bash
 PENDING=.meta/pending-actions.md; [ -f "$PENDING" ] || PENDING=.claude/pending-actions.md

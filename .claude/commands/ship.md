@@ -15,7 +15,7 @@ Full lifecycle: commit → push → PR → CI → merge → exit worktree. The "
 BRANCH=$(git branch --show-current)
 ```
 
-If the branch is `main`, warn: "/ship is designed for worktree branches. Use /commit + /push for main, or start a worktree with /worktree-start."
+If the branch is `main`, warn: "/ship is designed for worktree branches. Use /commit + /push for main, or start a worktree with EnterWorktree." Phase 4 removes only a worktree that was made that way; one from `git worktree add` you remove by hand.
 
 ### 2. gh CLI
 

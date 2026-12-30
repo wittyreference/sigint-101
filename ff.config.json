@@ -1,5 +1,5 @@
 {
-  "project": { "name": "sigint101", "language": "python", "sourceDirectories": ["sigint101/"] },
+  "project": { "mergeMethod": "squash", "name": "sigint101", "language": "python", "sourceDirectories": ["sigint101/"] },
   "pipeline": {"enforce": "warn"},
   "testing": {
     "command": ".venv/bin/pytest -q",

@@ -283,13 +283,16 @@ A project with no `credentialPatterns` in `ff.config.json` is not an error: proj
 
 **Fix:** Add two comment lines starting with `ABOUTME:` at the top of the file.
 
-### "Blocked: --no-verify / force push"
+### "Blocked: --no-verify / force push" / "This forced push doesn't say which branch it goes to!"
 
 **Hook:** `pre-bash-validate.sh`
-**Trigger:** Git commands with `--no-verify`, `--force`, or force push to main/master.
-**Why:** Prevents skipping pre-commit hooks and destructive remote operations.
+**Trigger:**
+- `git commit` with `--no-verify`, `-n`, short-option clusters such as `-nm` or `-anm`, or with git options before `commit` (`git -C DIR commit --no-verify`, `git -c NAME=VALUE commit ...`).
+- Forced pushes (`--force`, `-f`, `--force-with-lease`, `--delete`, `--mirror`, `+main`, `:main`) targeting `main`/`master` directly, or without a target when `main`/`master` is checked out or is the branch's upstream (unless `push.default` is `current` or another remote is named), or with `HEAD`/`@` when `main`/`master` is checked out (checked in the folder of preceding `cd` and `-C` options).
+- Forced pushes whose target cannot be determined: an unknown folder (`$VAR`, command substitution, or quoted space in `cd`/`-C`), a branch change earlier in the same command (`git checkout` without `--`, `git switch`, `gh pr checkout`), a variable or substitution in the refspec destination, `push.default=matching`, a detached HEAD, or a non-repository folder.
+**Why:** Prevents skipping pre-commit hooks and destructive forced pushes to protected branches. Neither `pipeline.enforce` nor `qualityChecks` relaxes these refusals.
 
-**Fix:** Fix the underlying issue that's causing hook failures rather than bypassing them.
+**Fix:** For commits, fix the underlying hook failure instead of bypassing it. For a forced push to your own branch whose target the guard cannot determine, name the target explicitly: `git push --force-with-lease origin HEAD:refs/heads/BRANCH`.
 
 ### "Pending actions require attention"
 
