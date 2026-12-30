@@ -7,8 +7,8 @@ python3 -m venv .venv
 .venv/bin/pip install -q --upgrade pip
 .venv/bin/pip install -q -r requirements.txt
 echo "bootstrap: deps installed"
-# Re-arm the git-identity guards: core.hooksPath makes git run every hook in githooks/. It is
-# repo-local config and does not survive a clone, so every bootstrap re-points git at githooks/.
+# Re-arm the identity guards and the session commit check. A clone does not inherit
+# core.hooksPath, so every bootstrap points Git at githooks/ again.
 git config core.hooksPath githooks
 echo "bootstrap: git hooks armed (core.hooksPath=githooks)"
 .venv/bin/ruff --version
@@ -19,11 +19,11 @@ if ! command -v node >/dev/null; then
   echo "bootstrap: WARNING: node is not on PATH; make selftest needs it for the panel tests." >&2
   echo "bootstrap: install Node.js 20.11+ (21.2+ on the 21 line); the course runs without it." >&2
 fi
-# The git hooks armed above run on git and bash alone. jq is for the Claude Code safety hooks in
-# .claude/hooks/, which read their JSON input with it: pre-write-validate.sh refuses every write
-# without it, and make selftest's credential-check tests run that hook. The course never runs jq.
+# The three identity hooks need only git and bash. In Claude Code sessions,
+# prepare-commit-msg runs the worktree's commit checker, which needs jq just as
+# pre-write-validate.sh does. The course never runs jq.
 if ! command -v jq >/dev/null; then
   echo "bootstrap: WARNING: jq is missing; make selftest's credential tests fail without it." >&2
-  echo "bootstrap: without jq, the Claude Code hooks in .claude/hooks/ block every write." >&2
-  echo "bootstrap: install jq (on Debian, apt install jq); git hooks and the course need no jq." >&2
+  echo "bootstrap: without jq, the Claude Code hooks in .claude/hooks/ block writes and commits." >&2
+  echo "bootstrap: install jq (on Debian, apt install jq); manual commits and the course need no jq." >&2
 fi

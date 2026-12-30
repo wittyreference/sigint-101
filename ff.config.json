@@ -1,5 +1,6 @@
 {
   "project": { "name": "sigint101", "language": "python", "sourceDirectories": ["sigint101/"] },
+  "pipeline": {"enforce": "warn"},
   "testing": {
     "command": ".venv/bin/pytest -q",
     "coverageCommand": ".venv/bin/pytest --cov=sigint101 --cov-report=term-missing",

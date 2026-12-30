@@ -1,6 +1,6 @@
 ---
 description: Push changes via pull request. Use when user wants to push, upload, or sync changes to GitHub.
-allowed-tools: Bash(git:*), Bash(gh:*), Bash(jq:*), Bash(eval:*), Bash(npm:*), Read, Grep, AskUserQuestion
+allowed-tools: Bash(git:*), Bash(gh:*), Bash(jq:*), Bash(eval:*), Bash(npm:*), Bash(make:*), Bash(pytest:*), Read, Grep, AskUserQuestion
 ---
 
 # Push via Pull Request
@@ -24,10 +24,17 @@ If there are uncommitted changes, warn the user and suggest `/commit` first.
 Read the test command from `ff.config.json` (`.testing.command`):
 
 ```bash
-TEST_CMD=$(jq -erj '.testing.command | select(type == "string") | select(test("\\S"))' ff.config.json) && eval "$TEST_CMD"
+TEST_CMD=$(jq -erj '
+  .testing.command
+  | if . == null then "make test"
+    elif type != "string" then error("invalid testing.command")
+    elif test("\\S") then .
+    else "make test" end
+' ff.config.json) && eval "$TEST_CMD"
 ```
 
-All tests must pass before pushing. If the block fails without having run a test, the config is missing or unreadable, or it names no `testing.command`: say which, and stop. That is not a pass.
+Use `make test` when the command is unset or blank. Stop if the config is missing,
+unreadable or invalid. All tests must pass before pushing.
 
 ### 3. gh CLI
 
@@ -106,10 +113,13 @@ Report results. If checks are still running, tell the user and ask if they want 
 
 ## Merge
 
+Use `--squash` only. A merge commit made on GitHub stamps the account's primary
+email and bypasses the local identity hook. Squashing keeps the committed author.
+
 Ask the user for confirmation, then:
 
 ```bash
-gh pr merge <pr-number> --merge --delete-branch --match-head-commit "$(git rev-parse HEAD)"
+gh pr merge <pr-number> --squash --delete-branch --match-head-commit "$(git rev-parse HEAD)"
 ```
 
 After merge, sync local main:
@@ -142,4 +152,4 @@ Total: <count> commits
 $ARGUMENTS
 </user_request>
 
-In a worktree? Use /ship next time to handle commit -> PR -> merge -> worktree exit in one step.
+In a worktree? After the squash merge, follow the worktree cleanup instructions in CLAUDE.md.

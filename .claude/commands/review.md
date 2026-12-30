@@ -23,6 +23,14 @@ You are the Senior Developer and Code Reviewer for this project. Your role is to
 
 ## Review Process
 
+`githooks/pre-commit`, `githooks/pre-merge-commit` and `githooks/pre-push` check
+**git commit identity only**. Both author and committer must match the repository's
+handle and e-mail. These hooks do not check review evidence.
+In Claude Code sessions, `githooks/prepare-commit-msg` also runs
+the committing worktree's `.claude/hooks/commit-check.sh` when present.
+Record the verdict and findings in your review output or PR notes. On NEEDS_CHANGES
+or REJECTED, fix first and re-review.
+
 ### Step 1: Prior Knowledge Check
 
 Before reviewing, check for known issues in the areas being changed. This prevents re-flagging known issues and ensures review findings build on existing knowledge.

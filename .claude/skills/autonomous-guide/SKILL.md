@@ -19,6 +19,13 @@ Even in autonomous mode, these gates are never bypassed:
 | Credential safety | No hardcoded secrets (API keys, tokens, passwords) |
 | Git safety | No `--no-verify`, no force push to main |
 
+In this repository, `githooks/pre-commit`, `githooks/pre-merge-commit` and
+`githooks/pre-push` check **git commit identity only**. In Claude Code sessions,
+`githooks/prepare-commit-msg` runs the committing worktree's
+`.claude/hooks/commit-check.sh` when present, even for a commit after a shell command.
+
+Run `make test` for the tests, `make lint` for linting and `make selftest` for the full check.
+
 ## Claude Code Path
 
 This toolkit ships no launcher script. Start the session in a permission mode that pre-approves what you want unattended, and let the hooks keep the gates:

@@ -84,6 +84,7 @@ capable instrument, not a locked toy.
   primary email and bypasses the local identity hook; squash keeps the committed author.
 - Self-learning ledger: append non-obvious findings to `.claude/learnings.md` as you hit them;
   grep it during `architect`/`spec` so the fleet doesn't repeat mistakes.
+  When you are corrected, find the earliest cheap check that would have caught it.
 
 ## Project facts
 
@@ -157,5 +158,5 @@ This project uses Feature Factory for self-documenting, TDD-enforcing developmen
 | `/docs` | Documentation updates |
 | `/commit` | Git commit with validation |
 | `/architect` | Pipeline entry point — design review, then follow phases |
-| `/team` | Parallel multi-agent workflows |
+| `/push` | Open a pull request and squash after CI passes |
 | `/learn` | Learning exercises from autonomous work |
