@@ -103,7 +103,7 @@ PRIOR KNOWLEDGE (check before reviewing so you don't re-flag deliberate decision
 If a finding is already documented as a known issue or deliberate decision, mark it "Known — [source]" via the knownSource field rather than treating it as new.
 If a finding rests on current Claude Code or platform behavior, a dependency version, or a model or pricing fact, do not assert it from memory: check the `.claude/.update-cache/` digests first (run /check-deps for missing dependency information) and `.claude/references/platform-assumptions.md`, otherwise WebFetch the primary doc or run the version command, and put the URL plus quoted text, or the command output, in evidence. If you cannot fetch, label the claim UNVERIFIED. Repo-grounded findings need no web call. Prefer WebFetch of a known URL over WebSearch — an interactive terminal session has a limit of 200 WebSearch calls, counted across every agent it spawns, and refills over time (about 100 an hour by default, v2.1.290 and later) <!-- verified: code.claude.com/docs/en/tools-reference 2026-12-23 --> — and cap homework at about five fetches.
 
-Cite file paths and line numbers for every finding (line numbers from Read or grep -n need no further receipt). Any AGGREGATE you assert about the repo — a count, size, percentage, date, or cross-file total — must come from a command you ran; record it inside your evidence as a fenced ```measurement block (three labeled lines: `claim: …`, `command: …`, `output: …`) so the harness can re-execute it. If you did not run it, do not state the number.
+Cite file paths and line numbers for every finding (line numbers from Read or grep -n need no further receipt). Any AGGREGATE you assert about the repo — a count, size, percentage, date, or cross-file total — must come from a command you ran; record it inside your evidence as a fenced ```measurement block (three labeled lines: `claim: …`, `command: …`, `output: …`) so that it can be run again. If you did not run it, do not state the number.
 
 SIGNAL QUALITY PRINCIPLES — you are adversarial, not theatrical. Attack hard, then report honestly.
 - Accuracy over volume. It is better to report 0 findings than 1 false positive. A review that manufactures drift to look thorough trains the team to ignore it.
@@ -149,13 +149,15 @@ The workflow runs the personas in parallel (Phase: Review), then a single synthe
 
 The synthesis agent does NOT write the report — it returns the full body as `reportMarkdown`. The shim writes it deterministically, which keeps report production immune to any agent-side write constraint (plan mode, a pre-write hook, permission mode). Write the returned `synthesis.reportMarkdown` to the `reportPath` you passed in. If `reportMarkdown` is empty or missing, that's a hard error — surface it.
 
-Then re-execute the recorded measurements (an observer, never a gate — the harness output becomes the number of record; a CORRECTED block is rewritten in the report and its finding heading prefixed):
+Then check the file references and list the recorded measurements (an observer, never a gate):
 
 ```bash
 node scripts/verify-claims.js "$REPORT_PATH" --mode report --measurements --emit
 ```
 
-Carry its CORRECTED and UNMEASURED lines into the summary phase.
+It runs none of the recorded commands: a project's guards see only the `node` line, not what a report tells it to run. Run each `[TO-RUN]` command yourself, one Bash call each, and only if it does nothing but read. If its output differs from the recorded one, put the real one into the block and `[CORRECTED: agent said …, got …]` in front of the finding's heading.
+
+Carry the CORRECTED references and headings and the UNMEASURED line into the summary phase.
 
 ## Phase 3: Emit the Confidence & Blind-Spot Pass event (shim — bash, post-workflow)
 
@@ -171,7 +173,7 @@ emit_event "confidence_pass" "$(jq -nc --arg dc "${DC:-}" --arg wc "${WC:-}" '{s
 
 ## Phase 4: Present Summary
 
-Output a concise summary with the CLOSE-LOOP and FIX-SOON counts, the top 5 cross-persona signals, the verify-claims CORRECTED / UNMEASURED lines, and the Confidence & Blind-Spot Pass (q1 least-confident calls + q2 blind spot). Ask if the user wants to start fixing CLOSE-LOOP items immediately.
+Output a concise summary with the CLOSE-LOOP and FIX-SOON counts, the top 5 cross-persona signals, the CORRECTED references and headings, the UNMEASURED line, and the Confidence & Blind-Spot Pass (q1 least-confident calls + q2 blind spot). Ask if the user wants to start fixing CLOSE-LOOP items immediately.
 
 ## Arguments
 

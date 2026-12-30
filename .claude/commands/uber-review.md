@@ -68,7 +68,7 @@ If a finding is already documented as a known issue or deliberate decision, trea
 If a finding rests on current Claude Code or platform behavior, a dependency version, or a model or pricing fact, do not assert it from memory: check the `.claude/.update-cache/` digests first (run /check-deps for missing dependency information) and `.claude/references/platform-assumptions.md`, otherwise WebFetch the primary doc or run the version command, and put the URL plus quoted text, or the command output, in evidence. If you cannot fetch, label the claim UNVERIFIED. Repo-grounded findings need no web call. Prefer WebFetch of a known URL over WebSearch — an interactive terminal session has a limit of 200 WebSearch calls, counted across every agent it spawns, and refills over time (about 100 an hour by default, v2.1.290 and later) <!-- verified: code.claude.com/docs/en/tools-reference 2026-12-23 --> — and cap homework at about five fetches.
 
 SIGNAL QUALITY: accuracy over volume; materiality before reporting; no reaching; a clean vector (nothing material found) is a valid, valuable result — do not manufacture findings to fill a report.
-- Cite file paths and line numbers for every finding (line numbers from Read or grep -n need no further receipt). Any AGGREGATE you assert about the repo — a count, size, percentage, date, or cross-file total — must come from a command you ran; record it inside your evidence as a fenced ```measurement block (three labeled lines: `claim: …`, `command: …`, `output: …`) so the harness can re-execute it. If you did not run it, do not state the number.
+- Cite file paths and line numbers for every finding (line numbers from Read or grep -n need no further receipt). Any AGGREGATE you assert about the repo — a count, size, percentage, date, or cross-file total — must come from a command you ran; record it inside your evidence as a fenced ```measurement block (three labeled lines: `claim: …`, `command: …`, `output: …`) so that it can be run again. If you did not run it, do not state the number.
 - Verification is budgeted by stakes × frequency × recency; over-verification is a finding too.
 - Capability claims expire: any "X defaults to / cannot / always" about a model, tool, alias, or platform feature carries a `<!-- verified: url -->` or is reported as unverified.
 ```
@@ -93,13 +93,15 @@ The script composes its stage list from `args.phases`: one stage runs the review
 
 Bulk reviewer output never re-enters the orchestrator: the workflow returns a scorecard and consensus findings as its compact fields and two acknowledged large fields, `reportMarkdown` and `reviewerArtifacts`, which the shim writes to disk. The synthesis agent does NOT write the file — it returns `reportMarkdown`. The shim writes it to `reportPath` (`<output-dir>/<run-id>/synthesis.md`). Agent-side writes are subject to the session's write constraints (plan mode, a pre-write hook, permission mode), so the shim owns every file write. If `reportMarkdown` is empty, that's a hard error — surface it.
 
-Then re-execute the recorded measurements (an observer, never a gate — the harness output becomes the number of record; a CORRECTED block is rewritten in the report and its finding heading prefixed):
+Then check the file references and list the recorded measurements (an observer, never a gate):
 
 ```bash
 node scripts/verify-claims.js "<output-dir>/<run-id>/synthesis.md" --mode report --measurements --emit
 ```
 
-Carry its CORRECTED and UNMEASURED lines into the summary phase.
+It runs none of the recorded commands: a project's guards see only the `node` line, not what a report tells it to run. Run each `[TO-RUN]` command yourself, one Bash call each, and only if it does nothing but read. If its output differs from the recorded one, put the real one into the block and `[CORRECTED: agent said …, got …]` in front of the finding's heading.
+
+Carry the CORRECTED references and headings and the UNMEASURED line into the summary phase.
 
 The synthesis also returns `reviewerArtifacts` (one `{id, stage, review}` per reviewer). The shim writes each to `<output-dir>/<run-id>/<id>-<stage>.md`. This persists the per-reviewer stage outputs so a later `--resume {run-id}` can read them back as `precomputed` and continue from where a prior run died.
 
@@ -117,7 +119,7 @@ emit_event "confidence_pass" "$(jq -nc --arg dc "${DC:-}" --arg wc "${WC:-}" '{s
 
 ### Phase 4: Summary
 
-Print: reviewers run, phases completed, total review count (e.g. "15 reviews: 5 initial + 5 critical + 5 arbiter"), the scorecard table, top 3 consensus findings, the verify-claims CORRECTED / UNMEASURED lines, and the synthesis report path.
+Print: reviewers run, phases completed, total review count (e.g. "15 reviews: 5 initial + 5 critical + 5 arbiter"), the scorecard table, top 3 consensus findings, the CORRECTED references and headings, the UNMEASURED line, and the synthesis report path.
 
 ## Arguments
 
