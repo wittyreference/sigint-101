@@ -157,6 +157,5 @@ This project uses Feature Factory for self-documenting, TDD-enforcing developmen
 | `/test` | Run and validate test suites |
 | `/docs` | Documentation updates |
 | `/commit` | Git commit with validation |
-| `/architect` | Pipeline entry point — design review, then follow phases |
 | `/push` | Open a pull request and squash after CI passes |
 | `/learn` | Learning exercises from autonomous work |
