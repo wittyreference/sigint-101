@@ -1,13 +1,11 @@
 # ABOUTME: The frequency-error instrument — the error of the clock timing this receiver's samples.
-# ABOUTME: Measures against two independent references; it never averages a disagreement away.
+# ABOUTME: Measures against the 19 kHz pilot of an FM station and gives a reason when it can't.
 
 from __future__ import annotations
 
 import cmath
-import ctypes
 import math
 import os
-import re
 import select
 import subprocess
 import time
@@ -55,11 +53,6 @@ MIN_PILOT_DB = 15.0
 # Five covers a slow start more than twice over, and stops waiting on a stalled 8 s capture at
 # 13 s, against 11-12 s for a whole good measurement; stopping rtl_fm comes after that.
 CAPTURE_MARGIN_S = 5.0
-
-# Linux adjtimex reports the kernel's frequency correction in units of 2^-16 ppm, and sets
-# STA_UNSYNC when nothing is disciplining the clock.
-_PPM_SCALE = 65_536.0
-_STA_UNSYNC = 0x0040
 
 
 class PpmError(ValueError):
@@ -414,85 +407,3 @@ def measure_pilot_ppm(*, hz, seconds=DEFAULT_SECONDS, gain=DEFAULT_GAIN, device=
                 "reason": f"no clear 19 kHz pilot: {ratio:.1f} dB above its shoulders. "
                           "Mono or too weak."}
     return {**base, "ppm": round(ppm_from_apparent(apparent), 2), "reason": ""}
-
-
-def parse_rtl_test(output) -> dict:
-    """Read rtl_test -p's cumulative figure, and say whether it had settled.
-
-    It counts delivered samples against the host clock, so it shares no equipment and no
-    assumptions with the pilot. Its own message is "press ^C after a few minutes", which is not
-    a criterion — so convergence is decided here, from whether the last three readings agree.
-    """
-    readings = [int(m) for m in re.findall(r"cumulative PPM:\s*(-?\d+)", output)]
-    if not readings:
-        return {"ppm": None, "readings": [], "converged": False,
-                "reason": "rtl_test printed no cumulative PPM figure"}
-    tail = readings[-3:]
-    converged = len(tail) == 3 and max(tail) - min(tail) <= 2
-    return {"ppm": readings[-1], "readings": readings, "converged": converged,
-            "reason": "" if converged else "the reading was still moving when it stopped"}
-
-
-def _adjtimex():
-    """Ask the kernel for its clock status and frequency correction. Returns (status, freq)."""
-    class Timex(ctypes.Structure):
-        """The kernel's struct timex, laid out field for field so ctypes can read freq."""
-
-        _fields_ = [("modes", ctypes.c_uint), ("offset", ctypes.c_long),
-                    ("freq", ctypes.c_long), ("maxerror", ctypes.c_long),
-                    ("esterror", ctypes.c_long), ("status", ctypes.c_int),
-                    ("constant", ctypes.c_long), ("precision", ctypes.c_long),
-                    ("tolerance", ctypes.c_long), ("time_sec", ctypes.c_long),
-                    ("time_usec", ctypes.c_long), ("tick", ctypes.c_long),
-                    ("ppsfreq", ctypes.c_long), ("jitter", ctypes.c_long),
-                    ("shift", ctypes.c_int), ("stabil", ctypes.c_long),
-                    ("jitcnt", ctypes.c_long), ("calcnt", ctypes.c_long),
-                    ("errcnt", ctypes.c_long), ("stbcnt", ctypes.c_long),
-                    ("tai", ctypes.c_int), ("padding", ctypes.c_int * 11)]
-    buf = Timex()
-    buf.modes = 0  # a pure query: modes=0 reads without adjusting anything
-    ctypes.CDLL("libc.so.6", use_errno=True).adjtimex(ctypes.byref(buf))
-    return buf.status, buf.freq
-
-
-def read_host_clock_ppm(*, read_timex=_adjtimex):
-    """What the Pi admits about its own crystal, and whether anything is disciplining it.
-
-    rtl_test measures the dongle against this clock, so this is the reference's reference. An
-    unsynchronised host makes that whole comparison a guess, which is why the flag travels with
-    the number. Returns None off Linux or on any failure — never a fabricated zero.
-    """
-    try:
-        status, freq = read_timex()
-    except Exception:
-        return None
-    return {"ppm": round(freq / _PPM_SCALE, 3),
-            "synchronised": not bool(status & _STA_UNSYNC),
-            "source": "adjtimex"}
-
-
-def compare_references(pilot_ppm, clock_ppm, *, agree_within_ppm=10.0,
-                       clock_converged=True) -> dict:
-    """Do the two instruments agree, and by how much?
-
-    A disagreement is reported as a disagreement. Averaging two figures you cannot choose
-    between produces a third you can defend even less than either. And an unsettled reference
-    is reported as unsettled, not as a disagreement: `clock_converged=False` means the rtl_test
-    readings were still moving when it stopped, so that number cannot check the pilot yet —
-    printing a confident "they disagree by X" from it would be a verdict the evidence does not
-    support. `settled` is None when there is only one reference, True/False when there are two.
-    """
-    if pilot_ppm is None or clock_ppm is None:
-        return {"agree": None, "difference_ppm": None, "settled": None,
-                "reason": "only one reference answered, and one reference cannot check itself"}
-    difference = round(abs(pilot_ppm - clock_ppm), 2)
-    if not clock_converged:
-        return {"agree": None, "difference_ppm": difference, "settled": False,
-                "reason": "the clock reference has not settled — its readings were still moving "
-                          "when it stopped — so it cannot check the pilot yet"}
-    agree = difference <= agree_within_ppm
-    return {"agree": agree, "difference_ppm": difference,
-            "threshold_ppm": agree_within_ppm, "settled": True,
-            "reason": "" if agree else
-                      "the two references disagree by more than the margin, and there is no "
-                      "third to say which is wrong"}

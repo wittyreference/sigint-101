@@ -2346,20 +2346,6 @@ class Progress:
         """Credit open live-find attempts in one transaction using the first qualifying stamp."""
         return self.credit_attempts(CHALLENGE_KIND, stamps, qualifies)
 
-    def solo_calls(self, solo_id: str, attempt_id: str) -> list[dict]:
-        """Return all legal calls recorded for one solo attempt, ordered by band_slot."""
-        with self._lock:
-            self._require_usable_unlocked()
-            if self._closed:
-                return []
-            rows = self._conn.execute(
-                "SELECT solo_id, attempt_id, started_at, band_slot, call, why_key, "
-                "call_correct, why_correct, answered_at, item_revision "
-                "FROM solo_calls WHERE solo_id=? AND attempt_id=? ORDER BY band_slot",
-                (solo_id, attempt_id),
-            ).fetchall()
-        return [dict(row) for row in rows]
-
     def latest_solo_complete_pass_ts(self, solo_id: str, leg_count: int) -> float | None:
         """Newest passed_at where all `leg_count` legs passed reception."""
         if leg_count <= 0:
@@ -2378,70 +2364,6 @@ class Progress:
                 (solo_id, int(leg_count)),
             ).fetchone()
         return float(row["done_at"]) if row and row["done_at"] is not None else None
-
-    def record_solo_call(
-        self,
-        solo_id: str,
-        attempt_id: str,
-        started_at: float,
-        band_slot: int,
-        *,
-        call: str,
-        why_key: str,
-        call_correct: bool,
-        why_correct: bool,
-        answered_at: float,
-        item_revision: str,
-    ) -> bool:
-        """Commit one solo legal call in SQLite before any event-log append.
-
-        Guards on the active attempt_id and its heard solo_pass row so a stale or duplicate call
-        inserts nothing. If the insert or COMMIT fails, rolls back cleanly or quarantines the
-        store when rollback cannot be confirmed.
-        """
-        with self._lock:
-            self._require_usable_unlocked()
-            if self._closed:
-                raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
-            self._begin_immediate_clean_unlocked()
-            try:
-                cur = self._conn.execute(
-                    "INSERT INTO solo_calls("
-                    "solo_id, attempt_id, started_at, band_slot, call, why_key, call_correct, "
-                    "why_correct, answered_at, item_revision"
-                    ") SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? "
-                    "WHERE EXISTS ("
-                    "  SELECT 1 FROM solo_attempts WHERE solo_id=? AND attempt_id=?"
-                    ") AND EXISTS ("
-                    "  SELECT 1 FROM solo_passes "
-                    "  WHERE solo_id=? AND attempt_id=? AND band_slot=?"
-                    ") ON CONFLICT DO NOTHING",
-                    (
-                        solo_id,
-                        attempt_id,
-                        started_at,
-                        band_slot,
-                        call,
-                        why_key,
-                        1 if call_correct else 0,
-                        1 if why_correct else 0,
-                        answered_at,
-                        item_revision,
-                        solo_id,
-                        attempt_id,
-                        solo_id,
-                        attempt_id,
-                        band_slot,
-                    ),
-                )
-                if not cur.rowcount:
-                    self._conn.rollback()
-                    return False
-                self._conn.commit()
-            except BaseException as exc:
-                self._rollback_or_quarantine_unlocked(exc)
-                raise
-            return True
 
     def enroll_recall(self, lesson_ids, *, now: float) -> None:
         """Enrol newly eligible completed lessons into box 1 without overwriting existing rows."""

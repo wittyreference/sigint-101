@@ -40,14 +40,6 @@ class OwnedRun:
     token: str | None = None
 
 
-def current_receiver_run():
-    """Return the exact Run/RunRef bound to the calling reader or supervisor thread, if any."""
-    run = _CURRENT_RECEIVER_RUN.get()
-    if run is _UNBOUND_RECEIVER_RUN or run is _NO_RECEIVER_RUN:
-        return None
-    return run
-
-
 def bound_receiver_run() -> tuple[bool, object]:
     """Return `(is_bound, run)` distinguishing an explicit absence (`bind_receiver_run(None)`)."""
     run = _CURRENT_RECEIVER_RUN.get()
