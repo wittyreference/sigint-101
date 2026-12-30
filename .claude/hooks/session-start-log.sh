@@ -99,13 +99,17 @@ if [ -f "$PREV_START_FILE" ]; then
 fi
 
 
-# 1b. Warn if main working directory is not on 'main' branch
-# A previous session may have left the main tree on a feature branch.
-# Only applies to the main tree - worktrees are expected to be on other branches.
-if git rev-parse --is-inside-work-tree &>/dev/null; then
-    GIT_COMMON="$(git rev-parse --git-common-dir 2>/dev/null)"
-    # In a worktree, --git-common-dir contains "/worktrees/". In main tree it's just ".git".
-    if ! echo "$GIT_COMMON" | grep -q '/worktrees/'; then
+# 1b & 1c. Main checkout checks: warn if off the default branch, and note shared checkout.
+# On a main checkout --git-dir and --git-common-dir resolve to the same folder;
+# in a linked worktree they differ, and neither check runs.
+if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" = "true" ]; then
+    _SS_GIT_DIR_RAW="$(git rev-parse --git-dir 2>/dev/null)"
+    _SS_GIT_COMMON_RAW="$(git rev-parse --git-common-dir 2>/dev/null)"
+    _SS_GIT_DIR=""
+    _SS_GIT_COMMON=""
+    [ -n "$_SS_GIT_DIR_RAW" ] && _SS_GIT_DIR="$(cd "$_SS_GIT_DIR_RAW" 2>/dev/null && pwd -P)"
+    [ -n "$_SS_GIT_COMMON_RAW" ] && _SS_GIT_COMMON="$(cd "$_SS_GIT_COMMON_RAW" 2>/dev/null && pwd -P)"
+    if [ -n "$_SS_GIT_DIR" ] && [ "$_SS_GIT_DIR" = "$_SS_GIT_COMMON" ]; then
         BRANCH=$(git branch --show-current 2>/dev/null)
         # Detect the default branch from remote, fall back to 'main'
         DEFAULT_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|refs/remotes/origin/||')
@@ -117,18 +121,9 @@ if git rev-parse --is-inside-work-tree &>/dev/null; then
             echo "Consider: git checkout $DEFAULT_BRANCH" >&2
             echo "" >&2
         fi
-    fi
-fi
 
-# 1c. Worktree advisory for write sessions
-# Non-blocking — just sets expectations early so the agent knows writes will be blocked.
-if git rev-parse --is-inside-work-tree &>/dev/null; then
-    _SS_GIT_COMMON="$(git rev-parse --git-common-dir 2>/dev/null)"
-    if ! echo "$_SS_GIT_COMMON" | grep -q '/worktrees/'; then
         echo "" >&2
-        echo "NOTE: This session is on the main tree. If you plan to write code" >&2
-        echo "or commit, run /worktree-start first. Writes to repo files and" >&2
-        echo "git commit are blocked on the main tree (worktree isolation enforced)." >&2
+        echo "NOTE: This session is on the main checkout, which other sessions may share. If you plan to write code or commit, work in a worktree: git worktree add <folder> -b <branch>." >&2
         echo "" >&2
     fi
 fi
@@ -310,7 +305,9 @@ if [ -n "$SMOKE_FAILURES" ]; then
     echo "  Fix these before starting work. Run '$TEST_CMD' for details." >&2
 fi
 
-echo "Run /preflight for full environment validation." >&2
+if [ -f "$PROJECT_ROOT/.claude/commands/preflight.md" ]; then
+    echo "Run /preflight for full environment validation." >&2
+fi
 
 # --- Session Context Loader ---
 # Surface accumulated knowledge so Claude starts with relevant context.

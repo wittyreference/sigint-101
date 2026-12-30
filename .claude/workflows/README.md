@@ -14,7 +14,6 @@ This document describes the available workflow patterns for developing features 
 | `/review` | Senior Developer | Code review, security audit, approval authority |
 | `/test` | Test Runner | Executes and validates test suites |
 | `/docs` | Technical Writer | Documentation updates and maintenance |
-| `/deploy` | Deployment Helper | Pre/post deployment checks |
 
 ## Workflow Patterns
 
@@ -221,7 +220,6 @@ Each subagent suggests the next logical step:
 | `/review` (APPROVED) | `/test` for final validation |
 | `/review` (NEEDS_CHANGES) | `/dev` for fixes |
 | `/test` | `/docs` for documentation |
-| `/deploy` | `/team validation` for post-deploy verification |
 
 ## Best Practices
 

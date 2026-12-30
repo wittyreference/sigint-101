@@ -532,14 +532,15 @@ if [ "$CONFIG_READER_LOADED" = "true" ] && declare -F ff_requires_header &>/dev/
         if [ ! -f "$FILE_PATH" ] && [ ! -f "$RESOLVED_FILE_PATH" ] && echo "$HOOK_INPUT" | jq -e '.tool_input.content' &>/dev/null; then
             # Validate header is present in content being written
             if ! echo "$CONTENT" | head -5 | grep -q "$HEADER_PATTERN"; then
+                HEADER_LINES="$(ff_config ".fileHeaders.requiredLines" "2") line(s) with $HEADER_PATTERN"
                 if ff_is_test_file "$REL_PATH"; then
-                    ff_notice "WARNING: New test file missing $HEADER_PATTERN comment! Consider saying at the top what the file verifies ($(ff_config ".fileHeaders.requiredLines" "2") line(s) with $HEADER_PATTERN)."
+                    ff_notice "WARNING: New test file missing $HEADER_PATTERN comment! Consider saying at the top what the file verifies ($HEADER_LINES)."
                 elif ff_warns "$FF_REPO" qualityChecks; then
-                    ff_notice "Notice: New file missing $HEADER_PATTERN comment! All source files must start with a 2-line $HEADER_PATTERN comment."
+                    ff_notice "Notice: New file missing $HEADER_PATTERN comment! All source files must start with $HEADER_LINES."
                 else
                     echo "BLOCKED: New file missing $HEADER_PATTERN comment!" >&2
                     echo "" >&2
-                    echo "All source files must start with a 2-line $HEADER_PATTERN comment:" >&2
+                    echo "All source files must start with $HEADER_LINES:" >&2
                     echo "" >&2
                     echo "// $HEADER_PATTERN [What this file does - action-oriented]" >&2
                     echo "// $HEADER_PATTERN [Additional context - key behaviors, dependencies]" >&2

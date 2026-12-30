@@ -119,10 +119,16 @@ All hooks emit stderr with `[hook-name]` prefix. Check:
 
 ### Hook dependencies
 
-All safety hooks require `jq`. Without it, hooks silently skip ALL validation. Verify:
+The hooks require `jq`. Without `jq` on `PATH`:
+
+- **Guards:** `pre-write-validate.sh` and `pre-bash-validate.sh` refuse writes and commands with exit 2 (`BLOCKED: jq not installed`). `ff-change.sh` refuses with exit 2 (`BLOCKED: jq is missing`). `commit-check.sh` refuses in a session and in the guard (`BLOCKED: this commit could not be judged: jq is not installed`), while in a person's git hook it prints `BLOCKED` and lets the commit through.
+- **Warnings and partial runs:** `post-write.sh` and `post-bash.sh` print a warning on stderr and exit 0, skipping linting and tracking. `generate-learning-exercises.sh` warns about `jq` on stderr and exits 0 when a session log exists in meta mode (otherwise exits 0 silently). `session-start-log.sh` prints `jq: command not found` on stderr, skips structured event logging, still appends a line with empty fields to `session-events.log`, and exits 0. `flywheel-doc-check.sh` skips `jq`-backed config mappings, still runs its git-based checks, and exits 0.
+- **Silent fail-open:** `post-bash-failure.sh`, `post-fetch.sh`, `post-skill.sh`, `task-completed-check.sh`, `teammate-idle-check.sh`, `confidence-interrogation-nudge.sh`, and `session-start-title.sh` exit 0 silently.
+
+Verify:
 
 ```bash
-which jq || echo "CRITICAL: jq not installed — hooks are not enforcing anything"
+command -v jq || echo "jq not installed — pre-write and pre-bash guards will block; post hooks skip tracking"
 ```
 
 ## Cross-References

@@ -623,7 +623,15 @@ fi
 # GIT COMMIT VALIDATION (No --no-verify)
 # ============================================
 
-if echo "$COMMAND" | grep -qE "git\s+commit.*--no-verify"; then
+_git_opt_arg='([^[:space:];&|"'\'']|"[^"]*"|'\''[^'\'']*'\'')+'
+_git_opts="((-[Cc][[:blank:]]+${_git_opt_arg}|-${_git_opt_arg})[[:blank:]]+)*"
+_commit_noverify_re="(^|[^[:alnum:]_-])git[[:blank:]]+${_git_opts}commit[[:blank:]][^;&|]*--no-verify"
+_commit_w='[^[:space:]"'\'';&|<>#$`]'
+_commit_nw='[^-[:space:]"'\'';&|<>#$`]'
+_commit_arg="(${_commit_nw}${_commit_w}*|-|-${_commit_nw}${_commit_w}*|--${_commit_w}+)"
+_commit_short_n_re="(^|[^[:alnum:]_-])git[[:blank:]]+${_git_opts}commit[[:blank:]]+(${_commit_arg}[[:blank:]]+)*-[aeiopqsvz]*n"
+
+if echo "$COMMAND" | grep -qE -e "git\s+commit.*--no-verify" -e "$_commit_noverify_re"; then
     echo "BLOCKED: git commit --no-verify is not allowed!" >&2
     echo "" >&2
     echo "The --no-verify flag bypasses pre-commit hooks which enforce code quality." >&2
@@ -632,8 +640,8 @@ if echo "$COMMAND" | grep -qE "git\s+commit.*--no-verify"; then
     exit 2
 fi
 
-# Also catch the short form -n
-if echo "$COMMAND" | grep -qE "git\s+commit.*\s-n(\s|$)"; then
+# Also catch the short form -n (standalone or clustered with value-free options before it)
+if echo "$COMMAND" | grep -qE -e "git\s+commit.*\s-n(\s|$)" -e "$_commit_short_n_re"; then
     echo "BLOCKED: git commit -n (--no-verify) is not allowed!" >&2
     echo "" >&2
     echo "Pre-commit hooks must run to ensure code quality." >&2
@@ -1199,23 +1207,59 @@ fi
 # FORCE PUSH PROTECTION
 # ============================================
 
-# Two rules, each enough to refuse. The first reads the whole command: a push with --force, and main or
-# master anywhere. The second finds the other spellings in one line of the command: -f, alone or in a
-# cluster, --force in its longer and shorter forms, --delete or -d, each with main or master, or with
-# --all or --branches; a + or an empty source on main itself (+main, :main); --mirror with any remote.
-# It does not parse the shell: backslashes and braces are dropped and brackets count as spaces, a quoted text
-# is one word unless it holds a push itself, as in bash -c, eval or ssh, and lines end at ; & and | too. A line that starts
+# Two rules, each enough to refuse, plus a target check for forced pushes that name no branch.
+# The first rule reads the whole command: a push with --force, and main or master anywhere.
+# The second finds the other spellings in one line of the command: -f, alone or in a cluster, --force in its
+# longer and shorter forms, --delete or -d, each with main or master, or with --all or --branches; a + or an
+# empty source on main itself (+main, :main); --mirror with any remote.
+# Beside those two rules, the program tracks across lines and parts of one command the folder of the last cd
+# (plus git's own -C DIR) and whether a branch was changed (git checkout without --, git switch, gh pr checkout).
+# A cd counts when the text before it is whole: quotes and brackets closed, no heredoc, no then, do or else. Otherwise it may stand in
+# brackets, in a quoted text or in a heredoc and end there, or not run at all, and the folder is unknown from then on.
+# For each git push with a real force option (--force, --force-with-lease, -f alone or in a cluster; not --delete),
+# no dry run and no hit from the named-target rules, whose target is missing (no --tags), HEAD/@, or holds a
+# variable or command substitution behind its last :, it prints a marked line (?\037dir\037kind\037remote\037words)
+# for the shell to judge with git_at. An unmarked hit from the named-target rules still decides if any occurs.
+# It does not parse the shell: backslashes and braces are dropped and brackets count as spaces, redirections
+# (2>&1, 2>/dev/null, >FILE, &>FILE) are stripped so they never count as targets, a quoted text is one word
+# unless it holds a push itself (as in bash -c, eval or ssh), and lines end at ; & and | too. A line that starts
 # with git commit, git log, echo, printf or a grep only talks about a push, and a dry run changes nothing.
 # Any word "push" after git counts as the command, except behind stash: git takes too many options before it.
 # Left open: a push in $( ) or backticks inside an echo, printf or commit message; a ; & or | inside quotes
-# between the push and its flag; a refspec that covers every branch.
+# between the push and its flag; a refspec that covers every branch; git push origin +HEAD without --force;
+# git push --force origin topic under push.default=upstream with main as upstream; -c push.default=...;
+# remote.NAME.push/mirror config; git aliases; bash -c wrapping forms split by ; & or |; a cd in a quoted text
+# inside a quoted $( ).
 # In doubt it refuses, and prints the words that count. A one-line command without a push starts no process.
 forced_push_words() {
     [[ "$1" == *git*push* || "$1" == *\\$'\n'* ]] || return 0
     printf '%s\n' "$1" | awk '
+        function join_dir(base, d) {
+            if (d == "" || d == "-") return "?"
+            if (d ~ /[$`\001\002]/) return "?"
+            if (d ~ /^~[^\/]/) return "?"
+            if (d ~ /^(\/|~($|\/))/) return d
+            if (base == "?") return "?"
+            if (base == "") return d
+            sub(/\/$/, "", base)
+            return base "/" d
+        }
+        function whole(s) {
+            if (length(s) > 20000) return 0
+            gsub(/\\./, "", s)
+            gsub(/"[^"]*"|\047[^\047]*\047/, "", s)
+            if (s ~ /["\047`]|<</ || s ~ /(^|[ \t])(then|do|else)([ \t]|$)/) return 0
+            while (gsub(/\([^()]*\)/, "", s)) { }
+            return s !~ /[()]/
+        }
+        function clean(s) {
+            gsub(/\001/, "", s)
+            gsub(/\002/, "x", s)
+            return s
+        }
         # A quoted text is one word. Only one that stands alone, or behind -c, and holds a push is a command,
         # and not behind -o, where it is a push option.
-        function unquote(rest,    out, part, n) {
+        function unquote(rest,    out, part, n, mark) {
             gsub(/\$"/, "\"", rest)
             gsub(/\$\047/, "\047", rest)
             for (n = 0; n < 100 && match(rest, /"[^"]*"|\047[^\047]*\047/); n++) {
@@ -1223,69 +1267,179 @@ forced_push_words() {
                 out = out substr(rest, 1, RSTART - 1)
                 rest = substr(rest, RSTART + RLENGTH)
                 if (part ~ /git.*push/ && (out == "" || out ~ /([ \t(]|-c)$/) && out !~ /[ \t](-[a-z]*o|--push-option)[ \t]+$/) { out = out " "; rest = part " " rest; continue }
+                mark = ""
+                if (part ~ /[ \t]/) mark = mark "\001"
+                if (part ~ /`/) mark = mark "\002"
                 gsub(/[ \t()<>`]+/, "_", part)
                 sub(/^#/, "_#", part)
-                out = out part
+                out = out part mark
             }
             return out rest
         }
-        function look(text,    lines, line, l, words, w, i, git, push, dry, main, ref, force, hit) {
-            # Redirections go first: the & in 2>&1 ends no line.
-            gsub(/[<>]&[0-9-]*/, " ", text)
-            gsub(/&>/, " ", text)
-            lines = split(text, line, /[;&|]/)
+        function look(text,    lines, parts, line, before, is_sub, sub_dir, l, words, w, i, k, git, push, dry, main, ref, force, hit, real_force, tags, end_opts, skip_next, value, pos, remote, has_head_ref, has_unk_ref, target_word, cmd_dir, sub_cmd, saw_checkout, saw_dashdash, gh_state, r, dst, kind, out_words, out_remote) {
+            # Redirections go first: the & in 2>&1 and &> ends no line.
+            gsub(/[<>]&[0-9-]*/, ">\003", text)
+            gsub(/&>>?/, ">", text)
+            parts = lines = split(text, line, /[;&|]/)
             for (l = 1; l <= lines; l++) {
+                before = seen
+                if (l <= parts) { seen = seen " " line[l]; before = before substr(line[l], 1, match(line[l], /(^|[^A-Za-z0-9_])cd([ \t]|$)/)) }
                 if (line[l] ~ /^[ \t]*([A-Za-z_][A-Za-z0-9_]*=[^ \t]*[ \t]+)*(git[ \t]+((-[Cc][ \t]+[^ \t]+|-[^ \t]+)[ \t]+)*(commit|log|grep)|echo|printf|[ef]?grep|rg)[ \t]/) continue
                 # What stands in $( ) or backticks is a command of its own, and one word here.
                 for (i = 0; i < 50 && (match(line[l], /\$\([^()]*\)/) || match(line[l], /`[^`]*`/)); i++) {
-                    line[++lines] = substr(line[l], RSTART + 1, RLENGTH - 2)
-                    line[l] = substr(line[l], 1, RSTART - 1) "x" substr(line[l], RSTART + RLENGTH)
+                    lines++
+                    line[lines] = substr(line[l], RSTART + 1, RLENGTH - 2)
+                    is_sub[lines] = 1
+                    sub_dir[lines] = cur_dir
+                    if (line[lines] ~ /(git|gh)(\.exe)?[ \t].*(switch|checkout)[ \t]/ && line[lines] !~ /[ \t]--([ \t]|$)/) branch_changed = 1
+                    line[l] = substr(line[l], 1, RSTART - 1) "\002" substr(line[l], RSTART + RLENGTH)
                 }
+                # An escaped blank belongs to its word. Behind an escaped quote stands no such blank, so it goes first.
+                gsub(/\\[ \t]/, "_\001", line[l])
                 line[l] = unquote(line[l])
+                gsub(/(^|[ \t(])[0-9]+[<>]+[ \t]*[^ \t<>()]+/, " ", line[l])
+                gsub(/[<>]+[ \t]*[^ \t<>()]+/, " ", line[l])
+                gsub(/\003/, "", line[l])
                 gsub(/["\047]git[ \t]/, " &", line[l])
                 gsub(/["\047\\{}]/, "", line[l])
                 gsub(/[`()<>\r]/, " ", line[l])
                 words = split(line[l], w, /[ \t]+/)
+                k = 1
+                while (k <= words && (w[k] == "" || w[k] ~ /^[A-Za-z_][A-Za-z0-9_]*=/)) k++
+                if (k <= words && w[k] ~ /^(pushd|popd)$/) cur_dir = last_dir = "?"
+                if (k <= words && w[k] ~ /^(then|do|else|if|while|until|!)$/ && w[k + 1] == "cd") cur_dir = last_dir = "?"
+                if (k <= words && w[k] == "cd" && !is_sub[l]) {
+                    if (!whole(before)) { cur_dir = last_dir = "?"; continue }
+                    dst = cur_dir
+                    k++
+                    while (k <= words && w[k] ~ /^-[LPe@]+$/) k++
+                    if (k <= words && w[k] == "--") k++
+                    if (k > words || w[k] ~ /^#/) cur_dir = join_dir(cur_dir, "~")
+                    else if (w[k] == "-") cur_dir = last_dir
+                    else cur_dir = join_dir(cur_dir, w[k])
+                    last_dir = dst
+                    continue
+                }
+                if (k <= words && w[k] ~ /(^|\/)gh(\.exe)?$/) {
+                    gh_state = 0
+                    for (i = k + 1; i <= words && w[i] !~ /^#/; i++) {
+                        if (w[i] == "-R" || w[i] == "--repo") { i++; continue }
+                        if (w[i] ~ /^-/) continue
+                        if (gh_state == 0 && w[i] == "pr") { gh_state = 1; continue }
+                        if (gh_state == 1 && w[i] == "checkout") { branch_changed = 1; break }
+                        break
+                    }
+                }
                 git = push = dry = 0
                 force = ref = hit = ""
+                real_force = ""
+                tags = end_opts = skip_next = pos = 0
+                remote = target_word = ""
+                has_head_ref = has_unk_ref = 0
+                cmd_dir = is_sub[l] ? sub_dir[l] : cur_dir
+                sub_cmd = ""
+                saw_checkout = saw_dashdash = 0
                 for (i = 1; i <= words && w[i] !~ /^#/; i++) {
+                    if (w[i] == "") continue
                     if (!push) {
-                        if (w[i] ~ /(^|\/)git(\.exe)?$/) git = 1
-                        else if (w[i] == "stash") git = 0
-                        else if (git && w[i] == "push") push = 1
+                        if (w[i] ~ /(^|\/)git(\.exe)?$/) {
+                            git = 1; cmd_dir = is_sub[l] ? sub_dir[l] : cur_dir; sub_cmd = ""; saw_checkout = 0; saw_dashdash = 0
+                        } else if (git) {
+                            if (sub_cmd == "") {
+                                if (w[i] == "-C" && i < words && w[i + 1] != "push") { cmd_dir = join_dir(cmd_dir, w[++i]); continue }
+                                if (w[i] ~ /^-C.+/) { cmd_dir = join_dir(cmd_dir, substr(w[i], 3)); continue }
+                                if (w[i] ~ /^--(git-dir|work-tree)$/ && i < words) { cmd_dir = "?"; i++; continue }
+                                if (w[i] ~ /^--(git-dir|work-tree)=/) { cmd_dir = "?"; continue }
+                                if ((w[i] == "-c" || w[i] == "--namespace" || w[i] == "--config-env") && i < words) { i++; continue }
+                                if (w[i] ~ /^-/) continue
+                                sub_cmd = w[i]
+                                if (sub_cmd == "stash") { git = 0; continue }
+                                if (sub_cmd == "push") { push = 1; continue }
+                                if (sub_cmd == "switch") { branch_changed = 1; continue }
+                                if (sub_cmd == "checkout") { saw_checkout = 1; continue }
+                            } else {
+                                if (w[i] == "stash") git = 0
+                                else if (w[i] == "push") push = 1
+                                else if (saw_checkout && w[i] == "--") saw_dashdash = 1
+                            }
+                        }
                         continue
                     }
-                    # Behind -o the word is a push option of its own, not a flag or a ref.
-                    if (w[i - 1] ~ /^(-[a-z]*o|--push-option)$/) continue
+                    # Behind -o (or another option taking a value) the word is an option value, not a flag or a ref.
+                    # The option itself can hold more flags in front of the o: -fo VALUE. What stands behind the other
+                    # options still counts for the rules on main, as a word that names it.
+                    value = skip_next
+                    skip_next = 0
+                    if (value == 1) continue
+                    if (!value && !end_opts) skip_next = w[i] ~ /^(-[a-z]*o|--push-option)$/ ? 1 : w[i] ~ /^--(receive-pack|exec|repo)$/ ? 2 : 0
                     main = w[i] !~ /^-/ && w[i] ~ /^(\+|[^:]*:)?(refs\/heads\/|heads\/)?(main|master)$/
                     if (main || w[i] ~ /^--(al|br)/) ref = w[i]
                     if (w[i] ~ /^--mi/ || (main && w[i] ~ /^[+:]/)) hit = w[i]
                     if (w[i] ~ /^--(forc|de)/ || w[i] ~ /^-[a-np-zA-Z0-9]*[df][a-zA-Z0-9]*$/) force = w[i]
                     if (w[i] == "--no-dry-run") dry = 0
                     else if (w[i] ~ /^--dry/ || w[i] ~ /^-[a-mp-z0-9]*n[a-z0-9]*$/) dry = 1
+                    if (value) continue
+                    if (!end_opts && w[i] == "--") { end_opts = 1; continue }
+                    if (!end_opts && w[i] ~ /^-/) {
+                        if (w[i] == "--tags") tags = 1
+                        else if (w[i] == "--no-tags") tags = 0
+                        if (w[i] ~ /^--(force($|-with)|forc$)/ || w[i] ~ /^-[a-np-zA-Z0-9]*f[a-zA-Z0-9]*$/) real_force = w[i]
+                        continue
+                    }
+                    pos++
+                    if (pos == 1) {
+                        remote = w[i]
+                    } else {
+                        r = w[i]
+                        sub(/^\+/, "", r)
+                        if (index(r, ":") > 0) {
+                            dst = r
+                            sub(/^.*:/, "", dst)
+                            if (dst ~ /[$`\002]/) { has_unk_ref = 1; target_word = w[i] }
+                            else if (dst == "HEAD" || dst == "@") { has_head_ref = 1; target_word = w[i] }
+                        } else {
+                            if (r == "HEAD" || r == "@") { has_head_ref = 1; target_word = w[i] }
+                            else if (r ~ /[$`\002]/) { has_unk_ref = 1; target_word = w[i] }
+                        }
+                    }
                 }
+                if (saw_checkout && !saw_dashdash) branch_changed = 1
                 if (dry) continue
-                if (hit != "") { print "git push " hit; return 1 }
-                if (force != "" && ref != "") { print "git push " force " " ref; return 1 }
+                if (hit != "") { print "git push " clean(hit); return 1 }
+                if (force != "" && ref != "") { print "git push " clean(force) " " clean(ref); return 1 }
+                if (push && real_force != "") {
+                    kind = ""
+                    if (pos <= 1) {
+                        if (!tags) kind = "none"
+                    } else if (has_unk_ref) {
+                        kind = "target"
+                    } else if (has_head_ref) {
+                        kind = "head"
+                    }
+                    if (kind != "") {
+                        if (kind != "target" && branch_changed) kind = "branch"
+                        out_words = "git push " clean(real_force)
+                        if (remote != "") out_words = out_words " " clean(remote)
+                        if (target_word != "") out_words = out_words " " clean(target_word)
+                        out_remote = remote
+                        if (out_remote ~ /[$`\001\002]/) out_remote = "?"
+                        printf "?\037%s\037%s\037%s\037%s\n", cmd_dir, kind, out_remote, out_words
+                    }
+                }
             }
             return 0
         }
         # A line that ends in a backslash goes on in the next one, unless it is a comment.
+        BEGIN { last_dir = "?" }
         !(text == "" && /^[ \t]*#/) && sub(/\\\r?$/, "") { text = text $0; next }
         { found = look(text $0); text = ""; if (found) exit }
         END { if (!found && text != "") look(text) }'
 }
 
-FORCED_PUSH=$(forced_push_words "$COMMAND")
-if [ -z "$FORCED_PUSH" ] && echo "$COMMAND" | grep -qE "git\s+push.*--force"; then
-    if echo "$COMMAND" | grep -qE "\s(main|master)(\s|$)"; then
-        FORCED_PUSH="git push --force main or master, somewhere in the same command"
-    fi
-fi
-if [ -n "$FORCED_PUSH" ]; then
+refuse_main_push() {
     echo "BLOCKED: Force push to main/master is not allowed!" >&2
     echo "" >&2
-    echo "  Found: $FORCED_PUSH" >&2
+    echo "  Found: $1" >&2
     echo "" >&2
     echo "Force pushing to protected branches, mirroring over them or deleting them can cause data loss." >&2
     echo "If you need to revert changes, use 'git revert' instead." >&2
@@ -1293,6 +1447,106 @@ if [ -n "$FORCED_PUSH" ]; then
     echo "pushes another branch, run that push as a command of its own." >&2
     echo "" >&2
     exit 2
+}
+
+refuse_unknown_push() {
+    echo "BLOCKED: This forced push doesn't say which branch it goes to!" >&2
+    echo "" >&2
+    echo "  $1" >&2
+    echo "" >&2
+    echo "Name it: git push --force-with-lease origin HEAD:refs/heads/BRANCH" >&2
+    echo "" >&2
+    exit 2
+}
+
+FORCED_PUSH=""
+_fp_checks=()
+if [[ "$COMMAND" == *git*push* || "$COMMAND" == *\\$'\n'* ]]; then
+    _fp_out=$(forced_push_words "$COMMAND")
+    if [ -n "$_fp_out" ]; then
+        while IFS= read -r _fp_line; do
+            case "$_fp_line" in
+                '?'$'\037'*) _fp_checks+=("$_fp_line") ;;
+                ?*) FORCED_PUSH="$_fp_line" ;;
+            esac
+        done <<< "$_fp_out"
+    fi
+fi
+if [ -z "$FORCED_PUSH" ] && echo "$COMMAND" | grep -qE "git\s+push.*--force"; then
+    if echo "$COMMAND" | grep -qE "\s(main|master)(\s|$)"; then
+        FORCED_PUSH="git push --force main or master, somewhere in the same command"
+    fi
+fi
+if [ -n "$FORCED_PUSH" ]; then
+    refuse_main_push "$FORCED_PUSH"
+fi
+if [ "${#_fp_checks[@]}" -gt 0 ]; then
+    for _fp_check in "${_fp_checks[@]}"; do
+        IFS=$'\037' read -r _fp_mark _fp_dir _fp_kind _fp_remote _fp_words <<< "$_fp_check"
+        if [ "$_fp_kind" = target ]; then
+            refuse_unknown_push "Found: $_fp_words, and the target branch uses a variable or command substitution."
+        fi
+        if [ "$_fp_dir" = "?" ]; then
+            refuse_unknown_push "Found: $_fp_words, and the folder it runs in could not be determined."
+        fi
+        if [ "$_fp_kind" = branch ]; then
+            refuse_unknown_push "Found: $_fp_words, and the command changes branches before pushing."
+        fi
+        if [ -z "$_fp_dir" ]; then
+            _fp_resolved="$PWD"
+        elif [ "$_fp_dir" = "~" ]; then
+            [ -n "${HOME:-}" ] || refuse_unknown_push "Found: $_fp_words, and HOME is unset so ~ cannot be resolved."
+            _fp_resolved="$HOME"
+        elif [[ "$_fp_dir" == "~/"* ]]; then
+            [ -n "${HOME:-}" ] || refuse_unknown_push "Found: $_fp_words, and HOME is unset so ~ cannot be resolved."
+            _fp_resolved="$HOME/${_fp_dir:2}"
+        elif [[ "$_fp_dir" == /* ]]; then
+            _fp_resolved="$_fp_dir"
+        else
+            _fp_resolved="$PWD/$_fp_dir"
+        fi
+        if [ ! -d "$_fp_resolved" ]; then
+            refuse_unknown_push "Found: $_fp_words, and $_fp_resolved is not a git repository."
+        fi
+        _fp_branch=$(git_at "$_fp_resolved" symbolic-ref --short -q HEAD 2>/dev/null) || _fp_branch=""
+        if [ -z "$_fp_branch" ]; then
+            if git_at "$_fp_resolved" rev-parse --git-dir >/dev/null 2>&1; then
+                refuse_unknown_push "Found: $_fp_words, and no branch is checked out in $_fp_resolved (detached HEAD)."
+            else
+                refuse_unknown_push "Found: $_fp_words, and $_fp_resolved is not a git repository."
+            fi
+        fi
+        case "$_fp_branch" in
+            main|master)
+                refuse_main_push "$_fp_words, and $_fp_branch is checked out in $_fp_resolved" ;;
+        esac
+        if [ "$_fp_kind" = head ]; then
+            continue
+        fi
+        _fp_pd=$(git_at "$_fp_resolved" config --get push.default 2>/dev/null) || _fp_pd=""
+        case "$_fp_pd" in
+            [Mm][Aa][Tt][Cc][Hh][Ii][Nn][Gg])
+                refuse_unknown_push "Found: $_fp_words, and push.default is set to matching in $_fp_resolved." ;;
+            [Cc][Uu][Rr][Rr][Ee][Nn][Tt])
+                continue ;;
+        esac
+        _fp_merge=$(git_at "$_fp_resolved" config --get "branch.$_fp_branch.merge" 2>/dev/null) || _fp_merge=""
+        _fp_up="${_fp_merge#refs/heads/}"
+        _fp_up="${_fp_up#heads/}"
+        case "$_fp_up" in
+            main|master)
+                if [ -z "$_fp_remote" ]; then
+                    refuse_main_push "$_fp_words, and $_fp_up is the upstream of $_fp_branch in $_fp_resolved"
+                elif [ "$_fp_remote" = "?" ]; then
+                    refuse_unknown_push "Found: $_fp_words, and the remote could not be determined while $_fp_up is the upstream of $_fp_branch."
+                else
+                    _fp_up_remote=$(git_at "$_fp_resolved" config --get "branch.$_fp_branch.remote" 2>/dev/null) || _fp_up_remote=""
+                    if [ -z "$_fp_up_remote" ] || [ "$_fp_remote" = "$_fp_up_remote" ]; then
+                        refuse_main_push "$_fp_words, and $_fp_up is the upstream of $_fp_branch in $_fp_resolved"
+                    fi
+                fi ;;
+        esac
+    done
 fi
 
 # ============================================

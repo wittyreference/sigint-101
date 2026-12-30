@@ -61,10 +61,10 @@ echo '{"tool_input":{"file_path":"src/app.js"}}' | .claude/hooks/post-write.sh  
 
 - Hardcoded credentials matching config-driven `credentialPatterns` from `ff.config.json` or the 15 built-in key forms (`anthropic-key`, `openrouter-key`, `openai-key`, `github-token`, `slack-token`, `aws-access-key`, `google-api-key`, `xai-key`, `huggingface-token`, `digitalocean-token`, `private-network-key`, `langsmith-key`, `age-secret-key`, `web-token`, `private-key-header`), in a written file or in the text of a Bash, PowerShell or Monitor command (see [Credentials in the Command Text](#credentials-in-the-command-text))
 - Every Bash, PowerShell and Monitor command while the credential check cannot run (an `ff.config.json` jq cannot parse; a pattern `grep -E` rejects, for the commands that hold a trigger)
-- `git commit` with hook-bypass flags (`--no-verify` or `-n`)
+- `git commit` with hook-bypass flags (`--no-verify`, `-n`, short-option clusters with value-free flags before `n` such as `-nm` or `-anm`, and forms with git options before `commit` such as `git -C DIR commit --no-verify` or `git -c NAME=VALUE commit ...`)
 - `git commit` with unaddressed pending-actions.md (override: `SKIP_PENDING_ACTIONS=true`)
 - `git commit` when a configured `typeCheck.command` exits non-zero (any language), or when built-in `tsc` prints `error TS` for any file it reads, staged or not (it runs for `project.language` javascript or typescript when a `.ts`/`.tsx` file is staged, `tsconfig.json` lies in the project folder and `npx` is on `PATH`; override: `SKIP_TSC_CHECK=true`)
-- `git push --force` to protected branches
+- `git push --force` / `-f` / `--force-with-lease` to `main`/`master` — whether named directly, sent without a target when `main`/`master` is checked out or is the branch's upstream (unless `push.default` is `current` or another remote is named), or sent to `HEAD`/`@` while `main`/`master` is checked out (including via `cd DIR &&` and `git -C DIR`) — and forced pushes whose target cannot be determined (unknown folder or branch change in the same command, variable/substitution target, `push.default=matching`, detached HEAD, or non-repository; name the target with `git push --force-with-lease origin HEAD:refs/heads/BRANCH`)
 - Deployment when tests fail
 - Deployment when `testing.coverageCommand` is non-empty and cannot run or exits non-zero, or when `testing.coverageCommand` is non-empty and `coverage/coverage-summary.json` exists with statements or branches below `testing.coverageThreshold` (default 80%)
 - Deployment when linting fails

@@ -15,7 +15,7 @@ Full lifecycle: commit → push → PR → CI → merge → exit worktree. The "
 BRANCH=$(git branch --show-current)
 ```
 
-If the branch is `main`, warn: "/ship is designed for worktree branches. Use /commit + /push for main, or start a worktree with /worktree-start."
+If the branch is `main`, warn: "/ship is designed for worktree branches. Use /commit + /push for main, or start a worktree with EnterWorktree." Phase 4 removes only a worktree that was made that way; one from `git worktree add` you remove by hand.
 
 ### 2. gh CLI
 
@@ -95,11 +95,12 @@ gh pr create \
 
 ## Phase 3: Wait for CI
 
-Enable auto-merge so we don't need to poll. Squash only, as in `/push`: a merge commit made on GitHub
-stamps the account's primary email.
+Enable auto-merge so we don't need to poll:
 
 ```bash
-gh pr merge <pr-number> --auto --squash --match-head-commit "$(git rev-parse HEAD)"
+METHOD=$(jq -r '.project.mergeMethod // empty' ff.config.json 2>/dev/null)
+case "$METHOD" in squash|rebase) ;; *) METHOD=merge ;; esac
+gh pr merge <pr-number> --auto "--$METHOD" --match-head-commit "$(git rev-parse HEAD)"
 ```
 
 Then check current CI status once:
