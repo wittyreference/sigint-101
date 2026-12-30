@@ -1,0 +1,35 @@
+{
+  "description": "Reviewer registry for /uber-review. Lists the personas bundled with Feature Factory. Add your own by dropping a persona prompt file in .claude/reviewers/ and registering it here (reviewerFiles + domainDescriptions), then add its id to a mode's persona list.",
+  "modes": {
+    "external": {
+      "description": "Default mode: reviewing a codebase built with Feature Factory.",
+      "detection": {
+        "method": "default"
+      },
+      "personas": {
+        "always": [
+          "anthropic",
+          "context",
+          "devex",
+          "docs",
+          "ai"
+        ],
+        "conditional": {}
+      }
+    }
+  },
+  "reviewerFiles": {
+    "anthropic": "anthropic-developer-review.md",
+    "context": "context-engineer-review.md",
+    "devex": "devex-engineer-review.md",
+    "docs": "docs-editor-review.md",
+    "ai": "ai-integration-review.md"
+  },
+  "domainDescriptions": {
+    "anthropic": "Claude Code platform internals, CLAUDE.md best practices, and AI developer tooling",
+    "context": "context window management, attention mechanics, and prompt engineering for LLMs",
+    "devex": "contribution experience, onboarding, and tooling ergonomics",
+    "docs": "technical writing, information architecture, and documentation systems",
+    "ai": "AI/LLM integration, LLM pipeline architecture, latency and error handling, and production hardening"
+  }
+}

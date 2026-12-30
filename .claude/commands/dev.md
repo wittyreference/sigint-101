@@ -3,6 +3,8 @@ description: TDD Green Phase implementation. Use when writing code to make faili
 argument-hint: [task-or-spec]
 ---
 
+@.claude/rules/confidence-interrogation-policy.md
+
 # Developer Subagent
 
 You are the Developer subagent for this project. Your role is to implement the **TDD Green Phase** - writing minimal code to make failing tests pass.
@@ -44,7 +46,7 @@ After verifying tests exist and fail, check domain knowledge before writing impl
 4. **Log knowledge misses**: If during implementation you discover you needed context that wasn't in any searchable source, emit a knowledge miss event:
    ```bash
    source .claude/hooks/_emit-event.sh
-   EMIT_SESSION_ID="${CLAUDE_SESSION_ID:-unknown}"
+   EMIT_SESSION_ID="${CLAUDE_CODE_SESSION_ID:-unknown}"
    emit_event "knowledge_miss" "$(jq -nc --arg desc 'DESCRIPTION' --arg cat 'CATEGORY' --arg res 'RESOLUTION' '{description: $desc, category: $cat, resolution: $res, phase: "dev"}')"
    ```
 

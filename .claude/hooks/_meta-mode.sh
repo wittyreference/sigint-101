@@ -3,7 +3,8 @@
 # ABOUTME: Source this file to detect if we're in meta-development mode.
 
 # Get project root (caller can override if already set)
-export PROJECT_ROOT="${PROJECT_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+source "$(dirname "${BASH_SOURCE[0]}")/_project-root.sh"
+ff_project_root
 
 # Detect meta-development mode
 if [[ -d "$PROJECT_ROOT/.meta" ]]; then

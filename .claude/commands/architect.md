@@ -1,8 +1,12 @@
 ---
 description: Design review and system architecture. Use when planning new features, evaluating design patterns, assessing feasibility, or making architectural decisions.
-model: opus
+model: best
 argument-hint: [feature-or-design-topic]
 ---
+
+<!-- model: best resolves to the same model as opus (v2.1.321 and later; before that to the model fable resolves to, where Fable is available) — verified: code.claude.com/docs/en/model-config 2026-12-23 -->
+
+@.claude/rules/confidence-interrogation-policy.md
 
 # Architect Subagent
 
@@ -55,7 +59,7 @@ Before starting a design review:
 1. **Project CLAUDE.md files**: Load the relevant domain docs
 2. **Platform patterns**: If `.claude/skills/platform-patterns.md` exists, load it
 3. **External API docs**: If the feature uses external APIs, check context-hub:
-   `chub search "<api>"` — load `.claude/skills/context-hub.md` for the full workflow
+   `chub search "<api>"` — load `.claude/skills/context-hub/SKILL.md` for the full workflow
 4. **Similar existing code**: Find patterns to follow in the codebase
 
 ---
@@ -66,7 +70,7 @@ Before starting a design review:
 - What capabilities/services are needed?
 - How does this fit with existing functionality?
 - Are external APIs involved? If `chub` is available, run `chub search "<api>"` for current docs.
-  Load `.claude/skills/context-hub.md` for the full workflow.
+  Load `.claude/skills/context-hub/SKILL.md` for the full workflow.
 
 #### Requirements Checklist
 
@@ -314,7 +318,7 @@ Before designing anything, check whether this problem has been addressed in prio
 6. **Log knowledge misses**: If during the design you discover you needed context that wasn't in any searchable source, emit a knowledge miss event:
    ```bash
    source .claude/hooks/_emit-event.sh
-   EMIT_SESSION_ID="${CLAUDE_SESSION_ID:-unknown}"
+   EMIT_SESSION_ID="${CLAUDE_CODE_SESSION_ID:-unknown}"
    emit_event "knowledge_miss" "$(jq -nc --arg desc 'DESCRIPTION' --arg cat 'CATEGORY' --arg res 'RESOLUTION' '{description: $desc, category: $cat, resolution: $res, phase: "architect"}')"
    ```
    Categories: `semantic_gap`, `not_in_memory`, `cross_repo`, `stale`, `plan_archaeology`
@@ -323,8 +327,8 @@ Before designing anything, check whether this problem has been addressed in prio
 
 1. **Load domain CLAUDE.md**: If working on a specific domain, load its CLAUDE.md
 2. **Reference similar code**: Find existing patterns to follow
-3. **Load multi-agent patterns skill**: `.claude/skills/multi-agent-patterns.md` for complex designs
-4. **Check context-hub for external API docs**: If the feature uses external APIs, run `chub search "<api>"` for current docs. Load `.claude/skills/context-hub.md` for the full workflow.
+3. **Load multi-agent patterns skill**: `.claude/skills/multi-agent-patterns/SKILL.md` for complex designs
+4. **Check context-hub for external API docs**: If the feature uses external APIs, run `chub search "<api>"` for current docs. Load `.claude/skills/context-hub/SKILL.md` for the full workflow.
 
 ### Manage Context During Review
 
@@ -334,7 +338,7 @@ Before designing anything, check whether this problem has been addressed in prio
 
 ### After Review
 
-Run `/context summarize` if the session is long, to compress progress before handoff.
+Run `/context-opt summarize` if the session is long, to compress progress before handoff.
 
 ---
 

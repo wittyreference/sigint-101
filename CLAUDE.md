@@ -137,3 +137,25 @@ capable instrument, not a locked toy.
   plan) and the vendor's docs. Read those, and try every remote fix (an esptool reset, an ssh
   command), before handing MC a check or step in the real world. (Session 2026-11-02, MC:
   "why do you need me to do something IRL".)
+
+---
+
+## Feature Factory
+
+This project uses Feature Factory for self-documenting, TDD-enforcing development. See `ff.config.json` for configuration.
+
+### Slash Commands
+
+| Command | Description |
+|---------|-------------|
+| `/architect` | Design review, pattern selection |
+| `/spec` | Technical specification writer |
+| `/test-gen` | TDD Red Phase - failing tests first |
+| `/dev` | TDD Green Phase - implement to pass |
+| `/review` | Code review with security audit |
+| `/test` | Run and validate test suites |
+| `/docs` | Documentation updates |
+| `/commit` | Git commit with validation |
+| `/architect` | Pipeline entry point — design review, then follow phases |
+| `/team` | Parallel multi-agent workflows |
+| `/learn` | Learning exercises from autonomous work |
