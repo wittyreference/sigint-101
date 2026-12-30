@@ -127,11 +127,13 @@ def test_the_email_may_differ_in_case(repo):
 @pytest.mark.parametrize("hook", [
     "pre-commit", "pre-merge-commit", "pre-push", "prepare-commit-msg",
 ])
-def test_the_guard_is_executable_bash(hook):
+def test_the_guard_is_an_executable_script(hook):
     # git skips a hook that is not executable, which would disarm the guard without a word.
     path = HOOKS / hook
     assert os.access(path, os.X_OK)
-    run = subprocess.run(["bash", "-n", str(path)], capture_output=True, text=True, timeout=20)
+    shell = path.read_text(encoding="utf-8").splitlines()[0].split("/")[-1].split()[-1]
+    assert shell in ("bash", "sh")
+    run = subprocess.run([shell, "-n", str(path)], capture_output=True, text=True, timeout=20)
     assert run.returncode == 0, run.stderr
 
 
@@ -974,3 +976,21 @@ def test_session_cd_then_commit_refuses_staged_private_path(checked_repo, tmp_pa
     assert run.returncode != 0
     assert "Hardcoded local paths" in run.stderr
     assert repo.head() is None
+
+
+@pytest.mark.parametrize("left", ["nothing", "a folder", "a dead link"])
+def test_session_cannot_commit_past_a_removed_checker(checked_repo, left):
+    repo = checked_repo
+    assert repo.git("add", ".claude/hooks/commit-check.sh").returncode == 0
+    assert repo.git("commit", "-qm", "the checker").returncode == 0
+    before, checker = repo.head(), repo.path / ".claude" / "hooks" / "commit-check.sh"
+    checker.unlink()
+    if left == "a folder":
+        checker.mkdir()
+    elif left == "a dead link":
+        checker.symlink_to("gone")
+    run = repo.git("commit", "-q", "--allow-empty", "-m", "past it", CLAUDECODE="1")
+    assert run.returncode != 0
+    assert "BLOCKED" in run.stderr
+    assert repo.head() == before
+    assert repo.git("commit", "-q", "--allow-empty", "-m", "a person").returncode == 0
