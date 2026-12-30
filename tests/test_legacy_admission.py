@@ -27,6 +27,9 @@ from tests.test_provision import _stub as _prov_stub
 pytestmark = pytest.mark.slow
 
 BASH = shutil.which("bash")
+# deploy/install.sh as it was at commit 1226620, before it handed its lock over on fd 7.
+# One comment differs: it names the owner by role.
+PRE_HANDOFF_INSTALL = REPO / "tests" / "fixtures" / "kiosk" / "install-1226620.sh"
 
 
 def _subdir(tmp_path: Path, name: str) -> Path:
@@ -52,6 +55,15 @@ def _prepare_install_lock(home: Path) -> Path:
     lock = lock_dir / "install.lock"
     lock.touch(exist_ok=True)
     return lock
+
+
+def _running(pid: int) -> bool:
+    """True while `pid` is a live (not zombie) process."""
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except (OSError, IndexError):
+        return False
+    return state != "Z"
 
 
 def _wait_until(predicate, *, timeout: float = 5.0) -> bool:
@@ -696,9 +708,7 @@ def test_legacy_exit_route_requires_admission_gate_and_keeps_managed_exit_availa
 def test_provision_refuses_previous_installer_without_fd7_handoff_before_any_mutation(tmp_path):
     """Blocker 2: provision refuses a checkout carrying 1226620's install.sh before mutating."""
     box = ProvisionBox(_subdir(tmp_path, "old-installer"))
-    old_install_bytes = subprocess.check_output(
-        ["git", "-C", str(REPO), "show", "1226620:deploy/install.sh"]
-    )
+    old_install_bytes = PRE_HANDOFF_INSTALL.read_bytes()
     old_install = box.home / "sigint-101" / "deploy" / "install.sh"
     old_install.write_bytes(old_install_bytes)
     old_install.chmod(0o755)
@@ -1180,9 +1190,7 @@ def _init_course_bare_repo(tmp_path: Path) -> Path:
     _git(work, "init", "-b", "main")
     _git(work, "remote", "add", "origin", str(bare))
 
-    old_install_bytes = subprocess.check_output(
-        [real_git, "-C", str(REPO), "show", "1226620:deploy/install.sh"]
-    )
+    old_install_bytes = PRE_HANDOFF_INSTALL.read_bytes()
     new_install_bytes = INSTALL.read_bytes()
 
     (work / "requirements.txt").write_text("pytest\n", encoding="utf-8")
@@ -2118,13 +2126,11 @@ def test_provision_handoff_probe_timeout_kills_same_group_helper_ignoring_term(t
             f"fixture bug: helper pgid {helper_pgid} != leader pid {leader_pid}"
         )
 
-        # Allow a brief moment for init/subreaper to reap a SIGKILL'd helper,
-        # while a surviving 30s sleeper remains alive well past this window.
+        # Allow a brief moment for the kill to land, while a surviving 30s sleeper remains
+        # alive well past this window. A zombie is dead: when init reaps it is the host's affair.
         deadline = time.monotonic() + 0.5
         while time.monotonic() < deadline:
-            try:
-                os.kill(helper_pid, 0)
-            except ProcessLookupError:
+            if not _running(helper_pid):
                 helper_gone = True
                 break
             time.sleep(0.02)

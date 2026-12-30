@@ -217,8 +217,6 @@ class CarriesRadioState:
     settings: tuple[str, ...]
 
 
-# Screen kinds produced for any lesson that asks for screens (via `## ` headings or `cues`).
-SCREEN_KINDS = ("text", "picture", "instrument", "question", "result", "takeaway", "check")
 INSTRUMENT_STAGES = ("demo", "try", "operate", "observe")
 CUE_MODES = ("picture", "controls")
 CUE_LINE_WIDTH = 35

@@ -27,6 +27,14 @@ def test_setup_names_every_tool_development_needs():
     assert not missing, f"README's Setup names no {missing}"
 
 
+def test_setup_asks_for_chromium_before_the_suite():
+    # The screen-layout tests fail without it. The Setup section also names Chromium for
+    # make render-check, so only the paragraph that lists the needs counts.
+    needs = [part for part in _setup().split("\n\n") if "You need Python" in part]
+    assert len(needs) == 1 and re.search(r"\bchromium\b", needs[0], re.IGNORECASE), \
+        "the paragraph of README's Setup that lists what development needs names no Chromium"
+
+
 def test_setup_names_the_python_floor():
     # The code annotates with PEP 604 unions (int | None), and FastAPI evaluates the route
     # annotations at startup, so anything older than Python 3.10 fails before the console runs.

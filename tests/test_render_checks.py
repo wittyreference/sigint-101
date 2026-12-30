@@ -2123,6 +2123,8 @@ def _listening_addresses(port):
     """The local addresses a socket is listening on at this port, from /proc/net/tcp{,6}."""
     found = []
     for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        if not Path(table).exists():  # a host without IPv6 has no tcp6 table
+            continue
         for row in Path(table).read_text().splitlines()[1:]:
             local, state = row.split()[1], row.split()[3]
             address, hexport = local.rsplit(":", 1)
