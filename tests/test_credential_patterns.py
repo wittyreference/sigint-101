@@ -47,18 +47,10 @@ SAMPLES = {
     "API key (sk-)": ("sk-" + "x" * 24, "sk-" + "x" * 19),
 }
 
-# Sources the config reader, takes one of its two read paths, and prints ff_credential_patterns
-# either as it comes ("raw") or as the hook's own loop in pre-write-validate.sh reads it ("loop",
-# one row per pattern, the fields split by a unit separator).
+# Print patterns raw or split into fields the way the write hook reads them.
 READ = r"""
 source "$1"
-if [ "$2" = preloaded ]; then
-    ff_config_preload || exit 3
-    [ -n "${FF_PRELOADED:-}" ] || exit 4
-else
-    [ -z "${FF_PRELOADED:-}" ] || exit 4
-fi
-if [ "$3" = raw ]; then
+if [ "$2" = raw ]; then
     ff_credential_patterns
     exit
 fi
@@ -105,21 +97,19 @@ def _write(tmp_path: Path, content: str) -> subprocess.CompletedProcess:
                           capture_output=True, text=True, timeout=30)
 
 
-def _reader(path: str, form: str, home: Path) -> str:
-    """ff_credential_patterns on one read path: "preloaded" (the cached variable the hook uses)
-    or "direct" (one jq per call), printed "raw" or as the hook's "loop" reads it."""
+def _reader(form: str, home: Path) -> str:
     for tool in ("bash", "jq"):
         _need(tool)
-    result = subprocess.run(["bash", "-c", READ, "bash", str(READER), path, form],
+    result = subprocess.run(["bash", "-c", READ, "bash", str(READER), form],
                             env=_env(REPO, home=home), capture_output=True, text=True, timeout=30)
-    assert result.returncode == 0, f"{path} read failed ({result.returncode}): {result.stderr}"
-    assert result.stdout.strip(), f"the {path} path returned no credential patterns"
+    assert result.returncode == 0, f"{form} read failed ({result.returncode}): {result.stderr}"
+    assert result.stdout.strip(), f"the {form} path returned no credential patterns"
     return result.stdout
 
 
-def _as_hook_reads(path: str, home: Path) -> list:
+def _as_hook_reads(home: Path) -> list:
     """(pattern, name, exclude) for each row, in order, as the hook's loop reads them."""
-    return [tuple(row.split("\x1f")) for row in _reader(path, "loop", home).splitlines()]
+    return [tuple(row.split("\x1f")) for row in _reader("loop", home).splitlines()]
 
 
 def _grep_e(pattern: str, line: str) -> subprocess.CompletedProcess:
@@ -153,7 +143,7 @@ def test_hook_allows_what_is_not_a_hardcoded_credential(tmp_path, line):
 def hook_patterns(tmp_path_factory):
     home = tmp_path_factory.mktemp("hook-home")
     return {name: (pattern, exclude)
-            for pattern, name, exclude in _as_hook_reads("preloaded", home)}
+            for pattern, name, exclude in _as_hook_reads(home)}
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -173,15 +163,8 @@ def test_grep_e_reads_every_configured_credential_shape(hook_patterns, name):
         assert compiled.returncode in (0, 1) and compiled.stderr == "", compiled.stderr
 
 
-@pytest.mark.parametrize("path", ["preloaded", "direct"])
-def test_config_reader_hands_ere_to_grep_on_both_paths(path, tmp_path):
-    raw = _reader(path, "raw", tmp_path)
+def test_config_reader_hands_ere_to_grep(tmp_path):
+    raw = _reader("raw", tmp_path)
     # grep -E has no (?:...) group and no \s: the reader must have rewritten both.
     assert "(?:" not in raw
     assert "\\s" not in raw
-
-
-def test_both_read_paths_give_the_hook_the_same_patterns(tmp_path):
-    # The raw text differs only by the tab before an empty excludePattern, which read drops, so
-    # the two paths are compared as the hook's loop reads them.
-    assert _as_hook_reads("preloaded", tmp_path) == _as_hook_reads("direct", tmp_path)

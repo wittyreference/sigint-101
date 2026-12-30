@@ -46,7 +46,7 @@ class Sandbox:
         self.path.mkdir()
         self.env = {k: v for k, v in os.environ.items()
                     if not k.startswith("GIT_")
-                    and k not in ("EMAIL", "BASHOPTS", "SHELLOPTS", "BASH_ENV")}
+                    and k not in ("CLAUDECODE", "EMAIL", "BASHOPTS", "SHELLOPTS", "BASH_ENV")}
         self.env.update(HOME=str(tmp_path), XDG_CONFIG_HOME=str(tmp_path),
                         GIT_CONFIG_NOSYSTEM="1")
         self.files = 0
@@ -124,7 +124,9 @@ def test_the_email_may_differ_in_case(repo):
     assert repo.commit().made
 
 
-@pytest.mark.parametrize("hook", ["pre-commit", "pre-merge-commit", "pre-push"])
+@pytest.mark.parametrize("hook", [
+    "pre-commit", "pre-merge-commit", "pre-push", "prepare-commit-msg",
+])
 def test_the_guard_is_executable_bash(hook):
     # git skips a hook that is not executable, which would disarm the guard without a word.
     path = HOOKS / hook
@@ -924,3 +926,51 @@ def test_trailer_addresses(clone, key, address):
     assert out.by_hook and not out.sent
     assert out.says(clone.short(wrong), "trailer")
     assert address not in out.said
+
+
+# --- prepare-commit-msg runs the committing tree's checker only in a session ------------
+
+
+@pytest.fixture
+def checked_repo(repo):
+    shutil.copytree(REPO / ".claude" / "hooks", repo.path / ".claude" / "hooks")
+    shutil.copy(REPO / "ff.config.json", repo.path)
+    return repo
+
+
+def test_session_can_commit_clean_changes(checked_repo):
+    assert checked_repo.commit(CLAUDECODE="1").made
+
+
+def test_session_without_checker_is_quiet(repo):
+    run = repo.git("commit", "-q", "--allow-empty", "-m", "seed", CLAUDECODE="1")
+    assert (run.returncode, run.stdout, run.stderr) == (0, "", "")
+
+
+def test_person_can_commit_without_jq_in_silence(checked_repo, tmp_path):
+    only = _path_with_only(tmp_path, "git", "bash")
+    run = checked_repo.git("commit", "-q", "--allow-empty", "-m", "seed", PATH=only)
+    assert (run.returncode, run.stdout, run.stderr) == (0, "", "")
+
+
+def test_session_needs_jq_with_checker(checked_repo, tmp_path):
+    only = _path_with_only(tmp_path, "git", "bash", "dirname", "ps", "tr", "awk", "cat")
+    run = checked_repo.git("commit", "-q", "--allow-empty", "-m", "seed",
+                           PATH=only, CLAUDECODE="1")
+    assert run.returncode != 0
+    assert "jq" in run.stderr
+    assert checked_repo.head() is None
+
+
+def test_session_cd_then_commit_refuses_staged_private_path(checked_repo, tmp_path):
+    repo = checked_repo
+    (repo.path / "sample.txt").write_text("/home/" + "fictional-user/Projects/sample\n")
+    assert repo.git("add", "sample.txt").returncode == 0
+    run = subprocess.run(
+        ["bash", "-c", 'cd "$1" && git commit -qm sample', "bash", str(repo.path)],
+        cwd=tmp_path, env={**repo.env, "CLAUDECODE": "1"},
+        capture_output=True, text=True, timeout=20,
+    )
+    assert run.returncode != 0
+    assert "Hardcoded local paths" in run.stderr
+    assert repo.head() is None
