@@ -28,7 +28,7 @@ for plan in "$PLANS_DIR"/*.md; do
     mtime=${mtime%% *}
 
     # Extract first # heading
-    title=$(grep -m1 '^# ' "$plan" | sed 's/^# //' | head -c 100)
+    title=$(grep -m1 '^# ' "$plan" | sed 's/^# //' | head -c 100 || true)  # none is no error, see below
     if [[ -z "$title" ]]; then
         title="(untitled)"
     fi

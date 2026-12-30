@@ -23,8 +23,9 @@ if [[ ! -d "$ACTIVE_PLANS_DIR" ]]; then
     exit 0  # No plans directory, nothing to archive
 fi
 
-# macOS compatible: use ls -t to sort by modification time
-LATEST_PLAN=$(ls -t "$ACTIVE_PLANS_DIR"/*.md 2>/dev/null | head -1)
+# macOS compatible: use ls -t to sort by modification time. INDEX.md lists the plans and *-agent-* belongs
+# to a plan; index-plans.sh leaves both out, too. No match is no plan, not an error that ends the hook.
+LATEST_PLAN=$(ls -t "$ACTIVE_PLANS_DIR"/*.md 2>/dev/null | grep -v -e '/INDEX\.md$' -e '-agent-[^/]*$' | head -1 || true)
 
 if [[ -z "$LATEST_PLAN" || ! -f "$LATEST_PLAN" ]]; then
     exit 0  # No plan files found
@@ -95,5 +96,8 @@ if [[ "$CLAUDE_META_MODE" != "true" ]]; then
     MODE="shipped"
 fi
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Archived plan: $ARCHIVE_FILENAME (mode: $MODE)" >> "$LOG_DIR/plan-archive.log"
+
+# The index lists the active plans; without it the hook has still done its work.
+bash "$SCRIPT_DIR/index-plans.sh" >/dev/null 2>&1 || true
 
 exit 0
