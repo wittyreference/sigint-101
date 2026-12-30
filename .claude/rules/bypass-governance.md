@@ -1,0 +1,21 @@
+# Bypass Governance
+
+Hook-bypass mechanisms (env vars, sentinel files) override safety checks. Tier them by risk, log every use, and keep a sanctioned escape hatch for when a hook is itself broken.
+
+<architectural_invariants>
+- **Tier bypasses by risk.** Tier 1 (core architectural invariants — worktree isolation, the TDD/pipeline gate, coverage regression) require explicit user confirmation; NEVER self-authorize them. Tier 2 (quality gates — type-check, hardcoded local paths, staged credential scan via `SKIP_CREDENTIAL_SCAN=true` or inline `ff-allow-credential`, doc-freshness reminders, and the like) are autonomous but MUST be logged. Fix the underlying issue rather than bypassing whenever you can. The only standing exception to Tier-1 confirmation is a pre-authorized automated workflow (CI, a deploy script). Autonomy level is set by Claude Code permission mode and sandbox config, not by prose in this repo.
+- **Every bypass emits a structured log event.** Each bypass invocation logs the mechanism name, tier, and context, so bypass usage is observable after the fact (e.g. in a wrap-up / observability pass). A bypass is never silent.
+- **Where each bypass counts.** Tier 2 commit-check overrides (`SKIP_PATH_CHECK`, `SKIP_CREDENTIAL_SCAN`, `SKIP_META_HOOK_CHECK`, `SKIP_TSC_CHECK`, `SKIP_PENDING_ACTIONS`) work with the exact value `true` (and `1` for `SKIP_PENDING_ACTIONS`) either directly in front of `git commit` or exported; the bash guard reads a plain assignment prefix at the start of the command and logs each lifted finding. Tier 1 overrides (`SKIP_COVERAGE_CHECK`, `SKIP_PIPELINE_GATE`, `CLAUDE_ALLOW_PRODUCTION_WRITE`) and write-guard overrides (`SKIP_LEARNINGS_GUARD`) never count in front of a shell command: a person sets them in the environment Claude Code is started from (and for deleted tests or coverage regression, makes the commit in a terminal, since git's hook ignores `SKIP_COVERAGE_CHECK` in a session). An `env` edit in a user, project, local or managed settings file does reach a running local session once saved (Claude Code reapplies `env` there when the change alters the merged `env`; a file passed with `--settings` counts at startup only), but it has no expiry <!-- verified: code.claude.com/docs/en/settings-reference 2026-12-30 -->. A short-TTL sentinel file the *user* creates is the sanctioned way to grant temporary write access mid-session because it expires. The model must not be able to create it — a target-centric pre-bash check blocks any command that names the sentinel as a write target (every file-writing verb, redirects/heredocs, and language one-liners), while a command that merely mentions the filename in prose is not blocked.
+</architectural_invariants>
+
+## Emergency Hook Recovery
+
+When a hook script is itself broken — a syntax error, a half-applied edit, or committed conflict markers in a validator or a helper it sources — it can fail to parse and **block every tool call** (Bash, Edit, Write all exit non-zero). This is a deadlock: you can't use the normal tools to fix the very file that's blocking them, and bypass env vars don't help because the failure is *before* the gate logic those vars guard.
+
+The escape is a **`!` prefix** (or equivalent), which runs a command in the user's terminal *outside* the hook pipeline. Recover in this order:
+
+1. **Identify the broken hook.** The blocking error usually names the script; `bash -n <script>` (via `!`) confirms which file won't parse. Check any shared helpers the validators `source` too — a syntax error in one deadlocks every validator that sources it.
+2. **Restore the last-good version** via `!`: `git checkout -- <script>` (uncommitted breakage); `git checkout --theirs`/`--ours <script>` then resolve (committed conflict markers); or `git checkout origin/main -- <script>` (wholesale).
+3. **Re-verify** with `! bash -n <script>` before resuming normal tool use.
+
+**Fails closed by design.** A hook that can't parse blocks rather than passes — the safe direction (a broken credential scanner must not silently allow writes). The cost is this deadlock; the `!` escape is the sanctioned exit. Do NOT reach for `--no-verify` (it drops other guards). A clean-restart "safe mode" launch (all customizations off) is the pre-emptive counterpart when you know a hook is broken before a session starts.

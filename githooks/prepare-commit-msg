@@ -1,0 +1,20 @@
+#!/bin/sh
+# ABOUTME: Run Feature Factory's commit checks only for Claude Code sessions.
+# ABOUTME: A shared hooks directory can serve several worktrees with different checkers.
+
+[ "${CLAUDECODE:-}" = 1 ] || exit 0
+set -- "$(git rev-parse --show-toplevel 2>/dev/null || echo .)"
+# A tree that never had the checker is let through. One that lost it is not.
+if [ ! -e "$1/.claude/hooks/commit-check.sh" ] && [ ! -L "$1/.claude/hooks/commit-check.sh" ] &&
+    ! git cat-file -e HEAD:.claude/hooks/commit-check.sh 2>/dev/null; then
+    exit 0
+fi
+
+# Match commit-check.sh's emit_stub. Pass Git's PID so it can identify the operation.
+bash "$1/.claude/hooks/commit-check.sh" --hook "$PPID"
+case $? in
+    10) exit 0 ;;
+    3) exit 1 ;;
+    *) echo "BLOCKED: .claude/hooks/commit-check.sh is missing or damaged (exit $?)." >&2
+       exit 1 ;;
+esac

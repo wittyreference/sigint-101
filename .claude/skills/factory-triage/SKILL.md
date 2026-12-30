@@ -98,8 +98,10 @@ All hooks emit stderr with `[hook-name]` prefix. Check:
 # Pre-write blocks
 # Look for: credential patterns, ABOUTME missing, meta-mode isolation, naming conventions
 
-# Pre-bash blocks
-# Look for: --no-verify, force push, deploy without tests, pending-actions
+# Pre-bash blocks (exit 2)
+# Look for: credentials in command text, --no-verify, force push, pending-actions,
+# configured typeCheck.command (or built-in tsc 'error TS'), deploy tests/coverage/lint failures
+# Non-blocking notices (exit 0): built-in go vet / mypy / cargo check failures, built-in tsc that fails without 'error TS'
 
 # Post-bash warnings
 # Look for: value leakage detection, deploy completion, test completion
@@ -111,7 +113,7 @@ All hooks emit stderr with `[hook-name]` prefix. Check:
 |----------|-----------|
 | `SKIP_PIPELINE_GATE=true` | New file without tests gate |
 | `SKIP_PENDING_ACTIONS=true` | Pending actions commit block |
-| `SKIP_TSC_CHECK=true` | TypeScript compilation check |
+| `SKIP_TSC_CHECK=true` | Configured type check (`typeCheck.command`, any language) or built-in TypeScript check |
 | `SKIP_META_HOOK_CHECK=true` | Meta-only hook registration block |
 | `CLAUDE_ALLOW_PRODUCTION_WRITE=true` | Meta-mode write isolation |
 
@@ -127,4 +129,4 @@ which jq || echo "CRITICAL: jq not installed — hooks are not enforcing anythin
 
 - Headless gotchas: Check autonomous session documentation
 - Hook source: `.claude/hooks/` directory
-- Operational gotchas: `.claude/references/operational-gotchas.md`
+- Operational gotchas: the project's gotcha docs, if it keeps any (`docs/gotchas.md`, a `.claude/references/*-gotchas.md`)

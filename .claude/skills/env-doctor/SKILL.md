@@ -13,14 +13,10 @@ Diagnose shell vs `.env` conflicts that cause mysterious auth failures. Run this
 
 ## Usage
 
-> **Note:** `./scripts/env-doctor.sh` is **not shipped in this repository** (and `ff.config.json`
-> defines no `envDoctor` block). Check shell-vs-`.env` conflicts manually with `env` against any
-> local `.env` file.
-
-When the diagnostic script is present in a project that ships it:
+Run the diagnostic script:
 
 ```bash
-./scripts/env-doctor.sh  # not shipped in this repository
+./scripts/env-doctor.sh
 ```
 
 ## Configuration

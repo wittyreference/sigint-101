@@ -354,5 +354,5 @@ Review agent checks TDD was followed:
 
 ## Related Documentation
 
-- [Multi-agent patterns](/.claude/skills/multi-agent-patterns.md) - Orchestration patterns
-- [TDD enforcement hooks](/.claude/skills/hooks-reference.md) - Hook implementation details
+- [Multi-agent patterns](/.claude/skills/multi-agent-patterns/SKILL.md) - Orchestration patterns
+- [TDD enforcement hooks](/.claude/skills/hooks-reference/SKILL.md) - Hook implementation details

@@ -23,8 +23,8 @@ Move stable learnings to permanent docs:
 | Discovery Type | Target Doc |
 |----------------|------------|
 | Architectural choices | DESIGN_DECISIONS.md |
-| New APIs or tools | API_REFERENCE.md |
-| Tool/CLI boundaries | .claude/references/tool-boundaries.md |
+| New APIs or tools | The project's API reference doc, if it keeps one |
+| Tool/CLI boundaries | A tool-boundaries note under `.claude/references/` |
 | Session completion | Todo file session log |
 | New patterns | Relevant CLAUDE.md files |
 
@@ -37,18 +37,22 @@ Before removing promoted entries from learnings.md, **always copy them to learni
 
 ## Automation
 
-The `doc-update-check.sh` hook detects file changes and appends documentation suggestions to the pending actions file. This file-based approach ensures reminders persist and are visible.
+The `flywheel-doc-check.sh` hook detects file changes and appends documentation suggestions to the pending actions file. This file-based approach ensures reminders persist and are visible.
+
+It writes two kinds of line:
+
+- `- [YYYY-MM-DD HH:MM] • target: does not name FILE, ...` stops the commit. There is one reason for it: the target names every file of a folder (four or more of one type, by their full file names), and a file the commit adds there is missing from it. Name the file in the target, and the line goes by itself.
+- `- (note) [YYYY-MM-DD HH:MM] • target - reason` stops nothing. The hook only suspects that the target may need a change; the review asks whether it does.
 
 **Before committing, ALWAYS check for pending actions:**
 ```bash
-jq -r '.actions[] | "- [\(.timestamp)] \(.target) - \(.reason)"' .meta/pending-actions.json 2>/dev/null || \
-jq -r '.actions[] | "- [\(.timestamp)] \(.target) - \(.reason)"' .claude/pending-actions.json 2>/dev/null || \
-echo "No pending actions"
+PENDING=.meta/pending-actions.md; [ -f "$PENDING" ] || PENDING=.claude/pending-actions.md
+grep '^- \[' "$PENDING" 2>/dev/null || echo "No pending actions"
 ```
 
-After addressing actions, clear the file:
+After reading the notes, clear the file:
 ```bash
-rm -f .meta/pending-actions.json .claude/pending-actions.json
+rm -f .meta/pending-actions.md .claude/pending-actions.md
 ```
 
 ## Documentation Standards for Technical Assertions

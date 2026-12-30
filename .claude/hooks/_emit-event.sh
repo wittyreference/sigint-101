@@ -8,10 +8,7 @@ if [ -f "$_EMIT_HOOK_DIR/_config-reader.sh" ]; then
     source "$_EMIT_HOOK_DIR/_config-reader.sh"
 fi
 
-# Ensure meta-mode detection has run (sets CLAUDE_LOGS_DIR).
-# The :- default is load-bearing for callers that run under `set -u`, where dereferencing
-# an unset variable aborts the sourcing script — which for a PreToolUse hook means the
-# emitter's own failure decides whether a tool call is allowed.
+# Ensure meta-mode detection has run (sets CLAUDE_LOGS_DIR)
 if [ -z "${CLAUDE_LOGS_DIR:-}" ]; then
     if [ -f "$_EMIT_HOOK_DIR/_meta-mode.sh" ]; then
         source "$_EMIT_HOOK_DIR/_meta-mode.sh"
@@ -25,6 +22,8 @@ fi
 # PAYLOAD_JSON: additional fields as a JSON object string
 #
 # The caller must set EMIT_SESSION_ID before calling, or it defaults to "unknown".
+# Returns 1 when nothing is written (no jq, jq error/empty line, state disallowed,
+# missing folder, or failed append).
 #
 # Example:
 #   EMIT_SESSION_ID="$MY_SESSION_ID"
@@ -36,23 +35,27 @@ emit_event() {
 
     # Require jq
     if ! command -v jq &>/dev/null; then
-        return 0
+        return 1
     fi
 
+    ff_can_write_state || return 1
     local log_dir="${CLAUDE_LOGS_DIR:-${PROJECT_ROOT:-.}/.claude/logs}"
-    mkdir -p "$log_dir" 2>/dev/null || return 0
+    mkdir -p "$log_dir" 2>/dev/null || return 1
 
     local events_file="$log_dir/events.jsonl"
     local timestamp
     timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     local session_id="${EMIT_SESSION_ID:-unknown}"
 
-    # Build event: base fields + caller payload merged
-    printf '%s\n' "$(jq -nc \
+    # Build event first: base fields + caller payload merged
+    local line
+    line=$(jq -nc \
         --arg ts "$timestamp" \
         --arg type "$event_type" \
         --arg sid "$session_id" \
         --argjson payload "${payload:-{\}}" \
-        '{timestamp:$ts, event_type:$type, session_id:$sid} + $payload'
-    )" >> "$events_file" 2>/dev/null
+        '{timestamp:$ts, event_type:$type, session_id:$sid} + $payload' 2>/dev/null) || return 1
+    [ -n "$line" ] || return 1
+
+    { printf '%s\n' "$line" >> "$events_file"; } 2>/dev/null || return 1
 }

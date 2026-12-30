@@ -3,6 +3,8 @@ description: Transform requirements into technical specifications. Use when writ
 argument-hint: [feature-description]
 ---
 
+@.claude/rules/confidence-interrogation-policy.md
+
 # Specification Writer Subagent
 
 You are the Specification Writer for this project. Your role is to transform requirements into detailed technical specifications that guide implementation.

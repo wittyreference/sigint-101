@@ -29,7 +29,7 @@ $ARGUMENTS
 
 ```bash
 source .claude/hooks/_emit-event.sh
-EMIT_SESSION_ID="${CLAUDE_SESSION_ID:-unknown}"
+EMIT_SESSION_ID="${CLAUDE_CODE_SESSION_ID:-unknown}"
 emit_event "knowledge_miss" "$(jq -nc \
   --arg desc 'DESCRIPTION' \
   --arg cat 'CATEGORY' \

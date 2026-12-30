@@ -1,11 +1,33 @@
 #!/bin/bash
-# ABOUTME: Pre-bash validation hook for git and deployment safety.
-# ABOUTME: Blocks dangerous git operations and validates test status before deploy.
+# ABOUTME: Pre-bash validation hook for credential, git and deployment safety.
+# ABOUTME: Blocks credentials in the command text and dangerous git operations; validates test status before deploy.
+
+# Check the source status and required functions, including the last one in each file.
+load_helper() {
+    local _file=$1 _checks="The safety checks"
+    shift
+    if [[ -f "$_file" && -r "$_file" ]] && source "$_file" && declare -F "$@" >/dev/null; then
+        return 0
+    fi
+    if [[ ${_file##*/} = _config-reader.sh ]]; then _checks="The credential check and other safety checks"; fi
+    echo "BLOCKED: $_checks could not run because $_file could not be loaded!" >&2
+    echo "In your own terminal or with the ! prefix, from the project root:" >&2
+    echo "  git checkout -- .claude/hooks/${_file##*/}" >&2
+    echo "Or move .claude/hooks/${_file##*/} aside and run bash scripts/init.sh /path/to/project from a Feature Factory checkout." >&2
+    exit 2
+}
 
 # Claude Code passes tool input as JSON on stdin, not env vars.
-HOOK_INPUT=""
-if [ ! -t 0 ]; then
-    HOOK_INPUT="$(cat)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+load_helper "$SCRIPT_DIR/_read-stdin.sh" read_hook_stdin
+if ! read_hook_stdin HOOK_INPUT; then
+    echo "BLOCKED: failed to read hook input from stdin, so the safety checks could not run!" >&2
+    exit 2
+fi
+# Claude Code sends a payload with every call. None, or one that came too late, means nothing was checked.
+if [ ! -t 0 ] && [[ "$HOOK_INPUT" != *[![:space:]]* ]]; then
+    echo "BLOCKED: no hook input arrived on stdin, so the safety checks could not run! Try the call again." >&2
+    exit 2
 fi
 
 COMMAND=""
@@ -14,7 +36,12 @@ if [ -n "$HOOK_INPUT" ] && ! command -v jq &> /dev/null; then
     exit 2
 fi
 if [ -n "$HOOK_INPUT" ] && command -v jq &> /dev/null; then
-    COMMAND="$(echo "$HOOK_INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)"
+    # A payload jq cannot read blocks: the checks below would otherwise see no command and pass it.
+    # Exactly one object: nothing (only a byte order mark) or a second value, cut off or whole, is no payload.
+    if ! COMMAND="$(printf '%s' "$HOOK_INPUT" | jq -rs 'if length == 1 and (.[0] | type) == "object" then .[0].tool_input.command // empty else error("no payload") end' 2>/dev/null)"; then
+        echo "BLOCKED: the hook's payload could not be read, so the safety checks could not run!" >&2
+        exit 2
+    fi
 fi
 
 # Exit if no command
@@ -23,9 +50,573 @@ if [ -z "$COMMAND" ]; then
 fi
 
 # Source config reader
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "$SCRIPT_DIR/_config-reader.sh" ]; then
-    source "$SCRIPT_DIR/_config-reader.sh"
+load_helper "$SCRIPT_DIR/_project-root.sh" git_at ff_project_root ff_can_write_state ff_enforcement ff_own ff_is_own ff_same_repository ff_read_enforcement ff_notice ff_problem ff_finish ff_available ff_reviewer_hint ff_may
+load_helper "$SCRIPT_DIR/_config-reader.sh" ff_credential_patterns ff_credential_forms ff_credential_form_hint ff_config ff_config_array ff_requires_header ff_is_tracked_file ff_warns
+
+# ============================================
+# CREDENTIALS IN THE COMMAND TEXT (BLOCKING)
+# ============================================
+# A secret that a shell command writes (a heredoc, echo, printf, a PowerShell or python one-liner)
+# never reaches pre-write-validate.sh, so the command text itself is scanned with ff.config.json's
+# credentialPatterns, case-insensitively: shell text names secrets in environment style
+# (DB_PASSWORD="..."). Every command is scanned, whatever it would write.
+#
+# The text is scanned as written, then read with continuations (backslash-newline) joined and one
+# level of quote escaping undone, then with a second level undone (a quote idiom inside bash -c
+# "...", doubled doubled quotes). The undo, in order: bash's '\'' and '"'"'; the backslashes before a
+# quote, however many; PowerShell's `" and `'; doubled quotes ("" and ''). One sed call with fixed
+# replacement text builds both views.
+CRED_UNDO=(-e "s/'\\\\''/'/g" -e "s/'\"'\"'/'/g" -e 's/\\\\*"/"/g' -e "s/\\\\\\\\*'/'/g"
+    -e 's/`"/"/g' -e "s/\`'/'/g" -e 's/""/"/g' -e "s/''/'/g")
+CRED_LOWER=abcdefghijklmnopqrstuvwxyz
+CRED_UPPER=ABCDEFGHIJKLMNOPQRSTUVWXYZ
+# The most the re-scan reads from each place inside a dropped match where another match can start.
+# Every real match of a shipped pattern fits: the longest token, an OpenAI project key, is about 170
+# characters, and a quoted password, key or secret fits with a value of up to about 480.
+CRED_STRETCH=512
+
+# cred_literal TEXT: sets CRED_LIT to TEXT's leading literal, the text before its first ERE operator,
+# escape, quote or backtick (the characters cred_plain and cred_unquoted name), less its last character
+# when a quantifier follows (that character may be absent from a match). It reads one character at a
+# time, so no bracket expression decides where the literal ends.
+cred_literal() {
+    local j
+    for ((j = 0; j < ${#1}; j++)); do
+        cred_plain "${1:j:1}" && cred_unquoted "${1:j:1}" || break
+    done
+    CRED_LIT=${1:0:j}
+    case "${1:j:1}" in '?' | '*' | '+' | '{') CRED_LIT=${CRED_LIT%?} ;; esac
+}
+
+# cred_plain TEXT: 0 when TEXT holds no ERE operator and no escape, so grep reads it as itself. Each
+# character is matched as a quoted literal, never through a bracket expression, which shells read
+# differently (bash before 5.3 read one that opens an unclosed "[." as literal text).
+cred_plain() {
+    case "$1" in
+        *'['* | *']'* | *'.'* | *'('* | *')'* | *'*'* | *'+'* | *'?'* | *'{'* | *'}'* | *'|'* | *'^'* | *'$'* | *'\'*) return 1 ;;
+    esac
+}
+
+# cred_unquoted TEXT: 0 when TEXT holds no quote and no backtick. The views undo quote escaping, so a
+# trigger that held one could stand in a view and not in the command as written, where the fast path
+# looks.
+cred_unquoted() {
+    case "$1" in
+        *'"'* | *"'"* | *'`'*) return 1 ;;
+    esac
+}
+
+# cred_selftest: 0 when cred_triggers reads fixed patterns as written. Any other answer means this shell
+# reads the derivation differently, so no pattern's triggers are trusted and every command takes the
+# whole scan. Its answers are fixed strings, so it shares no predicate with the code it checks.
+cred_selftest() {
+    cred_triggers 'AKIA[0-9A-Z]{16}' && [ "$CRED_TRIGGERS" = $'AKIA\n' ] || return 1
+    cred_triggers '(abc[_-]?de|fghi)x' && [ "$CRED_TRIGGERS" = $'abc\nfghi\n' ] || return 1
+    cred_triggers 'abcd?e' && [ "$CRED_TRIGGERS" = $'abc\n' ] || return 1
+    cred_triggers 'abcd*e' && [ "$CRED_TRIGGERS" = $'abc\n' ] || return 1
+    cred_triggers 'abcd{0,2}e' && [ "$CRED_TRIGGERS" = $'abc\n' ] || return 1
+    ! cred_triggers '"key"x'
+}
+
+# cred_glob TEXT: sets CRED_GLOB to a pattern that matches TEXT whatever the case of its ASCII
+# letters, every other character escaped.
+cred_glob() {
+    local j ch low up
+    CRED_GLOB=""
+    for ((j = 0; j < ${#1}; j++)); do
+        ch=${1:j:1}
+        low=${CRED_LOWER%%"$ch"*}
+        up=${CRED_UPPER%%"$ch"*}
+        if [ "${#low}" -lt 26 ]; then
+            CRED_GLOB="$CRED_GLOB[$ch${CRED_UPPER:${#low}:1}]"
+        elif [ "${#up}" -lt 26 ]; then
+            CRED_GLOB="$CRED_GLOB[${CRED_LOWER:${#up}:1}$ch]"
+        else
+            CRED_GLOB="$CRED_GLOB\\$ch"
+        fi
+    done
+}
+
+# cred_triggers PATTERN: sets CRED_TRIGGERS to strings, one per line, of which every match of PATTERN
+# holds one (case aside), and every match starts with one: after a leading (^|[^A-Za-z0-9]) boundary
+# (then CRED_BOUNDED is 1, and a match starts one character before its trigger or at the line's
+# start), the pattern's leading literal, or that of each alternative of its leading group. Returns 1
+# when the pattern cannot be read that way, a trigger is shorter than 3 characters, or a trigger is not
+# a plain, unquoted literal (cred_plain, cred_unquoted): then every command needs the whole scan. Such a
+# trigger means the literal was not found, and the fast path must never skip a pattern on a trigger
+# the command as written may lack.
+cred_triggers() {
+    local p="$1" group alts alt o c
+    CRED_TRIGGERS=""
+    CRED_BOUNDED=0
+    case "$p" in '(^|[^A-Za-z0-9])'*) CRED_BOUNDED=1 ;; esac
+    p=${p#"(^|[^A-Za-z0-9])"}
+    o=${p//[!(]/} c=${p//[!)]/}
+    [ "${#o}" -eq "${#c}" ] || return 1
+    o=${p//[!\[]/} c=${p//[!\]]/}
+    [ "${#o}" -eq "${#c}" ] || return 1
+    case "$p" in
+        '('*)
+            group=${p#"("}
+            group=${group%%")"*}
+            p=${p:$((${#group} + 2))}
+            case "$group" in *'('* | *\\*) return 1 ;; esac
+            o=${group//[!\[]/} c=${group//[!\]]/}
+            [ "${#o}" -eq "${#c}" ] || return 1
+            case "$p" in '?'* | '*'* | '+'* | '{'* | *'|'*) return 1 ;; esac
+            alts="$group|"
+            while [ -n "$alts" ]; do
+                alt=${alts%%|*}
+                alts=${alts#*|}
+                cred_literal "$alt"
+                [ "${#CRED_LIT}" -ge 3 ] || return 1
+                cred_plain "$CRED_LIT" && cred_unquoted "$CRED_LIT" || return 1
+                CRED_TRIGGERS="$CRED_TRIGGERS$CRED_LIT"$'\n'
+            done
+            ;;
+        *)
+            case "$p" in *'|'*) return 1 ;; esac
+            cred_literal "$p"
+            [ "${#CRED_LIT}" -ge 3 ] || return 1
+            cred_plain "$CRED_LIT" && cred_unquoted "$CRED_LIT" || return 1
+            CRED_TRIGGERS="$CRED_LIT"$'\n'
+            ;;
+    esac
+}
+
+# cred_pipe TEXT CMD [ARGS...]: feeds TEXT to CMD over a pipe, returning 0 only when both ends
+# succeed, or 7 when either fails.
+cred_pipe() {
+    local text="$1" w c
+    shift
+    printf '%s\n' "$text" 2>/dev/null | "$@" 2>/dev/null
+    w=${PIPESTATUS[0]} c=${PIPESTATUS[1]}
+    [ "$w" -eq 0 ] && [ "$c" -eq 0 ] || return 7
+}
+
+# cred_grep TEXT OPTIONS...: feeds TEXT to grep OPTIONS... over a pipe and judges both ends from
+# PIPESTATUS. Status 0: matched; 1: no match; 5: grep rejected a pattern (grep status > 1);
+# 7: the writer failed, unless grep was asked with -q and matched (it stops reading then).
+cred_grep() {
+    local text="$1" quiet=false opt w g
+    shift
+    for opt in "$@"; do
+        case "$opt" in
+            -e | --) break ;;
+            --silent | -*q*) quiet=true ;;
+        esac
+    done
+    printf '%s\n' "$text" 2>/dev/null | grep "$@" 2>/dev/null
+    w=${PIPESTATUS[0]} g=${PIPESTATUS[1]}
+    [ "$g" -le 1 ] || return 5
+    if [ "$w" -ne 0 ] && ! { $quiet && [ "$g" -eq 0 ]; }; then
+        return 7
+    fi
+    return "$g"
+}
+
+# cred_err RC MSG: returns 0 for match/no-match (0/1), prints MSG and returns 5 for a rejected
+# pattern, and reports a read failure with status 7 otherwise.
+cred_err() {
+    [ "$1" -le 1 ] && return 0
+    if [ "$1" -eq 5 ]; then echo "$2"; return 5; fi
+    echo "grep could not read the command"; return 7
+}
+
+# cred_present TRIGGERS: 0 when CRED_JOINED holds one of TRIGGERS, case aside.
+cred_present() {
+    local IFS=$'\n' t found=1 restore=true
+    local -a list
+    list=($1)
+    shopt -q nocasematch && restore=false
+    shopt -s nocasematch
+    for t in "${list[@]}"; do
+        if [ -n "$t" ] && [[ $CRED_JOINED == *"$t"* ]]; then
+            found=0
+            break
+        fi
+    done
+    if $restore; then shopt -u nocasematch; fi
+    return "$found"
+}
+
+# cred_shape MATCH: sets CRED_SHAPE to MATCH with its value replaced by the value's length. A match
+# that ends in a quote has a value, the text between its first quote and that last one, whatever it
+# starts with: the value rule has no exemption. Any other match is a token, shown by its first 3
+# characters after a boundary character.
+cred_shape() {
+    local m="$1" dq='"' sq="'" pre q value
+    pre=${m%%[$dq$sq]*}
+    case "$m" in
+        *[$dq$sq]) ;;
+        *) pre=$m ;;
+    esac
+    if [ "${#pre}" -ge $((${#m} - 1)) ]; then
+        case "$m" in [!A-Za-z0-9]*) m=${m:1} ;; esac
+        if [ "${#m}" -gt 3 ]; then CRED_SHAPE="${m:0:3}<$((${#m} - 3)) chars>"; else CRED_SHAPE="<${#m} chars>"; fi
+        return 0
+    fi
+    q=${m:${#pre}:1}
+    value=${m:$((${#pre} + 1))}
+    value=${value%?}
+    CRED_SHAPE="$pre$q<${#value} chars>${m:$((${#m} - 1))}"
+    return 0
+}
+
+# cred_kept I MATCHES: judges the matches of pattern I (one per line) with one grep for the pattern's
+# exclusion, which is tested on each match, not on its line. A match its exclusion drops is passed
+# over; the first one left is printed (name and shape) and the status is 3. Status 5: grep rejected
+# the exclusion; 7: the text could not be read.
+cred_kept() {
+    local IFS=$'\n' i="$1" hits h m k=0 rc=0
+    local -a excl=() items
+    if [ -n "${px[i]}" ]; then
+        hits="$(cred_grep "$2" -niE -e "${px[i]}")" || rc=$?
+        cred_err "$rc" "grep -E rejected the exclusion of '${pn[i]}'" || return $?
+        items=($hits)
+        for h in "${items[@]}"; do
+            case "${h%%:*}" in '' | *[!0-9]*) ;; *) excl[${h%%:*}]=1 ;; esac
+        done
+    fi
+    items=($2)
+    for m in "${items[@]}"; do
+        k=$((k + 1))
+        if [ -n "$m" ] && [ -z "${excl[k]:-}" ]; then
+            cred_shape "$m"
+            printf '%s\n%s\n' "${pn[i]}" "$CRED_SHAPE"
+            return 3
+        fi
+    done
+    return 0
+}
+
+# cred_join ITEM...: sets CRED_LIST to the items, one per line, in one step (a string grown item by
+# item copies all it holds each time).
+cred_join() {
+    local IFS=$'\n'
+    CRED_LIST="$*"
+}
+
+# cred_matches I: decides pattern I on the scan text with at most five processes, however long the
+# text: status 3 when a match is kept (cred_kept prints it), 5 when grep rejects the pattern or its
+# exclusion, 7 when the text could not be read. One grep -o lists the matches on the lines the pattern
+# matches, each the longest at the leftmost place after the one before, and cred_kept judges them.
+# Another match can start inside one of them, where grep -o did not look; when every one was dropped,
+# each is found on its line (the first occurrence of its text after the one before) and the places
+# inside it where a match can start are collected: each occurrence of one of the pattern's triggers
+# after its first character (for a pattern with a leading boundary, one character earlier, at a
+# boundary character). One more grep -o reads CRED_STRETCH characters from each place, keeping the
+# first match of each, and cred_kept judges those. One re-scan is enough: a match that starts inside
+# one it drops starts inside the same dropped match, at a place of its own, or after it, where the
+# first grep -o looked. The work grows with the line and with the places inside dropped matches, never
+# with the triggers elsewhere on the line.
+cred_matches() {
+    local IFS=$'\n' i="$1" lines hits h k last="" rest pre m seg rest2 pre2 pos c g rc=0
+    local -a cl=() ha=() ga=() found=() st=() sp=()
+    lines="$(cred_grep "$text" -iE -e "${pp[i]}")" || rc=$?
+    cred_err "$rc" "grep -E rejected the pattern '${pn[i]}'" || return $?
+    [ -n "$lines" ] || return 0
+    rc=0
+    hits="$(cred_grep "$lines" -noiE -e "${pp[i]}")" || rc=$?
+    cred_err "$rc" "grep -E rejected the pattern '${pn[i]}'" || return $?
+    [ -n "$hits" ] || return 0
+    ha=($hits)
+    for h in "${ha[@]}"; do
+        found+=("${h#*:}")
+    done
+    cred_join "${found[@]}"
+    cred_kept "$i" "$CRED_LIST" || return $?
+    # Every match was dropped: collect the places inside each where another match can start.
+    cl=($lines)
+    ga=(${pg[i]})
+    for h in "${ha[@]}"; do
+        k=${h%%:*}
+        m=${h#*:}
+        if [ "$k" != "$last" ]; then
+            last=$k
+            rest=${cl[k - 1]}
+        fi
+        # Always found: a pattern read here has no anchor, so its match is the text's first occurrence.
+        pre=${rest%%"$m"*}
+        [ "${#pre}" -lt "${#rest}" ] || continue
+        seg=${rest:${#pre}:$((${#m} + CRED_STRETCH))}
+        rest=${rest:$((${#pre} + ${#m}))}
+        sp=()
+        for g in "${ga[@]}"; do
+            [ -n "$g" ] || continue
+            rest2=${seg:1}
+            pos=1
+            while :; do
+                pre2=${rest2%%$g*}
+                [ "${#pre2}" -lt "${#rest2}" ] || break
+                pos=$((pos + ${#pre2}))
+                c=$((pos - ${pb[i]}))
+                [ "$c" -lt "${#m}" ] || break
+                case "${pb[i]}${seg:c:1}" in
+                    1[A-Za-z0-9]) ;;
+                    *)
+                        if [ "$c" -gt 0 ] && [ -z "${sp[c]:-}" ]; then
+                            sp[c]=1
+                            st+=("${seg:c:CRED_STRETCH}")
+                        fi
+                        ;;
+                esac
+                rest2=${rest2:$((${#pre2} + 1))}
+                pos=$((pos + 1))
+            done
+        done
+    done
+    [ "${#st[@]}" -gt 0 ] || return 0
+    cred_join "${st[@]}"
+    rc=0
+    hits="$(cred_grep "$CRED_LIST" -noiE -e "${pp[i]}")" || rc=$?
+    cred_err "$rc" "grep -E rejected the pattern '${pn[i]}'" || return $?
+    [ -n "$hits" ] || return 0
+    ha=($hits)
+    found=()
+    last=""
+    for h in "${ha[@]}"; do
+        [ "${h%%:*}" != "$last" ] || continue
+        last=${h%%:*}
+        found+=("${h#*:}")
+    done
+    cred_join "${found[@]}"
+    cred_kept "$i" "$CRED_LIST"
+}
+
+# cred_scan TEXT: run in a subshell. On a credential it prints the pattern's name and the match's
+# redacted shape (two lines) and returns 3 (project row) or 8 (built-in key form); it returns 0 when
+# there is none; 4, with jq's message, when ff.config.json does not parse; 5 when grep rejects a
+# pattern or exclusion (only a command that holds a trigger gets that far); 6 when ff.config.json
+# parses with the wrong shape; 7 when the scan could not read the command (tr, sed or grep pipe
+# failure); any other status means the scan could not run (the reason on stdout when known).
+cred_scan() {
+    local IFS=$'\n' raw text views has_views=false pats forms row pattern name exclude lines line seen hits m pre rest rc i n=0 any=false fast=true globs t selftest
+    local -a eargs=() pp=() pn=() px=() pg=() pb=() live=() rows=() trigs=() la=() f_eargs=() fp=() fn=()
+    set -f
+    if ! pats="$(ff_credential_patterns)"; then
+        if ! rc="$(jq empty "$FF_CONFIG" 2>&1)"; then
+            rc=${rc//$'\r'/}
+            printf '%s\n' "$rc"
+            return 4
+        fi
+        return 6
+    fi
+    # Windows jq builds end every line with CR, which would keep a continuation from joining.
+    raw="$1"
+    if [[ $raw == *$'\r'* ]]; then
+        raw="$(cred_pipe "${raw}x" tr -d '\r')" || { echo "tr could not read the command"; return 7; }
+        raw=${raw%x}
+    fi
+    # Continuations joined once: a trigger or key-form beginning split across lines is still found.
+    CRED_JOINED="$raw"
+    if [[ $raw == *\\$'\n'* ]]; then
+        CRED_JOINED="$(cred_pipe "${raw}x" sed -e ':a' -e '$!N' -e '$!ba' -e 's/\\\n//g')" ||
+            { echo "sed could not read the command"; return 7; }
+        CRED_JOINED=${CRED_JOINED%x}
+    fi
+    text="$raw"
+    if [ -n "$pats" ]; then
+        # A shell that reads the derivation differently from the code's intent gets no fast path at all.
+        selftest=true
+        cred_selftest || selftest=false
+        rows=($pats)
+        for row in "${rows[@]}"; do
+            pattern=${row%%$'\t'*}
+            [ -n "$pattern" ] || continue
+            rest=${row#*$'\t'}
+            name=${rest%%$'\t'*}
+            exclude=${rest#*$'\t'}
+            eargs+=(-e "$pattern")
+            pp+=("$pattern")
+            pn+=("$name")
+            px+=("$exclude")
+            if $selftest && cred_triggers "$pattern"; then
+                globs=""
+                trigs=($CRED_TRIGGERS)
+                for t in "${trigs[@]}"; do
+                    [ -n "$t" ] || continue
+                    cred_glob "$t"
+                    globs="$globs$CRED_GLOB"$'\n'
+                done
+                # cred_matches finds a match on its line by its text. An anchor ($, \b, \B, \<, \>, and GNU
+                # grep's \` and \') lets the same text stand earlier on the line without matching there, so
+                # a pattern that holds one is read line by line; its triggers still serve the fast path.
+                case "$pattern" in *'$'* | *'\b'* | *'\B'* | *'\<'* | *'\>'* | *'\`'* | *"\\'"*) globs="" ;; esac
+                pg+=("$globs")
+                pb+=("$CRED_BOUNDED")
+                if cred_present "$CRED_TRIGGERS"; then
+                    live+=(1)
+                    any=true
+                else
+                    live+=(0)
+                fi
+            else
+                pg+=("")
+                pb+=(0)
+                live+=(1)
+                fast=false
+                any=true
+            fi
+            n=$((n + 1))
+        done
+        # The fast path: a command that holds no pattern's trigger skips the project's grep.
+        if [ "$n" -gt 0 ] && { ! $fast || $any; }; then
+            views="$(cred_pipe "$CRED_JOINED" sed -e ':a' -e '$!N' -e '$!ba' "${CRED_UNDO[@]}" -e p "${CRED_UNDO[@]}")" ||
+                { echo "sed could not read the command"; return 7; }
+            has_views=true
+            text="$raw"$'\n'"$views"
+            # One grep decides the common case: nothing that looks like a credential.
+            rc=0
+            cred_grep "$text" -qiE "${eargs[@]}" || rc=$?
+            cred_err "$rc" "grep -E rejected a pattern in ff.config.json's credentialPatterns" || return $?
+            if [ "$rc" -eq 0 ]; then
+                # A candidate. A match that itself matches its pattern's exclusion is dropped; any match left
+                # blocks. A pattern with triggers is read with at most five processes (cred_matches). One without
+                # usable triggers is read line by line, again from one character past the start of each dropped
+                # match, so there too a dropped match never hides one after it; that costs two processes per match.
+                for ((i = 0; i < n; i++)); do
+                    [ "${live[i]}" = 1 ] || continue
+                    if [ -n "${pg[i]}" ]; then
+                        cred_matches "$i" || return $?
+                        continue
+                    fi
+                    rc=0
+                    lines="$(cred_grep "$text" -iE -e "${pp[i]}")" || rc=$?
+                    cred_err "$rc" "grep -E rejected the pattern '${pn[i]}'" || return $?
+                    la=($lines)
+                    seen=$'\n'
+                    for line in "${la[@]}"; do
+                        [ -n "$line" ] || continue
+                        case "$seen" in *$'\n'"$line"$'\n'*) continue ;; esac
+                        seen="$seen$line"$'\n'
+                        rest=$line
+                        while :; do
+                            rc=0
+                            hits="$(cred_grep "$rest" -oiE -e "${pp[i]}")" || rc=$?
+                            cred_err "$rc" "grep -E rejected the pattern '${pn[i]}'" || return $?
+                            [ -n "$hits" ] || break
+                            m=${hits%%$'\n'*}
+                            cred_kept "$i" "$m" || return $?
+                            pre=${rest%%"$m"*}
+                            rest=${rest:$((${#pre} + 1))}
+                        done
+                    done
+                done
+            fi
+        fi
+    fi
+    # Built-in key forms: pure-shell prefix check first so commands without one start no process more.
+    ff_credential_form_hint "$CRED_JOINED" || { $has_views && ff_credential_form_hint "$views"; } || return 0
+    forms="$(ff_credential_forms "$pats")"
+    [ -n "$forms" ] || return 0
+    while [ -n "$forms" ]; do
+        case "$forms" in
+            *$'\n'*) row=${forms%%$'\n'*}; forms=${forms#*$'\n'} ;;
+            *) row=$forms; forms="" ;;
+        esac
+        case "$row" in *$'\t'*) ;; *) continue ;; esac
+        pattern=${row%%$'\t'*}
+        name=${row#*$'\t'}
+        [ -n "$pattern" ] || continue
+        f_eargs+=(-e "$pattern")
+        fp+=("$pattern")
+        fn+=("$name")
+    done
+    [ "${#fp[@]}" -gt 0 ] || return 0
+    if ! $has_views; then
+        views="$(cred_pipe "$CRED_JOINED" sed -e ':a' -e '$!N' -e '$!ba' "${CRED_UNDO[@]}" -e p "${CRED_UNDO[@]}")" ||
+            { echo "sed could not read the command"; return 7; }
+        has_views=true
+        text="$raw"$'\n'"$views"
+    fi
+    rc=0
+    LC_ALL=C cred_grep "$text" -aqE "${f_eargs[@]}" || rc=$?
+    [ "$rc" -eq 1 ] && return 0
+    cred_err "$rc" "grep -E rejected a built-in key form" || return $?
+    for ((i = 0; i < ${#fp[@]}; i++)); do
+        rc=0
+        hits="$(LC_ALL=C cred_grep "$text" -aoE -e "${fp[i]}")" || rc=$?
+        [ "$rc" -eq 1 ] && continue
+        cred_err "$rc" "grep -E rejected the built-in key form '${fn[i]}'" || return $?
+        if [ -n "$hits" ]; then
+            m=${hits%%$'\n'*}
+            cred_shape "$m"
+            printf '%s\n%s\n' "${fn[i]}" "$CRED_SHAPE"
+            return 8
+        fi
+    done
+    return 0
+}
+
+# The scan runs in a subshell, and one that cannot run blocks: a broken check never lets a command through.
+CRED_FOUND="$(set -o pipefail; cred_scan "$COMMAND")"
+CRED_RC=$?
+if { [ "$CRED_RC" -eq 3 ] || [ "$CRED_RC" -eq 8 ]; } && [ -n "$CRED_FOUND" ]; then
+    CRED_NAME=${CRED_FOUND%%$'\n'*}
+    CRED_SHAPE=${CRED_FOUND#*$'\n'}
+    echo "BLOCKED: Hardcoded ${CRED_NAME#Hardcoded } in the command text!" >&2
+    echo "" >&2
+    echo "  $CRED_SHAPE" >&2
+    echo "" >&2
+    echo "Write files with the file tool (apply_patch, write_file, Write or Edit), where tests, docs" >&2
+    echo "and env files are allowed; pass text from a file (git commit -F <file>.md, a hook payload" >&2
+    echo "piped from a file under a test folder); or use an environment variable." >&2
+    if [ "$CRED_RC" -eq 8 ]; then
+        echo "A row named '$CRED_NAME' in credentialPatterns of ff.config.json takes this form's place." >&2
+    fi
+    echo "" >&2
+    exit 2
+elif [ "$CRED_RC" -eq 4 ]; then
+    CRED_FOUND=${CRED_FOUND%%$'\n'*}
+    echo "BLOCKED: ff.config.json could not be parsed, so the credential check on the command text could not run!" >&2
+    echo "" >&2
+    echo "  $CRED_FOUND" >&2
+    echo "" >&2
+    echo "Every Bash, PowerShell and Monitor command is blocked until it parses. The file tool (Write or" >&2
+    echo "Edit) can still fix ff.config.json (other writes are blocked too until it parses). Find the error" >&2
+    echo "with jq empty ff.config.json. In meta mode, which blocks writes to ff.config.json too, fix it" >&2
+    echo "outside the session (an editor, or a ! command)." >&2
+    echo "" >&2
+    exit 2
+elif [ "$CRED_RC" -eq 5 ]; then
+    echo "BLOCKED: The credential check on the command text could not run!" >&2
+    echo "" >&2
+    echo "  $CRED_FOUND" >&2
+    echo "" >&2
+    echo "The commands that could hold a credential (those that hold one of the patterns' trigger" >&2
+    echo "strings) are blocked until it can. Fix the pattern in ff.config.json's credentialPatterns:" >&2
+    echo "each pattern and exclusion must be an ERE that grep -E accepts." >&2
+    echo "" >&2
+    exit 2
+elif [ "$CRED_RC" -eq 6 ]; then
+    echo "BLOCKED: ff.config.json has the wrong shape for credentialPatterns, so the credential check on the command text could not run!" >&2
+    echo "" >&2
+    echo "  ff.config.json must be one JSON object, with credentialPatterns absent, null, or a list of pattern objects." >&2
+    echo "" >&2
+    echo "Every Bash, PowerShell and Monitor command is blocked until it is fixed. The file tool (Write or" >&2
+    echo "Edit) can still fix ff.config.json (other writes are blocked too until it is fixed). In meta mode," >&2
+    echo "which blocks writes to ff.config.json too, fix it outside the session (an editor, or a ! command)." >&2
+    echo "" >&2
+    exit 2
+elif [ "$CRED_RC" -eq 7 ]; then
+    echo "BLOCKED: The credential check could not read the command!" >&2
+    echo "" >&2
+    echo "  ${CRED_FOUND:-the scan could not read the command}" >&2
+    echo "" >&2
+    echo "Try the command again, or split a large command into smaller steps. The scan reads over" >&2
+    echo "pipes and does not need room for temporary files." >&2
+    echo "" >&2
+    exit 2
+elif [ "$CRED_RC" -ne 0 ]; then
+    echo "BLOCKED: The credential check on the command text could not run!" >&2
+    echo "" >&2
+    echo "  ${CRED_FOUND:-the scan exited $CRED_RC}" >&2
+    echo "" >&2
+    echo "Every command is blocked until it can. Fix credentialPatterns in ff.config.json (each pattern" >&2
+    echo "must be an ERE that grep -E accepts) or restore .claude/hooks/_config-reader.sh." >&2
+    echo "" >&2
+    exit 2
 fi
 
 # ============================================
@@ -50,364 +641,557 @@ if echo "$COMMAND" | grep -qE "git\s+commit.*\s-n(\s|$)"; then
     exit 2
 fi
 
-# ============================================
-# SYMLINK LEAK PREVENTION (BLOCKING)
-# ============================================
-# Worktree setup symlinks node_modules and dist/ for efficiency.
-# If those symlinks get staged, they poison every branch on checkout.
-# Block any staged symlink (mode 120000) for a gitignored path.
+ff_warning=
+# Use the command's folder even when the session exported PROJECT_ROOT.
+pipeline_folder() {
+    local dir=$1
+    [[ "$dir" = /* ]] || dir=$PWD/$dir
+    [ -d "$dir" ] || dir=$PWD
+    ff_project_root "$dir"
+    ff_enforcement
+}
 
-if echo "$COMMAND" | grep -qE "^git\s+commit"; then
-    # Check for ANY staged symlink (mode 120000) being added or present.
-    # Exclude deletions (D) - removing a tracked symlink is the fix, not the problem.
-    SYMLINKS=$(git diff --cached --diff-filter=d --raw 2>/dev/null | awk '/120000/{print $NF}')
-    if [ -z "$SYMLINKS" ]; then
-        # Also check the index directly for tracked symlinks in known-bad paths
-        SYMLINKS=$(git ls-files --stage 2>/dev/null | awk '$1 == "120000" && ($4 == "node_modules" || $4 ~ /dist/) {print $4}')
+# Quote for a separate POSIX shell, including apostrophes in a waiver reason.
+terminal_line() {
+    # From variables: bash 3.2 keeps the backslashes of a quote that is written into the expansion.
+    local arg quote="'" escaped="'\\''"
+    printf bash
+    for arg in "$SCRIPT_DIR/ff-change.sh" --repo "$FF_REPO" "$@"; do
+        printf " '%s'" "${arg//$quote/$escaped}"
+    done
+    printf '\n'
+}
+
+# Match an option as a word, never as part of a message.
+has_option() {
+    local option=$1 word
+    shift
+    for word in "$@"; do
+        [ "$word" != -- ] || break
+        [ "$word" != "$option" ] || return 0
+    done
+    return 1
+}
+
+# Compare both configured URLs and the fetch URLs after insteadOf expansion.
+merge_remote() {
+    {
+        git_at "$FF_REPO" config --get-regexp '^remote\..*\.url$'
+        git_at "$FF_REPO" remote -v
+    } 2>/dev/null | LC_ALL=C awk -v pr="$1" '
+        function address(s) {
+            s=tolower(s)
+            if (sub(/^(https|ssh):\/\//,"",s)) sub(/:[0-9]+\//,"/",s)
+            else sub(/:/,"/",s)
+            sub(/^[^\/]*@/,"",s)
+            sub(/\/$/,"",s)
+            sub(/\.git$/,"",s)
+            return s
+        }
+        BEGIN { sub(/\/pull\/[0-9]+\/?$/,"",pr) }
+        $3!="(push)" && address($2)==address(pr) {
+            if (NF==2) { sub(/^remote\./,"",$1); sub(/\.url$/,"",$1) }
+            print $1; exit
+        }'
+}
+
+merge_problem() {
+    ff_problem "$1
+For problems elsewhere or an urgent merge, a person can merge in a terminal. For missing branch records (red run, QA, documents or approval), run git fetch on the change branch, complete them or have a person waive them there, then commit and push."
+}
+
+# Until both commits and the checker are available only the folder can decide.
+merge_unavailable() {
+    local tip
+    case "$FF_ENFORCE" in
+        # A folder that says off has decided. For one without a key a known remote tip can show that the policy is on.
+        off)
+            [ ! -f "$file" ] || ! jq -es '.[-1].pipeline | type=="object" and has("enforce")' "$file" >/dev/null 2>&1 || return
+            [ "${#commits[@]}" -gt 0 ] || return
+            while IFS= read -r tip; do
+                case "$(git_at "$FF_REPO" show "$tip" 2>/dev/null | ff_read_enforcement)" in
+                    warn|block) ff_notice "Merge check: not judged. $1"; return ;;
+                esac
+            done < <(git_at "$FF_REPO" grep --no-color -lF '"enforce"' "${commits[@]}" -- ff.config.json 2>/dev/null)
+            return ;;
+        invalid) merge_problem "BLOCKED: Invalid pipeline.enforce or ff.config.json in $FF_REPO. $1"$'\n'"Merge check: not judged." ;;
+        *) merge_problem "BLOCKED: $1"$'\n'"Merge check: not judged." ;;
+    esac
+}
+
+# One sentence for each merge it looks at: a pass must not look like a check that never ran.
+judge_merge() {
+    local dir=$1 pinned=$2 FF_REPO FF_ENFORCE FF_OWN FF_OWN_UNTOLD untold tips file config= errors reply fields number url base remote ref sha head answer reason
+    # Each merge of a command warns for itself.
+    local ff_warned=false
+    local -a commits=()
+    shift 2
+    # One call for the worktree and all remote tips, at most one grep across them.
+    tips=$(git_at "$dir" rev-parse --show-toplevel --remotes 2>/dev/null) || return
+    FF_REPO=${tips%%$'\n'*}
+    file=$FF_REPO/ff.config.json
+    if [[ "$tips" == *$'\n'* ]]; then
+        while read -r sha; do commits+=("$sha"); done <<<"${tips#*$'\n'}"
     fi
-    if [ -n "$SYMLINKS" ]; then
-        BLOCKED=""
-        for f in $SYMLINKS; do
-            if git check-ignore -q "$f" 2>/dev/null; then
-                BLOCKED="$BLOCKED $f"
+    if [ ! -f "$file" ] || [[ $(<"$file") != *'"enforce"'* ]]; then
+        [ "${#commits[@]}" -gt 0 ] || return
+        # 1 is "found nowhere"; any other failure is no answer, so the request is looked at.
+        git_at "$FF_REPO" grep -qF '"enforce"' "${commits[@]}" -- ff.config.json 2>/dev/null || [ "$?" != 1 ] || return 0
+    fi
+    FF_ENFORCE=off
+    if [ -f "$file" ]; then config=$(<"$file"); FF_ENFORCE=$(ff_read_enforcement <"$file") || FF_ENFORCE=invalid; fi
+    ff_own "$config"
+    untold=$FF_OWN_UNTOLD
+    [ -z "$untold" ] || ff_notice "$untold"
+    local -x GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=20
+    # The variable wins over core.sshCommand and GIT_SSH, which may name the user's key.
+    if [ -z "${GIT_SSH_COMMAND:-}${GIT_SSH:-}" ]; then
+        local -x GIT_SSH_COMMAND="$(git_at "$FF_REPO" config core.sshCommand || echo ssh) -o BatchMode=yes"
+    fi
+    # What gh says beside its answer (a warning, GH_DEBUG) counts only when it fails.
+    errors=$(mktemp 2>/dev/null) || { merge_unavailable 'Cannot make a temporary file.'; return; }
+    [[ "$errors" = /* ]] || errors=$PWD/$errors
+    if ! reply=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+        cd "$dir" && GH_PROMPT_DISABLED=1 gh pr view "$@" --json number,url,baseRefName 2>"$errors"); then
+        reply=$(grep . "$errors" | tail -n 1)
+        rm -f "$errors"
+        merge_unavailable "gh pr view failed: $reply"; return
+    fi
+    rm -f "$errors"
+    if ! fields=$(jq -er 'select((.number|numbers)>0 and (.url|strings|length)>0 and (.baseRefName|strings|length)>0) |
+        [.number,.url,.baseRefName] | @tsv' <<<"$reply" 2>/dev/null); then
+        merge_unavailable 'Invalid gh pr view response.'; return
+    fi
+    IFS=$'\t' read -r number url base <<<"$fields"
+    remote=$(merge_remote "$url")
+    # An origin behind an alias of ssh is known by the key of the folder's config, and only for its own repository.
+    if [ -z "$remote" ] && ff_is_own "$FF_REPO" "$config" &&
+       ff_same_repository "${url%/pull/*}" "$(jq -r .ownRepository.address <<<"$config")"; then remote=origin; fi
+    if [ -z "$remote" ]; then
+        reason="Skipping $url because no remote matched. Check SSH aliases."
+        case "$FF_ENFORCE" in
+            off) merge_unavailable "$reason" ;;
+            *) ff_notice "Merge check: not judged. $reason" ;;
+        esac
+        return
+    fi
+    for ref in "refs/heads/$base" "refs/pull/$number/head"; do
+        if ! reply=$(git_at "$FF_REPO" fetch --refmap= --no-tags --no-recurse-submodules -- "$remote" "$ref" 2>&1) ||
+           ! sha=$(git_at "$FF_REPO" rev-parse --verify FETCH_HEAD 2>/dev/null); then
+            merge_unavailable "git fetch $remote $ref failed: ${reply##*$'\n'}"; return
+        fi
+        if [[ "$ref" == refs/heads/* ]]; then base=$sha; else head=$sha; fi
+    done
+    if [ ! -f "$script" ] || [ ! -r "$script" ]; then
+        merge_unavailable "Cannot read $script."; return
+    fi
+    # A base without the file is a project before its first install: no key.
+    if git_at "$FF_REPO" cat-file -e "$base:ff.config.json" 2>/dev/null; then
+        config=$(git_at "$FF_REPO" show "$base:ff.config.json" 2>/dev/null) &&
+            FF_ENFORCE=$(ff_read_enforcement <<<"$config") || FF_ENFORCE=invalid
+    else FF_ENFORCE=off; fi
+    ff_own "$config"
+    [ -z "$FF_OWN_UNTOLD" ] || [ -n "$untold" ] || ff_notice "$FF_OWN_UNTOLD"
+    case "$FF_ENFORCE" in
+        off) return ;;
+        invalid) merge_problem "BLOCKED: Cannot read ff.config.json or invalid pipeline.enforce at base $base."$'\n'"Merge check: not judged." ;;
+    esac
+    if ! answer=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+        bash "$script" --repo "$FF_REPO" check --base "$base" --head "$head" 2>&1); then
+        if [[ "$answer" == 'BLOCKED: no merge base'$'\n'* ]] &&
+           [ "$(git_at "$FF_REPO" rev-parse --is-shallow-repository)" = true ]; then
+            printf -v answer 'BLOCKED: no merge base\ngit fetch --unshallow %q' "$remote"
+        fi
+        merge_problem "$answer"$'\n'"Merge check: $head of $url does not pass."
+    else
+        ff_notice "Merge check: $head of $url passes${answer:+, $answer}."
+        $pinned || ff_notice "Use --match-head-commit to name that commit."
+    fi
+}
+
+# The splitter appends output targets after the words. Consume option values even
+# when a title looks like a request number or a help flag.
+ask_merge() {
+    local j arg target= request= merged=false pinned=false
+    local -a view=()
+    [ "${words[1]}" = pr ] || return
+    for ((j=2; j<${#words[@]}; j++)); do
+        [ "${tags[j]}" != o ] || break
+        arg=${words[j]}
+        # -dt TITLE is -d -t TITLE: the letters without a value go.
+        while [[ "$arg" = -[dmrs]?* ]]; do arg=-${arg:2}; done
+        case "$arg" in
+            -h|--help|--disable-auto) return ;;
+            -R|--repo) j=$((j+1)); target=${words[j]} ;;
+            -R*) target=${arg#-R}; target=${target#=} ;;
+            --repo=*) target=${arg#*=} ;;
+            --match-head-commit) pinned=true; j=$((j+1)) ;;
+            --match-head-commit=*) pinned=true ;;
+            -A|-b|-F|-t|--author-email|--body|--body-file|--subject) j=$((j+1)) ;;
+            -*) ;;
+            *) if ! $merged; then
+                   [ "$arg" = merge ] || return
+                   merged=true
+               elif [ -z "$request" ]; then request=$arg; fi ;;
+        esac
+    done
+    $merged || return
+    [ -z "$request" ] || view+=("$request")
+    [ -z "$target" ] || view+=(-R "$target")
+    judge_merge "$cwd" "$pinned" "${view[@]}"
+}
+
+ask_bash() {
+    local script=$SCRIPT_DIR/ff-change.sh
+    local line cwd dir cmd sub i j arg path reader action repo
+    local -a words tags args
+    load_helper "$SCRIPT_DIR/_command-parts.sh" ff_command_parts
+    # A merge checks script availability in the request's folder after matching the remote.
+    if [[ "$COMMAND" != *gh*merge* && ( ! -r "$script" || ! -f "$script" ) ]]; then
+        pipeline_folder "$PWD"
+        if [ "$FF_ENFORCE" != off ]; then
+            ff_available "$script"
+        fi
+    fi
+    while IFS= read -r line; do
+        arg=${line:1}
+        case "$line" in
+            d*) cwd=${arg:-$PWD}
+                [[ "$cwd" = /* ]] || cwd=$PWD/$cwd
+                [ -d "$cwd" ] || cwd=$PWD
+                words=(); tags=(); continue ;;
+            e) ;;
+            *) words+=("${arg//$'\034'/$'\n'}"); tags+=("${line:0:1}"); continue ;;
+        esac
+        dir=$cwd cmd=${words[0]##*/} reader=false i=1
+        case "$cmd" in
+            gh) [[ "$COMMAND" != *gh*merge* ]] || ask_merge ;;
+            git)
+                while [ "$i" -lt "${#words[@]}" ]; do
+                    case "${words[i]}" in
+                        -C) i=$((i+1)); arg=${words[i]}
+                            if [[ "$arg" = /* ]]; then dir=$arg; else dir=$dir/$arg; fi ;;
+                        -C*) arg=${words[i]#-C}
+                            if [[ "$arg" = /* ]]; then dir=$arg; else dir=$dir/$arg; fi ;;
+                        -c|--git-dir|--work-tree|--namespace) i=$((i+1)) ;;
+                        -*) ;;
+                        *) break ;;
+                    esac
+                    i=$((i+1))
+                done
+                sub=${words[i]}
+                case "$sub" in
+                    commit)
+                        reader=true
+                        if ! has_option --dry-run "${words[@]:i}" && ! has_option --help "${words[@]:i}" && ! has_option -h "${words[@]:i}"; then
+                            pipeline_folder "$dir"
+                            if [ "$FF_ENFORCE" != off ] && ff_available "$script"; then
+                                ff_may "$SCRIPT_DIR" may-commit
+                            fi
+                        fi ;;
+                    add|status|diff|log|show|ls-files|ls-tree|check-ignore) reader=true ;;
+                    reset) has_option --hard "${words[@]:i}" || reader=true ;;
+                    restore)
+                        if has_option --staged "${words[@]:i}" || has_option -S "${words[@]:i}"; then
+                            has_option --worktree "${words[@]:i}" || has_option -W "${words[@]:i}" || reader=true
+                        fi ;;
+                esac ;;
+            cd|ls|cat|head|tail|wc|stat|test|'['|'[['|jq|grep|rg|diff|echo|printf|for|if|while|until) reader=true ;;
+            find) has_option -delete "${words[@]}" || has_option -exec "${words[@]}" || reader=true ;;
+            bash|ff-change.sh)
+                [ "$cmd" != bash ] || i=2
+                if [ "${words[i-1]##*/}" = ff-change.sh ]; then
+                    reader=true repo=$cwd args=()
+                    for ((j=i; j<${#words[@]}; j++)); do
+                        [ "${tags[j]}" != o ] || continue
+                        arg=${words[j]}
+                        if [ "$arg" = --repo ]; then
+                            j=$((j+1)); repo=${words[j]}
+                            [[ "$repo" = /* ]] || repo=$cwd/$repo
+                        elif [ "${args[0]}" = waive ] && [ "$arg" = --by ]; then
+                            j=$((j+1))
+                        else args+=("$arg"); fi
+                    done
+                    action=${args[0]}
+                    case "$action" in
+                        verdict|plan-verdict|waive)
+                            pipeline_folder "$repo"
+                            if [ "$FF_ENFORCE" != off ]; then
+                                if [ "$action" = waive ] || ! jq -e '.agent_type == "ff-reviewer"' <<< "$HOOK_INPUT" >/dev/null; then
+                                    echo "BLOCKED: Use a person's terminal for $action:" >&2
+                                    if [ "$action" = waive ]; then
+                                        terminal_line waive "${args[1]}" --by person:NAME >&2
+                                    else
+                                        ff_reviewer_hint >&2
+                                        terminal_line "${args[@]}" >&2
+                                    fi
+                                    exit 2
+                                fi
+                            fi ;;
+                    esac
+                fi ;;
+        esac
+        for ((j=0; j<${#words[@]}; j++)); do
+            arg=${words[j]}
+            [[ "$arg" =~ (^|[/=:])\.ff(/|$) ]] || continue
+            # The shell opens no quoted pattern, so it names no file; git opens its own.
+            [ "${tags[j]}" != q ] || [ "$cmd" = git ] || [[ "$arg" != *[*?[]* ]] || continue
+            # In quotes and with a blank it is prose, unless the blank is in the folder before .ff. No record's name has one.
+            if [ "${tags[j]}" = q ] && [[ "$arg" = *[[:space:]]* ]]; then
+                [[ "${arg#*.ff}" != *[[:space:]]* ]] || continue
+                [[ "$arg" = /* ]] || [ -d "$dir/${arg%%/.ff*}" ] || continue
+            fi
+            path=$dir
+            if [ "${tags[j]}" = o ]; then path=$cwd
+            elif [[ "$arg" != --output=* && ( $j = 0 || "${words[j-1]}" != --output ) ]] && $reader; then continue
+            fi
+            case "$arg" in
+                /*) ;;
+                *=*) arg=${arg#*=} ;;
+                *:*) arg=${arg#*:} ;;
+            esac
+            [[ "$arg" != /* ]] || path=
+            path=${path:+$path/}$arg
+            while [ ! -d "$path" ] && [[ "$path" = */* ]]; do path=${path%/*}; done
+            pipeline_folder "${path:-/}"
+            if [ "$FF_ENFORCE" != off ]; then
+                ff_problem "BLOCKED: Records are written by ff-change.sh only. To read them use cat, ls, jq, grep or git log, show and diff on the path itself; to leave them out of something, a quoted pattern like '.ff/*'; to move or remove one, a person's terminal."
             fi
         done
-        if [ -n "$BLOCKED" ]; then
-            echo "" >&2
-            echo "BLOCKED: Staged symlinks for gitignored paths:$BLOCKED" >&2
-            echo "" >&2
-            echo "This usually means a worktree symlink leaked into the commit." >&2
-            echo "Fix: git rm --cached$BLOCKED" >&2
-            echo "" >&2
-            exit 2
-        fi
+    done < <(ff_command_parts "$COMMAND")
+}
+case "$COMMAND" in *gh*merge*|*commit*|*.ff*|*ff-change.sh*) ask_bash ;; esac
+
+# coverage_gap METRIC TARGET CURRENT ALLOWED: prints the shortfall only when it exceeds the allowed hundredths of a point.
+# "?" when a value is empty, because jq could not read it, or awk fails: the gate refuses then.
+# Kept identical to coverage_gap in commit-check.sh (deploy gate still calls this copy).
+coverage_gap() {
+    local number='^[0-9]+([.][0-9]+)?$'
+    if [ -z "$2" ] || [ -z "$3" ]; then
+        echo "Coverage $1 could not be read from the report or the baseline: make them again or remove them." >&2
+        echo "?"
+        return
+    fi
+    if ! [[ $2 =~ $number && $3 =~ $number ]]; then
+        echo "Coverage $1 not compared ($2 vs $3)" >&2
+        return
+    fi
+    LC_ALL=C awk -v target="$2" -v current="$3" -v allowed="$4" 'BEGIN {
+        gap = int(target * 100 + 0.5) - int(current * 100 + 0.5)
+        if (gap > allowed) printf "%.2f", gap / 100
+    }' || echo "?"
+}
+
+# run_commit_check MODE: invokes commit-check.sh; 10 passes, 3 refuses (exit 2), anything else is damage.
+# Any stdout from commit-check.sh is a notice for the answer to the client; it has written the same to stderr itself.
+run_commit_check() {
+    local cc_file="$SCRIPT_DIR/commit-check.sh" cc_rc=0 cc_repo="${SCRIPT_DIR%/.claude/hooks}" cc_out=""
+    if [ ! -e "$cc_file" ] && [ ! -L "$cc_file" ] && [ -n "${PROJECT_ROOT:-}" ] &&
+        [ ! "$SCRIPT_DIR" -ef "$PROJECT_ROOT/.claude/hooks" ] &&
+        [ -e "$PROJECT_ROOT/.claude/hooks/commit-check.sh" ]; then
+        cc_file="$PROJECT_ROOT/.claude/hooks/commit-check.sh"
+        cc_repo="$PROJECT_ROOT"
+    fi
+    if [ -f "$cc_file" ] && [ -r "$cc_file" ]; then
+        cc_out=$(bash "$cc_file" "$@") || cc_rc=$?
+        case "$cc_rc" in
+            10)
+                if [ -n "$cc_out" ]; then
+                    if [ -z "${ff_warning:-}" ]; then exec 8>&1 1>&2; fi
+                    ff_warning="${ff_warning:+$ff_warning }${cc_out//$'\n'/ }"
+                fi
+                return 0 ;;
+            3)
+                exit 2 ;;
+        esac
+    fi
+    echo "BLOCKED: The commit checks could not run because $cc_file is missing or damaged!" >&2
+    if git_at "$cc_repo" cat-file -e HEAD:.claude/hooks/commit-check.sh 2>/dev/null; then
+        echo "In your own terminal or with the ! prefix, from the project root:" >&2
+        echo "  git status && git diff HEAD -- .claude/hooks/commit-check.sh" >&2
+        echo "  git checkout HEAD -- .claude/hooks/commit-check.sh" >&2
+    else
+        echo "Copy .claude/hooks/commit-check.sh from a feature-factory checkout (and git add .claude/hooks/commit-check.sh if it was staged)." >&2
+    fi
+    exit 2
+}
+
+# ============================================
+# COMMIT-TIME CHECKS & DOCUMENTATION REMINDER
+# ============================================
+# Links are checked in any repository; the project's other commit-time checks and documentation
+# actions run only inside the project's repository when state may be written.
+# A command beginning (after blanks) with NAME=VALUE assignments (bare, single-quoted, or double-quoted,
+# without backslash, line break, $ or backquote) and the whole words `git commit` is also recognised,
+# unless one of the assignments sets GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR, GIT_INDEX_FILE, or
+# GIT_OBJECT_DIRECTORY.
+commit_line=$'(^|\n)git[[:blank:]]+commit'
+_cc_nl=$'\n'
+_cc_assign_re="[A-Za-z_][A-Za-z0-9_]*=('[^'${_cc_nl}\\\$\`]*'|\"[^\"${_cc_nl}\\\$\`]*\"|[^[:space:]'\"\\\$\`;|&()<>]*)"
+_cc_prefix_re="^[[:blank:]]*((${_cc_assign_re}[[:blank:]]+)+)git[[:blank:]]+commit([[:space:];&|<>]|$)"
+_cc_one_re="^([A-Za-z_][A-Za-z0-9_]*)=('[^'${_cc_nl}\\\$\`]*'|\"[^\"${_cc_nl}\\\$\`]*\"|[^[:space:]'\"\\\$\`;|&()<>]*)[[:blank:]]+"
+
+_cc_is_commit=false
+_cc_ov_args=()
+_cc_eff_pending="${SKIP_PENDING_ACTIONS:-}"
+if [[ "$COMMAND" =~ $_cc_prefix_re ]]; then
+    _cc_rest="${BASH_REMATCH[1]}"
+    _cc_excluded=false
+    _cc_ov_path_set=0; _cc_ov_path=""
+    _cc_ov_cred_set=0; _cc_ov_cred=""
+    _cc_ov_meta_set=0; _cc_ov_meta=""
+    _cc_ov_tsc_set=0; _cc_ov_tsc=""
+    _cc_ov_pend_set=0; _cc_ov_pend=""
+    _cc_inline_cov=false
+    while [[ "$_cc_rest" =~ $_cc_one_re ]]; do
+        _cc_k="${BASH_REMATCH[1]}"
+        _cc_v="${BASH_REMATCH[2]}"
+        case "$_cc_v" in
+            \'*\') _cc_v=${_cc_v#\'}; _cc_v=${_cc_v%\'} ;;
+            \"*\") _cc_v=${_cc_v#\"}; _cc_v=${_cc_v%\"} ;;
+        esac
+        case "$_cc_k" in
+            GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|GIT_INDEX_FILE|GIT_OBJECT_DIRECTORY)
+                _cc_excluded=true ;;
+            SKIP_PATH_CHECK) _cc_ov_path_set=1; _cc_ov_path="$_cc_v" ;;
+            SKIP_CREDENTIAL_SCAN) _cc_ov_cred_set=1; _cc_ov_cred="$_cc_v" ;;
+            SKIP_META_HOOK_CHECK) _cc_ov_meta_set=1; _cc_ov_meta="$_cc_v" ;;
+            SKIP_TSC_CHECK) _cc_ov_tsc_set=1; _cc_ov_tsc="$_cc_v" ;;
+            SKIP_PENDING_ACTIONS) _cc_ov_pend_set=1; _cc_ov_pend="$_cc_v" ;;
+            SKIP_COVERAGE_CHECK) _cc_inline_cov=true ;;
+        esac
+        _cc_rest="${_cc_rest#"${BASH_REMATCH[0]}"}"
+    done
+    if [ "$_cc_excluded" = false ]; then
+        _cc_is_commit=true
+        [ "$_cc_ov_path_set" -eq 0 ] || _cc_ov_args+=(--ov "SKIP_PATH_CHECK=$_cc_ov_path")
+        [ "$_cc_ov_cred_set" -eq 0 ] || _cc_ov_args+=(--ov "SKIP_CREDENTIAL_SCAN=$_cc_ov_cred")
+        [ "$_cc_ov_meta_set" -eq 0 ] || _cc_ov_args+=(--ov "SKIP_META_HOOK_CHECK=$_cc_ov_meta")
+        [ "$_cc_ov_tsc_set" -eq 0 ] || _cc_ov_args+=(--ov "SKIP_TSC_CHECK=$_cc_ov_tsc")
+        [ "$_cc_ov_pend_set" -eq 0 ] || _cc_eff_pending="$_cc_ov_pend"
+        [ "$_cc_inline_cov" = false ] || _cc_ov_args+=(--inline-skip-coverage)
     fi
 fi
+if [ "$_cc_is_commit" = false ] && [[ "$COMMAND" =~ $commit_line ]]; then
+    _cc_is_commit=true
+fi
 
-# ============================================
-# PRE-COMMIT DOCUMENTATION REMINDER
-# ============================================
+if [ "$_cc_is_commit" = true ]; then
+    if [ "$(git_at "$PWD" rev-parse --show-toplevel 2>/dev/null)" -ef "$PROJECT_ROOT" ] &&
+        ff_can_write_state; then
+        # Determine project root and source environment detection
+        load_helper "$SCRIPT_DIR/_meta-mode.sh" run_if_meta get_claude_dir
+        _cc_sid=$(printf '%s' "$HOOK_INPUT" | jq -r '.session_id // empty' 2>/dev/null)
 
-# Check if this is a git commit (but not the --no-verify checks above which already exited)
-if echo "$COMMAND" | grep -qE "^git\s+commit"; then
-    # Determine project root and source environment detection
-    source "$SCRIPT_DIR/_meta-mode.sh"
+        run_commit_check --guard --session-id "$_cc_sid" ${_cc_ov_args[@]+"${_cc_ov_args[@]}"}
 
-    # ============================================
-    # EPHEMERAL BRANCH WARNING
-    # ============================================
-    # Warn when committing to branches that look like validation/headless runs.
-    # These branches should not accumulate feature work — commit to main instead.
-    CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
-    if echo "$CURRENT_BRANCH" | grep -qE "^(validation-|headless-|uber-val-|fresh-install-)"; then
-        echo "" >&2
-        echo "EPHEMERAL BRANCH: $CURRENT_BRANCH" >&2
-        echo "" >&2
-        echo "You are committing to what looks like a validation/test branch." >&2
-        echo "If this is feature work, switch to main first:" >&2
-        echo "" >&2
-        echo "  git stash && git checkout main && git stash pop" >&2
-        echo "" >&2
-        echo "If this commit is intentionally on this branch, proceed." >&2
-        echo "" >&2
-    fi
-
-    # ============================================
-    # COVERAGE REGRESSION GUARDRAIL (BLOCKING)
-    # ============================================
-    # Prevents agents from deleting tests or reducing coverage.
-    # Two checks: (1) test file deletion detection (instant, always runs),
-    # (2) coverage baseline comparison (instant, runs if baseline exists).
-    if [ "${SKIP_COVERAGE_CHECK:-}" != "true" ]; then
-        # Check 1: Detect test file deletions in staged changes
-        # pytest names tests tests/test_foo.py and foo_test.py, not foo.test.py, so the
-        # stock JS-only pattern would let a pytest test deletion through unseen on a Python
-        # project. Match both conventions alongside the original JS/TS/.test.py forms.
-        DELETED_TESTS=$(git diff --staged --name-only --diff-filter=D 2>/dev/null \
-            | grep -E '\.(test|spec)\.(js|ts|py)$|(^|/)test_[^/]*\.py$|_test\.py$' || true)
-        if [ -n "$DELETED_TESTS" ]; then
-            DELETED_COUNT=$(echo "$DELETED_TESTS" | wc -l | tr -d ' ')
-            echo "" >&2
-            echo "BLOCKED: $DELETED_COUNT test file(s) being deleted" >&2
-            echo "" >&2
-            echo "$DELETED_TESTS" | head -10 >&2
-            echo "" >&2
-            echo "Test files should not be deleted without explicit approval." >&2
-            echo "If this is intentional, override: SKIP_COVERAGE_CHECK=true" >&2
-            echo "" >&2
-            exit 2
+        # Call the consolidated flywheel-doc-check (environment-aware)
+        FLYWHEEL_HOOK="$SCRIPT_DIR/flywheel-doc-check.sh"
+        if [ -x "$FLYWHEEL_HOOK" ]; then
+            "$FLYWHEEL_HOOK" --force
         fi
 
-        # Check 2: Coverage baseline regression (if baseline exists)
-        BASELINE_FILE="$PROJECT_ROOT/.coverage-baseline.json"
-        CURRENT_COVERAGE="$PROJECT_ROOT/coverage/coverage-summary.json"
-        if [ -f "$BASELINE_FILE" ] && [ -f "$CURRENT_COVERAGE" ] && command -v jq &>/dev/null; then
-            # Compare each metric -- block if any drops more than 2%
-            REGRESSION_FOUND=false
-            REGRESSION_DETAILS=""
-            for METRIC in statements branches functions lines; do
-                BASELINE_VAL=$(jq -r ".coverage.$METRIC // 0" "$BASELINE_FILE" 2>/dev/null)
-                CURRENT_VAL=$(jq -r ".total.$METRIC.pct // 0" "$CURRENT_COVERAGE" 2>/dev/null)
-                DROP=$(echo "$BASELINE_VAL - $CURRENT_VAL" | bc -l 2>/dev/null || echo "0")
-                if [ "$(echo "$DROP > 2" | bc -l 2>/dev/null || echo "0")" = "1" ]; then
-                    REGRESSION_FOUND=true
-                    REGRESSION_DETAILS="${REGRESSION_DETAILS}  $METRIC: ${CURRENT_VAL}% (was ${BASELINE_VAL}%, dropped ${DROP}%)\n"
+        # ============================================
+        # AUTO-CLEAR ADDRESSED PENDING ACTIONS
+        # ============================================
+        PENDING_ACTIONS="$CLAUDE_PENDING_ACTIONS"
+        if [ -f "$PENDING_ACTIONS" ]; then
+            STAGED_FILES=$(git diff --staged --name-only 2>/dev/null)
+            if [ -n "$STAGED_FILES" ]; then
+                CLEARED_COUNT=0
+                TEMP_FILE=$(mktemp)
+                while IFS= read -r line; do
+                    # A line about an incomplete list was worked out for this commit: staging the document is not enough.
+                    if echo "$line" | grep -q "^\- \[" && [[ "$line" != *": does not name "*" file beside it" ]]; then
+                        # Extract doc path: text between bullet and " - "
+                        DOC_PATH=$(echo "$line" | sed -n 's/.*• \(.*\) - .*/\1/p')
+                        # Resolve aliases
+                        case "$DOC_PATH" in
+                            "Root CLAUDE.md") RESOLVED="CLAUDE.md" ;;
+                            "Verify doc-map.md"*) RESOLVED=".claude/references/doc-map.md" ;;
+                            ".meta/"*) RESOLVED="" ;;  # gitignored, skip
+                            "Relevant "*) RESOLVED="" ;;  # too vague, skip
+                            *) RESOLVED="$DOC_PATH" ;;
+                        esac
+                        # Check if resolved path is in staged files: the file itself, or any in a folder that ends in /
+                        if [ -n "$RESOLVED" ] && { printf '%s\n' "$STAGED_FILES" | grep -xF "$RESOLVED" >/dev/null ||
+                            [[ "$RESOLVED" == */ && $'\n'"$STAGED_FILES" == *$'\n'"$RESOLVED"* ]]; }; then
+                            TIMESTAMP=$(echo "$line" | sed -n 's/.*\[\(.*\)\].*/\1/p')
+                            echo "*Auto-cleared [$TIMESTAMP]: $DOC_PATH - staged in this commit*" >> "$TEMP_FILE"
+                            CLEARED_COUNT=$((CLEARED_COUNT + 1))
+                        else
+                            echo "$line" >> "$TEMP_FILE"
+                        fi
+                    else
+                        echo "$line" >> "$TEMP_FILE"
+                    fi
+                done < "$PENDING_ACTIONS"
+                mv "$TEMP_FILE" "$PENDING_ACTIONS"
+                if [ "$CLEARED_COUNT" -gt 0 ]; then
+                    echo "" >&2
+                    echo "Doc flywheel: Auto-cleared $CLEARED_COUNT pending action(s) addressed in this commit." >&2
                 fi
-            done
-            if [ "$REGRESSION_FOUND" = true ]; then
-                echo "" >&2
-                echo "BLOCKED: Coverage regression detected (>2% drop)" >&2
-                echo "" >&2
-                printf "%b" "$REGRESSION_DETAILS" >&2
-                echo "" >&2
-                echo "Add tests to restore coverage before committing." >&2
-                echo "To update baseline: ./scripts/save-coverage-baseline.sh" >&2
-                echo "Override: SKIP_COVERAGE_CHECK=true git commit ..." >&2
-                echo "" >&2
-                exit 2
             fi
         fi
-    fi
 
-    # ============================================
-    # META REFERENCE LEAKAGE WARNING
-    # ============================================
-    # Warn if staged files contain .meta/ references (potential leakage)
-    if git diff --staged 2>/dev/null | grep -qE '\.meta/'; then
+        # ============================================
+        # COMMIT CHECKLIST PROMPT (Non-blocking)
+        # ============================================
         echo "" >&2
-        echo "WARNING: Staged changes reference .meta/" >&2
+        echo "COMMIT CHECKLIST" >&2
+        echo "  [ ] Updated todo if applicable?" >&2
+        echo "  [ ] Captured learnings?" >&2
+        echo "  [ ] Design decision documented if architectural?" >&2
         echo "" >&2
-        echo "This may indicate meta-development content leaking into shipped code." >&2
-        echo "Review with: git diff --staged | grep '.meta/'" >&2
-        echo "" >&2
-        echo "If this is intentional documentation about the separation, proceed." >&2
-        echo "" >&2
-    fi
 
-    # ============================================
-    # LOCAL PATH LEAKAGE CHECK (BLOCKING)
-    # ============================================
-    # Block commits that ship hardcoded local directory paths.
-    # These break for anyone who clones the repo to a different location.
-    LOCAL_PATH_LEAKS=$(git diff --staged 2>/dev/null \
-        | grep '^+' | grep -v '^+++' \
-        | grep -En '/Users/[a-zA-Z0-9_.-]+/(workspaces|Desktop|Documents|Downloads|Library|Projects|repos|src|code|dev)/|/home/[a-zA-Z0-9_.-]+/(workspaces|Desktop|Documents|Downloads|Projects|repos|src|code|dev)/' \
-        || true)
-    if [ -n "$LOCAL_PATH_LEAKS" ]; then
-        echo "" >&2
-        echo "BLOCKED: Hardcoded local paths in staged changes" >&2
-        echo "" >&2
-        echo "These paths won't work for other users:" >&2
-        echo "$LOCAL_PATH_LEAKS" | head -10 >&2
-        echo "" >&2
-        echo "Use dynamic alternatives:" >&2
-        echo '  $HOME, $PROJECT_ROOT, $(git rev-parse --show-toplevel)' >&2
-        echo '  $(pwd), relative paths, or $(dirname "$0")' >&2
-        echo "" >&2
-        echo "Override: SKIP_PATH_CHECK=true git commit ..." >&2
-        echo "" >&2
-        if [ "${SKIP_PATH_CHECK:-}" != "true" ]; then
-            exit 2
-        fi
-    fi
-
-    # ============================================
-    # META-ONLY HOOK REGISTRATION CHECK (BLOCKING)
-    # ============================================
-    # Block commits that register meta-only scripts as shipped hooks.
-    # A meta-only script exits immediately when CLAUDE_META_MODE != true,
-    # meaning it does nothing for fresh-clone users — dead code in settings.json.
-    if git diff --staged --name-only 2>/dev/null | grep -qF '.claude/settings.json'; then
-        # Extract hook script filenames from added lines in the diff
-        NEW_HOOK_FILES=$(git diff --staged -- .claude/settings.json 2>/dev/null \
-            | grep '^+' | grep '\.sh"' \
-            | grep -oE '[a-zA-Z0-9_-]+\.sh' \
-            | sort -u)
-
-        if [ -n "$NEW_HOOK_FILES" ]; then
-            META_ONLY_HOOKS=""
-            for hook_file in $NEW_HOOK_FILES; do
-                # Resolve to full path (hooks live in .claude/hooks/)
-                hook_path="$PROJECT_ROOT/.claude/hooks/$hook_file"
-                [ -f "$hook_path" ] || continue
-
-                # Check first 20 lines for meta-mode-only guard:
-                #   if [ "$CLAUDE_META_MODE" != "true" ]; then exit 0; fi
-                if head -20 "$hook_path" | tr '\n' ' ' \
-                    | grep -qE 'CLAUDE_META_MODE.*!=.*true.*exit 0'; then
-                    META_ONLY_HOOKS="${META_ONLY_HOOKS}  -> ${hook_file} (exits when not in meta-mode)\n"
-                fi
-            done
-
-            if [ -n "$META_ONLY_HOOKS" ]; then
+        # ============================================
+        # PENDING DOCUMENTATION ACTIONS (BLOCKING)
+        # ============================================
+        if [ -f "$PENDING_ACTIONS" ]; then
+            ACTION_COUNT=$(grep -c "^\- \[" "$PENDING_ACTIONS" 2>/dev/null) || ACTION_COUNT=0
+            if [ "$ACTION_COUNT" -gt 0 ]; then
                 echo "" >&2
-                echo "BLOCKED: Meta-only script registered as a shipped hook" >&2
+                echo "PENDING DOCUMENTATION ACTIONS ($ACTION_COUNT items)" >&2
                 echo "" >&2
-                printf "%b" "$META_ONLY_HOOKS" >&2
+                grep "^\- \[" "$PENDING_ACTIONS" >&2
                 echo "" >&2
-                echo "Scripts that exit 0 outside meta-mode do nothing for" >&2
-                echo "fresh-clone users. Don't register them in settings.json." >&2
-                echo "" >&2
-                echo "Override: SKIP_META_HOOK_CHECK=true git commit ..." >&2
-                echo "" >&2
-                if [ "${SKIP_META_HOOK_CHECK:-}" != "true" ]; then
+
+                # Check for escape hatch (environment variable or recognised prefix assignment)
+                if [ "$_cc_eff_pending" = "true" ] || [ "$_cc_eff_pending" = "1" ]; then
+                    _pa_items=$(grep "^\- \[" "$PENDING_ACTIONS" 2>/dev/null | tail -n 15)
+                    if [ "${#_pa_items}" -gt 2000 ]; then
+                        _pa_items="...${_pa_items:$((${#_pa_items} - 1997))}"
+                    fi
+                    ff_notice "SKIP_PENDING_ACTIONS let this through: Pending documentation actions ($ACTION_COUNT items): $_pa_items"
+                    _pa_head=$(git_at "$PWD" rev-parse --verify HEAD 2>/dev/null || echo "unborn")
+                    EMIT_SESSION_ID="$_cc_sid"
+                    if ! declare -F emit_event >/dev/null 2>&1; then
+                        [ ! -f "$SCRIPT_DIR/_emit-event.sh" ] || source "$SCRIPT_DIR/_emit-event.sh" 2>/dev/null
+                    fi
+                    _pa_payload=$(jq -nc \
+                        --arg head "$_pa_head" \
+                        '{check:"pending_actions", tier:2, head:$head, reason:"SKIP_PENDING_ACTIONS", mechanism:"SKIP_PENDING_ACTIONS", caller:"guard"}' 2>/dev/null) || _pa_payload=""
+                    if [ -z "$_pa_payload" ] || ! emit_event "bypass_used" "$_pa_payload" 2>/dev/null; then
+                        echo "pre-bash-validate: could not log bypass_used event for pending_actions (tier 2, reason SKIP_PENDING_ACTIONS)." >&2
+                    fi
+                elif ff_warns "$PROJECT_ROOT" qualityChecks; then
+                    ff_notice "Notice: Pending documentation actions must be addressed! $(grep '^- \[' "$PENDING_ACTIONS")"
+                else
+                    echo "BLOCKED: Pending documentation actions must be addressed!" >&2
+                    echo "" >&2
+                    echo "Options:" >&2
+                    echo "  1. Address the pending actions and clear the file" >&2
+                    echo "  2. Override: SKIP_PENDING_ACTIONS=true git commit ..." >&2
+                    echo "" >&2
+                    echo "To clear after addressing:" >&2
+                    echo "  rm $PENDING_ACTIONS" >&2
+                    echo "" >&2
                     exit 2
                 fi
             fi
         fi
-    fi
-
-    # ============================================
-    # TYPE CHECK (BLOCKING) — config-driven
-    # ============================================
-    # Runs the language-appropriate type check for staged source files.
-    # Supports: TypeScript (tsc), Go (go vet), Python (mypy), Rust (cargo check).
-    # Override with .typeCheck.command in ff.config.json, or skip with SKIP_TSC_CHECK=true.
-    TYPE_CHECK_CMD=$(ff_config ".typeCheck.command" "" 2>/dev/null)
-    PROJECT_LANG=$(ff_config ".project.language" "javascript" 2>/dev/null)
-
-    # Determine the type check command if not explicitly configured
-    if [ -z "$TYPE_CHECK_CMD" ]; then
-        case "$PROJECT_LANG" in
-            javascript|typescript)
-                # Only run tsc if there are staged .ts/.tsx files and a tsconfig.json
-                STAGED_TS=$(git diff --staged --name-only 2>/dev/null | grep -E '\.(ts|tsx)$' || true)
-                if [ -n "$STAGED_TS" ] && [ -f "$PROJECT_ROOT/tsconfig.json" ] && command -v npx &>/dev/null; then
-                    TYPE_CHECK_CMD="npx tsc --noEmit"
-                fi
-                ;;
-            go)
-                STAGED_GO=$(git diff --staged --name-only 2>/dev/null | grep -E '\.go$' || true)
-                if [ -n "$STAGED_GO" ] && command -v go &>/dev/null; then
-                    TYPE_CHECK_CMD="go vet ./..."
-                fi
-                ;;
-            python)
-                STAGED_PY=$(git diff --staged --name-only 2>/dev/null | grep -E '\.py$' || true)
-                if [ -n "$STAGED_PY" ] && command -v mypy &>/dev/null; then
-                    TYPE_CHECK_CMD="mypy ."
-                fi
-                ;;
-            rust)
-                STAGED_RS=$(git diff --staged --name-only 2>/dev/null | grep -E '\.rs$' || true)
-                if [ -n "$STAGED_RS" ] && command -v cargo &>/dev/null; then
-                    TYPE_CHECK_CMD="cargo check"
-                fi
-                ;;
-        esac
-    fi
-
-    if [ -n "$TYPE_CHECK_CMD" ]; then
-        TYPE_CHECK_EXIT=0
-        TYPE_CHECK_OUT=$(cd "$PROJECT_ROOT" && eval "$TYPE_CHECK_CMD" 2>&1) || TYPE_CHECK_EXIT=$?
-        # Detect failures: tsc uses 'error TS', others use non-zero exit
-        TYPE_CHECK_FAILED=false
-        if echo "$TYPE_CHECK_OUT" | grep -q 'error TS'; then
-            TYPE_CHECK_FAILED=true
-        elif [ "$TYPE_CHECK_EXIT" -ne 0 ] && [ "$PROJECT_LANG" != "javascript" ] && [ "$PROJECT_LANG" != "typescript" ]; then
-            TYPE_CHECK_FAILED=true
-        fi
-
-        if [ "$TYPE_CHECK_FAILED" = true ]; then
-            echo "" >&2
-            echo "BLOCKED: Type check failed ($TYPE_CHECK_CMD)" >&2
-            echo "$TYPE_CHECK_OUT" | head -15 >&2
-            echo "" >&2
-            echo "Fix type errors before committing." >&2
-            echo "Override: SKIP_TSC_CHECK=true git commit ..." >&2
-            echo "" >&2
-            if [ "${SKIP_TSC_CHECK:-}" != "true" ]; then
-                exit 2
-            fi
-        fi
-    fi
-
-    # Call the consolidated flywheel-doc-check (environment-aware)
-    FLYWHEEL_HOOK="$SCRIPT_DIR/flywheel-doc-check.sh"
-    if [ -x "$FLYWHEEL_HOOK" ]; then
-        "$FLYWHEEL_HOOK" --force
-    fi
-
-    # ============================================
-    # AUTO-CLEAR ADDRESSED PENDING ACTIONS
-    # ============================================
-    PENDING_ACTIONS="$CLAUDE_PENDING_ACTIONS"
-    if [ -f "$PENDING_ACTIONS" ]; then
-        STAGED_FILES=$(git diff --staged --name-only 2>/dev/null)
-        if [ -n "$STAGED_FILES" ]; then
-            CLEARED_COUNT=0
-            TEMP_FILE=$(mktemp)
-            while IFS= read -r line; do
-                if echo "$line" | grep -q "^\- \["; then
-                    # Extract doc path: text between bullet and " - "
-                    DOC_PATH=$(echo "$line" | sed -n 's/.*• \(.*\) - .*/\1/p')
-                    # Resolve aliases
-                    case "$DOC_PATH" in
-                        "Root CLAUDE.md") RESOLVED="CLAUDE.md" ;;
-                        "Verify doc-map.md"*) RESOLVED=".claude/references/doc-map.md" ;;
-                        ".meta/"*) RESOLVED="" ;;  # gitignored, skip
-                        "Relevant "*) RESOLVED="" ;;  # too vague, skip
-                        *) RESOLVED="$DOC_PATH" ;;
-                    esac
-                    # Check if resolved path is in staged files
-                    if [ -n "$RESOLVED" ] && echo "$STAGED_FILES" | grep -qF "$RESOLVED"; then
-                        TIMESTAMP=$(echo "$line" | sed -n 's/.*\[\(.*\)\].*/\1/p')
-                        echo "*Auto-cleared [$TIMESTAMP]: $DOC_PATH - staged in this commit*" >> "$TEMP_FILE"
-                        CLEARED_COUNT=$((CLEARED_COUNT + 1))
-                    else
-                        echo "$line" >> "$TEMP_FILE"
-                    fi
-                else
-                    echo "$line" >> "$TEMP_FILE"
-                fi
-            done < "$PENDING_ACTIONS"
-            mv "$TEMP_FILE" "$PENDING_ACTIONS"
-            if [ "$CLEARED_COUNT" -gt 0 ]; then
-                echo "" >&2
-                echo "Doc flywheel: Auto-cleared $CLEARED_COUNT pending action(s) addressed in this commit." >&2
-            fi
-        fi
-    fi
-
-    # ============================================
-    # COMMIT CHECKLIST PROMPT (Non-blocking)
-    # ============================================
-    echo "" >&2
-    echo "COMMIT CHECKLIST" >&2
-    echo "  [ ] Updated todo if applicable?" >&2
-    echo "  [ ] Captured learnings?" >&2
-    echo "  [ ] Design decision documented if architectural?" >&2
-    echo "" >&2
-
-    # ============================================
-    # PENDING DOCUMENTATION ACTIONS (BLOCKING)
-    # ============================================
-    if [ -f "$PENDING_ACTIONS" ]; then
-        ACTION_COUNT=$(grep -c "^\- \[" "$PENDING_ACTIONS" 2>/dev/null || echo "0")
-        if [ "$ACTION_COUNT" -gt 0 ]; then
-            echo "" >&2
-            echo "PENDING DOCUMENTATION ACTIONS ($ACTION_COUNT items)" >&2
-            echo "" >&2
-            grep "^\- \[" "$PENDING_ACTIONS" >&2
-            echo "" >&2
-
-            # Check for escape hatch (environment variable)
-            if [ "$SKIP_PENDING_ACTIONS" = "true" ] || [ "$SKIP_PENDING_ACTIONS" = "1" ]; then
-                echo "Skipping pending-actions check (SKIP_PENDING_ACTIONS set)" >&2
-                echo "" >&2
-            else
-                echo "BLOCKED: Pending documentation actions must be addressed!" >&2
-                echo "" >&2
-                echo "Options:" >&2
-                echo "  1. Address the pending actions and clear the file" >&2
-                echo "  2. Override: SKIP_PENDING_ACTIONS=true git commit ..." >&2
-                echo "" >&2
-                echo "To clear after addressing:" >&2
-                echo "  rm $PENDING_ACTIONS" >&2
-                echo "" >&2
-                exit 2
-            fi
-        fi
+    else
+        run_commit_check --guard-links
     fi
 fi
 
@@ -415,108 +1199,216 @@ fi
 # FORCE PUSH PROTECTION
 # ============================================
 
-if echo "$COMMAND" | grep -qE "git\s+push.*--force"; then
+# Two rules, each enough to refuse. The first reads the whole command: a push with --force, and main or
+# master anywhere. The second finds the other spellings in one line of the command: -f, alone or in a
+# cluster, --force in its longer and shorter forms, --delete or -d, each with main or master, or with
+# --all or --branches; a + or an empty source on main itself (+main, :main); --mirror with any remote.
+# It does not parse the shell: backslashes and braces are dropped and brackets count as spaces, a quoted text
+# is one word unless it holds a push itself, as in bash -c, eval or ssh, and lines end at ; & and | too. A line that starts
+# with git commit, git log, echo, printf or a grep only talks about a push, and a dry run changes nothing.
+# Any word "push" after git counts as the command, except behind stash: git takes too many options before it.
+# Left open: a push in $( ) or backticks inside an echo, printf or commit message; a ; & or | inside quotes
+# between the push and its flag; a refspec that covers every branch.
+# In doubt it refuses, and prints the words that count. A one-line command without a push starts no process.
+forced_push_words() {
+    [[ "$1" == *git*push* || "$1" == *\\$'\n'* ]] || return 0
+    printf '%s\n' "$1" | awk '
+        # A quoted text is one word. Only one that stands alone, or behind -c, and holds a push is a command,
+        # and not behind -o, where it is a push option.
+        function unquote(rest,    out, part, n) {
+            gsub(/\$"/, "\"", rest)
+            gsub(/\$\047/, "\047", rest)
+            for (n = 0; n < 100 && match(rest, /"[^"]*"|\047[^\047]*\047/); n++) {
+                part = substr(rest, RSTART + 1, RLENGTH - 2)
+                out = out substr(rest, 1, RSTART - 1)
+                rest = substr(rest, RSTART + RLENGTH)
+                if (part ~ /git.*push/ && (out == "" || out ~ /([ \t(]|-c)$/) && out !~ /[ \t](-[a-z]*o|--push-option)[ \t]+$/) { out = out " "; rest = part " " rest; continue }
+                gsub(/[ \t()<>`]+/, "_", part)
+                sub(/^#/, "_#", part)
+                out = out part
+            }
+            return out rest
+        }
+        function look(text,    lines, line, l, words, w, i, git, push, dry, main, ref, force, hit) {
+            # Redirections go first: the & in 2>&1 ends no line.
+            gsub(/[<>]&[0-9-]*/, " ", text)
+            gsub(/&>/, " ", text)
+            lines = split(text, line, /[;&|]/)
+            for (l = 1; l <= lines; l++) {
+                if (line[l] ~ /^[ \t]*([A-Za-z_][A-Za-z0-9_]*=[^ \t]*[ \t]+)*(git[ \t]+((-[Cc][ \t]+[^ \t]+|-[^ \t]+)[ \t]+)*(commit|log|grep)|echo|printf|[ef]?grep|rg)[ \t]/) continue
+                # What stands in $( ) or backticks is a command of its own, and one word here.
+                for (i = 0; i < 50 && (match(line[l], /\$\([^()]*\)/) || match(line[l], /`[^`]*`/)); i++) {
+                    line[++lines] = substr(line[l], RSTART + 1, RLENGTH - 2)
+                    line[l] = substr(line[l], 1, RSTART - 1) "x" substr(line[l], RSTART + RLENGTH)
+                }
+                line[l] = unquote(line[l])
+                gsub(/["\047]git[ \t]/, " &", line[l])
+                gsub(/["\047\\{}]/, "", line[l])
+                gsub(/[`()<>\r]/, " ", line[l])
+                words = split(line[l], w, /[ \t]+/)
+                git = push = dry = 0
+                force = ref = hit = ""
+                for (i = 1; i <= words && w[i] !~ /^#/; i++) {
+                    if (!push) {
+                        if (w[i] ~ /(^|\/)git(\.exe)?$/) git = 1
+                        else if (w[i] == "stash") git = 0
+                        else if (git && w[i] == "push") push = 1
+                        continue
+                    }
+                    # Behind -o the word is a push option of its own, not a flag or a ref.
+                    if (w[i - 1] ~ /^(-[a-z]*o|--push-option)$/) continue
+                    main = w[i] !~ /^-/ && w[i] ~ /^(\+|[^:]*:)?(refs\/heads\/|heads\/)?(main|master)$/
+                    if (main || w[i] ~ /^--(al|br)/) ref = w[i]
+                    if (w[i] ~ /^--mi/ || (main && w[i] ~ /^[+:]/)) hit = w[i]
+                    if (w[i] ~ /^--(forc|de)/ || w[i] ~ /^-[a-np-zA-Z0-9]*[df][a-zA-Z0-9]*$/) force = w[i]
+                    if (w[i] == "--no-dry-run") dry = 0
+                    else if (w[i] ~ /^--dry/ || w[i] ~ /^-[a-mp-z0-9]*n[a-z0-9]*$/) dry = 1
+                }
+                if (dry) continue
+                if (hit != "") { print "git push " hit; return 1 }
+                if (force != "" && ref != "") { print "git push " force " " ref; return 1 }
+            }
+            return 0
+        }
+        # A line that ends in a backslash goes on in the next one, unless it is a comment.
+        !(text == "" && /^[ \t]*#/) && sub(/\\\r?$/, "") { text = text $0; next }
+        { found = look(text $0); text = ""; if (found) exit }
+        END { if (!found && text != "") look(text) }'
+}
+
+FORCED_PUSH=$(forced_push_words "$COMMAND")
+if [ -z "$FORCED_PUSH" ] && echo "$COMMAND" | grep -qE "git\s+push.*--force"; then
     if echo "$COMMAND" | grep -qE "\s(main|master)(\s|$)"; then
-        echo "BLOCKED: Force push to main/master is not allowed!" >&2
-        echo "" >&2
-        echo "Force pushing to protected branches can cause data loss." >&2
-        echo "If you need to revert changes, use 'git revert' instead." >&2
-        echo "" >&2
-        exit 2
+        FORCED_PUSH="git push --force main or master, somewhere in the same command"
     fi
+fi
+if [ -n "$FORCED_PUSH" ]; then
+    echo "BLOCKED: Force push to main/master is not allowed!" >&2
+    echo "" >&2
+    echo "  Found: $FORCED_PUSH" >&2
+    echo "" >&2
+    echo "Force pushing to protected branches, mirroring over them or deleting them can cause data loss." >&2
+    echo "If you need to revert changes, use 'git revert' instead." >&2
+    echo "If the command only mentions such a push, put that text in a file (git commit -F <file>). If it" >&2
+    echo "pushes another branch, run that push as a command of its own." >&2
+    echo "" >&2
+    exit 2
 fi
 
 # ============================================
-# DEPLOYMENT VALIDATION (CONFIG-DRIVEN)
+# DEPLOYMENT VALIDATION (BLOCKING — CONFIG-DRIVEN; uncommitted changes warn)
 # ============================================
 
 DEPLOY_CMD=$(ff_config ".deployment.command" "" 2>/dev/null)
 
-if [ -n "$DEPLOY_CMD" ] && echo "$COMMAND" | grep -qF "$DEPLOY_CMD"; then
-    echo "Deployment detected - running pre-deployment validation..."
+# foreign_commit: true for a command with a git commit in it that runs in another repository. Its message may name the
+# deploy command, and telling a mention from a call would take a shell parser.
+foreign_commit() {
+    [ ! "$(git_at "$PWD" rev-parse --show-toplevel 2>/dev/null)" -ef "$PROJECT_ROOT" ] &&
+        grep -qE "(^|[^[:alnum:]_-])git[[:space:]]([^;&|]*[[:space:]])?commit([[:space:]]|$)" <<< "${COMMAND//$'\n'/ }"
+}
+
+# A command that could not start never qualifies for a quality notice.
+deploy_failure() {
+    local status=$1 message=$2
+    shift 2
+    if [ "$status" != 126 ] && [ "$status" != 127 ] && ff_warns "$PROJECT_ROOT" qualityChecks; then
+        ff_notice "Notice: $message"
+    else
+        printf '\nBLOCKED: %s\n\n' "$message" >&2
+        printf '%s\n' "$@" >&2
+        exit 2
+    fi
+}
+
+if [ -n "$DEPLOY_CMD" ] && echo "$COMMAND" | grep -qF "$DEPLOY_CMD" && ! foreign_commit; then
+    # Test and coverage commands can create files in their working directory.
+    cd "$PROJECT_ROOT" || exit 2
+    echo "Deployment detected - running pre-deployment validation..." >&2
 
     # Check for uncommitted changes
-    if [ -d ".git" ]; then
+    if [ -e ".git" ]; then
         UNCOMMITTED=$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')
         if [ "$UNCOMMITTED" -gt 0 ]; then
-            echo "WARNING: You have $UNCOMMITTED uncommitted change(s)."
-            echo "Consider committing before deployment."
-            echo ""
+            echo "WARNING: You have $UNCOMMITTED uncommitted change(s)." >&2
+            echo "Consider committing before deployment." >&2
+            echo "" >&2
         fi
     fi
 
     # Run tests (config-driven)
     TEST_CMD=$(ff_config ".testing.command" "npm test" 2>/dev/null)
-    echo "Running tests..."
-    if ! $TEST_CMD --silent 2>/dev/null; then
-        echo "" >&2
-        echo "BLOCKED: Tests are failing!" >&2
-        echo "" >&2
-        echo "All tests must pass before deployment." >&2
-        echo "Run '$TEST_CMD' to see failures and fix them." >&2
-        echo "" >&2
-        exit 2
+    echo "Running tests..." >&2
+    if $TEST_CMD --silent >&2; then
+        echo "Tests passed" >&2
+    else
+        deploy_failure "$?" "Tests are failing!" "All tests must pass before deployment." \
+            "Run '$TEST_CMD' to see failures and fix them."
     fi
-    echo "Tests passed"
 
     # Check code coverage (config-driven threshold)
     COVERAGE_CMD=$(ff_config ".testing.coverageCommand" "" 2>/dev/null)
     COVERAGE_MIN=$(ff_config ".testing.coverageThreshold" "80" 2>/dev/null)
 
     if [ -n "$COVERAGE_CMD" ]; then
-        echo "Checking code coverage..."
+        echo "Checking code coverage..." >&2
         COVERAGE_SUMMARY="coverage/coverage-summary.json"
 
-        if [ ! -f "$COVERAGE_SUMMARY" ] || [ "package.json" -nt "$COVERAGE_SUMMARY" ]; then
-            $COVERAGE_CMD 2>/dev/null || true
-        fi
-
-        if [ -f "$COVERAGE_SUMMARY" ] && command -v jq &> /dev/null; then
-            STATEMENTS=$(jq -r '.total.statements.pct // 0' "$COVERAGE_SUMMARY" 2>/dev/null)
-            BRANCHES=$(jq -r '.total.branches.pct // 0' "$COVERAGE_SUMMARY" 2>/dev/null)
-
-            COVERAGE_FAILED=false
+        COV_RC=0
+        # shellcheck disable=SC2086 # Expanded unquoted as on main, without reparsing shell syntax via bash -c.
+        # The x keeps blank lines at the end of the output, which $( ) would drop: they count among the last 15.
+        COV_OUT=$(cov_rc=0; $COVERAGE_CMD 2>&1 || cov_rc=$?; printf x; exit "$cov_rc") || COV_RC=$?
+        COV_OUT=${COV_OUT%x}
+        COV_OUT=${COV_OUT%$'\n'}
+        if [ "$COV_RC" -ne 0 ]; then
+            COV_MSG="the coverage command could not run or failed (status $COV_RC)"
+            if [ -n "$COV_OUT" ]; then
+                COV_MSG="$COV_MSG"$'\n'"$(printf '%s\n' "$COV_OUT" | tail -n 15)"
+            fi
+            deploy_failure "$COV_RC" "$COV_MSG" \
+                "Repair testing.coverageCommand in ff.config.json, or leave it empty to go without." \
+                "It runs as plain words: no quotes, pipes, && or variables; put those into a script." \
+                "If the command only mentions the deploy, put that text in a file (git commit -F <file>)."
+        elif [ -e "$COVERAGE_SUMMARY" ] || [ -L "$COVERAGE_SUMMARY" ]; then
+            COVERAGE_MIN=${COVERAGE_MIN%$'\r'}
             FAILED_METRICS=""
+            for METRIC in statements branches; do
+                CURRENT_VAL=""
+                if [ -f "$COVERAGE_SUMMARY" ]; then
+                    CURRENT_VAL=$(jq -ers "if length == 1 and (.[0]|type) == \"object\" then .[0].total.$METRIC.pct // 0 else empty end" "$COVERAGE_SUMMARY" 2>/dev/null) || CURRENT_VAL=""
+                fi
+                CURRENT_VAL=${CURRENT_VAL%$'\r'}
+                GAP=$(coverage_gap "$METRIC" "$COVERAGE_MIN" "$CURRENT_VAL" 0)
+                if [ "$GAP" = "?" ]; then
+                    echo "BLOCKED: coverage $METRIC: could not be read or compared ($COVERAGE_SUMMARY)" >&2
+                    exit 2
+                elif [ -n "$GAP" ]; then
+                    FAILED_METRICS="${FAILED_METRICS}$METRIC: ${CURRENT_VAL}%, "
+                fi
+            done
 
-            if [ "$(echo "$STATEMENTS < $COVERAGE_MIN" | bc -l 2>/dev/null || echo "0")" = "1" ]; then
-                COVERAGE_FAILED=true
-                FAILED_METRICS="${FAILED_METRICS}statements: ${STATEMENTS}%, "
-            fi
-            if [ "$(echo "$BRANCHES < $COVERAGE_MIN" | bc -l 2>/dev/null || echo "0")" = "1" ]; then
-                COVERAGE_FAILED=true
-                FAILED_METRICS="${FAILED_METRICS}branches: ${BRANCHES}%, "
-            fi
-
-            if [ "$COVERAGE_FAILED" = true ]; then
+            if [ -n "$FAILED_METRICS" ]; then
                 FAILED_METRICS=$(echo "$FAILED_METRICS" | sed 's/, $//')
-                echo "" >&2
-                echo "BLOCKED: Code coverage below ${COVERAGE_MIN}% threshold!" >&2
-                echo "" >&2
-                echo "Failed metrics: $FAILED_METRICS" >&2
-                echo "" >&2
-                exit 2
+                deploy_failure 1 "Code coverage below ${COVERAGE_MIN}% threshold!"$'\n'"Failed metrics: $FAILED_METRICS" "Report: $COVERAGE_SUMMARY"
+            else
+                echo "Coverage check passed" >&2
             fi
-            echo "Coverage check passed"
         fi
     fi
 
     # Run linting (config-driven)
     LINT_CMD=$(ff_config ".linting.command" "" 2>/dev/null)
     if [ -n "$LINT_CMD" ]; then
-        echo "Running linter..."
-        if ! $LINT_CMD --silent 2>/dev/null; then
-            echo "" >&2
-            echo "BLOCKED: Linting errors detected!" >&2
-            echo "" >&2
-            echo "Fix linting errors before deployment." >&2
-            echo "" >&2
-            exit 2
+        echo "Running linter..." >&2
+        if $LINT_CMD --silent >&2; then
+            echo "Linting passed" >&2
+        else
+            deploy_failure "$?" "Linting errors detected!" "Fix linting errors before deployment."
         fi
-        echo "Linting passed"
     fi
 
-    echo "Pre-deployment validation complete."
-    echo ""
+    echo "Pre-deployment validation complete." >&2
+    echo "" >&2
 fi
 
-exit 0
+ff_finish

@@ -7,21 +7,23 @@
 # 2. Recent commits (since session start) - catches post-commit needs
 # 3. Session-tracked files (from post-write hook) - catches everything touched
 # 4. Validation failures (from PatternTracker) - catches unresolved issues
+#
+# It writes two kinds of line to pending-actions.md:
+#   - [time] • DOC - ...         something in DOC is out of date; pre-bash-validate.sh stops the commit
+#   - (note) [time] • DOC - ...  something the hook only suspects; it stops nothing
 
 # Parse hook input for session_id (PostToolUse passes JSON on stdin)
-HOOK_INPUT=""
-if [ ! -t 0 ]; then
-    HOOK_INPUT="$(cat)"
-fi
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/_read-stdin.sh"
+read_hook_stdin HOOK_INPUT || true
 HOOK_SESSION_ID=""
 if [ -n "$HOOK_INPUT" ] && command -v jq &> /dev/null; then
     HOOK_SESSION_ID="$(echo "$HOOK_INPUT" | jq -r '.session_id // empty' 2>/dev/null)"
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
 # Source environment detection helper
 source "$SCRIPT_DIR/_meta-mode.sh"
+ff_can_write_state || exit 0
 
 # Source config reader for doc mappings
 if [ -f "$SCRIPT_DIR/_config-reader.sh" ]; then
@@ -61,6 +63,10 @@ if [ "$FORCE" = false ] && [ -f "$LAST_RUN_FILE" ]; then
     fi
 fi
 
+# Check if we're in a git repo (including linked worktrees where .git is a file)
+cd "$PROJECT_ROOT" || exit 0
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
+
 # Update last run timestamp
 mkdir -p "$(dirname "$LAST_RUN_FILE")"
 date +%s > "$LAST_RUN_FILE"
@@ -68,9 +74,97 @@ date +%s > "$LAST_RUN_FILE"
 # Get timestamp for display
 TIMESTAMP=$(date '+%Y-%m-%d %H:%M')
 
-# Check if we're in a git repo (including linked worktrees, where .git is a file)
-cd "$PROJECT_ROOT" || exit 0
-git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
+# ============================================
+# LISTS THAT A STAGED FILE MAKES INCOMPLETE (BLOCKING)
+# ============================================
+
+# A document that names every file of a folder (same extension, four or more) is a list of that folder.
+# When a commit adds a file there, the list has to name it too. A document that names only some of them is
+# no list, and nothing is asked. A name counts as the full file name, behind the path to it from the top or from
+# the document's folder; alone only in a document of that folder or of one above it. When in doubt nothing is
+# asked: a missed reminder does no harm, a commit stopped without reason does.
+
+escape_pattern() { printf '%s' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g'; }
+
+# path_pattern DIR DOC: a pattern for the paths to DIR that may stand in front of a file name in DOC: the path
+# from the top, or the one from DOC's own folder.
+path_pattern() {
+    local dir="$1/" from="" up="" full="" alone=""
+    [ "$1" != . ] || dir=""
+    case "$2" in */*) from="${2%/*}/" ;; esac
+    case "$dir" in "$from"*) alone="?" ;; esac
+    [ -z "$dir" ] || full="$(escape_pattern "$dir")|"
+    # Drop what both have in common, then go up once for each folder left.
+    while [ -n "$from" ] && [ "${dir%%/*}" = "${from%%/*}" ]; do dir="${dir#*/}"; from="${from#*/}"; done
+    while [ -n "$from" ]; do up="../$up"; from="${from#*/}"; done
+    printf '%s' "($full([.]/)?$(escape_pattern "$up$dir"))$alone"
+}
+
+# names_all TEXT PATH_PATTERN NAME...: true when TEXT names each of them. Only blanks, quotes, brackets and the
+# signs below separate names; anything else, @ and bytes beyond ASCII included, belongs to one.
+names_all() {
+    local text="$1" path="$2" name other=$'[][:space:]"\'`(){}<>|,;:=*[]'
+    shift 2
+    for name in "$@"; do
+        name=$(escape_pattern "$name")
+        LC_ALL=C grep -qE "(^|$other)$path$name([.]?\$|[.]?$other|[#?!])" <<< "$text" || return 1
+    done
+}
+
+incomplete_lists() {
+    local -a added=() siblings=() staying=() patterns=()
+    local file kind dir ext path doc text here
+    # No renames: a file moved into a folder is new there.
+    while IFS= read -r -d '' file; do
+        case "${file##*/}" in *.*) added+=("$file") ;; esac
+    done < <(git diff --cached --name-only --no-renames --diff-filter=A -z HEAD 2>/dev/null)
+    [ "${#added[@]}" -gt 0 ] || return 0
+    # One pass for each folder and extension, with or without a slash in the path.
+    printf '%s\n' "${added[@]}" | sed -e '/\//!s|^|./|' -e 's|/[^/]*\([.][^./]*\)$|/\1|' | sort -u | while IFS= read -r kind; do
+        dir="${kind%/*}"
+        ext="${kind##*/}"
+        siblings=()
+        patterns=()
+        while IFS= read -r -d '' file; do
+            case "$file" in *"$ext") siblings+=("${file##*/}"); patterns+=(-e "${file##*/}") ;; esac
+        done < <(git ls-tree -z --name-only HEAD "$dir/" 2>/dev/null)
+        [ "${#siblings[@]}" -ge 4 ] || continue
+        staying=()
+        for file in "${siblings[@]}"; do
+            if git cat-file -e ":$([ "$dir" = . ] || printf '%s/' "$dir")$file" 2>/dev/null; then staying+=("$file"); fi
+        done
+        [ "${#staying[@]}" -gt 0 ] || continue
+        while IFS= read -r -d '' doc; do
+            doc="${doc#HEAD:}"
+            path=$(path_pattern "$dir" "$doc")
+            names_all "$(git show "HEAD:$doc")" "$path" "${siblings[@]}" || continue
+            text=$(git show ":$doc" 2>/dev/null) && [ -f "$doc" ] && [ ! -L "$doc" ] || continue
+            here=$(cat < "$doc") || continue
+            # "git commit -a" takes the worktree's text of the document along: it has to be a list still, like the
+            # staged one, and a name in either is enough.
+            names_all "$text" "$path" "${staying[@]}" && names_all "$here" "$path" "${staying[@]}" || continue
+            text="$text"$'\n'"$here"
+            for file in "${added[@]}"; do
+                [ "$dir" != . ] || file="./$file"
+                [ "${file%/*}" = "$dir" ] || continue
+                case "$file" in *"$ext") ;; *) continue ;; esac
+                names_all "$text" "$path" "${file##*/}" ||
+                    printf '%s\n' "• $doc: does not name ${file#./}, but every other $ext file beside it"
+            done
+        done < <(git grep -lzF --all-match "${patterns[@]}" HEAD -- '*.md' 2>/dev/null)
+    done
+}
+
+# The blocking lines are worked out afresh each time, so one goes by itself once it is no longer true. So do
+# the open questions that this hook once wrote in the same form. Lines of anyone else stay.
+if [ -f "$PENDING_ACTIONS_FILE" ]; then
+    KEPT_ACTIONS=$(grep -vE '^- \[[0-9: -]*\] • (.*: does not name .* file beside it|.+\.(md|mdx|markdown|txt|rst|adoc) - if patterns changed in .*|Root CLAUDE\.md - (hooks section if behavior changed|if new test patterns established)|Verify doc-map\.md points to updated references|Relevant CLAUDE\.md - (if interfaces or config options changed|[0-9]+ unresolved validation patterns( \(categories: .*\))?)|\.meta/todo\.md - update task tracking|DESIGN_DECISIONS\.md - review if architectural decisions were made|\.env\.example - ensure new env vars are documented)$' "$PENDING_ACTIONS_FILE" |
+        awk 'FILENAME != "-" { own[$0] = 1; next }
+            { text = $0; if (!(sub(/^- \[[0-9: -]*\] /, "", text) && text in own)) print }' \
+            <(ff_doc_mappings | awk -F '\t' '{ print "• " $2 " - if patterns changed in " $1 }') -)
+    printf '%s\n' "$KEPT_ACTIONS" > "$PENDING_ACTIONS_FILE"
+fi
+INCOMPLETE_LISTS=$(incomplete_lists)
 
 # ============================================
 # COLLECT FILES FROM ALL THREE SOURCES
@@ -124,19 +218,10 @@ if [ -n "$PATTERN_DB" ] && command -v jq &> /dev/null; then
     fi
 fi
 
-# Source 5: CLAUDE.md inventory drift
-DRIFT_SCRIPT="$PROJECT_ROOT/scripts/check-claude-doc-drift.sh"
-if [ -x "$DRIFT_SCRIPT" ]; then
-    DRIFT_OUTPUT=$("$DRIFT_SCRIPT" --quiet 2>/dev/null || true)
-    if [ -n "$DRIFT_OUTPUT" ]; then
-        ALL_FILES="$ALL_FILES"$'\n'"$DRIFT_OUTPUT"
-    fi
-fi
-
 # Deduplicate, clean up, and exclude flywheel's own output files
 ALL_FILES=$(echo "$ALL_FILES" | grep -v "^$" | grep -v "pending-actions\.\(md\|json\)" | grep -v "\.session-files" | grep -v "\.session-start" | grep -v "\.last-doc-check" | grep -v "\.sessions/" | sort -u)
 
-if [ -z "$ALL_FILES" ]; then
+if [ -z "$ALL_FILES" ] && [ -z "$INCOMPLETE_LISTS" ]; then
     exit 0
 fi
 
@@ -144,92 +229,126 @@ fi
 # GENERATE DOC SUGGESTIONS (CONFIG-DRIVEN)
 # ============================================
 
-SUGGESTIONS=""   # blocking: each one states a fact that can be made false
-ADVISORIES=""    # non-blocking: worth a look, but nothing here is checkable
+SUGGESTIONS=""
 
-# Findings that BLOCK a commit must describe what is being committed. Judging every
-# uncommitted file meant a docs-only commit could be refused over unrelated work in
-# progress — the same "blocks the present for something not landing" failure that
-# accumulating findings caused. Advisories still consider everything.
-STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACMR 2>/dev/null)
-BLOCKING_SCOPE="${STAGED_FILES:-}"
-
-# Did this change touch a given path? Advisory scope: everything uncommitted.
-touched() { echo "$ALL_FILES" | grep -qF "$1"; }
-
-# Is this path part of what is actually being committed?
-staged() { [ -n "$BLOCKING_SCOPE" ] && echo "$BLOCKING_SCOPE" | grep -qF "$1"; }
-
-# Config-driven doc mappings. A mapping is only a finding when the source changed
-# and its documentation did NOT change alongside it. "Source changed, so review the
-# doc" is unfalsifiable — you can never satisfy it — which is what made this gate
-# block forever and train everyone to reach for the override.
+# Config-driven doc mappings: map source directories to documentation files
 while IFS=$'\t' read -r SOURCE_PATTERN DOC_TARGET; do
     [ -z "$SOURCE_PATTERN" ] && continue
-    if staged "$SOURCE_PATTERN" && ! touched "$DOC_TARGET"; then
-        SUGGESTIONS="${SUGGESTIONS}• ${SOURCE_PATTERN} changed but ${DOC_TARGET} did not\n"
+    if echo "$ALL_FILES" | grep -q "$SOURCE_PATTERN"; then
+        SUGGESTIONS="${SUGGESTIONS}• ${DOC_TARGET} - if patterns changed in ${SOURCE_PATTERN}\n"
     fi
 done < <(ff_doc_mappings)
 
-# This repository has no todo.md; living state lives in STATUS.md, updated after merges or
-# pushes rather than on every branch commit, so tracked-directory edits do not gate on todo.md.
+# Generic suggestions that apply to any project
 
-# New env vars without the example file following.
-if staged ".env" && ! touched ".env.example"; then
-    SUGGESTIONS="${SUGGESTIONS}• .env changed but .env.example did not\n"
+# Check for hook changes
+if echo "$ALL_FILES" | grep -q ".claude/hooks"; then
+    SUGGESTIONS="${SUGGESTIONS}• Root CLAUDE.md - hooks section if behavior changed\n"
 fi
 
-# A real count of unresolved validation failures is evidence, not a guess.
+# Check for reference doc changes
+if echo "$ALL_FILES" | grep -q ".claude/references"; then
+    SUGGESTIONS="${SUGGESTIONS}• Verify doc-map.md points to updated references\n"
+fi
+
+# Check for config/type changes
+if echo "$ALL_FILES" | grep -qE "(types|config)\.(ts|js|json)$"; then
+    SUGGESTIONS="${SUGGESTIONS}• Relevant CLAUDE.md - if interfaces or config options changed\n"
+fi
+
+# Check for test changes
+if echo "$ALL_FILES" | grep -qE "(__tests__|test/|tests/|\.test\.|\.spec\.)"; then
+    SUGGESTIONS="${SUGGESTIONS}• Root CLAUDE.md - if new test patterns established\n"
+fi
+
+# Check for significant code changes that should be tracked in todo
+TRACKED_DIRS=$(ff_config_array ".trackedDirectories" 2>/dev/null)
+TRACKED_MATCH=false
+if [ -n "$TRACKED_DIRS" ]; then
+    while IFS= read -r dir; do
+        if echo "$ALL_FILES" | grep -q "^${dir}"; then
+            TRACKED_MATCH=true
+            break
+        fi
+    done <<< "$TRACKED_DIRS"
+fi
+if [ "$TRACKED_MATCH" = true ]; then
+    if [ "$CLAUDE_META_MODE" = "true" ]; then
+        SUGGESTIONS="${SUGGESTIONS}• .meta/todo.md - update task tracking\n"
+    fi
+fi
+
+# Check for design decision changes (many files changed = possible architectural decision)
+NEW_FILES_COUNT=$(echo "$ALL_FILES" | wc -l | tr -d ' ')
+if [ "$NEW_FILES_COUNT" -gt 3 ]; then
+    SUGGESTIONS="${SUGGESTIONS}• DESIGN_DECISIONS.md - review if architectural decisions were made\n"
+fi
+
+# Check for env changes
+if echo "$ALL_FILES" | grep -qE "\.env"; then
+    SUGGESTIONS="${SUGGESTIONS}• .env.example - ensure new env vars are documented\n"
+fi
+
+# Check for validation failure patterns (Source 4)
 if [ "$UNRESOLVED_PATTERNS" -gt 0 ]; then
-    SUGGESTIONS="${SUGGESTIONS}• $UNRESOLVED_PATTERNS unresolved validation patterns"
+    SUGGESTIONS="${SUGGESTIONS}• Relevant CLAUDE.md - $UNRESOLVED_PATTERNS unresolved validation patterns"
     if [ -n "$PATTERN_CATEGORIES" ]; then
         SUGGESTIONS="${SUGGESTIONS} (categories: $PATTERN_CATEGORIES)"
     fi
     SUGGESTIONS="${SUGGESTIONS}\n"
 fi
 
-# --- Advisory only. These are prompts to think, and a prompt to think must never
-# --- be a gate: there is no edit that makes "if behaviour changed" stop being true.
-touched ".claude/hooks" && ADVISORIES="${ADVISORIES}• CLAUDE.md hooks section, if hook behaviour changed\n"
-touched ".claude/references" && ADVISORIES="${ADVISORIES}• doc-map.md, if it should point at updated references\n"
-if echo "$ALL_FILES" | grep -qE "(types|config)\.(ts|js|json)$"; then
-    ADVISORIES="${ADVISORIES}• CLAUDE.md, if interfaces or config options changed\n"
-fi
-if echo "$ALL_FILES" | grep -qE "(__tests__|test/|tests/|test_|\.test\.|\.spec\.)"; then
-    ADVISORIES="${ADVISORIES}• CLAUDE.md, if new test patterns were established\n"
-fi
-NEW_FILES_COUNT=$(echo "$ALL_FILES" | wc -l | tr -d ' ')
-if [ "$NEW_FILES_COUNT" -gt 3 ]; then
-    ADVISORIES="${ADVISORIES}• DESIGN_DECISIONS.md, if an architectural decision was made\n"
-fi
-
 # ============================================
 # WRITE SUGGESTIONS TO PENDING-ACTIONS
 # ============================================
 
-if [ -n "$SUGGESTIONS" ]; then
-    # Rewritten every run, never appended to. A finding states a fact that was true
-    # when it was written; kept around, it becomes a claim about the past that blocks
-    # work in the present. The previous append-with-24h-dedup meant "tests/ changed
-    # but todo.md did not" kept blocking after todo.md had been updated — the same
-    # unfalsifiable trap in a slower form.
-    cat > "$PENDING_ACTIONS_FILE" << 'EOF'
+if [ -n "$SUGGESTIONS" ] || [ -n "$INCOMPLETE_LISTS" ]; then
+    # Initialize pending-actions.md if it doesn't exist
+    if [ ! -f "$PENDING_ACTIONS_FILE" ]; then
+        mkdir -p "$(dirname "$PENDING_ACTIONS_FILE")"
+        cat > "$PENDING_ACTIONS_FILE" << 'EOF'
 # Pending Documentation Actions
 
-Findings from the documentation flywheel, re-evaluated on every run. Each one names a
-change that landed without its documentation following. Make the statement false and it
-disappears — there is nothing here to dismiss.
+Actions detected by the documentation flywheel. Review before committing.
 
 ---
 
 EOF
+    fi
 
+    if [ -n "$INCOMPLETE_LISTS" ]; then
+        printf '%s\n' "$INCOMPLETE_LISTS" | sed "s/^/- [$TIMESTAMP] /" >> "$PENDING_ACTIONS_FILE"
+    fi
+
+    # Count sources for context
     UNCOMMITTED_COUNT=$(echo "$UNCOMMITTED" | grep -c "." 2>/dev/null | tr -d '\n' || echo "0")
     COMMITTED_COUNT=$(echo "$COMMITTED_FILES" | grep -c "." 2>/dev/null | tr -d '\n' || echo "0")
     SESSION_COUNT=$(echo "$SESSION_TRACKED" | grep -c "." 2>/dev/null | tr -d '\n' || echo "0")
 
+    # Append new actions (dedup with 24h staleness)
+    NOW_EPOCH=$(date +%s)
+    STALE_THRESHOLD=86400  # 24 hours in seconds
+
     echo -e "$SUGGESTIONS" | while IFS= read -r line; do
-        [ -n "$line" ] && echo "- [$TIMESTAMP] $line" >> "$PENDING_ACTIONS_FILE"
+        if [ -n "$line" ]; then
+            SUGGESTION_TEXT=$(echo "$line" | sed 's/^• //')
+            EXISTING_LINE=$(grep -F "$SUGGESTION_TEXT" "$PENDING_ACTIONS_FILE" 2>/dev/null | tail -1)
+
+            if [ -z "$EXISTING_LINE" ]; then
+                echo "- (note) [$TIMESTAMP] $line" >> "$PENDING_ACTIONS_FILE"
+            else
+                EXISTING_TS=$(echo "$EXISTING_LINE" | sed -n 's/^.*\[\([0-9-]* [0-9:]*\)\].*$/\1/p')
+                if [ -n "$EXISTING_TS" ]; then
+                    EXISTING_EPOCH=$(date -j -f "%Y-%m-%d %H:%M" "$EXISTING_TS" "+%s" 2>/dev/null \
+                        || date -d "$EXISTING_TS" "+%s" 2>/dev/null \
+                        || echo "0")
+                    AGE=$((NOW_EPOCH - EXISTING_EPOCH))
+                    if [ "$AGE" -gt "$STALE_THRESHOLD" ]; then
+                        echo "- (note) [$TIMESTAMP] $line" >> "$PENDING_ACTIONS_FILE"
+                    fi
+                fi
+            fi
+        fi
     done
 
     # Output summary to stderr (visible in hook output)
@@ -240,18 +359,6 @@ EOF
     fi
     SUMMARY="$SUMMARY)"
     echo "$SUMMARY" >&2
-fi
-
-if [ -z "$SUGGESTIONS" ] && [ -f "$PENDING_ACTIONS_FILE" ]; then
-    rm -f "$PENDING_ACTIONS_FILE"
-fi
-
-if [ -n "$ADVISORIES" ]; then
-    echo "" >&2
-    echo "Worth a look (advisory — never blocks):" >&2
-    echo -e "$ADVISORIES" | while IFS= read -r line; do
-        [ -n "$line" ] && echo "  $line" >&2
-    done
 fi
 
 exit 0

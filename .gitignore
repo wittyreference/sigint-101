@@ -9,3 +9,9 @@ __pycache__/
 .claude/worktrees/
 data/*.db
 data/
+.meta/
+.claude/.session-*
+.claude/.last-doc-check
+.claude/.compact-pending
+.claude/archive/plans/
+.env

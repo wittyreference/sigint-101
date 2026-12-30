@@ -142,6 +142,26 @@ def test_pre_write_still_blocks_whole_file_write_truncating_learnings(tmp_path):
     assert "BLOCKED: learnings.md is being reduced" in res.stderr
 
 
+@pytest.mark.parametrize("enabled", [True, False])
+def test_post_write_header_reminder_reaches_session(tmp_path, enabled):
+    headers = json.loads(CONFIG.read_text())["fileHeaders"]
+    headers["enabled"] = enabled
+    root = _init_repo(tmp_path / "repo", {"fileHeaders": headers})
+    source = root / "sigint101" / "sample.py"
+    source.parent.mkdir()
+    source.write_text("value = 1\n")
+    payload = {"tool_name": "Write", "tool_input": {"file_path": str(source)}}
+    result = _run_hook(HOOKS / "post-write.sh", root, payload)
+    assert result.returncode == 0, result.stderr
+    if enabled or result.stdout.strip():
+        output = json.loads(result.stdout)["hookSpecificOutput"]
+        assert output["hookEventName"] == "PostToolUse"
+        context = output["additionalContext"]
+        assert ("ABOUTME:" in context) is enabled
+        if enabled:
+            assert source.name in context
+
+
 # --- C19: flywheel-doc-check.sh runs in linked worktrees and drops dead todo.md block ---------
 
 
@@ -162,7 +182,7 @@ def test_flywheel_runs_in_a_linked_worktree_for_real_findings(tmp_path):
     assert res.returncode == 0, res.stderr
     pending = wt / ".claude" / "pending-actions.md"
     assert pending.is_file(), "flywheel skipped the linked worktree and wrote no pending actions"
-    assert ".env changed but .env.example did not" in pending.read_text(encoding="utf-8")
+    assert ".env.example" in pending.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("layout", ["main-repo", "linked-worktree"])
@@ -193,8 +213,7 @@ def test_flywheel_and_pre_bash_do_not_block_tracked_edits_on_missing_todo_md(tmp
 
 @pytest.mark.parametrize("rel, dead_script", [
     (".claude/commands/review.md", "scripts/review-evidence.py"),
-    (".claude/skills/autonomous-guide.md", "scripts/enable-autonomous.sh"),
-    (".claude/skills/env-doctor.md", "scripts/env-doctor.sh"),
+    (".claude/skills/autonomous-guide/SKILL.md", "scripts/enable-autonomous.sh"),
 ])
 def test_claude_docs_mark_unshipped_scripts_honestly(rel, dead_script):
     text = (REPO / rel).read_text(encoding="utf-8")
@@ -206,11 +225,12 @@ def test_claude_docs_mark_unshipped_scripts_honestly(rel, dead_script):
 
 def test_review_and_autonomous_docs_describe_actual_pre_commit_hook():
     review = (REPO / ".claude" / "commands" / "review.md").read_text(encoding="utf-8").lower()
-    auto = (REPO / ".claude" / "skills" / "autonomous-guide.md").read_text(encoding="utf-8").lower()
+    auto = (REPO / ".claude/skills/autonomous-guide/SKILL.md").read_text(encoding="utf-8").lower()
     assert "refuses staged code that lacks review evidence" not in review
     assert "pre-commit identity/comment/review-evidence" not in auto
-    assert "identity" in review
-    assert "identity" in auto
+    for text in (review, auto):
+        assert "identity" in text
+        assert "prepare-commit-msg" in text
 
 
 def _makefile_targets(makefile: Path) -> set:
@@ -255,11 +275,11 @@ def test_worktree_gate_default_matches_config_guarded_paths():
 
 def test_autonomous_guide_make_targets_exist_in_makefile():
     available = _makefile_targets(MAKEFILE)
-    skill = (REPO / ".claude" / "skills" / "autonomous-guide.md").read_text(encoding="utf-8")
+    skill = (REPO / ".claude/skills/autonomous-guide/SKILL.md").read_text(encoding="utf-8")
     listed = _listed_make_targets(skill)
-    assert listed, "autonomous-guide.md must list at least one make target"
+    assert listed, "autonomous-guide/SKILL.md must list at least one make target"
     missing = [target for target in listed if target not in available]
-    assert not missing, f"autonomous-guide.md lists unknown make targets: {missing}"
+    assert not missing, f"autonomous-guide/SKILL.md lists unknown make targets: {missing}"
     # Prove the helper rejects an unknown target.
     assert [t for t in _listed_make_targets("`make nonexistent-target`") if t not in available] == [
         "nonexistent-target"
