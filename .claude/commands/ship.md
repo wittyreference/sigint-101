@@ -95,10 +95,11 @@ gh pr create \
 
 ## Phase 3: Wait for CI
 
-Enable auto-merge so we don't need to poll:
+Enable auto-merge so we don't need to poll. Squash only, as in `/push`: a merge commit made on GitHub
+stamps the account's primary email.
 
 ```bash
-gh pr merge <pr-number> --auto --merge --match-head-commit "$(git rev-parse HEAD)"
+gh pr merge <pr-number> --auto --squash --match-head-commit "$(git rev-parse HEAD)"
 ```
 
 Then check current CI status once:

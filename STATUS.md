@@ -20,8 +20,8 @@ and new to radio. **Next: the first reader does lessons 1 to 4 on a Nomad's own 
   everything that was on the device before still there.
 - Decided by the owner on 2026-12-27: the course calls its device **the Nomad**, everywhere. `tests/test_device_name.py` holds it.
   "Recon" stays in the maker's full name, in file names, stored keys and dated records such as the ones below.
-- Done: Feature Factory warns a session about missed pipeline steps, a new source file without a test and missing
-  headers. Git checks staged changes even after `cd DIR && git commit` in a session. Read and then delete any
+- Done: Feature Factory warns a session about missed pipeline steps, a new source file without a test and a new test
+  file without its header; a new source file without its header is refused, as before. Git checks staged changes even after `cd DIR && git commit` in a session. Read and then delete any
   `.claude/pending-actions.md` left from before the update, since an old line stops every commit.
   A commit from here into another repository is judged by that repository alone.
   A real password never belongs in a test either.
