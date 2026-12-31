@@ -91,6 +91,8 @@ for src in "$ROOT"/CLAUDE.md "$ROOT"/.claude/rules/*.md "$ROOT"/.claude/skills/*
     while IFS= read -r line_text || [ -n "$line_text" ]; do
         n=$((n + 1))
         case "$line_text" in '```'*) if [ "$in_fence" = true ]; then in_fence=false; else in_fence=true; fi; continue ;; esac
+        # Most lines name no file; passing over them here saves a handful of processes for each.
+        case "$line_text" in *.md*|*.sh*|*.js*) ;; *) continue ;; esac
         echo "$line_text" | grep -qE "$CONDITIONAL_RE" && continue
         case "$line_text" in *'├──'*|*'└──'*|*'│'*) continue ;; esac
         is_table=false; case "$line_text" in '|'*) is_table=true ;; esac

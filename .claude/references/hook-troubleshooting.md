@@ -15,7 +15,7 @@ In another repository without a config, the session’s credential rules still a
 
 Check `qualityChecks` and `privatePaths` at the top of the target worktree’s `ff.config.json`. Neither inherits a session setting from another repository. Documentation reminders and deploy checks use the Bash guard’s project. Only `"warn"` changes the default refusal. A project warning does not log a bypass, and a later check can still block the call.
 
-`privatePaths` covers staged local paths and ignored symlinks. `qualityChecks` covers missing headers, suspected injection, recoverable learnings truncation, documentation reminders, deleted tests, coverage regressions, type failures and deployment checks. For a learnings refusal, check that HEAD holds the current file. For command status 126 or 127, check the executable and PATH. Repair unreadable coverage reports before retrying.
+`privatePaths` covers staged local paths and refused staged symlinks. Refused is a new or changed link that points outside the repository or to a file that git ignores, one that git itself ignores, and one named `node_modules` or `dist`; a link whose target isn't in the commit is a note. Exceptions are listed in `.claude/skills/hooks-reference/SKILL.md`. `qualityChecks` covers missing headers, suspected injection, recoverable learnings truncation, documentation reminders, deleted tests, coverage regressions, type failures and deployment checks. For a learnings refusal, check that HEAD holds the current file. For command status 126 or 127, check the executable and PATH. Repair unreadable coverage reports before retrying.
 
 ## Quick Reference: All Hooks
 
@@ -48,19 +48,21 @@ write guard refuses every Write, Edit and NotebookEdit call. If a shared helper 
 every Bash, Write, Edit and NotebookEdit call is refused, including attempts to repair the
 guards through those tools.
 
-Run these checks yourself from the project root in your terminal. Inside
-Claude Code you can also prefix each shell command with `!`.
+When a guard cannot complete, Claude Code reports only one of these two:
+
+- **`failed; blocking because onFailure is "block"`:** From the project root in your terminal (or prefixed with `!` inside Claude Code), check whether the guard scripts and shared helpers exist, are executable, and parse, and read what the hook printed:
 
 ```bash
 for file in .claude/hooks/{pre-bash-validate,pre-write-validate,commit-check,_project-root,_read-stdin,_config-reader,_meta-mode,_emit-event,_safety-patterns}.sh; do
+    [ -x "$file" ] || echo "not executable: $file"
     bash -n "$file"
 done
 ```
 
-Review changes to the broken file with `git diff -- <file>`. Save any edits you
-need, then run `git checkout -- <file>` with the actual path to discard unstaged
-changes to that file. Check that the guards are executable. If calls still fail,
-start a session with hooks switched off using
+  If a script is missing or damaged (won't parse, empty, or conflict-marked), look at both `git diff -- <file>` and `git diff --cached -- <file>`, save the edits you need from either, and restore that file: `git checkout -- <file>` for damage that isn't staged, `git checkout <good commit> -- <file>` (for instance `origin/main`) for damage that is staged or committed. If every script is present, executable, and parses, fix the runtime cause (such as a missing tool or a full disk) instead of checking files out.
+- **`timed out; blocking because onFailure is "block"`:** Try once more in smaller parts. If it times out again, inspect why from your terminal or with `!`; do not check files out.
+
+In both cases, run a harmless call with the same tool afterwards to confirm the guard answers. If calls still fail, start a session with hooks switched off using
 `claude --settings '{"disableAllHooks":true}'`. Restart normally after repair
 to restore the checks.
 
@@ -179,9 +181,10 @@ says "Not a git repository" in a linked worktree works in the main checkout. A p
 an updated toolkit.
 
 A commit that ends with nothing but the checklist, or with nothing at all, and is not made: the shell exports `SHELLOPTS`
-with `errexit` in it (`env | grep SHELLOPTS`). `/bin/sh` is bash on macOS, so git's own hook takes that setting over and
-stops before it can read the answer of the check. Nothing is let through. The way out is `export -n SHELLOPTS` in that shell
-(`unset` does not work on it), and no `export SHELLOPTS` in its start files.
+with `errexit` in it (`env | grep SHELLOPTS`), and git's hook in this clone is an older one, which runs under `/bin/sh`.
+That is bash on macOS, so the hook takes the setting over and stops before it can read the answer of the check. Nothing is
+let through. `bash .claude/hooks/commit-check.sh status` calls such a hook an older shipped version; `install` in place of
+`status` brings the current one.
 
 ### "Possible credential in staged changes"
 

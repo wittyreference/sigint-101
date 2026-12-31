@@ -623,15 +623,18 @@ fi
 # GIT COMMIT VALIDATION (No --no-verify)
 # ============================================
 
+# An argument of the commit is a run of plain characters and quoted pieces, so a message that says "head -n 5" is one
+# argument; an -n behind ; & or | belongs to another command, and -- ends the options. The rule asks no more than that:
+# a text that names git commit -n as a command, in quotes too, is refused, because bash -c and ssh run such texts.
 _git_opt_arg='([^[:space:];&|"'\'']|"[^"]*"|'\''[^'\'']*'\'')+'
 _git_opts="((-[Cc][[:blank:]]+${_git_opt_arg}|-${_git_opt_arg})[[:blank:]]+)*"
-_commit_noverify_re="(^|[^[:alnum:]_-])git[[:blank:]]+${_git_opts}commit[[:blank:]][^;&|]*--no-verify"
-_commit_w='[^[:space:]"'\'';&|<>#$`]'
-_commit_nw='[^-[:space:]"'\'';&|<>#$`]'
+_commit_quoted='"([^"\\]|\\.)*"|'\''[^'\'']*'\''|\\.'
+_commit_w="([^[:space:]\"';&|\\\\]|${_commit_quoted}|[<>]&)"
+_commit_nw="([^-[:space:]\"';&|\\\\]|${_commit_quoted}|[<>]&)"
 _commit_arg="(${_commit_nw}${_commit_w}*|-|-${_commit_nw}${_commit_w}*|--${_commit_w}+)"
-_commit_short_n_re="(^|[^[:alnum:]_-])git[[:blank:]]+${_git_opts}commit[[:blank:]]+(${_commit_arg}[[:blank:]]+)*-[aeiopqsvz]*n"
+_commit_args="(^|[^[:alnum:]_-])git[[:blank:]]+${_git_opts}commit[[:blank:]]+(${_commit_arg}[[:blank:]]+)*"
 
-if echo "$COMMAND" | grep -qE -e "git\s+commit.*--no-verify" -e "$_commit_noverify_re"; then
+if echo "$COMMAND" | grep -qE -e "${_commit_args}--no-verify([^[:alnum:]_-]|\$)"; then
     echo "BLOCKED: git commit --no-verify is not allowed!" >&2
     echo "" >&2
     echo "The --no-verify flag bypasses pre-commit hooks which enforce code quality." >&2
@@ -641,7 +644,7 @@ if echo "$COMMAND" | grep -qE -e "git\s+commit.*--no-verify" -e "$_commit_noveri
 fi
 
 # Also catch the short form -n (standalone or clustered with value-free options before it)
-if echo "$COMMAND" | grep -qE -e "git\s+commit.*\s-n(\s|$)" -e "$_commit_short_n_re"; then
+if echo "$COMMAND" | grep -qE -e "${_commit_args}-[aeiopqsvz]*n"; then
     echo "BLOCKED: git commit -n (--no-verify) is not allowed!" >&2
     echo "" >&2
     echo "Pre-commit hooks must run to ensure code quality." >&2
