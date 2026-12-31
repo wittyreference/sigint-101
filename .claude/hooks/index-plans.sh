@@ -12,15 +12,19 @@ if [[ ! -d "$PLANS_DIR" ]]; then
 fi
 
 # Collect plan data: date, title, filename, summary
-# Skip INDEX.md itself and agent sub-files (*-agent-*)
+# Skip INDEX.md itself and subagent plan files (NAME-agent-a + 16 hex digits)
+_nl=$'\n'
 entries=()
 for plan in "$PLANS_DIR"/*.md; do
     [[ -f "$plan" ]] || continue
-    filename=$(basename "$plan")
+    filename="${plan##*/}"
 
-    # Skip index and agent sub-files
-    [[ "$filename" == "INDEX.md" ]] && continue
-    [[ "$filename" == *-agent-* ]] && continue
+    # Skip index and subagent plan files
+    case "$filename" in
+        INDEX.md|?*-agent-a[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F].md)
+            continue ;;
+    esac
+    display_name="${filename//$_nl/ }"
 
     # Extract modification date (macOS + Linux compatible)
     # GNU first: on Linux "stat -f" means the file system and prints text before it fails.
@@ -44,10 +48,16 @@ for plan in "$PLANS_DIR"/*.md; do
     # Get mtime as epoch for sorting (macOS + Linux)
     epoch=$(stat -c '%Y' "$plan" 2>/dev/null || stat -f '%m' "$plan" 2>/dev/null)
 
-    entries+=("${epoch}|${mtime}|${title}|${filename}|${summary}")
+    entries+=("${epoch}|${mtime}|${title}|${display_name}|${summary}")
 done
 
-# Sort by epoch descending (newest first), then write
+# Sort by epoch descending (newest first), then write atomically beside INDEX.md
+if [[ -d "$INDEX_FILE" ]]; then
+    exit 1
+fi
+tmp_index=$(mktemp "$PLANS_DIR/.INDEX.md.XXXXXX")
+trap 'rm -f "${tmp_index:-}"' EXIT
+
 {
     echo "# Plan Index"
     echo ""
@@ -56,7 +66,12 @@ done
     echo "| Date | Title | File | Summary |"
     echo "|------|-------|------|---------|"
 
-    printf '%s\n' "${entries[@]}" | sort -t'|' -k1 -rn | while IFS='|' read -r _epoch date title filename summary; do
-        echo "| $date | $title | \`$filename\` | $summary |"
-    done
-} > "$INDEX_FILE"
+    if [[ ${#entries[@]} -gt 0 ]]; then
+        printf '%s\n' "${entries[@]}" | sort -t'|' -k1 -rn | while IFS='|' read -r _epoch date title filename summary; do
+            echo "| $date | $title | \`$filename\` | $summary |"
+        done
+    fi
+} > "$tmp_index"
+
+mv "$tmp_index" "$INDEX_FILE"
+tmp_index=""

@@ -574,18 +574,20 @@ _gate_glob_escape() {
 
 # Check one directory for a matching test filename (used outside a git repository).
 _gate_dir_has_test() {
-    local d="$1" f
+    local d="$1" e f
     [ -d "$d" ] || return 1
-    if [ -f "$d/test_${GATE_NAME}.${GATE_EXT}" ] || \
-       [ -f "$d/${GATE_NAME}_test.${GATE_EXT}" ] || \
-       [ -f "$d/${GATE_NAME}.test.${GATE_EXT}" ] || \
-       [ -f "$d/${GATE_NAME}.spec.${GATE_EXT}" ]; then
-        return 0
-    fi
-    for f in "$d/test_${GATE_NAME}_"*".${GATE_EXT}"; do
-        if [ -f "$f" ]; then
+    for e in "${_gate_exts[@]}"; do
+        if [ -f "$d/test_${GATE_NAME}.${e}" ] || \
+           [ -f "$d/${GATE_NAME}_test.${e}" ] || \
+           [ -f "$d/${GATE_NAME}.test.${e}" ] || \
+           [ -f "$d/${GATE_NAME}.spec.${e}" ]; then
             return 0
         fi
+        for f in "$d/test_${GATE_NAME}_"*".${e}"; do
+            if [ -f "$f" ]; then
+                return 0
+            fi
+        done
     done
     return 1
 }
@@ -652,24 +654,36 @@ if { [ "$GATE_ENFORCE" = warn ] || [ "$FF_OWN" = true ]; } && [ "$CONFIG_READER_
         GATE_NAME="${GATE_BASENAME%.*}"
         GATE_DIR=$(dirname "$GATE_REL_PATH")
 
+        # JS and TS file endings share one test extension family across all five patterns.
+        _gate_exts=("$GATE_EXT")
+        case "$GATE_EXT" in
+            js|jsx|mjs|cjs|ts|tsx|mts|cts) _gate_exts=(js jsx mjs cjs ts tsx mts cts) ;;
+        esac
+
         TEST_FOUND=false
         # Rust convention: inline #[cfg(test)] module in the same source file
         if [ "$GATE_EXT" = "rs" ] && [ -n "$CONTENT" ] && printf '%s\n' "$CONTENT" | grep -q '#\[cfg(test)\]'; then
             TEST_FOUND=true
         elif [ -n "$FF_REPO" ]; then
             _G_NAME=$(_gate_glob_escape "$GATE_NAME")
-            _G_EXT=$(_gate_glob_escape "$GATE_EXT")
+            _gate_pats=()
+            for _gate_e in "${_gate_exts[@]}"; do
+                _G_EXT=$(_gate_glob_escape "$_gate_e")
+                _gate_pats+=(
+                    ":(glob)**/test_${_G_NAME}.${_G_EXT}"
+                    ":(glob)**/test_${_G_NAME}_*.${_G_EXT}"
+                    ":(glob)**/${_G_NAME}_test.${_G_EXT}"
+                    ":(glob)**/${_G_NAME}.test.${_G_EXT}"
+                    ":(glob)**/${_G_NAME}.spec.${_G_EXT}"
+                )
+            done
             # Read NUL-delimited matches via a pipe (Bash 3.2 cannot hold NUL in a variable)
             # and drain to EOF so git never gets SIGPIPE; accept only files that exist on disk.
             # When git fails inside a repository, treat it as no test found (never search folders).
             (
                 unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
                 git_at "$FF_REPO" ls-files -z --cached --others --exclude-standard -- \
-                    ":(glob)**/test_${_G_NAME}.${_G_EXT}" \
-                    ":(glob)**/test_${_G_NAME}_*.${_G_EXT}" \
-                    ":(glob)**/${_G_NAME}_test.${_G_EXT}" \
-                    ":(glob)**/${_G_NAME}.test.${_G_EXT}" \
-                    ":(glob)**/${_G_NAME}.spec.${_G_EXT}" 2>/dev/null
+                    "${_gate_pats[@]}" 2>/dev/null
             ) | (
                 _gate_found=1
                 while IFS= read -r -d '' _GATE_CAND; do

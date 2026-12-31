@@ -23,9 +23,20 @@ if [[ ! -d "$ACTIVE_PLANS_DIR" ]]; then
     exit 0  # No plans directory, nothing to archive
 fi
 
-# macOS compatible: use ls -t to sort by modification time. INDEX.md lists the plans and *-agent-* belongs
-# to a plan; index-plans.sh leaves both out, too. No match is no plan, not an error that ends the hook.
-LATEST_PLAN=$(ls -t "$ACTIVE_PLANS_DIR"/*.md 2>/dev/null | grep -v -e '/INDEX\.md$' -e '-agent-[^/]*$' | head -1 || true)
+# Find the newest plan file with a glob and -nt. INDEX.md lists the plans and
+# NAME-agent-a<16 hex digits>.md belongs to a subagent; index-plans.sh leaves both out too.
+LATEST_PLAN=""
+for plan in "$ACTIVE_PLANS_DIR"/*.md; do
+    [[ -f "$plan" ]] || continue
+    plan_name="${plan##*/}"
+    case "$plan_name" in
+        INDEX.md|?*-agent-a[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F].md)
+            continue ;;
+    esac
+    if [[ -z "$LATEST_PLAN" || "$plan" -nt "$LATEST_PLAN" ]]; then
+        LATEST_PLAN="$plan"
+    fi
+done
 
 if [[ -z "$LATEST_PLAN" || ! -f "$LATEST_PLAN" ]]; then
     exit 0  # No plan files found
@@ -46,8 +57,8 @@ fi
 
 # Stop fires every time Claude finishes responding. Archive each plan version once: the content
 # hash is written into the metadata header, and an archive that already carries it means this
-# version is on disk.
-PLAN_SHA=$(sha256sum "$LATEST_PLAN" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "$LATEST_PLAN" 2>/dev/null | cut -d' ' -f1)
+# version is on disk. Feed the file on stdin so a line break in the name never escapes the hash.
+PLAN_SHA=$(sha256sum < "$LATEST_PLAN" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 < "$LATEST_PLAN" 2>/dev/null | cut -d' ' -f1)
 if [[ -n "$PLAN_SHA" ]] && grep -rlq "^source_sha256: $PLAN_SHA$" "$ARCHIVE_DIR" 2>/dev/null; then
     exit 0  # this plan version is already archived
 fi
@@ -68,8 +79,10 @@ ARCHIVE_FILENAME="${TIMESTAMP}-${SLUG}-${PLAN_SHA:0:8}.md"
 # Get git branch (if in a git repo)
 BRANCH=$(git -C "$PROJECT_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
 
-# Get source filename
-SOURCE_FILENAME=$(basename "$LATEST_PLAN")
+# Get source filename, writing any line break as a blank
+_nl=$'\n'
+SOURCE_FILENAME="${LATEST_PLAN##*/}"
+SOURCE_FILENAME="${SOURCE_FILENAME//$_nl/ }"
 
 # Create metadata header
 METADATA="---

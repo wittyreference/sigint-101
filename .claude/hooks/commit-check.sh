@@ -4,7 +4,7 @@
 
 # The environment as the caller gave it, for the project's own command.
 CC_ENV=$(export -p)
-# Where /bin/sh is bash (macOS), an exported SHELLOPTS brings its posix mode here, in which bash 3.2 has no <( ). It goes
+# An exported SHELLOPTS can bring posix mode here, in which bash 3.2 has no <( ). The mode switch goes
 # after the line above, because it takes POSIXLY_CORRECT out of the environment. The project's command gets the mode back.
 case ":$SHELLOPTS:" in *:posix:*) CC_POSIX=yes ;; *) CC_POSIX= ;; esac
 set +o posix
@@ -17,7 +17,7 @@ unset CDPATH
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # SHA-256 digests of previously shipped prepare-commit-msg stubs that install/uninstall may replace or remove.
-SHIPPED_STUB_HASHES=()
+SHIPPED_STUB_HASHES=(477fad7067b39838415bc11c81f6e159f59deb28df33da4ad7f5fadfeeb20a21)
 
 # ============================================
 # SHARED HELPERS
@@ -365,12 +365,19 @@ handle_finding() {
 # ============================================
 # SYMLINK LEAK PREVENTION (BLOCKING)
 # ============================================
-# Worktree setup symlinks node_modules and dist/ for efficiency.
-# If those symlinks get staged, they poison every branch on checkout.
-# Block any added or changed symlink (new mode 120000) named node_modules or dist,
-# or matched by git check-ignore --no-index. Tracked links not in this commit pass.
+# Refuses any added or changed symlink (new mode 120000) named node_modules or dist,
+# matched by git check-ignore --no-index, or pointing outside the repository or to a
+# gitignored path. Emits a notice for targets that go through another link in the index
+# or are not held by the index. Tracked links not in this commit pass.
 check_symlinks() {
-    local repo_top="" rt_rc=0 meta path rest newmode base blocked="" saw_end=0 ci_rc=0 ci_err is_bad
+    local repo_top="" rt_rc=0 meta path rest newmode newoid base saw_end=0 ci_rc=0 ci_err
+    local block_reason="" blocked_lines="" blocked_paths="" note_lines=""
+    local target="" target_rc=0 has_trailing_slash=0 rem="" piece="" has_more=0 went_outside=0
+    local pdir="" ppart="" depth=0 cur_path="" resolved="" check_target=""
+    local wp="" qp="" dup=0 i=0 through_link=0 in_index=0 in_submodule=0
+    local ls_saw_end=0 ls_rec="" ls_mode="" ls_path="" block_summary=""
+    local -a stack=() way_paths=() q_paths=() q_specs=()
+
     repo_top=$(cc_git rev-parse --show-toplevel 2>/dev/null) || rt_rc=$?
     if [ "$rt_rc" -ne 0 ] || [ -z "$repo_top" ]; then
         cannot_judge "could not determine repository top level (git rev-parse --show-toplevel)"
@@ -387,48 +394,244 @@ check_symlinks() {
         rest=${meta#* }
         newmode=${rest%% *}
         [ "$newmode" = "120000" ] || continue
+        rest=${rest#* }
+        rest=${rest#* }
+        newoid=${rest%% *}
+
         base=${path##*/}
-        is_bad=0
+        block_reason=""
         if [ "$base" = "node_modules" ] || [ "$base" = "dist" ]; then
-            is_bad=1
+            block_reason="named $base"
         else
             ci_rc=0
             ci_err=$(LC_ALL=C cc_git -C "$repo_top" check-ignore --no-index -q -- "./$path" 2>&1) || ci_rc=$?
             # Rules that git cannot read are only a warning to it, and the answer is then "not ignored".
             case "$ci_err" in *"unable to access"*) ci_rc=128 ;; esac
             if [ "$ci_rc" -eq 0 ]; then
-                is_bad=1
+                block_reason="ignored by git"
             elif [ "$ci_rc" -ne 1 ]; then
                 cannot_judge "git check-ignore failed for $path"
                 return 0
             fi
         fi
-        if [ "$is_bad" -eq 1 ]; then
-            case "$path" in
-                *[[:space:]]*) blocked="$blocked '$path'" ;;
-                *) blocked="$blocked $path" ;;
-            esac
+
+        if [ -z "$block_reason" ]; then
+            target_rc=0
+            target=$(cc_git cat-file blob "$newoid" 2>/dev/null && printf x) || target_rc=$?
+            if [ -z "$newoid" ] || [ "$target_rc" -ne 0 ]; then
+                cannot_judge "could not read target of staged symlink $path (git cat-file)"
+                return 0
+            fi
+            target=${target%x}
+
+            if [[ "$target" == /* ]]; then
+                block_reason="absolute target"
+            else
+                has_trailing_slash=0
+                case "$target" in */) has_trailing_slash=1 ;; esac
+
+                stack=()
+                depth=0
+                if [[ "$path" == */* ]]; then
+                    pdir=${path%/*}
+                    while true; do
+                        case "$pdir" in
+                            */*)
+                                ppart=${pdir%%/*}
+                                pdir=${pdir#*/}
+                                stack[$depth]="$ppart"
+                                depth=$((depth + 1))
+                                ;;
+                            *)
+                                if [ -n "$pdir" ]; then
+                                    stack[$depth]="$pdir"
+                                    depth=$((depth + 1))
+                                fi
+                                break
+                                ;;
+                        esac
+                    done
+                fi
+
+                rem="$target"
+                went_outside=0
+                way_paths=()
+                while true; do
+                    case "$rem" in
+                        */*)
+                            piece=${rem%%/*}
+                            rem=${rem#*/}
+                            has_more=1
+                            ;;
+                        *)
+                            piece="$rem"
+                            rem=""
+                            has_more=0
+                            ;;
+                    esac
+                    if [ -z "$piece" ] || [ "$piece" = "." ]; then
+                        :
+                    elif [ "$piece" = ".." ]; then
+                        if [ "$depth" -eq 0 ]; then
+                            went_outside=1
+                            break
+                        fi
+                        depth=$((depth - 1))
+                    else
+                        stack[$depth]="$piece"
+                        depth=$((depth + 1))
+                        if [ "$has_more" -eq 1 ]; then
+                            cur_path="${stack[0]}"
+                            for ((i = 1; i < depth; i++)); do
+                                cur_path="${cur_path}/${stack[$i]}"
+                            done
+                            way_paths+=("$cur_path")
+                        fi
+                    fi
+                    [ "$has_more" -eq 1 ] || break
+                done
+
+                # A link on the way leads somewhere else than its text says, so the index is asked before "outside" counts.
+                resolved=""
+                if [ "$went_outside" -eq 0 ] && [ "$depth" -gt 0 ]; then
+                    resolved="${stack[0]}"
+                    for ((i = 1; i < depth; i++)); do
+                        resolved="${resolved}/${stack[$i]}"
+                    done
+                fi
+
+                q_paths=()
+                for wp in ${way_paths[@]+"${way_paths[@]}"}; do
+                    dup=0
+                    for qp in ${q_paths[@]+"${q_paths[@]}"}; do
+                        [ "$qp" = "$wp" ] && { dup=1; break; }
+                    done
+                    [ "$dup" -eq 1 ] || q_paths+=("$wp")
+                done
+                if [ -n "$resolved" ]; then
+                    dup=0
+                    for qp in ${q_paths[@]+"${q_paths[@]}"}; do
+                        [ "$qp" = "$resolved" ] && { dup=1; break; }
+                    done
+                    [ "$dup" -eq 1 ] || q_paths+=("$resolved")
+                fi
+
+                through_link=0
+                in_index=0
+                in_submodule=0
+                if [ "${#q_paths[@]}" -gt 0 ]; then
+                    q_specs=()
+                    for qp in "${q_paths[@]}"; do
+                        q_specs+=(":(top,literal)$qp")
+                    done
+                    ls_saw_end=0
+                    while IFS= read -r -d '' ls_rec; do
+                        if [ "$ls_rec" = "END" ]; then
+                            ls_saw_end=1
+                            break
+                        fi
+                        ls_mode=${ls_rec%% *}
+                        ls_path=${ls_rec#*$'\t'}
+                        if [ "$ls_mode" = "120000" ]; then
+                            for wp in ${way_paths[@]+"${way_paths[@]}"}; do
+                                if [ "$ls_path" = "$wp" ]; then
+                                    through_link=1
+                                    break
+                                fi
+                            done
+                        fi
+                        if [ -n "$resolved" ]; then
+                            if [ "$ls_mode" = "160000" ]; then
+                                if [ "$ls_path" = "$resolved" ]; then
+                                    in_submodule=1
+                                else
+                                    case "$resolved" in
+                                        "$ls_path"/*) in_submodule=1 ;;
+                                    esac
+                                fi
+                            fi
+                            if [ "$ls_path" = "$resolved" ]; then
+                                if [ "$has_trailing_slash" -eq 0 ] || [ "$ls_mode" = "160000" ]; then
+                                    in_index=1
+                                fi
+                            else
+                                case "$ls_path" in
+                                    "$resolved"/*) in_index=1 ;;
+                                esac
+                            fi
+                        fi
+                    done < <(cc_git ls-files --full-name --stage -z -- "${q_specs[@]}" 2>/dev/null && printf 'END\0')
+
+                    if [ "$ls_saw_end" -ne 1 ]; then
+                        cannot_judge "could not check index for target of staged symlink $path (git ls-files)"
+                        return 0
+                    fi
+                fi
+
+                if [ "$through_link" -eq 1 ]; then
+                    note_lines="${note_lines}  ${path} (target goes through another link in the index)"$'\n'
+                elif [ "$went_outside" -eq 1 ]; then
+                    block_reason="points outside the repository"
+                elif [ -z "$resolved" ] || [ "$in_index" -eq 1 ] || [ "$in_submodule" -eq 1 ]; then
+                    :
+                else
+                    check_target="$resolved"
+                    [ "$has_trailing_slash" -eq 0 ] || check_target="${resolved}/"
+                    ci_rc=0
+                    ci_err=$(LC_ALL=C cc_git -C "$repo_top" check-ignore --no-index -q -- "./$check_target" 2>&1) || ci_rc=$?
+                    case "$ci_err" in *"unable to access"*) ci_rc=128 ;; esac
+                    if [ "$ci_rc" -eq 0 ]; then
+                        block_reason="target is ignored by git"
+                    elif [ "$ci_rc" -eq 1 ]; then
+                        note_lines="${note_lines}  ${path} (target is not in the index)"$'\n'
+                    else
+                        cannot_judge "git check-ignore failed for target of staged symlink $path"
+                        return 0
+                    fi
+                fi
+            fi
         fi
-    done < <(cc_git diff --cached --no-renames --diff-filter=d --raw -z 2>/dev/null && printf 'END\0')
+
+        if [ -n "$block_reason" ]; then
+            blocked_lines="${blocked_lines}  ${path} (${block_reason})"$'\n'
+            printf -v block_summary ' %q' "$path"
+            blocked_paths="$blocked_paths$block_summary"
+        fi
+    done < <(cc_git diff --cached --no-renames --diff-filter=d --raw --no-abbrev -z 2>/dev/null && printf 'END\0')
 
     if [ "$saw_end" -ne 1 ]; then
         cannot_judge "could not list staged files (git diff --cached --raw)"
         return 0
     fi
 
-    if [ -n "$blocked" ]; then
+    if [ -n "$blocked_lines" ]; then
         if [ "$LINKS_ONLY" = true ]; then
             PROJECT_ROOT=$repo_top
             preflight_project_checks || return 0
         fi
-        cc_warn privatePaths "" "Staged symlinks for gitignored paths:$blocked" && return 0
+        block_summary="Staged symlinks:"$'\n'"${blocked_lines%$'\n'}"
+        if cc_warn privatePaths "" "$block_summary"; then
+            if [ -n "$note_lines" ]; then
+                cc_notice "Notice: Staged symlinks:"$'\n'"${note_lines%$'\n'}"
+            fi
+            return 0
+        fi
         echo "" >&2
-        echo "BLOCKED: Staged symlinks for gitignored paths:$blocked" >&2
+        echo "BLOCKED: Staged symlinks:" >&2
+        printf '%s' "$blocked_lines" >&2
         echo "" >&2
-        echo "This usually means a worktree symlink leaked into the commit." >&2
-        echo "Fix: git rm --cached$blocked" >&2
+        echo "Fix, from the top folder: git --literal-pathspecs reset -q --$blocked_paths" >&2
         echo "" >&2
+        if [ -n "$note_lines" ]; then
+            if [ "$MODE" = "hook" ] && [ "$IS_SESSION" != true ]; then
+                cc_notice "Notice: Staged symlinks:"$'\n'"${note_lines%$'\n'}"
+            else
+                printf 'Notice: Staged symlinks:\n%s\n' "${note_lines%$'\n'}" >&2
+            fi
+        fi
         handle_finding symlink 1 ""
+    elif [ -n "$note_lines" ]; then
+        cc_notice "Notice: Staged symlinks:"$'\n'"${note_lines%$'\n'}"
     fi
     return 0
 }
@@ -1463,9 +1666,10 @@ run_project_checks() {
 # GIT HOOK STUB & INSTALLER (install / uninstall / status)
 # ============================================
 
+# Bash invoked as sh overwrites the caller's POSIXLY_CORRECT before the stub can pass it on.
 emit_stub() {
     cat <<'STUBEOF'
-#!/bin/sh
+#!/bin/bash
 # ABOUTME: Feature Factory git hook stub (prepare-commit-msg) calling .claude/hooks/commit-check.sh.
 # ABOUTME: 10 passes, 3 refuses a session; anything else (and 3 for a person) is damage (refuses sessions, tells people).
 # $1 is the top folder. No variables: what the project exports has to reach its type check as it is.
@@ -1478,8 +1682,9 @@ if [ ! -e "$1/.claude/hooks/commit-check.sh" ] && [ ! -L "$1/.claude/hooks/commi
     echo "BLOCKED: .claude/hooks/commit-check.sh is missing." >&2
 else
     if [ -f "$1/.claude/hooks/commit-check.sh" ] && [ -r "$1/.claude/hooks/commit-check.sh" ]; then
-        bash "$1/.claude/hooks/commit-check.sh" --hook "$PPID"
-        set -- "$1" "$?"
+        # The check returns 10 on success, even when the caller exports errexit.
+        set -- "$1" 0
+        bash "$1/.claude/hooks/commit-check.sh" --hook "$PPID" || set -- "$1" "$?"
     else
         set -- "$1" 126
     fi

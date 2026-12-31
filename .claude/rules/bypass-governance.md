@@ -10,12 +10,14 @@ Hook-bypass mechanisms (env vars, sentinel files) override safety checks. Tier t
 
 ## Emergency Hook Recovery
 
-When a hook script is itself broken — a syntax error, a half-applied edit, or committed conflict markers in a validator or a helper it sources — it can fail to parse and **block every tool call** (Bash, Edit, Write all exit non-zero). This is a deadlock: you can't use the normal tools to fix the very file that's blocking them, and bypass env vars don't help because the failure is *before* the gate logic those vars guard.
+When a guard can't finish, Claude Code refuses the tool call, and all you read is `failed; blocking because onFailure is "block"` or `timed out; blocking because onFailure is "block"`. A guard that doesn't parse (a syntax error, a half-applied edit, committed conflict markers) refuses each call of its tools; a broken helper that both validators source refuses Bash, Edit and Write at once. Bypass env vars don't help, because nothing ran that would read them.
 
 The escape is a **`!` prefix** (or equivalent), which runs a command in the user's terminal *outside* the hook pipeline. Recover in this order:
 
-1. **Identify the broken hook.** The blocking error usually names the script; `bash -n <script>` (via `!`) confirms which file won't parse. Check any shared helpers the validators `source` too — a syntax error in one deadlocks every validator that sources it.
-2. **Restore the last-good version** via `!`: `git checkout -- <script>` (uncommitted breakage); `git checkout --theirs`/`--ours <script>` then resolve (committed conflict markers); or `git checkout origin/main -- <script>` (wholesale).
-3. **Re-verify** with `! bash -n <script>` before resuming normal tool use.
+1. **`timed out`:** try once more in smaller parts. If it happens again, a person looks why. Check nothing out.
+2. **`failed`:** a person looks with `!` whether the guard and each shared helper it sources is there, can be run and parses (`bash -n <script>`), and what it printed.
+   - All sound: the cause lies elsewhere (a missing tool, a full disk). Mend that and check nothing out.
+   - Missing or won't parse: save any edits you need, then restore the last-good version via `!`: `git checkout -- <script>` (damage that isn't staged); `git checkout <good commit> -- <script>`, for instance `origin/main` (damage that is staged or committed); `git checkout --ours`/`--theirs <script>` works only while a merge is unresolved.
+3. **Either way,** a harmless call with the same tool shows that the guard answers again.
 
 **Fails closed by design.** A hook that can't parse blocks rather than passes — the safe direction (a broken credential scanner must not silently allow writes). The cost is this deadlock; the `!` escape is the sanctioned exit. Do NOT reach for `--no-verify` (it drops other guards). A clean-restart "safe mode" launch (all customizations off) is the pre-emptive counterpart when you know a hook is broken before a session starts.
