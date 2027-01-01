@@ -57,6 +57,7 @@ with s.lock() as held:
         put(home / ".config/systemd/user" / name, (src / name).read_text())
     put(home / ".local/share/applications/device-updates.desktop",
         '[Desktop Entry]\nType=Application\nName=Updates\n'
+        'Icon=/usr/local/share/icons/hicolor/scalable/apps/sigint101.svg\nCategories=Education;\n'
         r'Exec=/bin/sh -c "exec \\"\\$HOME\\"/.local/lib/device-updates/at-start open"' + '\n')
     put(desktop, installed)
 PY

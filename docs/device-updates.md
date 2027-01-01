@@ -2,8 +2,9 @@
 
 ## Using the device
 
-If **Updates** is in the desktop menu, the device looks for a signed course update about
-once a day when online. You can keep learning offline. It downloads in the background.
+If **Updates** is in the desktop menu under **Education**, the device looks for a signed
+course update about once a day when online. You can keep learning offline. It downloads in
+the background.
 Nothing changes until you agree.
 
 When **An update is ready** appears at startup, read what's changing.
@@ -12,7 +13,7 @@ When **An update is ready** appears at startup, read what's changing.
   Leave the device plugged in while it works. Tap **Start** when it's done.
 - **Not now** keeps the offer quiet for seven days. If you leave the startup offer
   untouched for a minute, the course opens and you'll be asked again at the next start.
-- To see the offer sooner, exit SIGINT 101 and choose **Menu → Updates → See update**.
+- To see the offer sooner, exit SIGINT 101 and choose **Menu → Education → Updates → See update**.
   **Back** returns to Updates. The menu also shows your version and when it last checked.
 
 If you see **Plug it in first.**, nothing has changed. Connect the charger. A startup
@@ -30,7 +31,7 @@ earlier version with the same choice of progress.
 
 ### Going back
 
-Exit SIGINT 101 and choose **Menu → Updates → Go back**. This works offline. If the
+Exit SIGINT 101 and choose **Menu → Education → Updates → Go back**. This works offline. If the
 startup page says **The course doesn't start**, tap **Go back**. You get the version
 from before, and your progress stays. If there's no earlier version,
 switch off and on again and ask the person who gave you the device for help if needed.

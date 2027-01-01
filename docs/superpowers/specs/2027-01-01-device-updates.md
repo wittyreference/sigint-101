@@ -38,7 +38,7 @@ On the device:
 | `~/.local/state/device-updates/` (mode 0700) | `config.json`, `state.json`, `lock`, `keys/`, `versions/`, `copies/` |
 | `~/.config/systemd/user/device-updates.service`, `.timer` | the look |
 | `~/.config/autostart/sigint101.desktop` | one changed `Exec` line (section 6) |
-| `~/.local/share/applications/device-updates.desktop` | the menu entry "Updates" |
+| `~/.local/share/applications/device-updates.desktop` | the menu entry "Updates", beside the course under Education |
 
 `install.sh` puts executable `~/.local/lib/device-updates/remove.sh`, its Python package and the original course autostart entry together. Removal works even when the first folder has no `device_updates/`. It disables the timer, restores course startup, removes the menu entry and updater units and reloads the user manager. The command remains available to repeat after an interruption until those steps finish. It reports the selected version and leaves that version, the switch file and progress copies in place.
 
@@ -182,7 +182,7 @@ Each screen awaiting input reports when it has been drawn, including after a tap
 | no answer for 60 s, counted from when the page is drawn on the screen | closes, the course opens, the page comes **again at the next start** |
 | Not now | the course opens, and it is **quiet for seven days**; if the clock has jumped back, until seven days from the new time |
 | working | "Updating. This takes a few minutes. If the power goes, nothing is lost." |
-| done, once | **Updated.** "If something is wrong: Exit SIGINT 101, then Menu, Updates, Go back." Button **Start** |
+| done, once | **Updated.** "If something is wrong: Exit SIGINT 101, then Menu, Education, Updates, Go back." Button **Start** |
 | battery low after the tap | **Plug it in first.** "Nothing has changed." At startup add "The update asks again at the next start." |
 | the course fails to start with a version to go back to | **The course doesn't start** "Tap Go back. You get the version from before, and your progress stays." |
 | going back was interrupted | In **Updates**, "Finish going back first." replaces all news of a waiting version and only **Go back** is offered. |

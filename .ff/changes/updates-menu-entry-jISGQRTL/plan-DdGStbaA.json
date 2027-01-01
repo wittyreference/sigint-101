@@ -1,0 +1,7 @@
+{
+  "format": 2,
+  "kind": "fix",
+  "text": "Kind: REPAIR, because the finished menu entry stands in the wrong group and the written way to it leaves out a step.\n\n# \"Updates\" stands beside the course in the desktop menu\n\nWrong: on the handheld's desktop \"Updates\" stands under Other, without a picture, while the page and docs/device-updates.md say \"Menu, Updates\". Somebody who needs Go back doesn't find it there.\nCause: the entry that device_updates/install.sh writes has neither Categories nor Icon, and the texts were written without a look at the real menu, which always shows a group first.\nChange: the entry gets the same Categories and Icon as deploy/kiosk/sigint101.desktop, so both stand under Education. The page after an update, docs/device-updates.md and the specification name the way as it is: Menu, Education, Updates.\nTest: tests/test_device_updates_install.py compares Categories and Icon of the installed entry with the course's own entry; a second check holds the group's name in the page's text and the document against that category. Then once by tap on the emulated handheld's desktop, with a photo of the open group.\nRisk: small. The entry's command stays the same; a missing picture leaves the entry without one, as today. The longer sentence has to fit the 800x480 page, which the render check shows. A device gets the entry when install.sh runs again; none has it yet.\n",
+  "sequence": 1,
+  "by": "claude:lead"
+}
