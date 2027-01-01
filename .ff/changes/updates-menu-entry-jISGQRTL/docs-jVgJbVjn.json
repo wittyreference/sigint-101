@@ -1,0 +1,9 @@
+{
+  "changed": [
+    "docs/device-updates.md",
+    "docs/superpowers/specs/2027-01-01-device-updates.md"
+  ],
+  "code": "ddf66577302620a9273ec1319fd3886b2aca590a66ffeee1e0495c7be32fbeb3",
+  "sequence": 4,
+  "by": "claude:lead"
+}
