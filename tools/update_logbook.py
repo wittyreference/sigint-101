@@ -92,11 +92,20 @@ def snapshot(folder):
     return result
 
 
-async def start():
-    from sigint101.app import DATA_DIR, create_app
+def books(plan, data):
+    # The first book occupies data itself, exactly as on a device. Putting all
+    # books under the link would bypass the store's final-component link check.
+    yield data
+    for i in range(1, len(json.loads(plan.read_text()))):
+        yield plan.parent / f"book-{i}"
 
-    for folder in sorted(DATA_DIR.iterdir()):
-        app = create_app(data_dir=folder)
+
+async def start(plan):
+    from sigint101.app import app as default_app
+    from sigint101.app import create_app
+
+    for folder in books(plan, None):
+        app = default_app if folder is None else create_app(data_dir=folder)
         async with app.router.lifespan_context(app):
             if len(app.state.capture.store.catalog()) != 1:
                 raise RuntimeError("Cannot open saved recording")
@@ -134,7 +143,6 @@ def trial(old, new, base, root):
         if (folder / "data").exists():
             shutil.rmtree(folder / "data")
     data = first / "data"
-    data.mkdir(mode=0o700)
     if before != first:
         (before / "data").symlink_to(data)
     (after / "data").symlink_to(data)
@@ -142,7 +150,7 @@ def trial(old, new, base, root):
     run(after, "--plan", plan)
     run(first, "--seed", plan)
     run(before, "--start", plan)
-    saved = {folder: snapshot(folder) for folder in data.iterdir()}
+    saved = {folder: snapshot(folder) for folder in books(plan, data)}
     run(after, "--start", plan)
     run(before, "--start", plan)
     missing = set()
@@ -163,15 +171,17 @@ def main(action, arg, base=None):
     path = Path(arg).resolve()
     if action == "--plan":
         path.write_text(json.dumps(list(cases())))
-    elif action in ("--seed", "--fill"):
-        data = Path.cwd() / "data" if action == "--seed" else path
-        if action == "--fill":
-            data.mkdir(mode=0o700)
-        plan = json.loads(path.read_text()) if action == "--seed" else cases()
-        for i, case in enumerate(plan):
-            fill(data / str(i), case)
+    elif action == "--seed":
+        for folder, case in zip(
+            books(path, Path.cwd() / "data"), json.loads(path.read_text()), strict=True
+        ):
+            fill(folder, case)
+    elif action == "--fill":
+        path.mkdir(mode=0o700)
+        for i, case in enumerate(cases()):
+            fill(path / str(i), case)
     elif action == "--start":
-        asyncio.run(start())
+        asyncio.run(start(path))
     else:
         with tempfile.TemporaryDirectory() as tmp:
             return trial(action, arg, base or action, Path(tmp))

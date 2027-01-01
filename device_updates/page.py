@@ -5,7 +5,7 @@ import secrets
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -292,6 +292,8 @@ class Session:
         with self.lock:
             if BACK in screen.buttons:
                 self.note = s.state()
+            if self.menu and (BACK in screen.buttons or "today" in actions(screen)):
+                screen = replace(screen, return_to_menu=True)
             self.screen = screen
             self.deadline = time.monotonic() + TIMEOUT
 
