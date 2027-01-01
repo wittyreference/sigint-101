@@ -1,0 +1,7 @@
+{
+  "format": 2,
+  "kind": "fix",
+  "text": "Kind: REPAIR, because the records check asks less for programs that run on a device than for the course itself.\n\n# A failing test first for the programs that run on a device, too\n\nWrong: a change in deploy/ or device_updates/ passes the records check without a failing test on record. Some programs in deploy/ run as root on a device. Only files with \"install\" in their name are asked for one, because that word is on the list of guards.\nCause: project.sourceDirectories in ff.config.json names only sigint101/.\nChange: deploy/ and device_updates/ join that list. docs/quickstart.md says that Updates stands under Education, as the other guide does.\nTest: none, because the change is one line of configuration for a check that has its own tests in the toolkit.\nInstead: in a throwaway clone, a change with a plan but without a red run, put to the same check, once with the old list and once with the new one: device_updates/page.py has to be stopped for the missing red run only with the new list, sigint101/power.py with both.\nRisk: a picture or a settings file in deploy/ may now be asked for a test, too; the plan can then say why there is none. Left out on purpose: lesson_packs/ holds content without programs, scripts/ and tools/ don't run on a device, bootstrap.sh is a single file and the list takes folders.\n",
+  "sequence": 1,
+  "by": "claude:lead"
+}
