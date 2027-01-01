@@ -5,6 +5,7 @@ import secrets
 import subprocess
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
 from html import escape
@@ -229,6 +230,7 @@ class Session:
         self.lock = threading.Lock()
         self.done = threading.Event()
         self.answer_seconds = s.config()["answer_seconds"]
+        self.restart_at = None
         self.sequence = 0
         match state["status"]:
             case "error":
@@ -264,6 +266,7 @@ class Session:
         if action == f"drawn/{self.sequence}":
             if not self.drawn:
                 self.drawn = True
+                self.restart_at = None
                 self.deadline = time.monotonic() + self.answer_seconds
             return True
         if action not in actions(self.screen):
@@ -322,6 +325,13 @@ class Session:
                 screen = replace(screen, return_to_menu=True)
             self.screen = screen
 
+    def start_browser(self, url, *, retry=False):
+        self.url = url
+        launch(self.store, url)
+        first_draw = time.monotonic() + self.answer_seconds
+        self.restart_at = None if retry else first_draw
+        self.deadline = first_draw + BROWSER_GRACE
+
     def wait(self):
         probe = time.monotonic() + 2
         closed = False
@@ -349,10 +359,16 @@ class Session:
                     pass
                 probe = time.monotonic() + 2
             with self.lock:
-                expired = (
-                    not self.drawn or not self.screen.stay
-                ) and time.monotonic() >= self.deadline
-                if not self.screen.working and (closed or expired):
+                if self.done.is_set() or self.screen.working:
+                    continue
+                now = time.monotonic()
+                if not closed and self.restart_at is not None and now >= self.restart_at:
+                    stop_browser()
+                    self.start_browser(self.url, retry=True)
+                    probe = time.monotonic() + 2
+                    continue
+                expired = (not self.drawn or not self.screen.stay) and now >= self.deadline
+                if closed or expired:
                     self.done.set()
 
 
@@ -606,13 +622,15 @@ def show(s, menu=False):
             thread = threading.Thread(target=server.serve_forever, args=(0.05,))
             thread.start()
             try:
-                launch(s, server.url)
+                with session.lock:
+                    session.start_browser(server.url)
                 session.wait()
             except (OSError, subprocess.SubprocessError):
                 return
             finally:
                 server.shutdown()
                 thread.join()
-                stop_browser()
+                with suppress(OSError, subprocess.SubprocessError):
+                    stop_browser()
         if menu and session.start_course:
             open_course()
