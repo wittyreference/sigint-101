@@ -152,7 +152,7 @@ def test_result_coverage():
 
 @pytest.mark.parametrize("alive", [True, False])
 def test_exception(ready, monkeypatch, alive):  # noqa: F811
-    def crash(s):
+    def crash(s, **kwargs):
         if not alive:
             ctl("stop")
         raise OSError
@@ -163,3 +163,18 @@ def test_exception(ready, monkeypatch, alive):  # noqa: F811
         body = finish(send)
         assert ("Your version and your progress are as before." in body) == alive
         assert "Start" in body or "Close" in body
+
+
+@pytest.mark.parametrize("older", [False, True])
+def test_missing(ready, monkeypatch, older):  # noqa: F811
+    s = ready
+    assert switch.update(s) == "updated"
+    s.save(dict(s.state(), missing=["Lesson <4>"]))
+    data = s.first / "data/save"
+    data.write_text("today")
+    with desktop(s, monkeypatch, True) as (send, _):
+        body = send("back")
+        assert "Lesson &lt;4&gt;" in body and "With the progress of" in body
+        send("older" if older else "today")
+        assert "Start" in finish(send)
+        assert data.read_text() == ("mine" if older else "today")
