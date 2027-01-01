@@ -47,9 +47,10 @@ The names `sigint101-updater` and `sigint101/updater*` belong to another program
 ```
 [Service]
 WorkingDirectory=%h/.local/state/device-updates/versions/2-0123456789ab
+Environment=PYTHONPYCACHEPREFIX=%h/.cache/device-updates/pycache
 ```
 
-`ExecStart` stays the one of the first folder: its packages serve every version, and the program `uvicorn` takes the course from the working folder. `config.json`, written by `install.sh` and never by a version: `thing` (`course`), `repository` (the public https address), `first_folder`, `service` (`sigint101.service`), `address` (`http://127.0.0.1:8008`), `answer_seconds` (60). `keys/release` and `keys/recovery` hold one line each, `release namespaces="git" ssh-ed25519 KEY` and `recovery namespaces="git" ssh-ed25519 KEY`; a key is taken only as the word `ssh-ed25519` and base64 that decodes to an ed25519 key of 51 bytes, and nothing else on the line is copied from outside.
+The second line keeps Python's compiled files out of the version's folder, so that it stays equal to its commit. `ExecStart` stays the one of the first folder: its packages serve every version, and the program `uvicorn` takes the course from the working folder. `config.json`, written by `install.sh` and never by a version: `thing` (`course`), `repository` (the public https address), `first_folder`, `service` (`sigint101.service`), `address` (`http://127.0.0.1:8008`), `answer_seconds` (60). `keys/release` and `keys/recovery` hold one line each, `release namespaces="git" ssh-ed25519 KEY` and `recovery namespaces="git" ssh-ed25519 KEY`; a key is taken only as the word `ssh-ed25519` and base64 that decodes to an ed25519 key of 51 bytes, and nothing else on the line is copied from outside.
 
 ## 3. The signed text
 
@@ -96,13 +97,13 @@ It replaces `keys/release` and sets the course's last taken number to the one gi
 
 A user timer runs `look` three minutes after the start and then every hour; it does nothing if the last look that reached the repository is less than 20 hours ago. A last look in the future counts as none. No network is no error. It sends nothing but Git's ordinary request.
 
-1. List the tags `updates/keys/*` and `updates/course/*` with their object names. Keys first, rising; then the versions above the last taken number, highest first, at most ten.
+1. Throw away what is left over with `.part`. List the tags `updates/keys/*` and `updates/course/*` with their object names. Keys first, rising; then the versions above the last taken number, highest first, at most ten. A version that lies here already, whole and with the same tag, is kept and not loaded again.
 2. Is there room for 1 GB and twice the progress? If not: note "no room", load nothing.
 3. Make a fresh folder `versions/N-TAG.part` (`TAG`: the first 12 digits of the tag's object name) with a Git repository of its own. Load the one tag into it, without history. Check it (section 3), and `thing` and `from` too, before any file of the commit is written. If it fails, throw the folder away and look at the next number. The first one that passes is the one that is taken; no further one is loaded, and a lower one that was waiting is thrown away.
-4. Write the files of the commit, detached. Take away the folder `data` that the commit brings and put a link to the first folder's `data` in its place. Compare every other file with the commit by its content, not by Git's stored times.
+4. Write the files of the commit, detached. Take away the folder `data` that the commit brings and put a link to the first folder's `data` in its place. Compare every other file with the commit by its content, not by Git's stored times; a file that the commit doesn't have, `.git` and `data` apart, is a failure, too.
 5. Sync, then rename to `versions/N-TAG`, sync the folder above.
 
-So each version is whole in itself: files, commit, signed tag. Nothing is shared between versions, and a name without `.part` is a version that was loaded and checked to its end. What is left over with `.part` is thrown away at the next look.
+So each version is whole in itself: files, commit, signed tag. Nothing is shared between versions, and a name without `.part` is a version that was loaded and checked to its end.
 
 "Last taken" is the highest number that the user ever said yes to. It never falls, except by a tag of the second key.
 
@@ -114,30 +115,32 @@ Precondition: the version checks out once more, there is still room, the battery
 |---|---|---|
 | 1 | note in `state.json`: under way, from X to N, last taken is N | X, its progress untouched |
 | 2 | stop the service; make sure that it has stopped | X, untouched |
-| 3 | copy `data` to `copies/before-N-TIME.part`, sync, rename without `.part` | X, untouched |
+| 3 | copy `data` to `copies/before-N-TIME.part` with the rights and times of every file and folder (the course refuses recordings with looser rights), sync, rename without `.part` | X, untouched |
 | 4 | a second copy for the trial; N's link `data` points to it | X, untouched |
 | 5 | **trial file**, `daemon-reload`, `reset-failed`, start, wait for the answer | X, untouched: the trial file is gone |
-| 6 | stop, make sure; N's link `data` points to the real progress | X, untouched |
-| 7 | **switch file** names N; take the trial file away; `daemon-reload`, start, wait for the answer | before the rename of the switch file X, after it N |
+| 6 | stop, make sure; take the trial file away, `daemon-reload`; N's link `data` points to the real progress | X, untouched |
+| 7 | **switch file** names N; `daemon-reload`, `reset-failed`, start, wait for the answer | before the rename of the switch file X, after it N |
 | 8 | note: N runs, X is the one before; throw away the trial's copy and every version and copy that belongs to neither of the two | N |
 
 **The answer:** within 60 seconds `/api/version` names N's commit and `/` answers 200, three times in a row, one second apart.
 
 **No answer in step 5, or any error in steps 1 to 6** (a full disk, a copy that fails): take the trial file away, start X, say "The update didn't start. You have the version from before." The real progress was never touched. N isn't offered again by itself.
 
-**No answer in step 7,** though the trial went well on the same progress: go back to X at once, with the copy from step 3, since nobody has worked in between. This happens in the same run only. If that run was ended, the next start treats N as the version that runs, and the rule below applies.
+**No answer in step 7,** though the trial went well on the same progress: go back to X at once, with the copy from step 3, since nobody has worked in between; the copy comes into its place in the way described under going back, marker and exchange included. This happens in the same run only. If that run was ended, the next start treats N as the version that runs, and the rule below applies.
 
 **At every start of the desktop,** if a switch file is there, `at-start` waits for the answer of the version it names. If none comes, the page says "The course doesn't start" and offers **Go back**. So a version that fails days later isn't a dead end either.
 
-**After a cut,** `at-start` reads the switch file and brings the note into line with it; what belongs to a broken-off trial is thrown away. Nothing is tried again by itself: the version stands in "Updates".
+**After a cut,** `at-start` reads the switch file and brings the note into line with it; what belongs to a broken-off trial is thrown away, and N's link `data` points to the real progress again.
 
-**Going back** from N to X: note it; stop the service; check X's files (not for the first folder); switch file to X, or taken away if X is the first folder; `daemon-reload`, start, wait for the answer. After that, "Updates" still offers the first folder, if it isn't what runs, with today's progress.
+**When the program is ended and the device runs on** (a crash, the time limit, a kill), the trial file would outlive it, and the user would work on the trial's copy. So whoever comes next looks for a trial file first, before anything else: the shell file `at-start` after the program has ended for whatever reason, and the program at each of its commands. If there is one: stop the service, take the file away, `daemon-reload`; the course's own start then brings up what the switch file names. Nothing is tried again by itself: the version stands in "Updates".
+
+**Going back** from N to X, under the same two locks as the switch and with the course's browser closed: note it; stop the service; check X's files (not for the first folder); switch file to X, or taken away if X is the first folder; `daemon-reload`, start, wait for the answer. After that, "Updates" still offers the first folder, if it isn't what runs, with today's progress.
 
 With `back: loses` the page shows the `missing` lines and offers two ways:
 - **"With today's progress"**: what the `missing` lines name isn't shown.
 - **"With the progress of (date)"**: the copy from before the update. What was learned since isn't shown; it is kept.
 
-For the second: a copy of `copies/before-N-TIME` is prepared as `copies/back-TIME` with a small marker file in it; the service is stopped; the switch file goes to X; then `copies/back-TIME` and the real `data` change places in one call (`renameat2`, `RENAME_EXCHANGE`); then the service starts. Afterwards `copies/back-TIME` holds today's progress and is kept until the next update has run through. If a cut comes before the exchange, X has started with today's progress, and somebody may have worked with it. So nothing is exchanged by itself: at the next start the page says "Going back was interrupted" and offers the two ways again. The marker tells whether the exchange was done: if it lies in `data`, it was, and the note is closed. The marker goes last. If `data` and `copies` don't lie on one file system, this way isn't offered.
+For the second: a copy of `copies/before-N-TIME` is prepared as `copies/back-TIME` with a small marker file in it, whose random name stands in the note; the service is stopped; the switch file goes to X; then `copies/back-TIME` and the real `data` change places in one call (`renameat2`, `RENAME_EXCHANGE`); then the service starts. Afterwards `copies/back-TIME` holds today's progress and is kept until the next update has run through. If a cut comes before the exchange, X has started with today's progress, and somebody may have worked with it. So nothing is exchanged by itself: at the next start the page says "Going back was interrupted" and offers the two ways again. The marker tells whether the exchange was done: if it lies in `data`, it was, and the note is closed. The marker goes last. If `data` and `copies` don't lie on one file system, this way isn't offered.
 
 **What stays on the disk:** at most three versions (the one that runs, the one before, one that waits), the first folder apart, and at most two copies of the progress (the one from before the running version, and the one from the last going back).
 
@@ -186,7 +189,7 @@ Written first, seen red. With real Git, real `ssh-keygen`, real files, throwaway
 
 - **Signature:** right key; foreign key; key 2 on a version; key 1 on a key tag; each field changed, missing, doubled, in another order; text after the signature; two signatures; a tag under another number's name; a commit in the ref that isn't the signed one; a signature for another purpose (`-n file`); a right signature on a version for another kind of device; a right mark under another name; hostile user configuration for Git and SSH.
 - **Looking:** nothing new; a lower number; an unsigned higher number above a good one; another `from`; no network; no room; a cut in the middle; a tag that was refused once and is right the next time; a clock that jumps.
-- **Switching:** the program is ended hard (`SIGKILL`) before and after **every** call that changes a file or the service, each in its own run; and after each the service is started as at boot, before `at-start` runs. It has to end with a whole course that answers, with every answer in its logbook; before the switch file names N, the real `data` is the same byte for byte.
+- **Switching:** the program is ended hard (`SIGKILL`) before and after **every** call that changes a file or the service, each in its own run; and after each, in two ways: as a power cut (the files in memory gone, the service started as at boot, then `at-start`), and as a killed program on a device that runs on (the files in memory still there, then the shell file's own clean-up). It has to end with a whole course that answers, with every answer in its logbook; before the switch file names N, the real `data` is the same byte for byte.
 - **A version that doesn't start, one that answers with another commit, one that ends after two answers, one that starts today and not tomorrow.** Saved recordings open after an update.
 - **Going back:** both ways, each answer compared with what it was, not only counted; twice in a row; to the first folder; without a network.
 - **The publisher's side:** a release file that says `keeps` where an answer is lost; a changed system part; a local checkout that differs from the public one; an empty passphrase; a wrong passphrase; the second key through an agent; the signed tag read by the device's own check.
