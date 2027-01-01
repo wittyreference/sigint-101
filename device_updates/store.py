@@ -1,0 +1,121 @@
+# ABOUTME: Private device update storage, shared exclusion and disk budget.
+# ABOUTME: Publish synced files and trees by rename, recovering lost state conservatively.
+import fcntl
+import json
+import os
+import re
+import shutil
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+VERSION = r"([1-9][0-9]{0,8})-[0-9a-f]{12}"
+
+
+def sync(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def publish(part, path):
+    part.replace(path)
+    sync(path.parent)
+
+
+def write(path, text):
+    with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".part", delete=False) as f:
+        f.write(text.encode())
+        f.flush()
+        os.fsync(f.fileno())
+    publish(Path(f.name), path)
+
+
+def fail(error):
+    raise error
+
+
+def sync_tree(path):
+    for root, _, files in os.walk(path, topdown=False, onerror=fail):
+        for file in files:
+            item = Path(root) / file
+            if not item.is_symlink():
+                sync(item)
+        sync(root)
+
+
+class Store:
+    def __init__(self, home=None):
+        home = home or Path.home()
+        self.root = home / ".local/state/device-updates"
+        self.switch = home / ".config/systemd/user/sigint101.service.d/50-device-updates.conf"
+        self.keys = self.root / "keys"
+        self.versions = self.root / "versions"
+        self.copies = self.root / "copies"
+        for path in (self.root, self.keys, self.versions, self.copies):
+            path.mkdir(mode=0o700, parents=True, exist_ok=True)
+            path.chmod(0o700)
+
+    def config(self):
+        return json.loads((self.root / "config.json").read_bytes())
+
+    def state(self):
+        try:
+            note = json.loads((self.root / "state.json").read_bytes())
+            if isinstance(note, dict) and type(note.get("taken")) is int and note["taken"] >= 0:
+                return note
+        except (OSError, ValueError):
+            pass
+        numbers = [
+            int(m[1])
+            for p in self.versions.iterdir()
+            if (m := re.fullmatch(VERSION, p.name)) and p.is_dir()
+        ]
+        try:
+            match = re.search(
+                r"^WorkingDirectory=%h/\.local/state/device-updates/versions/" + VERSION + "$",
+                self.switch.read_text(),
+                re.M,
+            )
+            if match:
+                numbers.append(int(match[1]))
+        except FileNotFoundError:
+            pass
+        return {"taken": max(numbers, default=0)}
+
+    def save(self, note):
+        write(self.root / "state.json", json.dumps(note))
+
+    @contextmanager
+    def lock(self, timeout=10):
+        deadline = time.monotonic() + timeout
+        with (self.root / "lock").open("a") as file:
+            while True:
+                try:
+                    fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        yield False
+                        return
+                    time.sleep(0.1)
+            yield True
+
+    def cleanup(self):
+        for parent in (self.root, self.keys, self.versions, self.copies):
+            for path in parent.glob("*.part"):
+                if path.is_symlink() or not path.is_dir():
+                    path.unlink()
+                else:
+                    shutil.rmtree(path)
+
+    def room(self, data):
+        size = sum(
+            (Path(root) / name).lstat().st_size
+            for root, _, files in os.walk(data, onerror=fail)
+            for name in files
+        )
+        return shutil.disk_usage(self.root).free >= 1024**3 + 2 * size

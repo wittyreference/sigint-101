@@ -1,0 +1,240 @@
+# ABOUTME: Look through real file transport at a bare repository.
+# ABOUTME: Verify retry, replacement and local tamper handling end to end.
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
+from device_updates.fetch import look, recheck
+from device_updates.store import Store, write
+from tests.test_device_updates_signed import keys, replacement, tag
+
+
+def git(path, *args, data=None):
+    return (
+        subprocess.check_output(
+            ["/usr/bin/git", "-C", path, *args],
+            input=data,
+            env={"PATH": "/usr/bin", "HOME": str(path)},
+        )
+        .decode()
+        .strip()
+    )
+
+
+@pytest.fixture
+def device(tmp_path):
+    s = Store(tmp_path)
+    s.public = keys(s.keys)
+    s.first = tmp_path / "first"
+    (s.first / "data").mkdir(parents=True)
+    git(s.first, "init", "-q")
+    (s.first / "data/save").write_text("mine")
+    (s.first / "lesson").write_text("old")
+    git(s.first, "add", ".")
+    for message in ("one", "two"):
+        git(s.first, "-c", "user.name=Test", "-c", "user.email=<>", "commit", "-qm", message, "-a")
+        if message == "one":
+            s.base = git(s.first, "rev-parse", "HEAD")
+            (s.first / "lesson").write_text("new")
+    s.commit = git(s.first, "rev-parse", "HEAD")
+    s.remote = tmp_path / "bare"
+    git(tmp_path, "clone", "-q", "--bare", s.first, s.remote)
+    git(s.first, "checkout", "-q", s.base)
+    write(
+        s.root / "config.json",
+        json.dumps(
+            dict(
+                thing="course",
+                first_folder=str(s.first),
+                repository=s.remote.as_uri(),
+                protocol="file",
+            )
+        ),
+    )
+    return s
+
+
+def publish(s, n, role="release", base=None, rotation=False, alias=None):
+    name = f"updates/{'keys' if rotation else 'course'}/{n}"
+    lines = (
+        replacement(s.public, n)
+        if rotation
+        else [
+            "device-update 1",
+            "thing: course",
+            f"number: {n}",
+            "from: " + (base or s.base),
+            "back: keeps",
+            "says: Read",
+        ]
+    )
+    raw = tag(s.keys, lines, name, s.commit, role)
+    oid = git(s.remote, "hash-object", "-w", "-t", "tag", "--stdin", data=raw)
+    git(s.remote, "update-ref", "refs/tags/" + (alias or name), oid)
+    return f"{n}-{oid[:12]}"
+
+
+def test_retry_clock_and_order(device):
+    s = device
+    look(s, now=100)
+    assert not s.state().get("waiting")
+    good = publish(s, 2)
+    publish(s, 3, None)
+    publish(s, 4, base=s.commit)
+    publish(s, 6, alias="updates/course/5")
+    look(s, now=101)
+    assert not list(s.versions.iterdir())
+    look(s, now=99)
+    assert s.state()["waiting"] == good
+    for n in (3, 4, 5):
+        fixed = publish(s, n)
+        look(s, now=n * 72000)
+        assert list(s.versions.iterdir()) == [s.versions / fixed]
+        assert s.state()["waiting"] == fixed
+
+
+def test_taken_and_limit(device):
+    s = device
+    publish(s, 1)
+    publish(s, 2)
+    s.save({"taken": 2})
+    look(s, now=1)
+    assert not list(s.versions.iterdir())
+    s.save({"taken": 0})
+    for n in range(3, 13):
+        publish(s, n, None)
+    look(s, now=2)
+    assert not list(s.versions.iterdir())
+    git(s.remote, "tag", "-d", "updates/course/12")
+    look(s, now=80000)
+    assert s.state()["waiting"].startswith("2-")
+    git(s.remote, "tag", "-d", "updates/course/2")
+    look(s, now=160000)
+    assert s.state()["waiting"].startswith("2-")
+
+
+def test_offline_cut_space(device):
+    s = device
+    good = publish(s, 1)
+    part = s.versions / (good + ".part")
+    part.mkdir()
+    git(part, "init", "-q")
+    (part / "lesson").write_bytes(b"n")
+    away = s.remote.rename(s.remote.with_suffix(".away"))
+    look(s, now=10)
+    assert not part.exists() and not s.state().get("looked")
+    away.rename(s.remote)
+    with (s.first / "data/big").open("wb") as file:
+        file.truncate(10**12)
+    look(s, now=11)
+    assert s.state()["problem"] == "no room" and not list(s.versions.iterdir())
+    (s.first / "data/big").unlink()
+    look(s, now=80000)
+    assert s.state()["waiting"] == good
+
+
+def test_recovery(device):
+    s = device
+    old = publish(s, 21)
+    look(s, now=1)
+    assert s.state()["waiting"] == old
+    s.save(dict(s.state(), taken=20))
+    publish(s, 2, "recovery", rotation=True)
+    publish(s, 1, "recovery", rotation=True)
+    fresh = publish(s, 13, "other")
+    look(s, now=80000)
+    assert s.state()["taken"] == 12 and s.state()["key_number"] == 2
+    assert list(s.versions.iterdir()) == [s.versions / fresh]
+    assert recheck(s, fresh)["number"] == 13
+    s.save(dict(s.state(), taken=14, waiting=None))
+    look(s, now=160000)
+    assert s.state()["taken"] == 14
+
+
+def test_look_command_and_recheck(device):
+    s = device
+    good = publish(s, 1)
+    home = s.first.parent
+    (home / ".gitconfig").write_text("[broken")
+    (home / ".ssh").mkdir()
+    (home / ".ssh/config").write_text("BadOption yes")
+    subprocess.run(
+        [sys.executable, "-m", "device_updates", "look"],
+        check=True,
+        env=dict(
+            os.environ,
+            HOME=str(home),
+            GIT_DIR=str(home),
+            GIT_ALLOW_PROTOCOL="none",
+            GIT_CONFIG_COUNT="bad",
+            SSH_AUTH_SOCK="bad",
+        ),
+    )
+    path = s.versions / good
+    assert (path / "data").readlink() == s.first / "data"
+    assert (path / "data/save").read_text() == "mine"
+    assert git(path, "rev-parse", "HEAD") == s.commit
+    assert git(path, "rev-parse", "--is-shallow-repository") == "true"
+    assert recheck(s, good)["says"] == ["Read"]
+    lesson = path / "lesson"
+    stat = lesson.stat()
+    lesson.write_text("bad")
+    os.utime(lesson, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    with pytest.raises(ValueError):
+        recheck(s, good)
+    lesson.write_text("new")
+    assert recheck(s, good)
+    extra = path / "unexpected"
+    extra.write_bytes(b"extra")
+    with pytest.raises(ValueError):
+        recheck(s, good)
+    extra.unlink()
+    assert recheck(s, good)
+    git(path, "update-ref", "refs/tags/updates/course/1", s.commit)
+    with pytest.raises(ValueError):
+        recheck(s, good)
+
+
+def test_cut_after_rename(device):
+    s = device
+    good = publish(s, 1)
+    s.save({"taken": 0})
+    look(s, now=1)
+    assert s.state()["waiting"] == good
+    # Disk after the rename but before the state write.
+    s.save({"taken": 0})
+    look(s, now=2)
+    assert s.state()["waiting"] == good
+    assert recheck(s, good)
+
+
+def test_protocol_and_loaded_key(device):
+    s = device
+    good = publish(s, 1)
+    config = s.config()
+    del config["protocol"]
+    write(s.root / "config.json", json.dumps(config))
+    look(s, now=1)
+    assert not s.state().get("waiting")
+    write(s.root / "config.json", json.dumps(dict(config, protocol="file")))
+    look(s, now=2)
+    assert recheck(s, good)
+    write(s.keys / "release", f'release namespaces="git" {s.public}\n')
+    with pytest.raises(ValueError):
+        recheck(s, good)
+
+
+@pytest.mark.parametrize("taken", [1, 2])
+def test_same_and_lower_number(device, taken):
+    s = device
+    good = publish(s, 1)
+    s.save({"taken": taken})
+    look(s, now=1)
+    assert not list(s.versions.iterdir())
+    assert s.state()["taken"] == taken
+    s.save({"taken": 0})
+    look(s, now=2)
+    assert s.state()["waiting"] == good
