@@ -193,7 +193,8 @@ def broken(s):
     return Screen(
         RESULTS["broken"],
         (
-            "Switch the device off and on again. If that doesn't help, ask the person who gave it to you.",
+            "Switch the device off and on again. "
+            "If that doesn't help, ask the person who gave it to you.",
         ),
         stay=True,
     )
