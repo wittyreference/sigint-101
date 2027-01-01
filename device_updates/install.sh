@@ -1,4 +1,6 @@
 #!/bin/sh
+# ABOUTME: Install the updater and its signing keys for this user.
+# ABOUTME: Connect desktop startup and enable the hourly timer.
 set -eu
 if [ "$#" != 3 ] || [ "$3" != course ]; then
     echo "Usage: $0 RELEASE.pub RECOVERY.pub course" >&2
@@ -11,7 +13,7 @@ from pathlib import Path
 src = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(src.parent))
 from device_updates.store import Store, write
-from device_updates.signed import release_key
+from device_updates.signed import key_order, release_key
 
 home = Path.home()
 desktop = home / ".config/autostart/sigint101.desktop"
@@ -24,7 +26,8 @@ if desktop.is_symlink() or desktop.read_bytes() not in (original.encode(), insta
 keys = {}
 for role, arg in zip(("release", "recovery"), sys.argv[2:4]):
     public = " ".join(Path(arg).read_text().split()[:2])
-    keys[role] = release_key(public).replace("release ", role + " ", 1)
+    line = release_key(public)
+    keys[role] = line if role == "release" else f'recovery namespaces="git" {public}\n'
 
 def put(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -37,7 +40,7 @@ with s.lock() as held:
     if not held:
         sys.exit("Update in progress")
     for role, line in keys.items():
-        if not (role == "release" and s.state().get("key_number")):
+        if not (role == "release" and (s.keys / role).exists() and key_order(s.keys)):
             put(s.keys / role, line)
     config = dict(thing=sys.argv[4], repository="https://github.com/wittyreference/sigint-101.git",
                   first_folder=str(home / "sigint-101"), service="sigint101.service",

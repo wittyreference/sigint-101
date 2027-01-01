@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .fetch import FAILURES, git, recheck
+from .fetch import FAILURES, git, previous_commit, recheck
 from .signed import require
 from .store import publish, sync, write
 
@@ -213,6 +213,8 @@ def prune(s, note):
         (s.copies, ("before", "saved")),
     ):
         keep = {note.get(k) for k in keys}
+        if folder == s.versions:
+            keep.add(s.current())
         for path in folder.iterdir():
             if path.name not in keep and path.is_dir():
                 shutil.rmtree(path)
@@ -289,7 +291,7 @@ def go_back(s, note, target, older):
     if older:
         copy(s.copies / note["before"], s.copies / job["copy"], job["marker"])
     stop(s)
-    commit = recheck(s, target)["object"] if target else None
+    commit = previous_commit(s, target) if target else None
     select(s.switch, target)
     if older:
         exchange(data, s.copies / job["copy"])

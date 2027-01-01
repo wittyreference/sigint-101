@@ -1,4 +1,5 @@
-# Isolated entry point for the installed package alongside this file.
+# ABOUTME: Start the updater with Python in isolated mode.
+# ABOUTME: Import the package installed beside this entry point.
 import sys
 from pathlib import Path
 

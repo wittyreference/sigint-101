@@ -17,11 +17,17 @@ def require(ok):
         raise ValueError("invalid update")
 
 
-def release_key(public):
+def release_key(public, order=0):
     require(re.fullmatch(r"ssh-ed25519 [A-Za-z0-9+/]{68}", public))
     wire = base64.b64decode(public[12:], validate=True)
     require(wire.startswith(b"\0\0\0\x0bssh-ed25519\0\0\0\x20"))
-    return f'release namespaces="git" {public}\n'
+    return f'release namespaces="git" {public} order-{order}\n'
+
+
+def key_order(keys):
+    line = (keys / "release").read_text()
+    match = re.search(rf" order-(0|{NUMBER})\n?$", line)
+    return int(match[1]) if match else 0
 
 
 def verify(raw, name, keys, thing):
@@ -75,7 +81,7 @@ def verify(raw, name, keys, thing):
             text,
         )
         require(key)
-        return dict(info, release=release_key(key[1]), course=int(key[2]))
+        return dict(info, release=release_key(key[1], number), course=int(key[2]))
 
     require(all(c == "\n" or unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp") for c in text))
     fields = re.fullmatch(

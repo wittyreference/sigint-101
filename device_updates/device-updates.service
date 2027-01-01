@@ -1,6 +1,9 @@
+# ABOUTME: Look for signed course updates as the desktop user.
+# ABOUTME: Limit memory while fetching and checking a version.
 [Unit]
 Description=Look for a signed course update
 
 [Service]
 Type=oneshot
+MemoryMax=1G
 ExecStart=/usr/bin/python3 -I %h/.local/lib/device-updates/run look

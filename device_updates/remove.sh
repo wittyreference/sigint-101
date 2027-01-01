@@ -1,4 +1,6 @@
 #!/bin/sh
+# ABOUTME: Remove the updater and restore course startup.
+# ABOUTME: Leave the selected version and saved progress in place.
 set -eu
 if [ -f "$HOME/.config/systemd/user/device-updates.timer" ]; then
     systemctl --user disable --now device-updates.timer

@@ -2,6 +2,7 @@
 # ABOUTME: Publish synced files and trees by rename, recovering lost state conservatively.
 import fcntl
 import json
+import math
 import os
 import re
 import shutil
@@ -68,18 +69,17 @@ class Store:
         try:
             note = json.loads((self.root / "state.json").read_bytes())
             if isinstance(note, dict) and type(note.get("taken")) is int and note["taken"] >= 0:
+                looked = note.get("looked")
+                if type(looked) not in (int, float) or not 0 <= looked < math.inf:
+                    note.pop("looked", None)
+                waiting = note.get("waiting")
+                if not isinstance(waiting, str) or not re.fullmatch(VERSION, waiting):
+                    note.pop("waiting", None)
                 return note
         except (OSError, ValueError):
             pass
-        numbers = [
-            int(m[1])
-            for p in self.versions.iterdir()
-            if (m := re.fullmatch(VERSION, p.name)) and p.is_dir()
-        ]
         current = self.current()
-        if current:
-            numbers.append(int(current.split("-")[0]))
-        return {"taken": max(numbers, default=0)}
+        return {"taken": int(current.split("-")[0]) if current else 0}
 
     def current(self):
         try:

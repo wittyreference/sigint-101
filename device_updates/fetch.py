@@ -10,7 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from .signed import require, verify
+from .signed import key_order, require, verify
 from .store import VERSION, fail, publish, sync_tree, write
 
 FAILURES = (ValueError, subprocess.SubprocessError, OSError)
@@ -44,6 +44,10 @@ def git(path, *args, protocol="https"):
             "transfer.fsckObjects=true",
             "-c",
             "fetch.writeCommitGraph=false",
+            "-c",
+            "http.lowSpeedLimit=1000",
+            "-c",
+            "http.lowSpeedTime=60",
             *args,
         ],
         cwd=path,
@@ -52,15 +56,20 @@ def git(path, *args, protocol="https"):
         preexec_fn=limit,
         check=True,
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=subprocess.PIPE if args[0] == "fetch" else subprocess.DEVNULL,
         stdin=subprocess.DEVNULL,
     ).stdout
 
 
-def inspect_tag(s, cfg, path, name, prefix):
+def tag_oid(path, name, prefix):
     ref = "refs/tags/" + name
     oid = git(path, "rev-parse", "--verify", ref).decode().strip()
     require(oid.startswith(prefix) and git(path, "cat-file", "-t", oid) == b"tag\n")
+    return oid
+
+
+def inspect_tag(s, cfg, path, name, prefix):
+    oid = tag_oid(path, name, prefix)
     require(int(git(path, "cat-file", "-s", oid)) <= 8192)
     git(path, "fsck", "--strict", "--no-dangling")
     info = verify(git(path, "cat-file", "tag", oid), name, s.keys, cfg["thing"])
@@ -109,7 +118,19 @@ def compare(path, commit, data):
     require(not expected)
 
 
+def previous_commit(s, version):
+    require(version == s.state().get("previous") and re.fullmatch(VERSION, version))
+    path = s.versions / version
+    number, prefix = version.split("-")
+    cfg = s.config()
+    oid = tag_oid(path, f"updates/{cfg['thing']}/{number}", prefix)
+    commit = git(path, "rev-parse", "--verify", oid + "^{commit}").decode().strip()
+    compare(path, commit, Path(cfg["first_folder"]) / "data")
+    return commit
+
+
 def recheck(s, version):
+    require("rotation" not in s.state())
     require(re.fullmatch(VERSION, version))
     number, prefix = version.split("-")
     cfg = s.config()
@@ -175,11 +196,17 @@ def load(s, cfg, version, name, oid, rotation):
                 f"{ref}:{ref}",
                 protocol=cfg.get("protocol", "https"),
             )
-        except subprocess.SubprocessError:
+        except subprocess.SubprocessError as error:
+            # Git can reject a malformed object during transfer, before inspect_tag.
+            if b"fatal: fsck error" in (getattr(error, "stderr", None) or b""):
+                raise
             # A broken transfer says nothing about this or any lower release.
             return None
         info = inspect_tag(s, cfg, part, name, oid)
         if not rotation:
+            attributes = part / ".git/info/attributes"
+            attributes.parent.mkdir(exist_ok=True)
+            write(attributes, "* !text !eol !ident !filter !working-tree-encoding\n")
             git(part, "checkout", "--detach", info["object"])
             target = part / "data"
             if target.is_symlink() or target.is_file():
@@ -228,17 +255,18 @@ def look(s, now=None, prepare=None):
         except subprocess.SubprocessError:
             return
         data = Path(cfg["first_folder"]) / "data"
-        if not s.room(data):
-            state.update(problem="no room", looked=now)
-            s.save(state)
-            return
-        state.pop("problem", None)
         tags = re.findall(
             rb"^([0-9a-f]{40})\trefs/tags/updates/([^/\n]+)/([1-9][0-9]{0,8})$", listing, re.M
         )
         for kind in ("keys", thing):
             rotation = kind == "keys"
-            floor = state.get("key_number", 0) if rotation else state["taken"]
+            if not rotation:
+                if not s.room(data):
+                    state.update(problem="no room", looked=now)
+                    s.save(state)
+                    return
+                state.pop("problem", None)
+            floor = key_order(s.keys) if rotation else state["taken"]
             if not rotation and state.get("waiting"):
                 floor = max(floor, int(state["waiting"].split("-")[0]) - 1)
             candidates = sorted(
@@ -247,9 +275,9 @@ def look(s, now=None, prepare=None):
                     for oid, k, n in tags
                     if k == kind.encode() and int(n) > floor
                 ),
-                reverse=not rotation,
+                reverse=True,
             )
-            for n, oid in candidates if rotation else candidates[:10]:
+            for n, oid in candidates[:10]:
                 name = f"updates/{kind}/{n}"
                 version = f"{n}-{oid[:12]}"
                 try:
@@ -259,12 +287,12 @@ def look(s, now=None, prepare=None):
                 if info is None:
                     return
                 if rotation:
-                    state.update(rotation=info["release"], taken=info["course"], key_number=n)
+                    state.update(rotation=info["release"], taken=info["course"])
                     s.save(state)
                     finish_rotation(s, state)
-                else:
-                    state["looked"] = now
-                    replace_waiting(s, state, version)
-                    return
+                    break
+                state["looked"] = now
+                replace_waiting(s, state, version)
+                return
         state["looked"] = now
         s.save(state)

@@ -1,3 +1,5 @@
+# ABOUTME: Schedule the first look three minutes after startup.
+# ABOUTME: Wake the updater every hour after that.
 [Unit]
 Description=Check for course updates hourly
 
