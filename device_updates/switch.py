@@ -91,7 +91,7 @@ def answers(s, version, commit=None):
     if not commit:
         try:
             ref = (
-                f"refs/tags/updates/course/{version.split('-')[0]}^{{commit}}"
+                f"refs/tags/updates/{cfg['thing']}/{version.split('-')[0]}^{{commit}}"
                 if version
                 else "HEAD"
             )
@@ -212,7 +212,8 @@ def prune(s, note):
         (s.versions, ("current", "previous", "waiting")),
         (s.copies, ("before", "saved")),
     ):
-        keep = {note.get(k) for k in keys}
+        history = note.get("interrupted", {}).get("history", {})
+        keep = {source.get(k) for source in (note, history) for k in keys}
         if folder == s.versions:
             keep.add(s.current())
         for path in folder.iterdir():
@@ -220,7 +221,17 @@ def prune(s, note):
                 shutil.rmtree(path)
 
 
+def discard_scratch(s):
+    s.cleanup()
+    for path in s.copies.glob("trial-*"):
+        shutil.rmtree(path)
+    for unit in (trial(s), s.switch):
+        for part in unit.parent.glob(unit.name + ".*.part"):
+            part.unlink()
+
+
 def settle(s, note):
+    discard_scratch(s)
     # Never infer an exchange from which code booted. A learner may already
     # have written answers with the old code on today's data.
     current = s.current()
@@ -243,11 +254,9 @@ def settle(s, note):
         note.pop("before", None)
         note.pop("missing", None)
         note["previous"] = None
+        note.update(job.get("history", {}))
         if marker:
             note.update(saved=job["copy"], clear=marker)
-    for unit in (trial(s), s.switch):
-        for part in unit.parent.glob(unit.name + ".*.part"):
-            part.unlink()
     prune(s, note)
     s.save(note)
     clear_marker(s, note)
@@ -272,6 +281,8 @@ def recover(s):
             control(s, "reset-failed")
             if "pending" in note:
                 settle(s, note)
+                return note
+    discard_scratch(s)
     clear_marker(s, note)
     if note.get("current") != s.current():
         note.update(current=s.current(), previous=None)
@@ -282,6 +293,14 @@ def recover(s):
 def go_back(s, note, target, older):
     data = progress(s)
     job = {"kind": "back", "to": target}
+    pending = note.get("pending", {})
+    if pending.get("kind") == "update":
+        # Keep X's own way back while the exchange uses the copy made for N.
+        job["history"] = {k: note[k] for k in ("previous", "before", "missing") if k in note}
+        note.update(before=pending["copy"], previous=target, missing=pending["missing"])
+        note.pop("waiting", None)
+    elif "history" in note.get("interrupted", {}):
+        job["history"] = note["interrupted"]["history"]
     if older:
         if not can_restore(s):
             raise OSError("Restoring progress requires renameat2 on one filesystem")
@@ -343,13 +362,11 @@ def install(s, note, report=None):
         select(trial(s), None)
         if s.current() == version:
             shutil.rmtree(scratch)
-            note.update(before=name, previous=old)
-            note.pop("waiting", None)
-            go_back(s, note, old, True)
-        else:
-            start(s, old)
-            settle(s, note)
-        return "failed"
+            result = go_back(s, note, old, True)
+            return "failed" if result == "back" else result
+        ok = start(s, old)
+        settle(s, note)
+        return "failed" if ok else "broken"
     settle(s, note)
     return "updated"
 
@@ -401,7 +418,6 @@ def at_start(s):
         if not held:
             return
         note = recover(s)
-        s.cleanup()
         current = s.current()
         ok = not current or answers(s, current)
         if note.get("interrupted"):

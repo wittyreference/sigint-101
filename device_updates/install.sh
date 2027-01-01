@@ -55,7 +55,7 @@ with s.lock() as held:
         put(home / ".config/systemd/user" / name, (src / name).read_text())
     put(home / ".local/share/applications/device-updates.desktop",
         '[Desktop Entry]\nType=Application\nName=Updates\n'
-        r'Exec=/bin/sh -c "exec python3 -I \\"\\$HOME\\"/.local/lib/device-updates/run open"' + '\n')
+        r'Exec=/bin/sh -c "exec \\"\\$HOME\\"/.local/lib/device-updates/at-start open"' + '\n')
     put(desktop, installed)
 PY
 systemctl --user daemon-reload

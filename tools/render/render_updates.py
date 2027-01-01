@@ -1,11 +1,13 @@
 # ABOUTME: Measure the independent update server in the kiosk viewport through the render proxy.
 # ABOUTME: Exercise long release text, both progress choices, and all switch results.
+import re
 import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
 
+from render_proxy import make_handler
 from render_scroll import connect, fence, leave_page
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,9 +62,28 @@ def check(client, server):
         "Emulation.setDeviceMetricsOverride",
         dict(width=800, height=480, deviceScaleFactor=1, mobile=False),
     )
-    url = fence(server.url)
-    for screen in screens(server.session.store):
-        server.session.screen = screen
+    # Only this disposable update server receives taps. The course stays read-only.
+    class UpdatesProxy(make_handler(server.url)):
+        def do_POST(self):
+            if re.fullmatch(re.escape(server.prefix) + r"(review|drawn/[0-9]+)", self.path):
+                self._forward()
+            else:
+                self._refuse_method()
+
+    url = fence(server.url, handler=UpdatesProxy)
+    session = server.session
+    session.info = dict(number=1, says=["Read"])
+
+    def wait_drawn(sequence):
+        for _ in range(200):
+            with session.lock:
+                if session.sequence == sequence and session.drawn:
+                    return
+            time.sleep(0.02)
+        raise RuntimeError(f"Screen {sequence} did not report being drawn")
+
+    for screen in screens(session.store):
+        session.screen = screen
         client.call("Page.navigate", {"url": "about:blank"})
         client.call("Page.navigate", {"url": url})
         for _ in range(200):
@@ -71,18 +92,24 @@ def check(client, server):
             time.sleep(0.02)
         else:
             raise RuntimeError("Update page did not load")
+        if not screen.working:
+            wait_drawn(session.sequence)
         result = client.call(
             "Runtime.evaluate", {"expression": MEASURE, "awaitPromise": True, "returnByValue": True}
         )["result"]["value"]
         if result != dict(size=[800, 480], bad=[], fonts=True):
             raise RuntimeError(f"{screen.title} {screen.notes[:1]} {result}")
+        if screen.title == "Updates":
+            expected = session.sequence + 1
+            client.ev("document.querySelector('[value=review]').click()")
+            wait_drawn(expected)
     print("VERDICT: PASS - updates at 800x480")
 
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         s = Store(Path(tmp))
-        s.config = lambda: {"first_folder": str(ROOT)}
+        s.config = lambda: {"first_folder": str(ROOT), "answer_seconds": 60}
         session = page.Session(s, True, dict(status="menu", note={}))
         with page.Server(session) as server:
             thread = threading.Thread(target=server.serve_forever)

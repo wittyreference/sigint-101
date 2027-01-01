@@ -2,6 +2,10 @@
 # ABOUTME: Check for updates waiting at desktop startup.
 # ABOUTME: Clear interrupted trials and stop the page on exit.
 run="$(dirname "$0")/run"
-timeout -k 5 1200 python3 -I "$run" at-start
-python3 -I "$run" cleanup
-systemctl --user stop device-updates-page.service || :
+if [ "${1:-}" = open ]; then
+    python3 -I "$run" open
+else
+    timeout -k 5 1200 python3 -I "$run" at-start
+fi
+python3 -I "$run" cleanup ||
+    systemctl --user stop device-updates-page.service || :

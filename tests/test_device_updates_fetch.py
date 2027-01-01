@@ -138,6 +138,14 @@ def test_offline_cut_space(device):
     assert s.state()["waiting"] == good
 
 
+def test_full_but_current(device):
+    publish(device, 1)
+    device.save(dict(taken=1, problem="no room"))
+    device.room = lambda data: False
+    look(device, 1)
+    assert "problem" not in device.state()
+
+
 def test_recovery(device):
     s = device
     old = publish(s, 21)

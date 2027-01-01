@@ -71,6 +71,8 @@ if commit.startswith('ref: '):
     commit = open('.git/' + commit[5:]).read().strip()
 mode = open(home+'mode').read()
 trial = os.path.basename(os.path.realpath('data')).startswith('trial-')
+if mode == 'third' and os.path.basename(os.getcwd()).startswith('3-'):
+    mode = 'fail-real'
 if mode == 'fail-real' and not trial and open('lesson').read() == 'new':
     open('data/save','w').write('changed by migration')
     mode = 'wrong'
@@ -306,8 +308,25 @@ def invoke(s, action, stop):
     if not child:
         os.close(reader)
         try:
-            counted = instrument(stop)
-            if action == "update":
+            if action == "rollback":
+
+                def answer(store, version, commit=None):
+                    nonlocal counted
+                    if (
+                        store.current() == store.state().get("waiting")
+                        and version == store.current()
+                    ):
+                        (store.first / "data/save").write_text("migration")
+                        counted = instrument(stop)
+                        return False
+                    return True
+
+                switch.answers = answer
+            else:
+                counted = instrument(stop)
+            if action == "rollback":
+                assert switch.update(s) == "failed"
+            elif action == "update":
                 assert switch.update(s) == "updated"
             else:
                 assert switch.back(s, older=action == "older") == "back"
@@ -343,12 +362,17 @@ def replay(case):
         s.first = home / "first"
         version = s.state()["waiting"]
         link = s.versions / version / "data"
-        link.unlink()
-        link.symlink_to(s.first / "data")
+        for item in s.versions.glob("*/data"):
+            item.unlink()
+            item.symlink_to(s.first / "data")
+        original = s.state()
         write(s.root / "config.json", json.dumps(dict(s.config(), first_folder=str(s.first))))
         with running(s, p):
             data = s.first / "data/save"
-            if action != "update":
+            if action == "rollback":
+                switch.select(s.switch, original["current"])
+                ctl("stop", "daemon-reload", "start")
+            elif action != "update":
                 assert switch.update(s) == "updated"
                 data.write_text("today")
             count = invoke(s, action, stop)
@@ -356,7 +380,9 @@ def replay(case):
                 return count
             chosen = s.current()
             before = data.read_bytes()
-            if action == "update":
+            if action == "rollback":
+                assert before in (b"two", b"migration")
+            elif action == "update":
                 assert before == b"mine"
             elif action == "today" or s.current():
                 assert before == b"today"
@@ -364,7 +390,7 @@ def replay(case):
                 assert before in (b"mine", b"today")
                 if before == b"mine":
                     assert b"today" in [f.read_bytes() for f in s.copies.glob("back-*/save")]
-            if boot:
+            if boot is True:
                 ctl("stop")
                 shutil.rmtree(home / "runtime", ignore_errors=True)
                 (home / "boot").touch()
@@ -380,14 +406,35 @@ def replay(case):
                 (lib / "device_updates").symlink_to(PACKAGE)
                 for script in ("run", "at-start"):
                     shutil.copy(PACKAGE / script, lib)
-                subprocess.run([lib / "at-start"], check=True)
+                args = [lib / "at-start"]
+                if boot == "menu":
+                    # The menu child was killed. Replay its wrapper's exit path.
+                    shim = home / "python3"
+                    shim.write_text(
+                        '#!/bin/sh\n[ "$3" = open ] && exit 137\nexec /usr/bin/python3 "$@"\n'
+                    )
+                    shim.chmod(0o755)
+                    args.append("open")
+                subprocess.run(args, check=True)
                 ctl("start")
-            assert data.read_bytes() == before + (b"+boot" if boot else b"")
+            assert data.read_bytes() == before + (b"+boot" if boot is True else b"")
             assert s.current() == chosen
             folder = s.versions / s.current() if s.current() else s.first
             assert (home / "ready").read_text() == str(folder)
             assert (folder / "data").resolve() == s.first / "data"
             assert switch.answers(s, s.current())
+            if action == "rollback":
+                if s.state().get("interrupted"):
+                    assert switch.back(s, older=True) == "back"
+                elif chosen == version:
+                    # No durable rollback intent yet. The switch file wins.
+                    assert s.state()["previous"] == original["current"]
+                    return
+                for key in ("current", "previous", "before", "missing"):
+                    assert s.state()[key] == original[key]
+                assert data.read_text().startswith("two")
+                assert (s.copies / original["before"] / "save").read_text() == "one"
+                assert (s.versions / original["previous"]).is_dir()
 
 
 @pytest.mark.slow
@@ -406,7 +453,7 @@ def test_every_cut(device):  # noqa: F811
                 [
                     (template, action, boot, n)
                     for n in range(1, count + 1)
-                    for boot in (False, True)
+                    for boot in ((False, True, "menu") if action == "update" else (False, True))
                 ],
                 1,
             )
@@ -601,14 +648,122 @@ def test_slow_battery(ready, monkeypatch):
     from device_updates import switch
 
     write(ready.root / "config.json", json.dumps(dict(ready.config(), answer_seconds=0.06)))
-    clock = SimpleNamespace(time=time.time, monotonic=lambda: 0)
+    clock = SimpleNamespace(time=time.time, monotonic=lambda: 0, sleep=lambda seconds: None)
+    calls = []
     monkeypatch.setattr(switch, "time", clock)
 
     def delayed(cfg, path, end):
         assert path == "/api/battery"
         assert end == 0.06
+        calls.append(path)
+        if len(calls) == 1:
+            raise OSError
         clock.monotonic = lambda: 0.04
         return {"present": False}
 
     monkeypatch.setattr(switch, "request", delayed)
     assert switch.at_start(ready)["status"] == "ready"
+    assert len(calls) == 2
+
+
+def third_ready(ready):
+    from device_updates import switch
+
+    s = ready
+    data = s.first / "data/save"
+    assert switch.update(s) == "updated"
+    data.write_text("one")
+    publish(s, 2)
+    look(s, 80000)
+    assert switch.update(s) == "updated"
+    data.write_text("two")
+    note = dict(s.state(), missing=["Second lesson"])
+    s.save(note)
+    publish(s, 3)
+    look(s, 160000)
+    return note
+
+
+@pytest.mark.slow
+def test_rollback_cuts(ready):
+    third_ready(ready)
+    with tempfile.TemporaryDirectory() as tmp:
+        template = Path(tmp)
+        for item in ("first", ".local"):
+            shutil.copytree(ready.home / item, template / item, symlinks=True)
+        with multiprocessing.get_context("spawn").Pool(12) as pool:
+            count = pool.apply(replay, ((template, "rollback", False, 0),))
+            assert count > 10
+            pool.map(
+                replay,
+                [
+                    (template, "rollback", boot, n)
+                    for n in range(1, count + 1)
+                    for boot in (False, True)
+                ],
+                1,
+            )
+
+
+def test_failed_third(ready):
+    from device_updates import switch
+
+    s = ready
+    note = third_ready(s)
+    data = s.first / "data/save"
+    (s.home / "mode").write_text("third")
+    assert switch.update(s) == "failed"
+    assert data.read_text() == "two"
+    assert s.state()["taken"] == 3 and "waiting" not in s.state()
+    for key in ("current", "previous", "before", "missing"):
+        assert s.state()[key] == note[key]
+    assert switch.back(s, older=True) == "back"
+    assert s.current() == s.version and data.read_text() == "one"
+
+
+@pytest.mark.parametrize("real", [False, True])
+def test_old_also_broken(ready, monkeypatch, real):
+    from device_updates import switch
+
+    monkeypatch.setattr(switch, "answers", lambda s, *args: real and switch.trial(s).exists())
+    assert switch.update(ready) == "broken"
+
+
+def test_other_thing(ready):
+    from device_updates import switch
+    from tests.test_device_updates_fetch import git
+
+    assert switch.update(ready) == "updated"
+    folder = ready.versions / ready.version
+    git(folder, "update-ref", "refs/tags/updates/other/1", ready.commit)
+    git(folder, "update-ref", "-d", "refs/tags/updates/course/1")
+    write(ready.root / "config.json", json.dumps(dict(ready.config(), thing="other")))
+    assert switch.answers(ready, ready.version)
+
+
+@pytest.mark.parametrize("pending", [True, False])
+def test_full_recovery(ready, monkeypatch, pending):
+    import errno
+
+    from device_updates import store, switch
+
+    s = ready
+    note = dict(s.state(), current=s.version)
+    if pending:
+        note.update(pending=dict(kind="update", to=s.version))
+    s.save(note)
+    for name in ("before.part", "trial-before"):
+        (s.copies / name).mkdir()
+
+    def guard(func):
+        def checked(*args):
+            if list(s.copies.iterdir()):
+                raise OSError(errno.ENOSPC, "full")
+            return func(*args)
+
+        return checked
+
+    monkeypatch.setattr(store, "write", guard(store.write))
+    monkeypatch.setattr(switch, "point", guard(switch.point))
+    switch.recover(s)
+    assert s.state()["current"] is None
