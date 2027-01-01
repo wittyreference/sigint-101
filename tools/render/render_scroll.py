@@ -76,7 +76,7 @@ def fenced_origins():
     return set(_FENCES.values()) | ({runner} if runner else set())
 
 
-def fence(url):
+def fence(url, *, handler=None):
     """The same page, reached through a render proxy (render_proxy.py) instead of directly.
 
     Under make render-check the console is already the runner's proxy, named in RENDER_FENCE,
@@ -87,7 +87,7 @@ def fence(url):
     if origin in fenced_origins():
         return url
     if origin not in _FENCES:
-        _FENCES[origin] = serve_in_thread(origin)
+        _FENCES[origin] = serve_in_thread(origin, handler)
     return _FENCES[origin] + url[len(origin):]
 
 

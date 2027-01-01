@@ -1,0 +1,9 @@
+# ABOUTME: Start the updater with Python in isolated mode.
+# ABOUTME: Import the package installed beside this entry point.
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).absolute().parent))
+from device_updates.__main__ import main
+
+main()
