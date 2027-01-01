@@ -910,7 +910,6 @@ def test_failed_marker_removal_sync_never_exposes_capture(
 def _crash_capture_writer(path, code):
     script = """
 import os
-import shutil
 import sys
 from sigint101 import capture_store
 store = capture_store.CaptureStore(sys.argv[1])
