@@ -206,7 +206,7 @@ from .units import UNIT_NUMBERS, UNITS, get_unit, teaching_position, unit_for_le
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
 PACK_DIR = REPO_DIR / "lesson_packs"
-DATA_DIR = REPO_DIR / "data"
+DATA_DIR = (REPO_DIR / "data").resolve()
 REPLAY_RUNNING = "a replay is running"
 
 

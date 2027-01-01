@@ -1377,7 +1377,7 @@ def test_recordings_are_saved_when_the_data_folder_is_a_link(tmp_path):
     shutil.copytree(repo / "sigint101", course / "sigint101",
                     ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(repo / "lesson_packs", course / "lesson_packs")
-    shared.mkdir()
+    shared.mkdir(mode=0o755)
     (course / "data").symlink_to(shared)
     run = subprocess.run(
         [sys.executable, "-B", "-c",
