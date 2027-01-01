@@ -517,5 +517,5 @@ def show(s, menu=False):
                 server.shutdown()
                 thread.join()
                 stop_browser()
-        if menu and session.changed:
+        if menu and session.start_course:
             open_course()
