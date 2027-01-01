@@ -255,6 +255,8 @@ def settle(s, note):
     prune(s, note)
     if job["kind"] == "update" and current != job["to"]:
         point(s, job["to"], progress(s))
+    # A kill after this save leaves no pending job to trigger a reload.
+    control(s, "daemon-reload")
     s.save(note)
     clear_marker(s, note)
 
@@ -400,9 +402,11 @@ def change(s, backwards, older=False, first=False, report=None):
                 return go_back(s, note, None if first else target, older)
             except FAILURES:
                 stop(s)
-                start(s, s.current())
-                if "pending" in note:
-                    settle(s, note)
+                try:
+                    if "pending" in note:
+                        settle(s, note)
+                finally:
+                    start(s, s.current())
                 return "broken"
 
 

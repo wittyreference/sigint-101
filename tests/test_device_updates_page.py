@@ -427,6 +427,41 @@ def test_menu_broken_has_back(ready, monkeypatch):  # noqa: F811
         assert "Last checked" in send("menu")
 
 
+def test_menu_after_failed_switch(ready, monkeypatch):  # noqa: F811
+    s = ready
+    assert switch.update(s) == "updated"
+    publish(s, 2)
+    look(s, 80000)
+    # Only the trial answers. The return consumes the waiting version.
+    monkeypatch.setattr(switch, "answers", lambda store, *args: switch.trial(store).exists())
+    with desktop(s, monkeypatch, True) as (send, _):
+        send("review")
+        send("yes")
+        assert "Go back" in finish(send)
+        assert "waiting" not in s.state()
+        menu = send("menu")
+        assert "No update is waiting." in menu and "See update" not in menu
+        send("review", status=404)
+
+
+def test_menu_after_interrupted_return(ready, monkeypatch):  # noqa: F811
+    s = ready
+    assert switch.update(s) == "updated"
+    publish(s, 2)
+    look(s, 80000)
+    assert switch.update(s) == "updated"
+    publish(s, 3)
+    look(s, 160000)
+    s.save(dict(s.state(), interrupted={"kind": "back", "to": s.version}))
+    monkeypatch.setattr(switch, "answers", lambda *args: False)
+    with desktop(s, monkeypatch, True) as (send, _):
+        assert "Going back was interrupted" in send()
+        send("today")
+        assert "Go back" in finish(send)
+        assert "Version 3 is ready." in send("menu")
+        assert "Version 3" in send("review")
+
+
 @pytest.mark.parametrize("action", ["today", "older"])
 def test_interrupted_update_return(ready, monkeypatch, action):  # noqa: F811
     s = ready
