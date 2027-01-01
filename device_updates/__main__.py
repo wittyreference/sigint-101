@@ -18,9 +18,8 @@ def main():
         with store.page_lock() as free:
             if free:
                 with store.lock(timeout=1 if command == "cleanup-start" else 10) as held:
-                    if not held:
-                        return
-                    switch.recover(store)
+                    if held:
+                        switch.recover(store)
                 page.stop_browser()
     else:
         page.show(store, menu=command == "open")

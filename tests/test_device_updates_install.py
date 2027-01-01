@@ -106,15 +106,17 @@ def test_install_remove(tmp_path, monkeypatch, busy):
                 "main()",
             )
         )
+        stopped = "--user stop device-updates-page.service"
         assert subprocess.check_output([app / "at-start"], text=True).split() == ["1", "1"]
-        assert not log.read_text()
+        assert stopped in log.read_text()
         (home / "sigint-101/data").mkdir(parents=True)
         for extra, seconds in [([], "1"), (["open"], "10")]:
+            log.write_text("")
             assert subprocess.check_output([app / "at-start", *extra], text=True).split() == [
                 seconds,
                 seconds,
             ]
-            assert not log.read_text()
+            assert stopped in log.read_text()
         return
     run.write_text(
         run.read_text().replace(

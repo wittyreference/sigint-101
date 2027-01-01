@@ -158,7 +158,7 @@ If the user's **Go back** fails, stop the service, discard any partial copy and 
 
 Before each start, make sure the service has stopped, finish any unit file changes and run `daemon-reload` and `reset-failed`. Start the service and wait for the answer.
 
-Every file is written beside its place, synced, renamed, and the folder synced. One lock covers `look`, `at-start` and `open`. At desktop startup the check and its cleanup each wait at most one second for the lock. The menu, its cleanup, `look` and every change wait up to ten seconds. Whoever misses the lock leaves everything alone.
+Every file is written beside its place, synced, renamed, and the folder synced. One lock covers `look`, `at-start` and `open`. At desktop startup the check and its cleanup each wait at most one second for the lock. The menu, its cleanup, `look` and every change wait up to ten seconds. Whoever misses the lock leaves the switch, the versions and the progress alone.
 
 ## 6. What the user sees
 
@@ -166,7 +166,7 @@ Every file is written beside its place, synced, renamed, and the folder synced. 
 
 At desktop startup the shell file `at-start` runs `timeout -k 5 1200 python3 -I .../run at-start`. The menu calls `at-start open`, which runs `python3 -I .../run open` without a timeout so the course it launches can continue independently. `run` puts its own folder on Python's path and calls the package `device_updates` beside it.
 
-Both paths run cleanup when Python exits for any reason. Only if it gets both the page lock and the shared lock does cleanup recover the switch and stop the page unit. A second tap leaves an open page and its work alone. If cleanup fails, the shell stops the page unit itself.
+Both paths run cleanup when Python exits for any reason. With the page lock, cleanup stops the page unit, so no dead page covers the course. It recovers the switch first if it also gets the shared lock. A second tap leaves an open page and its work alone. If cleanup fails, the shell stops the page unit itself.
 
 After recovery, if the note says `interrupted`, startup and error recovery show the progress choices immediately, without waiting for the course to answer.
 
