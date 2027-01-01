@@ -1,0 +1,165 @@
+# ABOUTME: Drive the desktop updater over HTTP with a signed release and a running course.
+# ABOUTME: Replace only the desktop launchers, using a temporary home and real switch operations.
+import ast
+import http.client
+import inspect
+import queue
+import threading
+import time
+from contextlib import contextmanager
+from urllib.parse import urlsplit
+
+import pytest
+
+from device_updates import page, switch
+from device_updates.fetch import look
+from tests.test_device_updates_fetch import device, publish  # noqa: F401
+from tests.test_device_updates_switch import ctl, ready  # noqa: F401
+
+
+@contextmanager
+def desktop(s, patch, menu=False):
+    urls = queue.Queue()
+    opened = []
+    patch.setattr(page, "launch", lambda store, url: urls.put(url))
+    patch.setattr(page, "stop_browser", lambda: None)
+    patch.setattr(page, "open_course", lambda: opened.append(True))
+    thread = threading.Thread(target=page.show, args=(s, menu), daemon=True)
+    thread.start()
+    url = urlsplit(urls.get(timeout=5))
+    assert url.hostname == "127.0.0.1" and len(url.path) >= 32
+
+    def send(action="", method=None, host=None, status=200):
+        conn = http.client.HTTPConnection(url.netloc, timeout=3)
+        try:
+            conn.request(method or ("POST" if action else "GET"), url.path + action,
+                         headers={"Host": host or url.netloc})
+            response = conn.getresponse()
+            assert response.status == status
+            if status == 200:
+                assert "default-src 'none'" in response.getheader("Content-Security-Policy")
+            return response.read().decode()
+        finally:
+            conn.close()
+
+    try:
+        yield send, opened
+    finally:
+        if thread.is_alive():
+            try:
+                send("close")
+            except OSError:
+                pass
+        thread.join(4)
+        assert not thread.is_alive()
+
+
+def finish(send):
+    for _ in range(200):
+        body = send()
+        if "data-working" not in body:
+            return body
+        threading.Event().wait(.02)
+    pytest.fail("still working")
+
+
+def test_yes_and_timer(ready, monkeypatch):  # noqa: F811
+    s = ready
+    with desktop(s, monkeypatch) as (send, _):
+        body = send()
+        assert "An update is ready." in body and "Read" in body
+        assert body.index("Not now") < body.index("Yes, update")
+        with s.lock(0) as held:
+            assert held
+        publish(s, 2)
+        look(s, 90000)
+        assert s.state()["waiting"] == s.version
+        assert "Updating." in send("yes")
+        assert "Updated." in finish(send)
+        assert s.current() == s.version
+    with desktop(s, monkeypatch, True) as (send, opened):
+        assert "Go back" in send()
+        send("back")
+        assert "Start" in finish(send)
+        assert not s.current()
+    assert opened == [True]
+
+
+def test_post_only_and_defer(ready, monkeypatch):  # noqa: F811
+    s = ready
+    with desktop(s, monkeypatch) as (send, _):
+        send("yes", host="elsewhere.invalid", status=404)
+        send("../yes", status=404)
+        send("yes", method="GET", status=404)
+        send("older", status=404)
+        assert not s.current() and "Not now" in send()
+        send("later")
+    assert switch.at_start(s) is None
+    now = s.state()["deferred"]
+    monkeypatch.setattr(time, "time", lambda: now - 100)
+    assert switch.at_start(s) is None and s.state()["deferred"] == now - 100
+    monkeypatch.setattr(time, "time", lambda: now - 100 + 7 * 86400)
+    assert switch.at_start(s)["status"] == "ready"
+
+
+def test_timeout(ready, monkeypatch):  # noqa: F811
+    assert page.TIMEOUT == 60
+    monkeypatch.setattr(page, "TIMEOUT", .15)
+    with desktop(ready, monkeypatch) as (send, _):
+        assert "Not now" in send()
+        threading.Event().wait(.4)
+        with pytest.raises(OSError):
+            send()
+    assert switch.at_start(ready)["status"] == "ready"
+
+
+def test_battery(ready, monkeypatch):  # noqa: F811
+    battery = ready.home / "battery"
+    low = '{"present":true,"percent":29,"charging":false}'
+    battery.write_text(low)
+    assert switch.at_start(ready) is None
+    battery.write_text('{"present":false}')
+    with desktop(ready, monkeypatch) as (send, _):
+        battery.write_text(low)
+        send("yes")
+        assert "Plug it in first." in finish(send)
+        assert not ready.current()
+    ctl("stop")
+    assert not switch.battery(ready, .03)
+
+
+def test_escaped(ready, monkeypatch):  # noqa: F811
+    result = switch.at_start(ready)
+    result["info"].update(number="<i>1</i>", says=["<script>bad</script>"])
+    monkeypatch.setattr(switch, "at_start", lambda s: result)
+    with desktop(ready, monkeypatch) as (send, _):
+        body = send()
+        assert "&lt;i&gt;1" in body and "&lt;script&gt;bad" in body
+
+
+def test_result_coverage():
+    # Include both arms of conditional returns, and bare lock misses.
+    words = set()
+    for fn in (switch.update, switch.back, switch.change, switch.install, switch.go_back):
+        for node in ast.walk(ast.parse(inspect.getsource(fn))):
+            if isinstance(node, ast.Return):
+                if node.value is None:
+                    words.add(None)
+                else:
+                    words.update(v.value for v in ast.walk(node.value) if isinstance(v, ast.Constant))
+    assert words == set(page.RESULTS)
+
+
+@pytest.mark.parametrize("alive", [True, False])
+def test_exception(ready, monkeypatch, alive):  # noqa: F811
+    def crash(s):
+        if not alive:
+            ctl("stop")
+        raise OSError
+
+    with desktop(ready, monkeypatch) as (send, _):
+        monkeypatch.setattr(switch, "update", crash)
+        send("yes")
+        body = finish(send)
+        assert ("Your version and your progress are as before." in body) == alive
+        assert "Start" in body or "Close" in body
