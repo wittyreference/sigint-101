@@ -82,7 +82,7 @@ def test_install_remove(tmp_path, monkeypatch):
         assert "OnUnitActiveSec=1h" in timer.read_text()
         assert " -I %h/.local/lib/device-updates/run look" in service.read_text()
         assert "--user enable --now device-updates.timer" in (home / "log").read_text()
-        assert "Name=Updates" in menu.read_text() and "run open" in desktop_args(menu)[-1]
+        assert "Name=Updates" in menu.read_text() and "at-start open" in desktop_args(menu)[-1]
         assert desktop_args(desktop) == [
             "/bin/sh",
             "-c",
@@ -91,6 +91,30 @@ def test_install_remove(tmp_path, monkeypatch):
         ]
         subprocess.run([app / "at-start"], cwd=home, check=True)
         assert "--user stop device-updates-page.service" in (home / "log").read_text()
+    log = home / "log"
+    log.write_text("")
+    run = app / "run"
+    run.write_text(
+        run.read_text().replace(
+            "main()",
+            "from device_updates import page\n"
+            "page.launch = lambda *args: print('ready', flush=True)\n"
+            "page.Session.wait = lambda self: input()\n"
+            "main()",
+        )
+    )
+    with subprocess.Popen(
+        desktop_args(menu), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+    ) as first:
+        assert first.stdout.readline() == "ready\n"
+        subprocess.run(desktop_args(menu), check=True, timeout=4)
+        assert not log.read_text() and first.poll() is None
+        first.communicate("\n", timeout=4)
+        assert first.returncode == 0
+    log.write_text("")
+    (app / "run").write_text("raise SystemExit(1)")
+    subprocess.run(desktop_args(menu), check=True)
+    assert "--user stop device-updates-page.service" in log.read_text()
     rotated = (tmp_path / "other").read_text().replace("other ", "release ").strip() + " order-2\n"
     (state / "keys/release").write_text(rotated)
     subprocess.run(args, check=True)

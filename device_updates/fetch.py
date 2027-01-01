@@ -219,12 +219,6 @@ def look(s, now=None, prepare=None):
         )
         for kind in ("keys", thing):
             rotation = kind == "keys"
-            if not rotation:
-                if not s.room(data):
-                    state.update(problem="no room", looked=now)
-                    s.save(state)
-                    return
-                state.pop("problem", None)
             floor = key_order(s.keys) if rotation else state["taken"]
             if not rotation and state.get("waiting"):
                 floor = max(floor, int(state["waiting"].split("-")[0]) - 1)
@@ -236,6 +230,12 @@ def look(s, now=None, prepare=None):
                 ),
                 reverse=True,
             )
+            if not rotation:
+                if candidates and not s.room(data):
+                    state.update(problem="no room", looked=now)
+                    s.save(state)
+                    return
+                state.pop("problem", None)
             for n, oid in candidates[:10]:
                 name = f"updates/{kind}/{n}"
                 version = f"{n}-{oid[:12]}"

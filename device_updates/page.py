@@ -154,9 +154,9 @@ def identity(s):
     return s.current(), switch.progress(s).stat().st_ino
 
 
-def recovered(s, before):
+def recovered(s, before, stay=True):
     # An exception can come after either the switch or the progress exchange.
-    fallback = Screen("That didn't work. Try again.", stay=True)
+    fallback = Screen("That didn't work. Try again.", stay=stay)
     try:
         with s.lock() as held:
             if held:
@@ -171,10 +171,10 @@ def recovered(s, before):
                     return Screen(
                         "That didn't work. Your version and your progress are as before.",
                         buttons=(START,),
-                        stay=True,
+                        stay=stay,
                     ), False
                 return Screen(
-                    "Check your progress in the course.", buttons=(START,), stay=True
+                    "Check your progress in the course.", buttons=(START,), stay=stay
                 ), True
     except Exception:
         # Even recovery can fail, for example when the disk is full.
@@ -315,13 +315,36 @@ class Session:
             self.screen = screen
 
     def wait(self):
+        probe = time.monotonic() + 2
+        closed = False
         while not self.done.wait(0.05):
+            if not closed and time.monotonic() >= probe:
+                try:
+                    result = subprocess.run(
+                        [
+                            "systemctl",
+                            "--user",
+                            "show",
+                            "-p",
+                            "ActiveState",
+                            "--value",
+                            UNIT + ".service",
+                        ],
+                        stdout=subprocess.PIPE,
+                        timeout=2,
+                    )
+                    closed = result.returncode == 0 and result.stdout.strip() in (
+                        b"inactive",
+                        b"failed",
+                    )
+                except (OSError, subprocess.SubprocessError):
+                    pass
+                probe = time.monotonic() + 2
             with self.lock:
-                if (
-                    (not self.drawn or not self.screen.stay)
-                    and not self.screen.working
-                    and time.monotonic() >= self.deadline
-                ):
+                expired = (
+                    not self.drawn or not self.screen.stay
+                ) and time.monotonic() >= self.deadline
+                if not self.screen.working and (closed or expired):
                     self.done.set()
 
 
@@ -568,7 +591,7 @@ def show(s, menu=False):
                 return
             session = Session(s, menu, state)
         except Exception:
-            screen, changed = recovered(s, before)
+            screen, changed = recovered(s, before, stay=menu)
             session = Session(s, menu, dict(status="error", screen=screen, note=s.state()))
             session.start_course = changed
         with Server(session) as server:

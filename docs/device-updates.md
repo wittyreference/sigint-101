@@ -10,14 +10,20 @@ When **An update is ready** appears at startup, read what's changing.
 
 - **Yes, update** saves a copy of your progress and tries the course with a separate copy.
   Leave the device plugged in while it works. Tap **Start** when it's done.
-- **Not now** keeps the offer quiet for seven days. If you leave it alone for a minute,
-  the course opens and you'll be asked again at the next start.
+- **Not now** keeps the offer quiet for seven days. If you leave the startup offer
+  untouched for a minute, the course opens and you'll be asked again at the next start.
 - To see the offer sooner, exit SIGINT 101 and choose **Menu → Updates → See update**.
   **Back** returns to Updates. The menu also shows your version and when it last checked.
 
 If asked to plug in, connect the charger and try again. If there isn't room, ask for help
-freeing space. Keep the progress and update folders intact. If the trial fails, the page
-tells you what happened. A power cut during the update is safe. Switch on again.
+freeing space. Keep the progress and update folders intact. If the page closes during
+an update, let it finish. Opening **Updates** again won't cancel the change.
+After a power cut, switch on again.
+
+If the trial fails, the course tries to restart your version with your progress untouched.
+If the update passes its trial but fails to start right away, the device restores your
+version and the progress you had before the update. You can still go back to the same
+earlier version with the same choice of progress.
 
 ### Going back
 
@@ -30,11 +36,12 @@ won't show, read the list before choosing.
 
 - **With today's progress** keeps working from your current logbook.
 - **With the progress of …** restores the copy made on the date shown. Later work stays
-  in a separate copy until the next successful update. This choice needs a saved copy
-  on the same file system.
+  in a separate copy until the next successful update or progress exchange.
+  This choice needs a saved copy on the same file system.
 
-If going back was interrupted, choose again. After going back one version you can
-also return to the original course with today's progress.
+If going back was interrupted, choose again. This also applies if the device was
+restoring your version after an unsuccessful update. After going back one
+version you can also return to the original course with today's progress.
 
 ### Removing Updates
 

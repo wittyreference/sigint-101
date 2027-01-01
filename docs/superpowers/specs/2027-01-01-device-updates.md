@@ -25,7 +25,7 @@ All in `device_updates/`, Python's standard library only, Python 3.11 and later.
 | `fetch.py` | looks for and loads a version |
 | `switch.py` | copies the progress, switches, waits for the answer, goes back, finishes after a power cut |
 | `page.py` | the page on the screen |
-| `__main__.py` | commands `look`, `at-start`, `open` |
+| `__main__.py` | commands `look`, `at-start`, `open`, `cleanup` |
 | `install.sh`, `remove.sh` | put it on a device and take it off, as the user, without administrator rights |
 | `release.py` | the publisher's side (section 7) |
 | `releases/course/N` | the text of each release |
@@ -98,7 +98,7 @@ It replaces `keys/release` and sets the course's last taken number to the one gi
 A user timer runs `look` three minutes after the start and then every hour; it does nothing if the last look that reached the repository is less than 20 hours ago. A last look in the future counts as none. No network is no error. It sends nothing but Git's ordinary request.
 
 1. Throw away what is left over with `.part`. List the tags `updates/keys/*` and `updates/course/*` with their object names. Keys first, also when there is no room for a version: highest first, at most ten, up to the first that passes. Then the versions above the last taken number, highest first, at most ten. A version that lies here already, whole and with the same tag, is kept and not loaded again.
-2. Is there room for 1 GB and twice the progress? If not: note "no room", load nothing.
+2. Check space only when a version number exceeds the last taken number and is at least as high as any waiting version. If there is less room than 1 GB plus twice the progress, note "no room" and load no version. Clear that note when there is room or no such number.
 3. Make a fresh folder `versions/N-TAG.part` (`TAG`: the first 12 digits of the tag's object name) with a Git repository of its own. Load the one tag into it, without history. Check it (section 3), and `thing` and `from` too, before any file of the commit is written. If it fails, throw the folder away and look at the next number. The first one that passes is the one that is taken; no further one is loaded, and a lower one that was waiting is thrown away.
 4. Write the files of the commit, detached. Take away the folder `data` that the commit brings and put a link to the first folder's `data` in its place. Compare every other file with the commit by its content, not by Git's stored times; a file that the commit doesn't have, `.git` and `data` apart, is a failure, too.
 5. Sync, then rename to `versions/N-TAG`, sync the folder above.
@@ -124,15 +124,17 @@ Precondition: the version checks out once more, there is still room, the battery
 | 7 | **switch file** names N; `daemon-reload`, `reset-failed`, start, wait for the answer | before the rename of the switch file X, after it N |
 | 8 | note: N runs, X is the one before; throw away the trial's copy and every version and copy that belongs to neither of the two | N |
 
-**The answer:** within 60 seconds `/api/version` names N's commit and `/` answers 200, three times in a row, one second apart.
+**The answer** comes within 60 seconds. `/api/version` names N's commit and `/` answers 200, three times in a row, one second apart. The commit comes from `updates/THING/N`, where `THING` is `thing` in `config.json`. The first folder uses `HEAD`.
 
 **No answer in step 5, or any error in steps 1 to 6** (a full disk, a copy that fails): take the trial file away, start X, say "The update didn't start. You have the version from before." The real progress was never touched. N isn't offered again by itself.
 
-**No answer in step 7,** though the trial went well on the same progress: go back to X at once, with the copy from step 3, since nobody has worked in between; the copy comes into its place in the way described under going back, marker and exchange included. This happens in the same run only. If that run was ended, the next start treats N as the version that runs, and the rule below applies.
+**No answer in step 7,** though the trial went well on the same progress: go back to X at once, with the copy from step 3, since nobody has worked in between; the copy comes into its place in the way described under going back, marker and exchange included. Until the note records the way back, a cut leaves N running. Once recorded, the same interruption rules apply as for a user choosing older progress. Keep X's own previous version, progress copy and `missing` lines throughout. When X is restored, those choices are still available. The last taken number remains N and N is no longer waiting.
+
+If X fails to answer after either kind of failure, the result is `broken` and the page says "The course doesn't start".
 
 **At every start of the desktop,** if a switch file is there, `at-start` waits for the answer of the version it names. If none comes, the page says "The course doesn't start" and offers **Go back**. So a version that fails days later isn't a dead end either.
 
-**After a cut,** `at-start` reads the switch file and brings the note into line with it; what belongs to a broken-off trial is thrown away, and N's link `data` points to the real progress again.
+**After a cut**, recovery stops any live trial and discards partial files, partial folders and trial copies before writing a link or the note. It keeps complete progress copies needed to finish an interrupted exchange. It restores N's `data` link to the real progress and brings the note into line with the switch file.
 
 **When the program is ended and the device runs on** (a crash, the time limit, a kill), the trial file would outlive it, and the user would work on the trial's copy. So whoever comes next looks for a trial file first, before anything else: the shell file `at-start` after the program has ended for whatever reason, and the program at each of its commands. If there is one: stop the service, take the file away, `daemon-reload`; the course's own start then brings up what the switch file names. Nothing is tried again by itself: the version stands in "Updates".
 
@@ -142,9 +144,9 @@ With `back: loses` the page shows the `missing` lines and offers two ways:
 - **"With today's progress"**: what the `missing` lines name isn't shown.
 - **"With the progress of (date)"**: the copy from before the update. What was learned since isn't shown; it is kept.
 
-For the second: a copy of `copies/before-N-TIME` is prepared as `copies/back-TIME` with a small marker file in it, whose random name stands in the note; the service is stopped; the switch file goes to X; then `copies/back-TIME` and the real `data` change places in one call (`renameat2`, `RENAME_EXCHANGE`); then the service starts. Afterwards `copies/back-TIME` holds today's progress and is kept until the next update has run through. If a cut comes before the exchange, X has started with today's progress, and somebody may have worked with it. So nothing is exchanged by itself: at the next start the page says "Going back was interrupted" and offers the two ways again. The marker tells whether the exchange was done: if it lies in `data`, it was, and the note is closed. The marker goes last. If `data` and `copies` don't lie on one file system, this way isn't offered.
+For the second: a copy of `copies/before-N-TIME` is prepared as `copies/back-TIME` with a small marker file in it, whose random name stands in the note; the service is stopped; the switch file goes to X; then `copies/back-TIME` and the real `data` change places in one call (`renameat2`, `RENAME_EXCHANGE`); then the service starts. Afterwards `copies/back-TIME` holds today's progress and is kept until the next successful update or progress exchange. If a cut comes before the exchange, the selected version may have started with today's progress, and somebody may have worked with it. So nothing is exchanged by itself: at the next start the page says "Going back was interrupted" and offers the two ways again. The marker tells whether the exchange was done: if it lies in `data`, it was, and the note is closed. The marker goes last. If `data` and `copies` don't lie on one file system, this way isn't offered.
 
-**What stays on the disk:** at most three versions (the one that runs, the one before, one that waits), the first folder apart, and at most two copies of the progress (the one from before the running version, and the one from the last going back).
+**After a completed change** the device keeps at most three versions (the one that runs, the one before, one that waits), the first folder apart, and at most two copies of the progress (the one from before the running version, and the one from the last going back).
 
 Each start of the service, in every path of this section, is: make sure that it has stopped, write the file, `daemon-reload`, `reset-failed`, start, wait for the answer.
 
@@ -154,11 +156,15 @@ Every file is written beside its place, synced, renamed, and the folder synced. 
 
 `Exec` in the autostart entry becomes a line that first runs `~/.local/lib/device-updates/at-start` and then, whatever came of it, `exec /usr/local/bin/sigint101-course watch`. It is quoted by the rules of desktop entries (double quotes, `\\$HOME`), and a test reads it with GLib's own parser. So the course starts whatever becomes of this program, also when its folder is gone.
 
-`at-start` is a small shell file: `timeout -k 5 1200 python3 -I .../run at-start`, and then it stops the page's unit. `run` puts its own folder on Python's path and calls the package `device_updates` beside it.
+At desktop startup the shell file `at-start` runs `timeout -k 5 1200 python3 -I .../run at-start`. The menu calls `at-start open`, which runs `python3 -I .../run open` without a timeout so the course it launches can continue independently. `run` puts its own folder on Python's path and calls the package `device_updates` beside it.
+
+Both paths run `cleanup` when Python exits for any reason. Only if it gets the page lock does `cleanup` recover the switch and stop the page unit. A second tap leaves an open page and its work alone. If `cleanup` fails, the shell stops the page unit itself.
 
 `at-start`: finish what a power cut left; if a version is ready and not put off, wait at most `answer_seconds` for the course's service to tell the battery (no answer: not today); if it isn't low, show the page; then end. It never uses the network: that is the timer's work alone. With nothing to show it adds at most two seconds to the start of the course; waiting for the answer of a version counts for nothing, since the course's own start waits for the same.
 
-The page comes from a small server on `127.0.0.1`, on a free port, under a random path, in Chromium with the flags that `start-kiosk.sh` uses (Wayland, `--password-store=basic`, position and size) and a profile under `~/.local/state/device-updates/`, whose path doesn't match what `start-kiosk.sh` looks for, for 800x480 and touch: text from 20 px, buttons from 72 px, in the course's dark theme. It answers only requests with the random path and its own `Host`; every change is a POST. The signed text is shown as text, never as HTML. The browser runs as a user unit of its own, and only that unit is stopped.
+The page comes from a small server on `127.0.0.1`, on a free port, under a random path, in Chromium with the flags that `start-kiosk.sh` uses (Wayland, `--password-store=basic`, position and size) and a profile under `~/.local/state/device-updates/`, whose path doesn't match what `start-kiosk.sh` looks for, for 800x480 and touch: text from 20 px, buttons from 72 px, in the course's dark theme. It answers only requests with the random path and its own `Host`; every change is a POST. The signed text is shown as text, never as HTML. The browser runs as a user unit of its own, and only that unit is stopped. The session checks the unit about every two seconds. If the browser closes or fails, the session ends as soon as any change in progress finishes. A failed or timed-out check gives no information.
+
+Each screen awaiting input reports when it has been drawn, including after a tap replaces the page. An error preparing the startup page uses the ordinary answer timeout unless the course fails to answer or going back was interrupted.
 
 | When | Page |
 |---|---|

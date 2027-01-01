@@ -15,9 +15,12 @@ def main():
     if command == "look":
         look(store, prepare=switch.recover)
     elif command == "cleanup":
-        with store.lock() as held:
-            if held:
-                switch.recover(store)
+        with store.page_lock() as free:
+            if free:
+                with store.lock() as held:
+                    if held:
+                        switch.recover(store)
+                page.stop_browser()
     else:
         page.show(store, menu=command == "open")
 

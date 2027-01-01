@@ -1,9 +1,11 @@
 # ABOUTME: Drive the desktop updater over HTTP with a signed release and a running course.
 # ABOUTME: Replace only the desktop launchers, using a temporary home and real switch operations.
 import ast
+import html
 import http.client
 import inspect
 import queue
+import subprocess
 import threading
 import time
 from contextlib import contextmanager
@@ -217,6 +219,8 @@ def test_exception(ready, monkeypatch, alive):  # noqa: F811
         send("yes")
         body = finish(send)
         assert ("Your version and your progress are as before." in body) == alive
+        if not alive:
+            assert "The course doesn't start" in html.unescape(body)
         assert "Start" in body or "Close" in body
 
 
@@ -324,13 +328,50 @@ def test_failure_after_change(ready, monkeypatch):  # noqa: F811
     assert opened
 
 
-def test_start_exception(ready, monkeypatch):  # noqa: F811
+def test_start_exception(ready, monkeypatch, clock):  # noqa: F811
     def crash(s):
         raise OSError
 
     monkeypatch.setattr(switch, "at_start", crash)
     with desktop(ready, monkeypatch) as (send, _):
         assert "Your version and your progress are as before." in send()
+        send("drawn/1")
+        clock.now = 1
+        assert clock.session.done.wait(1)
+
+
+@pytest.mark.parametrize("working", [False, True])
+def test_browser_exit(ready, monkeypatch, clock, working):  # noqa: F811
+    with monkeypatch.context() as patch, desktop(ready, patch, True) as (send, _):
+        send()
+        clock.session.screen = page.broken(ready)
+        send("drawn/2")
+        calls = []
+
+        def probe(cmd, **kwargs):
+            assert page.UNIT + ".service" in cmd and kwargs["timeout"] <= 2
+            calls.append(clock.now)
+            if len(calls) == 1:
+                raise subprocess.TimeoutExpired(cmd, 1)
+            if len(calls) == 2:
+                raise OSError
+            if len(calls) == 3:
+                return subprocess.CompletedProcess(cmd, 1, b"")
+            return subprocess.CompletedProcess(cmd, 0, b"inactive")
+
+        patch.setattr(subprocess, "run", probe)
+        for now in (2, 4, 6):
+            clock.now = now
+            assert not clock.session.done.wait(0.15)
+        if working:
+            clock.session.report(1)
+        clock.now = 8
+        if working:
+            assert not clock.session.done.wait(0.15)
+            with clock.session.lock:
+                clock.session.screen = page.result_screen(ready, "updated")
+        assert clock.session.done.wait(1)
+        assert calls == [2, 4, 6, 8]
 
 
 def test_bar_and_guidance(ready):  # noqa: F811
