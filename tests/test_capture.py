@@ -7,6 +7,7 @@ import fcntl
 import hashlib
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -1366,3 +1367,23 @@ def test_delete_clears_last_saved_only_for_that_clip(tmp_path):
     status = cap.snapshot()
     assert "last_saved" in status and status.get("last_saved") is None
     assert cap.store.catalog() == []
+
+
+def test_recordings_are_saved_when_the_data_folder_is_a_link(tmp_path):
+    # Two copies of the course can share one progress: the second one's data is a link to it.
+    repo = Path(__file__).resolve().parent.parent
+    course, shared = tmp_path / "course", tmp_path / "shared"
+    shutil.copytree(repo / "sigint101", course / "sigint101",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(repo / "lesson_packs", course / "lesson_packs")
+    shared.mkdir(mode=0o755)
+    (course / "data").symlink_to(shared)
+    run = subprocess.run(
+        [sys.executable, "-B", "-c",
+         "from sigint101.app import DATA_DIR\n"
+         "from sigint101.capture_store import CaptureStore\n"
+         "CaptureStore(DATA_DIR).preflight()\n"],
+        cwd=course, env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)},
+        capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr
+    assert any(shared.iterdir()), "the recordings folder belongs in the shared progress"

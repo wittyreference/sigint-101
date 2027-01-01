@@ -1,0 +1,7 @@
+{
+  "format": 2,
+  "kind": "fix",
+  "text": "Kind: REPAIR, because recordings can't be saved when the course's data folder is a link.\n\n# Recordings are saved when the data folder is a link\n\nWrong: with `data` as a link to another folder, every saved recording fails: \"Capture storage error: Not a directory\". Progress and answers work.\nCause: the recording stores (`capture_store.py`, `staging.py`) open their folder without following links, on purpose; `DATA_DIR` in `sigint101/app.py` hands them the link itself.\nChange: `DATA_DIR` is resolved once, when the course starts. The stores keep their rule.\nTest: tests/test_capture.py, a copy of the course whose `data` is a link; red before the change.\nRisk: a link that somebody puts there is followed. It is the learner's own account, and the progress already went through it.\n",
+  "sequence": 1,
+  "by": "claude:harness-lead"
+}
