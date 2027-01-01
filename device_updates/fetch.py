@@ -48,7 +48,7 @@ def git(path, *args, protocol="https"):
         ],
         cwd=path,
         env=env,
-        timeout=120,
+        timeout=1800 if args[0] == "fetch" else 120,
         preexec_fn=limit,
         check=True,
         stdout=subprocess.PIPE,
@@ -133,7 +133,12 @@ def replace_waiting(s, state, version):
     if version:
         state["waiting"] = version
     s.save(state)
-    if old and re.fullmatch(VERSION, old) and (s.versions / old).exists():
+    if (
+        old
+        and old not in (version, s.current(), state.get("previous"))
+        and re.fullmatch(VERSION, old)
+        and (s.versions / old).exists()
+    ):
         shutil.rmtree(s.versions / old)
 
 
@@ -141,27 +146,38 @@ def load(s, cfg, version, name, oid, rotation):
     data = Path(cfg["first_folder"]) / "data"
     final = s.versions / version
     # A rename can survive a cut before the state note was written.
-    if not rotation and final.exists():
-        info = inspect_tag(s, cfg, final, name, oid)
-        compare(final, info["object"], data)
-        return info
+    if not rotation:
+        require(version not in (s.current(), s.state().get("previous")))
+        if final.is_symlink() or final.is_file():
+            final.unlink()
+        elif final.exists():
+            try:
+                info = inspect_tag(s, cfg, final, name, oid)
+                compare(final, info["object"], data)
+                return info
+            except FAILURES:
+                shutil.rmtree(final)
 
     part = s.versions / (version + ".part")
     ref = "refs/tags/" + name
     part.mkdir(mode=0o700)
     try:
         git(part, "init", "-q", "--template=")
-        git(
-            part,
-            "fetch",
-            "--depth=1",
-            "--no-tags",
-            "--no-recurse-submodules",
-            "--",
-            cfg["repository"],
-            f"{ref}:{ref}",
-            protocol=cfg.get("protocol", "https"),
-        )
+        try:
+            git(
+                part,
+                "fetch",
+                "--depth=1",
+                "--no-tags",
+                "--no-recurse-submodules",
+                "--",
+                cfg["repository"],
+                f"{ref}:{ref}",
+                protocol=cfg.get("protocol", "https"),
+            )
+        except subprocess.SubprocessError:
+            # A broken transfer says nothing about this or any lower release.
+            return None
         info = inspect_tag(s, cfg, part, name, oid)
         if not rotation:
             git(part, "checkout", "--detach", info["object"])
@@ -180,10 +196,12 @@ def load(s, cfg, version, name, oid, rotation):
             shutil.rmtree(part)
 
 
-def look(s, now=None):
+def look(s, now=None, prepare=None):
     with s.lock() as held:
         if not held:
             return
+        if prepare:
+            prepare(s)
         s.cleanup()
         state = s.state()
         if "rotation" in state:
@@ -209,10 +227,9 @@ def look(s, now=None):
             )
         except subprocess.SubprocessError:
             return
-        state["looked"] = now
         data = Path(cfg["first_folder"]) / "data"
         if not s.room(data):
-            state["problem"] = "no room"
+            state.update(problem="no room", looked=now)
             s.save(state)
             return
         state.pop("problem", None)
@@ -223,7 +240,7 @@ def look(s, now=None):
             rotation = kind == "keys"
             floor = state.get("key_number", 0) if rotation else state["taken"]
             if not rotation and state.get("waiting"):
-                floor = max(floor, int(state["waiting"].split("-")[0]))
+                floor = max(floor, int(state["waiting"].split("-")[0]) - 1)
             candidates = sorted(
                 (
                     (int(n), oid.decode())
@@ -239,11 +256,15 @@ def look(s, now=None):
                     info = load(s, cfg, version, name, oid, rotation)
                 except FAILURES:
                     continue
+                if info is None:
+                    return
                 if rotation:
                     state.update(rotation=info["release"], taken=info["course"], key_number=n)
                     s.save(state)
                     finish_rotation(s, state)
                 else:
+                    state["looked"] = now
                     replace_waiting(s, state, version)
                     return
+        state["looked"] = now
         s.save(state)
