@@ -130,7 +130,7 @@ def running(s, patch):
     patch.setenv("PATH", f"{home}:/usr/bin:/bin")
     patch.setenv("XDG_RUNTIME_DIR", str(home / "runtime"))
     (home / "sigint-101").symlink_to(s.first)
-    s.switch.parent.mkdir(parents=True)
+    s.switch.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(UNIT, s.switch.parent.parent)
     (home / "server").write_text(SERVER)
     for name, body in (("systemctl", CTL), ("timeout", "#!/bin/sh\nexit 137\n")):
@@ -300,6 +300,22 @@ def instrument(stop):
     return lambda: count
 
 
+COPY_FAILURES = {"step3": "before-", "step4": "trial-", "back-copy": "back-"}
+RETURNS = ("today", "older", "back-copy")
+
+
+def fail_copy(prefix):
+    copyfile = shutil.copyfile
+
+    def partial(source, dest, **kwargs):
+        if dest.parent.name.startswith(prefix):
+            dest.write_bytes(b"x")
+            raise OSError("full")
+        return copyfile(source, dest, **kwargs)
+
+    return partial
+
+
 def invoke(s, action, stop):
     from device_updates import switch
 
@@ -323,13 +339,21 @@ def invoke(s, action, stop):
 
                 switch.answers = answer
             else:
+                if action == "trial":
+                    answers = switch.answers
+
+                    def no_trial_answer(store, *args):
+                        return not switch.trial(store).exists() and answers(store, *args)
+
+                    switch.answers = no_trial_answer
+                elif action in COPY_FAILURES:
+                    shutil.copyfile = fail_copy(COPY_FAILURES[action])
                 counted = instrument(stop)
-            if action == "rollback":
-                assert switch.update(s) == "failed"
-            elif action == "update":
-                assert switch.update(s) == "updated"
+            if action in RETURNS:
+                expected = "broken" if action == "back-copy" else "back"
+                assert switch.back(s, older=action != "today") == expected
             else:
-                assert switch.back(s, older=action == "older") == "back"
+                assert switch.update(s) == ("updated" if action == "update" else "failed")
             os.write(writer, str(counted()).encode())
             os._exit(0)
         except BaseException:
@@ -357,24 +381,19 @@ def replay(case):
     template, action, boot, stop = case
     with tempfile.TemporaryDirectory(dir=template.parent) as tmp, pytest.MonkeyPatch.context() as p:
         home = Path(tmp)
-        shutil.copytree(template, home, symlinks=True, dirs_exist_ok=True)
+        for item in ("first", ".local", ".config"):
+            shutil.copytree(template / item, home / item, symlinks=True)
         s = Store(home)
         s.first = home / "first"
-        version = s.state()["waiting"]
+        original = s.state()
+        version = original.get("waiting") or original["current"]
         link = s.versions / version / "data"
         for item in s.versions.glob("*/data"):
             item.unlink()
             item.symlink_to(s.first / "data")
-        original = s.state()
         write(s.root / "config.json", json.dumps(dict(s.config(), first_folder=str(s.first))))
         with running(s, p):
             data = s.first / "data/save"
-            if action == "rollback":
-                switch.select(s.switch, original["current"])
-                ctl("stop", "daemon-reload", "start")
-            elif action != "update":
-                assert switch.update(s) == "updated"
-                data.write_text("today")
             count = invoke(s, action, stop)
             if not stop:
                 return count
@@ -382,8 +401,10 @@ def replay(case):
             before = data.read_bytes()
             if action == "rollback":
                 assert before in (b"two", b"migration")
-            elif action == "update":
+            elif action not in RETURNS:
                 assert before == b"mine"
+            elif action == "back-copy":
+                assert chosen == version and before == b"today"
             elif action == "today" or s.current():
                 assert before == b"today"
             else:
@@ -397,7 +418,6 @@ def replay(case):
                 ctl("daemon-reload", "start")
                 p.setattr(sys, "argv", ["device_updates", "at-start"])
                 main()
-                assert not link.parent.exists() or link.readlink() == s.first / "data"
                 if action == "older" and not s.current() and before == b"today":
                     assert switch.at_start(s)["status"] == "interrupted"
             else:
@@ -417,12 +437,30 @@ def replay(case):
                     args.append("open")
                 subprocess.run(args, check=True)
                 ctl("start")
-            assert data.read_bytes() == before + (b"+boot" if boot is True else b"")
-            assert s.current() == chosen
-            folder = s.versions / s.current() if s.current() else s.first
-            assert (home / "ready").read_text() == str(folder)
-            assert (folder / "data").resolve() == s.first / "data"
-            assert switch.answers(s, s.current())
+            folder = s.versions / chosen if chosen else s.first
+
+            def check():
+                assert s.current() == chosen
+                assert Path((home / "cached").read_text().strip()).resolve() == folder, case
+                assert (home / "ready").read_text() == str(folder)
+                assert (folder / "data").resolve() == s.first / "data"
+                assert not link.parent.exists() or link.readlink() == s.first / "data"
+                assert data.read_bytes() == before + (b"+boot" if boot is True else b"")
+                note = s.state()
+                assert note.get("current") == chosen and "pending" not in note
+                assert not switch.trial(s).exists()
+                assert not list(s.copies.glob("*.part")) and not list(s.copies.glob("trial-*"))
+                copies = {p.name: (p / "save").read_bytes() for p in s.copies.iterdir()}
+                if action == "back-copy":
+                    assert copies == {original["before"]: b"mine"}
+                elif action in ("step3", "step4", "trial"):
+                    assert not chosen and not copies
+                return note, copies
+
+            settled = check()
+            switch.at_start(s)
+            assert check() == settled
+            assert switch.answers(s, chosen)
             if action == "rollback":
                 if s.state().get("interrupted"):
                     assert switch.back(s, older=True) == "back"
@@ -437,26 +475,35 @@ def replay(case):
                 assert (s.versions / original["previous"]).is_dir()
 
 
-@pytest.mark.slow
-def test_every_cut(device):  # noqa: F811
-    from device_updates import switch  # noqa: F401
+def cuts(pool, s, action):
+    template = s.first.parent
+    count = pool.apply(replay, ((template, action, False, 0),))
+    assert count > 10
+    boots = (False, True, "menu") if action == "update" else (False, True)
+    pool.map(
+        replay,
+        [(template, action, boot, n) for n in range(1, count + 1) for boot in boots],
+        1,
+    )
 
-    publish(device, 1)
-    look(device, 1)
-    template = device.first.parent
+
+@pytest.mark.slow
+def test_every_cut(ready):
+    from device_updates import switch
+
     with multiprocessing.get_context("spawn").Pool(12) as pool:
-        for action in ("update", "today", "older"):
-            count = pool.apply(replay, ((template, action, False, 0),))
-            assert count > 10
-            pool.map(
-                replay,
-                [
-                    (template, action, boot, n)
-                    for n in range(1, count + 1)
-                    for boot in ((False, True, "menu") if action == "update" else (False, True))
-                ],
-                1,
-            )
+        cuts(pool, ready, "update")
+        assert switch.update(ready) == "updated"
+        (ready.first / "data/save").write_text("today")
+        for action in RETURNS:
+            cuts(pool, ready, action)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("action", ["trial", "step3", "step4"])
+def test_failed_update_cuts(ready, action):
+    with multiprocessing.get_context("spawn").Pool(12) as pool:
+        cuts(pool, ready, action)
 
 
 @pytest.mark.parametrize("older", [False, True])
@@ -687,22 +734,8 @@ def third_ready(ready):
 @pytest.mark.slow
 def test_rollback_cuts(ready):
     third_ready(ready)
-    with tempfile.TemporaryDirectory() as tmp:
-        template = Path(tmp)
-        for item in ("first", ".local"):
-            shutil.copytree(ready.home / item, template / item, symlinks=True)
-        with multiprocessing.get_context("spawn").Pool(12) as pool:
-            count = pool.apply(replay, ((template, "rollback", False, 0),))
-            assert count > 10
-            pool.map(
-                replay,
-                [
-                    (template, "rollback", boot, n)
-                    for n in range(1, count + 1)
-                    for boot in (False, True)
-                ],
-                1,
-            )
+    with multiprocessing.get_context("spawn").Pool(12) as pool:
+        cuts(pool, ready, "rollback")
 
 
 def test_failed_third(ready):
@@ -800,6 +833,37 @@ def test_restart_after_cleanup(ready, monkeypatch, full):
         assert switch.update(s) == "failed"
     assert restarts == [[]]
     assert switch.answers(s, None)
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_restart_after_failed_return(ready, monkeypatch, full):
+    from device_updates import switch
+
+    s = ready
+    assert switch.update(s) == "updated"
+    start = switch.start
+    restarts = []
+
+    def checked(store, version):
+        restarts.append(list(store.copies.glob("*.part")))
+        return start(store, version)
+
+    def fail_save(note):
+        if "interrupted" in note:
+            raise OSError("cannot settle")
+        save(note)
+
+    save = s.save
+    monkeypatch.setattr(shutil, "copyfile", fail_copy("back-"))
+    monkeypatch.setattr(switch, "start", checked)
+    if full:
+        monkeypatch.setattr(s, "save", fail_save)
+        with pytest.raises(OSError, match="cannot settle"):
+            switch.back(s, older=True)
+    else:
+        assert switch.back(s, older=True) == "broken"
+    assert restarts == [[]]
+    assert switch.answers(s, s.version)
 
 
 def test_update_waits_for_interrupted_return(ready):
