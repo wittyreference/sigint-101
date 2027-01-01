@@ -37,15 +37,15 @@ class Sandbox:
 
     Git reads no global or system config here (HOME and XDG_CONFIG_HOME are tmp_path and
     GIT_CONFIG_NOSYSTEM is set) and inherits no GIT_* or EMAIL variable, so the identity of
-    whoever runs the suite can never stand in for the one a test sets. Nor does it inherit the
-    variables that change how bash starts (BASHOPTS, SHELLOPTS, BASH_ENV); a test sets them.
+    whoever runs the suite can never stand in for the one a test sets. Tests set their own SKIP_*
+    overrides and variables that change how bash starts (BASHOPTS, SHELLOPTS, BASH_ENV).
     """
 
     def __init__(self, tmp_path: Path):
         self.path = tmp_path / "repo"
         self.path.mkdir()
         self.env = {k: v for k, v in os.environ.items()
-                    if not k.startswith("GIT_")
+                    if not k.startswith(("GIT_", "SKIP_"))
                     and k not in ("CLAUDECODE", "EMAIL", "BASHOPTS", "SHELLOPTS", "BASH_ENV")}
         self.env.update(HOME=str(tmp_path), XDG_CONFIG_HOME=str(tmp_path),
                         GIT_CONFIG_NOSYSTEM="1")

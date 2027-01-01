@@ -215,12 +215,10 @@ def test_flywheel_and_pre_bash_do_not_block_tracked_edits_on_missing_todo_md(tmp
     (".claude/commands/review.md", "scripts/review-evidence.py"),
     (".claude/skills/autonomous-guide/SKILL.md", "scripts/enable-autonomous.sh"),
 ])
-def test_claude_docs_mark_unshipped_scripts_honestly(rel, dead_script):
+def test_claude_docs_do_not_name_unshipped_scripts(rel, dead_script):
     text = (REPO / rel).read_text(encoding="utf-8")
     assert not (REPO / dead_script).exists()
-    if dead_script in text:
-        assert "not shipped in this repository" in text.lower(), (
-            f"{rel} references missing {dead_script} without marking it not shipped")
+    assert dead_script not in text, f"{rel} references missing {dead_script}"
 
 
 def test_review_and_autonomous_docs_describe_actual_pre_commit_hook():

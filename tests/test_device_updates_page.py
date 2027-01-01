@@ -81,9 +81,9 @@ def desktop(s, patch, menu=False, clock=None):
         if thread.is_alive():
             try:
                 send("close")
-            except OSError:
-                pass
-        thread.join(4)
+            except (OSError, AssertionError):
+                pass  # It is ending by itself; the join says whether it does.
+        thread.join(30)
         assert not thread.is_alive()
 
 
