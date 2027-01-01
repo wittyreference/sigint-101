@@ -1,0 +1,409 @@
+# ABOUTME: Switch the course under both admission locks and verify the running commit.
+# ABOUTME: The persistent unit selects the code, an exchanged marker selects the progress.
+import ctypes
+import fcntl
+import http.client
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .fetch import FAILURES, git, recheck
+from .signed import require
+from .store import publish, sync, write
+
+
+@contextmanager
+def course_lock(s):
+    cache = s.home / ".cache"
+    directory = cache / "sigint101"
+    cache.mkdir(exist_ok=True)
+    require(not cache.is_symlink())
+    directory.mkdir(mode=0o700, exist_ok=True)
+    fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        require(os.fstat(fd).st_uid == os.getuid() and not cache.is_symlink())
+        os.fchmod(fd, 0o700)
+        require(stat.S_IMODE(os.fstat(fd).st_mode) == 0o700)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open("install.lock", flags, 0o600, dir_fd=fd), "a") as lock:
+            info = os.fstat(lock.fileno())
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid())
+            require(os.path.samestat(info, (directory / "install.lock").lstat()))
+            require(directory.resolve() == s.home.resolve() / ".cache/sigint101")
+            deadline = time.monotonic() + 10
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.1)
+            yield
+    finally:
+        os.close(fd)
+
+
+def request(cfg, path, deadline):
+    url = urlsplit(cfg["address"])
+    conn = http.client.HTTPConnection(
+        url.hostname, url.port, timeout=min(2, max(0.001, deadline - time.monotonic()))
+    )
+    try:
+        conn.request("GET", path)
+        response = conn.getresponse()
+        require(response.status == 200)
+        if path != "/":
+            result = json.loads(response.read(65536))
+            require(isinstance(result, dict))
+            return result
+    finally:
+        conn.close()
+
+
+def battery(s, seconds):
+    cfg = s.config()
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            value = request(cfg, "/api/battery", end)
+            return (
+                value.get("present") is False
+                or value.get("charging") is True
+                or value.get("percent", 0) >= 30
+            )
+        except (OSError, ValueError, TypeError, http.client.HTTPException):
+            time.sleep(min(1, max(0, end - time.monotonic())))
+    return False
+
+
+def answers(s, version, commit=None):
+    cfg = s.config()
+    folder = s.versions / version if version else Path(cfg["first_folder"])
+    if not commit:
+        try:
+            ref = (
+                f"refs/tags/updates/course/{version.split('-')[0]}^{{commit}}"
+                if version
+                else "HEAD"
+            )
+            commit = git(folder, "rev-parse", ref).decode().strip()
+        except FAILURES:
+            return False
+    end = time.monotonic() + cfg["answer_seconds"]
+    hits = 0
+    while time.monotonic() < end:
+        try:
+            require(request(cfg, "/api/version", end).get("commit") == commit)
+            request(cfg, "/", end)
+            hits += 1
+            if hits == 3:
+                return time.monotonic() <= end
+        except (OSError, ValueError, http.client.HTTPException):
+            hits = 0
+        time.sleep(min(1, max(0, end - time.monotonic())))
+    return False
+
+
+def control(s, action, *args):
+    cfg = s.config()
+    unit = [] if action == "daemon-reload" else [cfg["service"]]
+    return subprocess.run(
+        [cfg.get("systemctl", "systemctl"), "--user", action, *args, *unit],
+        check=True,
+        timeout=90,
+        stdout=subprocess.PIPE,
+    ).stdout.strip()
+
+
+def stop(s):
+    control(s, "stop")
+    require(control(s, "show", "-p", "ActiveState", "--value") in (b"inactive", b"failed"))
+
+
+def start(s, version, commit=None):
+    control(s, "daemon-reload")
+    control(s, "reset-failed")
+    control(s, "start")
+    return answers(s, version, commit)
+
+
+def trial(s):
+    runtime = Path(os.getenv("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+    return runtime / "systemd/user" / s.switch.parent.name / "60-device-updates-trial.conf"
+
+
+def select(path, version):
+    if version:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        sync(path.parent.parent)
+        write(
+            path,
+            f"[Service]\nWorkingDirectory=%h/.local/state/device-updates/versions/{version}\n"
+            "Environment=PYTHONPYCACHEPREFIX=%h/.cache/device-updates/pycache\n",
+        )
+    elif path.exists():
+        path.unlink()
+        sync(path.parent)
+
+
+def point(s, version, data):
+    link = s.versions / version / "data"
+    part = link.with_suffix(".part")
+    part.unlink(missing_ok=True)
+    part.symlink_to(data)
+    publish(part, link)
+
+
+def copy_item(source, dest, marker=None):
+    # copy2 reads the source before taking its stat, losing its original atime.
+    info = source.lstat()
+    if stat.S_ISDIR(info.st_mode):
+        dest.mkdir(mode=0o700)
+        for child in source.iterdir():
+            copy_item(child, dest / child.name)
+        if marker:
+            write(dest / marker, "")
+    else:
+        shutil.copyfile(source, dest, follow_symlinks=False)
+    shutil.copystat(source, dest, follow_symlinks=False)
+    os.utime(dest, ns=(info.st_atime_ns, info.st_mtime_ns), follow_symlinks=False)
+    if not stat.S_ISLNK(info.st_mode):
+        sync(dest)
+
+
+def copy(source, dest, marker=None):
+    part = dest.with_suffix(".part")
+    copy_item(source, part, marker)
+    publish(part, dest)
+
+
+rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+
+
+def exchange(data, backup):
+    if not rename:
+        raise OSError("Restoring saved progress requires renameat2")
+    if rename(-100, bytes(data), -100, bytes(backup), 2):  # AT_FDCWD, RENAME_EXCHANGE
+        raise OSError(ctypes.get_errno(), "renameat2 exchange failed")
+    sync(data.parent)
+    sync(backup.parent)
+
+
+def progress(s):
+    return Path(s.config()["first_folder"]) / "data"
+
+
+def can_restore(s):
+    return bool(rename and progress(s).stat().st_dev == s.copies.stat().st_dev)
+
+
+def prune(s, note):
+    for folder, keys in (
+        (s.versions, ("current", "previous", "waiting")),
+        (s.copies, ("before", "saved")),
+    ):
+        keep = {note.get(k) for k in keys}
+        for path in folder.iterdir():
+            if path.name not in keep and path.is_dir():
+                shutil.rmtree(path)
+
+
+def settle(s, note):
+    # Never infer an exchange from which code booted. A learner may already
+    # have written answers with the old code on today's data.
+    current = s.current()
+    note["current"] = current
+    job = note.pop("pending")
+    marker = job.get("marker")
+    if job["kind"] == "update":
+        if current == job["to"]:
+            note.update(previous=job["from"], before=job["copy"], missing=job["missing"])
+            note.pop("waiting", None)
+            note.pop("manual", None)
+            note.pop("saved", None)
+        else:
+            point(s, job["to"], progress(s))
+            note["manual"] = job["to"]
+    elif marker and not (progress(s) / marker).exists():
+        note["interrupted"] = job
+    elif current == job["to"]:
+        note.pop("interrupted", None)
+        note.pop("before", None)
+        note.pop("missing", None)
+        note["previous"] = None
+        if marker:
+            note.update(saved=job["copy"], clear=marker)
+    prune(s, note)
+    s.save(note)
+    clear_marker(s, note)
+
+
+def clear_marker(s, note):
+    if "clear" in note:
+        (progress(s) / note.pop("clear")).unlink(missing_ok=True)
+        sync(progress(s))
+        s.save(note)
+
+
+def recover(s):
+    note = s.state()
+    if trial(s).exists() or "pending" in note:
+        with course_lock(s):
+            if trial(s).exists():
+                stop(s)
+                select(trial(s), None)
+            # A kill can also fall between unlink and daemon-reload.
+            control(s, "daemon-reload")
+            control(s, "reset-failed")
+            if "pending" in note:
+                settle(s, note)
+    clear_marker(s, note)
+    if note.get("current") != s.current():
+        note.update(current=s.current(), previous=None)
+        s.save(note)
+    return note
+
+
+def go_back(s, note, target, older):
+    data = progress(s)
+    job = {"kind": "back", "to": target}
+    if older:
+        if not can_restore(s):
+            raise OSError("Restoring progress requires renameat2 on one filesystem")
+        job.update(marker=".restore-" + uuid.uuid4().hex, copy=f"back-{time.time_ns()}")
+    note["pending"] = job
+    s.save(note)
+    if older:
+        copy(s.copies / note["before"], s.copies / job["copy"], job["marker"])
+    stop(s)
+    commit = recheck(s, target)["object"] if target else None
+    select(s.switch, target)
+    if older:
+        exchange(data, s.copies / job["copy"])
+    ok = start(s, target, commit)
+    settle(s, note)
+    return "back" if ok else "broken"
+
+
+def install(s, note):
+    version = note["waiting"]
+    try:
+        info = recheck(s, version)
+    except FAILURES:
+        return "invalid"
+    if not can_restore(s):
+        return "restore unavailable"
+    data = progress(s)
+    if not s.room(data):
+        return "no room"
+    if not battery(s, 2):
+        return "low"
+    old = s.current()
+    name = f"before-{info['number']}-{time.time_ns()}"
+    job = {"kind": "update", "from": old, "to": version, "copy": name, "missing": info["missing"]}
+    note.update(pending=job, taken=max(note["taken"], info["number"]))
+    scratch = s.copies / ("trial-" + name)
+    try:
+        s.save(note)
+        stop(s)
+        copy(data, s.copies / name)
+        copy(data, scratch)
+        point(s, version, scratch)
+        select(trial(s), version)
+        require(start(s, version, info["object"]))
+        stop(s)
+        select(trial(s), None)
+        control(s, "daemon-reload")
+        point(s, version, data)
+        select(s.switch, version)
+        require(start(s, version, info["object"]))
+    except FAILURES:
+        stop(s)
+        select(trial(s), None)
+        if s.current() == version:
+            shutil.rmtree(scratch)
+            note.update(before=name, previous=old)
+            note.pop("waiting", None)
+            go_back(s, note, old, True)
+        else:
+            start(s, old)
+            settle(s, note)
+        return "failed"
+    settle(s, note)
+    return "updated"
+
+
+def change(s, backwards, older=False):
+    with s.lock() as held:
+        if not held:
+            return
+        note = recover(s)
+        with course_lock(s):
+            profile = s.home / ".config/chromium-kiosk"
+            if (
+                subprocess.call(
+                    ["pgrep", "-f", f"[u]ser-data-dir={re.escape(str(profile))}"],
+                    stdout=subprocess.DEVNULL,
+                )
+                != 1
+            ):
+                return "open"
+            if older and not can_restore(s):
+                return "restore unavailable"
+            if not backwards:
+                return install(s, note)
+            target = note.get("interrupted", {}).get("to", note.get("previous"))
+            try:
+                return go_back(s, note, target, older)
+            except FAILURES:
+                stop(s)
+                start(s, s.current())
+                if "pending" in note:
+                    settle(s, note)
+                return "broken"
+
+
+def update(s):
+    return change(s, False)
+
+
+def back(s, older=False):
+    return change(s, True, older)
+
+
+def at_start(s):
+    with s.lock() as held:
+        if not held:
+            return
+        note = recover(s)
+        s.cleanup()
+        current = s.current()
+        ok = not current or answers(s, current)
+        if note.get("interrupted"):
+            return dict(status="interrupted", older=can_restore(s), note=note)
+        if not ok:
+            return dict(status="broken", note=note)
+        waiting = note.get("waiting")
+        if not waiting or waiting == note.get("manual") or note.get("problem"):
+            return
+        now = time.time()
+        if note.get("deferred", 0) > now:
+            note["deferred"] = now
+            s.save(note)
+        if "deferred" in note and now - note["deferred"] < 7 * 86400:
+            return
+        try:
+            info = recheck(s, waiting)
+            if s.room(progress(s)) and battery(s, 30):
+                return dict(status="ready", info=info, note=note)
+        except FAILURES:
+            return

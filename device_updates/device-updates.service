@@ -1,0 +1,6 @@
+[Unit]
+Description=Look for a signed course update
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/.local/lib/device-updates/run look

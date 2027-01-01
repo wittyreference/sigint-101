@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for course updates hourly
+
+[Timer]
+OnStartupSec=3min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy=timers.target

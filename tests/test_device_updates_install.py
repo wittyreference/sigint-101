@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from device_updates import switch
+from device_updates.store import Store
 from tests.test_device_updates_signed import keys
 
 SHIPPED = Path("deploy/kiosk/sigint101-autostart.desktop").read_bytes()
@@ -39,6 +41,7 @@ def test_install_remove(tmp_path, monkeypatch):
     desktop = home / ".config/autostart/sigint101.desktop"
     desktop.parent.mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(home / "runtime"))
     monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin")
     ctl = tmp_path / "systemctl"
     ctl.write_text('#!/bin/sh\necho "$@" >>"$HOME/log"\n')
@@ -84,7 +87,7 @@ def test_install_remove(tmp_path, monkeypatch):
             "/bin/sh",
             "-c",
             '"$HOME/.local/lib/device-updates/at-start"; '
-            'exec /usr/local/bin/sigint101-course watch',
+            "exec /usr/local/bin/sigint101-course watch",
         ]
         subprocess.run([app / "at-start"], cwd=home, check=True)
         assert "--user stop device-updates-page.service" in (home / "log").read_text()
@@ -104,27 +107,31 @@ def test_install_remove(tmp_path, monkeypatch):
 
 
 def test_real_user_manager(tmp_path):
-    ctl = ["systemctl", "--user"]
-    if not os.getenv("XDG_RUNTIME_DIR") or subprocess.run([*ctl, "show"]).returncode:
+    if (
+        not os.getenv("XDG_RUNTIME_DIR")
+        or subprocess.run(["systemctl", "--user", "show"], stdout=subprocess.DEVNULL).returncode
+    ):
         pytest.skip("No systemd user manager in this session")
     name = f"device-updates-test-{uuid.uuid4().hex}.service"
+    s = Store(tmp_path)
+    (s.root / "config.json").write_text(json.dumps({"service": name}))
     unit = Path(os.environ["XDG_RUNTIME_DIR"]) / "systemd/user" / name
     trial = unit.with_name(name + ".d") / "60-device-updates-trial.conf"
     trial.parent.mkdir(parents=True)
     try:
-        unit.write_text("[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/pwd\nWorkingDirectory=/\n")
+        unit.write_text(
+            "[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/pwd\nWorkingDirectory=/\n"
+        )
         trial.write_text(f"[Service]\nWorkingDirectory={tmp_path}\n")
-        subprocess.run([*ctl, "daemon-reload"], check=True)
-        subprocess.run([*ctl, "start", name], check=True)
-        result = subprocess.check_output([*ctl, "show", "-p", "WorkingDirectory", name])
-        assert result.strip() == f"WorkingDirectory={tmp_path}".encode()
-        trial.unlink()
-        subprocess.run([*ctl, "daemon-reload"], check=True)
-        result = subprocess.check_output([*ctl, "show", "-p", "WorkingDirectory", name])
-        assert result.strip() == b"WorkingDirectory=/"
+        for expected in (str(tmp_path).encode(), b"/"):
+            switch.control(s, "daemon-reload")
+            switch.control(s, "start")
+            assert switch.control(s, "show", "-p", "WorkingDirectory", "--value") == expected
+            switch.stop(s)
+            trial.unlink(missing_ok=True)
     finally:
-        subprocess.run([*ctl, "stop", name], check=True)
+        subprocess.run(["systemctl", "--user", "stop", name])
         trial.unlink(missing_ok=True)
         trial.parent.rmdir()
         unit.unlink(missing_ok=True)
-        subprocess.run([*ctl, "daemon-reload"], check=True)
+        switch.control(s, "daemon-reload")

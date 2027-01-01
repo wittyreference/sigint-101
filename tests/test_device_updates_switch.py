@@ -37,7 +37,7 @@ daemon-reload)
       if [[ $line == WorkingDirectory=* ]]; then dir=${line#WorkingDirectory=}; fi
     done < "$f"
   done
-  echo "${dir/%h/$HOME}" > cached ;;
+  echo "${dir/#%h/$HOME}" > cached ;;
 stop)
   if [[ $3 == device-updates-page.service ]]; then exit 0; fi
   if [[ -s pid ]]; then
@@ -96,7 +96,8 @@ while True:
         else:
             if path == b'/api/version':
                 hits += 1
-            bad = (mode == 'wrong' or (mode == 'twice' and hits > 2)) and open('lesson').read() == 'new'
+            bad = mode == "wrong" or (mode == "twice" and hits > 2)
+            bad = bad and open("lesson").read() == "new"
             content = json.dumps(dict(commit='bad' if bad else commit)).encode()
         conn.sendall(b'HTTP/1.0 200 OK\\r\\n\\r\\n'+content)
 """
@@ -247,6 +248,7 @@ def test_lock(ready):
 def instrument(stop):
     from device_updates import switch
 
+    tempfile.gettempdir()  # Warm up the per-process writable-directory probe.
     count = 0
 
     def point():
@@ -271,7 +273,7 @@ def instrument(stop):
 
     for name in (
         "replace rename unlink remove mkdir rmdir chmod fchmod chown utime symlink link "
-        "write sendfile copy_file_range setxattr truncate ftruncate"
+        "write fsync sendfile copy_file_range setxattr truncate ftruncate"
     ).split():
         watch(os, name)
     watch(os, "open", lambda path, flags, *a, **kw: flags & (os.O_CREAT | os.O_TRUNC))
@@ -306,7 +308,12 @@ def invoke(s, action, stop):
     _, status = os.waitpid(child, 0)
     number = os.read(reader, 32)
     os.close(reader)
-    assert os.waitstatus_to_exitcode(status) == (-signal.SIGKILL if stop else 0), (action, stop)
+    assert os.waitstatus_to_exitcode(status) == (-signal.SIGKILL if stop else 0), (
+        action,
+        stop,
+        status,
+        number,
+    )
     return int(number or 0)
 
 
@@ -374,7 +381,7 @@ def test_every_cut(device):  # noqa: F811
     publish(device, 1)
     look(device, 1)
     template = device.first.parent
-    with multiprocessing.get_context("fork").Pool(12) as pool:
+    with multiprocessing.get_context("spawn").Pool(12) as pool:
         for action in ("update", "today", "older"):
             count = pool.apply(replay, ((template, action, False, 0),))
             assert count > 10
@@ -387,3 +394,66 @@ def test_every_cut(device):  # noqa: F811
                 ],
                 1,
             )
+
+
+@pytest.mark.parametrize("older", [False, True])
+def test_choose_again_after_a_boot_write(ready, older, monkeypatch):
+    from device_updates import switch
+
+    s = ready
+    data = s.first / "data/save"
+    assert switch.update(s) == "updated"
+    data.write_bytes(b"today")
+    with monkeypatch.context() as patch:
+
+        def interrupt(*args):
+            raise KeyboardInterrupt
+
+        patch.setattr(switch, "exchange", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            switch.back(s, older=True)
+    ctl("daemon-reload", "start")
+    data.write_bytes(b"today + another lesson")
+    page = switch.at_start(s)
+    assert page["status"] == "interrupted" and page["older"]
+    assert switch.back(s, older=older) == "back"
+    assert switch.at_start(s) is None
+    if older:
+        assert data.read_bytes() == b"mine"
+        assert [f.read_bytes() for f in s.copies.glob("*/save")] == [b"today + another lesson"]
+    else:
+        assert data.read_bytes() == b"today + another lesson"
+
+
+def test_preflight_refusals(ready, monkeypatch):
+    from device_updates import switch
+
+    s = ready
+    with monkeypatch.context() as p:
+        p.setattr(switch, "rename", None)
+        assert switch.update(s) == "restore unavailable"
+    huge = s.first / "data/huge"
+    with huge.open("wb") as file:
+        file.truncate(10**12)
+    assert switch.update(s) == "no room"
+    huge.unlink()
+    (s.versions / s.version / "lesson").write_text("tampered")
+    assert switch.at_start(s) is None
+    assert switch.update(s) == "invalid"
+    assert s.state()["taken"] == 0
+
+
+def test_copy_metadata(ready):
+    from device_updates import switch
+
+    s = ready
+    source = s.first / "data"
+    dest = s.copies / "snapshot"
+    for item in (source, source / "save"):
+        item.chmod(0o700 if item.is_dir() else 0o600)
+        os.utime(item, ns=(100, 200))
+    switch.copy(source, dest)
+    for item in (dest, dest / "save"):
+        st = item.stat()
+        assert st.st_mode & 0o777 == (0o700 if item.is_dir() else 0o600)
+        assert (st.st_atime_ns, st.st_mtime_ns) == (100, 200)
