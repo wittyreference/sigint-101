@@ -217,3 +217,69 @@ def test_steps(ready, monkeypatch):  # noqa: F811
             send("yes", status=404)
             advance.set()
         assert "Updated." in finish(send)
+
+
+def test_menu_states(ready, monkeypatch):  # noqa: F811
+    s = ready
+    s.save(dict(s.state(), deferred=time.time()))
+    assert switch.at_start(s) is None
+    with desktop(s, monkeypatch, True) as (send, _):
+        assert "Last checked" in send() and "First version" in send()
+        assert "An update is ready." in send("review")
+        assert "See update" in send("menu")
+    s.save(dict(s.state(), problem="no room"))
+    with desktop(s, monkeypatch, True) as (send, _):
+        assert page.RESULTS["no room"] in send()
+        send("yes", status=404)
+    monkeypatch.setattr(switch, "course_open", lambda s: True)
+    with desktop(s, monkeypatch, True) as (send, _):
+        assert "Exit SIGINT 101 first." in send()
+        send("back", status=404)
+
+
+def test_interrupted(ready, monkeypatch):  # noqa: F811
+    s = ready
+    assert switch.update(s) == "updated"
+    s.save(dict(s.state(), interrupted={"kind":"back","to":None}, missing=["Lesson one"]))
+    with desktop(s, monkeypatch) as (send, _):
+        body = send()
+        assert "Going back was interrupted" in body and "Lesson one" in body
+        send("today")
+        assert "Start" in finish(send)
+        assert not s.current()
+
+
+def test_broken(ready, monkeypatch):  # noqa: F811
+    s = ready
+    assert switch.update(s) == "updated"
+    ctl("stop")
+    with desktop(s, monkeypatch) as (send, _):
+        assert "Go back" in send()
+        send("back")
+        assert "Start" in finish(send)
+        assert not s.current()
+
+
+def test_failure_after_change(ready, monkeypatch):  # noqa: F811
+    update = switch.update
+
+    def crash(s, report):
+        assert update(s, report) == "updated"
+        raise OSError
+
+    monkeypatch.setattr(switch, "update", crash)
+    with desktop(ready, monkeypatch, True) as (send, opened):
+        send("review")
+        send("yes")
+        body = finish(send)
+        assert "as before" not in body and ready.current() == ready.version
+    assert opened
+
+
+def test_start_exception(ready, monkeypatch):  # noqa: F811
+    def crash(s):
+        raise OSError
+
+    monkeypatch.setattr(switch, "at_start", crash)
+    with desktop(ready, monkeypatch) as (send, _):
+        assert "Your version and your progress are as before." in send()
