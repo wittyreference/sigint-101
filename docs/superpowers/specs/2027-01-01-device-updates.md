@@ -146,6 +146,8 @@ With `back: loses` the page shows the `missing` lines and offers two ways:
 
 For the second: a copy of `copies/before-N-TIME` is prepared as `copies/back-TIME` with a small marker file in it, whose random name stands in the note; the service is stopped; the switch file goes to X; then `copies/back-TIME` and the real `data` change places in one call (`renameat2`, `RENAME_EXCHANGE`); then the service starts. Afterwards `copies/back-TIME` holds today's progress and is kept until the next successful update or progress exchange. If a cut comes before the exchange, the selected version may have started with today's progress, and somebody may have worked with it. So nothing is exchanged by itself: at the next start and whenever the user taps **Go back** in "Updates" while the return is interrupted, the page says "Going back was interrupted" and offers the two ways again, even with no `missing` lines. The marker tells whether the exchange was done: if it lies in `data`, it was, and the note is closed. The marker goes last. If `data` and `copies` don't lie on one file system, this way isn't offered.
 
+While the note says `interrupted`, the program refuses to review or install an update.
+
 **After a completed change** the device keeps at most three versions (the one that runs, the one before, one that waits), the first folder apart, and at most two copies of the progress (the one from before the running version, and the one from the last going back).
 
 Each start of the service, in every path of this section, is: make sure that it has stopped, write the file, `daemon-reload`, `reset-failed`, start, wait for the answer.
@@ -174,6 +176,7 @@ Each screen awaiting input reports when it has been drawn, including after a tap
 | working | "Updating. This takes a few minutes. If the power goes, nothing is lost." |
 | done, once | **Updated.** "If something is wrong: Exit SIGINT 101, then Menu, Updates, Go back." Button **Start** |
 | battery low after the tap | "Plug it in first." Nothing has changed |
+| going back was interrupted | In **Updates**, "Finish going back first." replaces all news of a waiting version and only **Go back** is offered. |
 | no room | only under "Updates": "There is an update, but not enough room for it." |
 
 **Updates** in the menu shows the running version with its date, when it last looked, a version that is ready (also one put off), and **Go back** if there is one before. With the course open it says "Exit SIGINT 101 first." After a change it opens the course through `sigint101-course open`.

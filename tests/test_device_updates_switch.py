@@ -800,3 +800,18 @@ def test_restart_after_cleanup(ready, monkeypatch, full):
         assert switch.update(s) == "failed"
     assert restarts == [[]]
     assert switch.answers(s, None)
+
+
+def test_update_waits_for_interrupted_return(ready):
+    from device_updates import switch
+
+    s = ready
+    assert switch.update(s) == "updated"
+    publish(s, 2)
+    look(s, 80000)
+    note = dict(s.state(), interrupted={"kind": "back", "to": None})
+    s.save(note)
+    assert switch.update(s) == "interrupted"
+    assert s.state() == note and s.current() == s.version
+    assert switch.back(s) == "back"
+    assert switch.update(s) == "updated"

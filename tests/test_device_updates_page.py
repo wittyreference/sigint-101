@@ -460,10 +460,36 @@ def test_interrupted_menu(ready, monkeypatch, waiting):  # noqa: F811
     with desktop(s, monkeypatch, True) as (send, _):
         assert "Going back was interrupted" in send()
         menu = send("menu")
-        if waiting:
-            assert "Version 2 is ready." in menu
+        assert "Finish going back first." in menu
+        assert "Go back" in menu and "See update" not in menu
+        assert "Version 2" not in menu and "No update is waiting." not in menu
+        send("review", status=404)
         send("back")
         body = finish(send)
         assert "Going back was interrupted" in body
         assert "With today" in body and "With the progress of" in body
         assert s.current() == s.version
+
+
+@pytest.mark.parametrize("problem", [None, "no room"])
+def test_interrupted_hides_waiting_problem(ready, problem):  # noqa: F811
+    note = dict(ready.state(), interrupted={"kind": "back", "to": None}, problem=problem)
+    screen = page.menu_screen(ready, note, None)
+    assert screen.lines[2:] == ("Finish going back first.",)
+    assert screen.buttons == (page.BACK,)
+
+
+def test_change_when_note_read_fails(ready, monkeypatch):  # noqa: F811
+    session = page.Session(ready, False, switch.at_start(ready))
+    session.screen = page.working(1)
+
+    def unreadable():
+        raise OSError("cannot read note")
+
+    def refuse(s, report):
+        monkeypatch.setattr(s, "state", unreadable)
+        return "low"
+
+    monkeypatch.setattr(switch, "update", refuse)
+    session.change("yes")
+    assert session.screen == page.result_screen(ready, "low")
