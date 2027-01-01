@@ -284,3 +284,21 @@ def test_full_logbook(tmp_path):
     assert progress.RETIRED_LESSONS <= lessons
     for lesson, spec in progress.STAGE_LAYOUT_MIGRATIONS.items():
         assert {(lesson, stage) for stage in spec["from_order"]} <= stages
+
+
+def test_link_must_work_for_saved_recordings(tmp_path):
+    git(tmp_path, "init", "-q")
+    for name in ("sigint101", "lesson_packs"):
+        shutil.copytree(ROOT / name, tmp_path / name, ignore=shutil.ignore_patterns("__pycache__"))
+    base = commit(tmp_path)
+    app = tmp_path / "sigint101/app.py"
+    app.write_text(app.read_text().replace('(REPO_DIR / "data").resolve()', 'REPO_DIR / "data"'))
+    target = commit(tmp_path)
+    result = subprocess.run(
+        [sys.executable, "-I", ROOT / "tools/update_logbook.py", base, target],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode and "recording" in result.stderr

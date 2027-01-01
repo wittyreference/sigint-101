@@ -318,3 +318,12 @@ def test_environment(device, monkeypatch):  # noqa: F811
     page.launch(device, "url")
     assert "--setenv=WAYLAND_DISPLAY=wayland-1" in args
     assert "--setenv=XDG_RUNTIME_DIR=/run/example" in args
+
+
+def test_menu_broken_has_back(ready, monkeypatch):  # noqa: F811
+    assert switch.update(ready) == "updated"
+    monkeypatch.setattr(switch, "back", lambda *args: "broken")
+    with desktop(ready, monkeypatch, True) as (send, _):
+        send("back")
+        assert ">Back<" in finish(send)
+        assert "Last checked" in send("menu")
