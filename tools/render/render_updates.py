@@ -1,10 +1,12 @@
 # ABOUTME: Measure the independent update server in the kiosk viewport through the render proxy.
 # ABOUTME: Exercise long release text, both progress choices, and all switch results.
+import json
 import re
 import sys
 import tempfile
 import threading
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from render_proxy import make_handler
@@ -37,6 +39,34 @@ MEASURE = """
   };
 })()
 """
+
+
+def check_labels(client):
+    year = datetime.now().year
+    labels = []
+    for start in (datetime(year, 1, 1), datetime(2000, 1, 1)):
+        day = start
+        while day.year == start.year:
+            labels.append(page.progress_label(day.timestamp()))
+            day += timedelta(days=1)
+    wrapped = client.ev("""
+        (() => {
+          const today = document.querySelector('[value=today]');
+          const older = document.querySelector('[value=older]');
+          const range = document.createRange();
+          for (const label of [older.textContent, ...LABELS]) {
+            older.textContent = label;
+            for (const button of [today, older]) {
+              range.selectNodeContents(button);
+              if (range.getClientRects().length !== 1 || button.scrollWidth > button.clientWidth)
+                return button.textContent;
+            }
+          }
+          return "";
+        })()
+    """.replace("LABELS", json.dumps(labels)))
+    if wrapped != "":
+        raise RuntimeError(f"Progress choice does not fit on one line: {wrapped}")
 
 
 def screens(s):
@@ -99,6 +129,8 @@ def check(client, server):
         )["result"]["value"]
         if result != dict(size=[800, 480], bad=[], fonts=True):
             raise RuntimeError(f"{screen.title} {screen.notes[:1]} {result}")
+        if "today" in page.actions(screen):
+            check_labels(client)
         if screen.title == "Updates":
             expected = session.sequence + 1
             client.ev("document.querySelector('[value=review]').click()")
@@ -107,7 +139,8 @@ def check(client, server):
 
 
 def main():
-    with tempfile.TemporaryDirectory() as tmp:
+    # The dated button needs progress and copies on the same filesystem.
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         s = Store(Path(tmp))
         s.config = lambda: {"first_folder": str(ROOT), "answer_seconds": 60}
         session = page.Session(s, True, dict(status="menu", note={}))

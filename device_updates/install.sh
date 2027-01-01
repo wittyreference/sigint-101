@@ -48,9 +48,11 @@ with s.lock() as held:
     put(s.root / "config.json", json.dumps(config))
     for path in src.glob("*.py"):
         put(app / "device_updates" / path.name, path.read_text())
-    for name in ("run", "at-start"):
+    put(app / "sigint101-autostart.desktop", original)
+    for name in ("run", "at-start", "remove.sh"):
         put(app / name, (src / name).read_text())
     (app / "at-start").chmod(0o700)
+    (app / "remove.sh").chmod(0o700)
     for name in ("device-updates.timer", "device-updates.service"):
         put(home / ".config/systemd/user" / name, (src / name).read_text())
     put(home / ".local/share/applications/device-updates.desktop",

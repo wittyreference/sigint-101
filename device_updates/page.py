@@ -56,7 +56,7 @@ class Screen:
 
 def date(stamp):
     day = datetime.fromtimestamp(float(stamp))
-    return day.strftime("%-d %B" if day.year == datetime.now().year else "%-d %B %Y")
+    return day.strftime("%-d %B" if day.year == datetime.now().year else "%-d %b %Y")
 
 
 def offer(info, menu=False):
@@ -70,11 +70,15 @@ def offer(info, menu=False):
     )
 
 
+def progress_label(stamp):
+    return "Progress of " + date(stamp)
+
+
 def choices(s, note, interrupted=False, menu=False):
-    buttons = [("today", "With today's progress")]
+    buttons = [("today", "Today's progress")]
     if note.get("before") and switch.can_restore(s) and (s.copies / note["before"]).is_dir():
         stamp = int(note["before"].rsplit("-", 1)[1]) / 1e9
-        buttons.append(("older", "With the progress of " + date(stamp)))
+        buttons.append(("older", progress_label(stamp)))
     title = "Going back was interrupted" if interrupted else "Go back"
     return Screen(
         title,
@@ -160,18 +164,19 @@ def identity(s):
     return s.current(), switch.progress(s).stat().st_ino
 
 
-def recovered(s, before, stay=True):
+def recovered(s, before, startup=False):
+    stay = not startup
     # An exception can come after either the switch or the progress exchange.
     fallback = Screen("That didn't work. Try again.", stay=stay)
     try:
-        with s.lock() as held:
+        with s.lock(timeout=1 if startup else 10) as held:
+            if not held and startup:
+                return None, False
             if held:
                 note = switch.recover(s)
-                current = s.current()
-                answers = switch.answers(s, current)
                 if note.get("interrupted"):
                     return choices(s, note, True), False
-                if not answers:
+                if not switch.answers(s, s.current()):
                     return broken(s), False
                 if before is not None and identity(s) == before:
                     return Screen(
@@ -192,7 +197,7 @@ def broken(s):
     if s.current():
         return Screen(
             RESULTS["broken"],
-            ("Go back to the version from before. Your progress stays.",),
+            ("Tap Go back. You get the version from before, and your progress stays.",),
             (BACK,),
             stay=True,
         )
@@ -206,7 +211,12 @@ def broken(s):
     )
 
 
-def result_screen(s, result):
+def result_screen(s, result, menu=False):
+    if result == "low":
+        message = "Nothing has changed."
+        if not menu:
+            message += " The update asks again at the next start."
+        return Screen(RESULTS[result], (message,), stay=True)
     if result == "broken":
         return broken(s)
     if result == "updated":
@@ -271,6 +281,7 @@ class Session:
             return True
         if action not in actions(self.screen):
             return False
+        self.restart_at = None
         if action == "close":
             if START in self.screen.buttons:
                 self.start_course = True
@@ -312,7 +323,7 @@ class Session:
                 first = not self.note.get("previous") and not self.note.get("interrupted")
                 result = switch.back(s, action == "older", first)
             self.start_course = result in ("updated", "back")
-            screen = result_screen(s, result)
+            screen = result_screen(s, result, self.menu)
         except Exception:
             screen, self.start_course = recovered(s, before)
         with self.lock:
@@ -615,7 +626,9 @@ def show(s, menu=False):
                 return
             session = Session(s, menu, state)
         except Exception:
-            screen, changed = recovered(s, before, stay=menu)
+            screen, changed = recovered(s, before, startup=not menu)
+            if screen is None:
+                return
             session = Session(s, menu, dict(status="error", screen=screen, note=s.state()))
             session.start_course = changed
         with Server(session) as server:

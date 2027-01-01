@@ -15,7 +15,10 @@ When **An update is ready** appears at startup, read what's changing.
 - To see the offer sooner, exit SIGINT 101 and choose **Menu → Updates → See update**.
   **Back** returns to Updates. The menu also shows your version and when it last checked.
 
-If asked to plug in, connect the charger and try again. If there isn't room, ask for help
+If you see **Plug it in first.**, nothing has changed. Connect the charger. A startup
+offer returns at the next start. From the menu, open **Updates** and try again.
+
+If there isn't room, ask for help
 freeing space. Keep the progress and update folders intact. If the page closes during
 an update, let it finish. Opening **Updates** again won't cancel the change.
 After a power cut, switch on again.
@@ -28,14 +31,16 @@ earlier version with the same choice of progress.
 ### Going back
 
 Exit SIGINT 101 and choose **Menu → Updates → Go back**. This works offline. If the
-course won't start, use **Go back** on the startup page. If there's no earlier version,
+startup page says **The course doesn't start**, tap **Go back**. You get the version
+from before, and your progress stays. If there's no earlier version,
 switch off and on again and ask the person who gave you the device for help if needed.
 
 Usually your progress comes with you. If the page lists answers the older course
 won't show, read the list before choosing.
 
-- **With today's progress** keeps working from your current logbook.
-- **With the progress of …** restores the copy made on the date shown. Later work stays
+- **Today's progress** keeps working from your current logbook.
+- **Progress of 1 January** restores the copy made on the date shown. For a copy from
+  another year, the button reads **Progress of 28 Sep 2026**, for example. Later work stays
   in a separate copy until the next successful update or progress exchange.
   This choice needs a saved copy on the same file system.
 
@@ -45,8 +50,9 @@ version you can also return to the original course with today's progress.
 
 ### Removing Updates
 
-Exit the course and close Updates. In Terminal, run `~/sigint-101/device_updates/remove.sh`
+Exit the course and close Updates. In Terminal, run `~/.local/lib/device-updates/remove.sh`
 as the desktop user. This stops scheduled checks and restores normal desktop startup.
+If removal stops partway through, run the same command again.
 It prints the version you keep. Your progress, saved copies and selected course stay on disk.
 To keep the original course, go back to it **before** removing Updates.
 

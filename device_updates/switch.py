@@ -419,15 +419,14 @@ def back(s, older=False, first=False):
 
 
 def at_start(s):
-    with s.lock() as held:
+    with s.lock(timeout=1) as held:
         if not held:
             return
         note = recover(s)
-        current = s.current()
-        ok = not current or answers(s, current)
         if note.get("interrupted"):
             return dict(status="interrupted", older=can_restore(s), note=note)
-        if not ok:
+        current = s.current()
+        if current and not answers(s, current):
             return dict(status="broken", note=note)
         waiting = note.get("waiting")
         if not waiting or waiting == note.get("manual") or note.get("problem"):

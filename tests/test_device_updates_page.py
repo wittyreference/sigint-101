@@ -234,16 +234,43 @@ def test_drawn_requires_local_post(ready, monkeypatch, clock):  # noqa: F811
         assert clock.session.deadline == 1
 
 
-def test_battery(ready, monkeypatch):  # noqa: F811
+def test_tap_before_draw(ready, monkeypatch, clock):  # noqa: F811
+    with desktop(ready, monkeypatch, True, clock) as (send, _):
+        send("yes", status=404)
+        assert clock.session.restart_at is not None
+        send("review")
+        assert clock.session.restart_at is None
+
+
+@pytest.mark.parametrize("startup", [True, False])
+def test_interrupted_without_answer(ready, monkeypatch, startup):  # noqa: F811
+    note = dict(interrupted=True, before="before-1-1")
+    (ready.copies / note["before"]).mkdir()
+    monkeypatch.setattr(switch, "recover", lambda s: note)
+    monkeypatch.setattr(ready, "current", lambda: "2-0123456789ab")
+    monkeypatch.setattr(switch, "answers", lambda *args: pytest.fail("waited for answer"))
+    if startup:
+        assert switch.at_start(ready)["status"] == "interrupted"
+    else:
+        screen, changed = page.recovered(ready, None)
+        assert not changed and {"today", "older"} <= set(page.actions(screen))
+
+
+@pytest.mark.parametrize("menu", [True, False])
+def test_battery(ready, monkeypatch, menu):  # noqa: F811
     battery = ready.home / "battery"
     low = '{"present":true,"percent":29,"charging":false}'
     battery.write_text(low)
     assert switch.at_start(ready) is None
     battery.write_text('{"present":false}')
-    with desktop(ready, monkeypatch) as (send, _):
+    with desktop(ready, monkeypatch, menu) as (send, _):
+        if menu:
+            send("review")
         battery.write_text(low)
         send("yes")
-        assert "Plug it in first." in finish(send)
+        body = finish(send)
+        assert "Plug it in first." in body and "Nothing has changed." in body
+        assert ("The update asks again at the next start." in body) == (not menu)
         assert not ready.current()
     ctl("stop")
     assert not switch.battery(ready, 0.03)
@@ -301,7 +328,7 @@ def test_missing(ready, monkeypatch, older):  # noqa: F811
     data.write_text("today")
     with desktop(s, monkeypatch, True) as (send, _):
         body = send("back")
-        assert "Lesson &lt;4&gt;" in body and "With the progress of" in body
+        assert "Lesson &lt;4&gt;" in body and "Progress of" in body
         send("older" if older else "today")
         assert "Start" in finish(send)
         assert data.read_text() == ("mine" if older else "today")
@@ -451,7 +478,7 @@ def test_bar_and_guidance(ready):  # noqa: F811
     assert switch.update(s) == "updated"
     body = page.render(page.broken(s))
     assert ">Back<" not in body
-    assert "Go back to the version from before. Your progress stays." in body
+    assert "Tap Go back. You get the version from before, and your progress stays." in body
     note = dict(missing=["Lesson four"])
     body = page.render(page.choices(s, note, interrupted=True))
     assert ">Back<" not in body
@@ -462,7 +489,7 @@ def test_bar_and_guidance(ready):  # noqa: F811
 def test_date_and_failures():
     now = page.datetime.now().year
     assert page.date(page.datetime(now, 1, 1).timestamp()) == "1 January"
-    assert page.date(page.datetime(2001, 1, 1).timestamp()) == "1 January 2001"
+    assert page.date(page.datetime(2001, 1, 1).timestamp()) == "1 Jan 2001"
     for result in ("failed", "invalid", None):
         assert page.result_screen(None, result).stay
 
@@ -570,7 +597,7 @@ def test_interrupted_menu(ready, monkeypatch, waiting):  # noqa: F811
         send("back")
         body = finish(send)
         assert "Going back was interrupted" in body
-        assert "With today" in body and "With the progress of" in body
+        assert "Today&#x27;s progress" in body and "Progress of" in body
         assert s.current() == s.version
 
 

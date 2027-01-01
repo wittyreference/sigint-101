@@ -36,7 +36,8 @@ print(json.dumps(GLib.shell_parse_argv(entry.get_string('Desktop Entry', 'Exec')
     )
 
 
-def test_install_remove(tmp_path, monkeypatch):
+@pytest.mark.parametrize("busy", [True, False])
+def test_install_remove(tmp_path, monkeypatch, busy):
     home = tmp_path / "user folder"
     desktop = home / ".config/autostart/sigint101.desktop"
     desktop.parent.mkdir(parents=True)
@@ -94,6 +95,40 @@ def test_install_remove(tmp_path, monkeypatch):
     log = home / "log"
     log.write_text("")
     run = app / "run"
+    if busy:
+        original = run.read_text()
+        run.write_text(
+            original.replace(
+                "main()",
+                "from device_updates.store import Store\n"
+                "from contextlib import nullcontext\n"
+                "Store.lock = lambda self, timeout=10: print(timeout) or nullcontext(False)\n"
+                "main()",
+            )
+        )
+        unfinished = [
+            state / "versions/2-0123456789ab.part/file",
+            home / "runtime/systemd/user/sigint101.service.d/60-device-updates-trial.conf",
+        ]
+        for path in unfinished:
+            path.parent.mkdir(parents=True)
+            path.write_text("")
+
+        def waits(*words):
+            log.write_text("")
+            seconds = subprocess.check_output([app / "at-start", *words], text=True).split()
+            assert log.read_text() == "--user stop device-updates-page.service\n"
+            assert all(path.exists() for path in unfinished)
+            return seconds
+
+        assert waits() == ["1", "1"]
+        (home / "sigint-101/data").mkdir(parents=True)
+        assert waits() == ["1", "1"]
+        assert waits("open") == ["10", "10"]
+        # After a start that was killed, a look may be repairing: cleanup waits for it.
+        run.write_text(run.read_text() + "sys.exit('at-start' in sys.argv)\n")
+        assert waits() == ["1", "10"]
+        return
     run.write_text(
         run.read_text().replace(
             "main()",
@@ -127,8 +162,14 @@ def test_install_remove(tmp_path, monkeypatch):
         "Environment=PYTHONPYCACHEPREFIX=%h/.cache/device-updates/pycache\n"
     )
     switch.write_text(body)
-    for _ in range(2):
-        assert version in subprocess.check_output([REMOVE], text=True)
+    remove = app / "remove.sh"
+    assert os.access(remove, os.X_OK)
+    ctl.write_text('#!/bin/sh\n[ "$2" != daemon-reload ]\n')
+    assert subprocess.run([remove], cwd=home).returncode
+    assert remove.exists() and not timer.exists()
+    ctl.write_text("#!/bin/sh\nexit 0\n")
+    for script in (remove, REMOVE.resolve()):
+        assert version in subprocess.check_output([script], cwd=home, text=True)
         assert desktop.read_bytes() == SHIPPED and switch.read_text() == body
         assert not any(p.exists() for p in (service, timer, app, menu))
         assert (state / "config.json").exists()
