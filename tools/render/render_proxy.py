@@ -150,13 +150,13 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
 
 
-def serve_in_thread(upstream):
+def serve_in_thread(upstream, handler=None):
     """Start a proxy for `upstream` on an ephemeral loopback port in this process.
 
     For a tool run on its own: the proxy lives exactly as long as the tool, so once the tool
     exits a page it left loaded reaches nothing. Returns the proxy's address.
     """
-    server = _Server(("127.0.0.1", 0), make_handler(upstream))
+    server = _Server(("127.0.0.1", 0), handler or make_handler(upstream))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{server.server_address[1]}"
 
