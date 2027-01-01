@@ -40,6 +40,8 @@ On the device:
 | `~/.config/autostart/sigint101.desktop` | one changed `Exec` line (section 6) |
 | `~/.local/share/applications/device-updates.desktop` | the menu entry "Updates" |
 
+`install.sh` puts executable `~/.local/lib/device-updates/remove.sh`, its Python package and the original course autostart entry together. Removal works even when the first folder has no `device_updates/`. It disables the timer, restores course startup, removes the menu entry and updater units and reloads the user manager. The command remains available to repeat after an interruption until those steps finish. It reports the selected version and leaves that version, the switch file and progress copies in place.
+
 The names `sigint101-updater` and `sigint101/updater*` belong to another program and are not used.
 
 **Exact forms.** The switch file and the trial file hold these lines:
@@ -141,8 +143,10 @@ If X fails to answer after either kind of failure, the result is `broken` and th
 **Going back** from N to X, under the same two locks as the switch and with the course's browser closed: note it; stop the service; check X's files (not for the first folder); switch file to X, or taken away if X is the first folder; `daemon-reload`, start, wait for the answer. After that, "Updates" still offers the first folder, if it isn't what runs, with today's progress.
 
 With `back: loses` the page shows the `missing` lines and offers two ways:
-- **"With today's progress"**: what the `missing` lines name isn't shown.
-- **"With the progress of (date)"**: the copy from before the update. What was learned since isn't shown; it is kept.
+- **"Today's progress"**: what the `missing` lines name isn't shown.
+- **"Progress of (date)"**: the copy from before the update. What was learned since isn't shown; it is kept.
+
+Both buttons fit on one line each at 800×480. The date uses the full month this year ("Progress of 1 January") and a short month with the year otherwise ("Progress of 28 Sep 2026").
 
 For the second: a copy of `copies/before-N-TIME` is prepared as `copies/back-TIME` with a small marker file in it, whose random name stands in the note; the service is stopped; the switch file goes to X; then `copies/back-TIME` and the real `data` change places in one call (`renameat2`, `RENAME_EXCHANGE`); then the service starts. Afterwards `copies/back-TIME` holds today's progress and is kept until the next successful update or progress exchange. If a cut comes before the exchange, the selected version may have started with today's progress, and somebody may have worked with it. So nothing is exchanged by itself: at the next start and whenever the user taps **Go back** in "Updates" while the return is interrupted, the page says "Going back was interrupted" and offers the two ways again, even with no `missing` lines. The marker tells whether the exchange was done: if it lies in `data`, it was, and the note is closed. The marker goes last. If `data` and `copies` don't lie on one file system, this way isn't offered.
 
@@ -154,7 +158,7 @@ If the user's **Go back** fails, stop the service, discard any partial copy and 
 
 Before each start, make sure the service has stopped, finish any unit file changes and run `daemon-reload` and `reset-failed`. Start the service and wait for the answer.
 
-Every file is written beside its place, synced, renamed, and the folder synced. One lock covers `look`, `at-start` and `open`; the one who doesn't get it within ten seconds does nothing.
+Every file is written beside its place, synced, renamed, and the folder synced. One lock covers `look`, `at-start` and `open`. At desktop startup the check and its cleanup each wait at most one second for the lock. The menu, its cleanup, `look` and every change wait up to ten seconds. Whoever misses the lock leaves everything alone.
 
 ## 6. What the user sees
 
@@ -162,13 +166,15 @@ Every file is written beside its place, synced, renamed, and the folder synced. 
 
 At desktop startup the shell file `at-start` runs `timeout -k 5 1200 python3 -I .../run at-start`. The menu calls `at-start open`, which runs `python3 -I .../run open` without a timeout so the course it launches can continue independently. `run` puts its own folder on Python's path and calls the package `device_updates` beside it.
 
-Both paths run `cleanup` when Python exits for any reason. Only if it gets the page lock does `cleanup` recover the switch and stop the page unit. A second tap leaves an open page and its work alone. If `cleanup` fails, the shell stops the page unit itself.
+Both paths run cleanup when Python exits for any reason. Only if it gets both the page lock and the shared lock does cleanup recover the switch and stop the page unit. A second tap leaves an open page and its work alone. If cleanup fails, the shell stops the page unit itself.
+
+After recovery, if the note says `interrupted`, startup and error recovery show the progress choices immediately, without waiting for the course to answer.
 
 `at-start`: finish what a power cut left; if a version is ready and not put off, wait at most `answer_seconds` for the course's service to tell the battery (no answer: not today); if it isn't low, show the page; then end. It never uses the network: that is the timer's work alone. With nothing to show it adds at most two seconds to the start of the course; waiting for the answer of a version counts for nothing, since the course's own start waits for the same.
 
 The page comes from a small server on `127.0.0.1`, on a free port, under a random path, in Chromium with the flags that `start-kiosk.sh` uses (Wayland, `--password-store=basic`, position and size) and a profile under `~/.local/state/device-updates/`, whose path doesn't match what `start-kiosk.sh` looks for, for 800x480 and touch: text from 20 px, buttons from 72 px, in the course's dark theme. It answers only requests with the random path and its own `Host`; every change is a POST. The signed text is shown as text, never as HTML. The browser runs as a user unit of its own, and only that unit is stopped. The session checks the unit about every two seconds. If the browser closes or fails, the session ends as soon as any change in progress finishes. A failed or timed-out check gives no information.
 
-Each screen awaiting input reports when it has been drawn, including after a tap replaces the page. If no screen in the session has reported a drawing within `answer_seconds` of browser startup, the server stops the browser unit and starts it once more, allowing the full time for the first drawing again. An error preparing the startup page uses the ordinary answer timeout unless the course fails to answer or going back was interrupted.
+Each screen awaiting input reports when it has been drawn, including after a tap replaces the page. If the session has received neither a drawing report nor an accepted tap within `answer_seconds` of browser startup, the server stops the browser unit and starts it once more, allowing the full time for the first drawing again. An error preparing the startup page uses the ordinary answer timeout unless the course fails to answer or going back was interrupted.
 
 | When | Page |
 |---|---|
@@ -177,7 +183,8 @@ Each screen awaiting input reports when it has been drawn, including after a tap
 | Not now | the course opens, and it is **quiet for seven days**; if the clock has jumped back, until seven days from the new time |
 | working | "Updating. This takes a few minutes. If the power goes, nothing is lost." |
 | done, once | **Updated.** "If something is wrong: Exit SIGINT 101, then Menu, Updates, Go back." Button **Start** |
-| battery low after the tap | "Plug it in first." Nothing has changed |
+| battery low after the tap | **Plug it in first.** "Nothing has changed." At startup add "The update asks again at the next start." |
+| the course fails to start with a version to go back to | **The course doesn't start** "Tap Go back. You get the version from before, and your progress stays." |
 | going back was interrupted | In **Updates**, "Finish going back first." replaces all news of a waiting version and only **Go back** is offered. |
 | no room | only under "Updates": "There is an update, but not enough room for it." |
 

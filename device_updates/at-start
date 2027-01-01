@@ -3,9 +3,11 @@
 # ABOUTME: Clear interrupted trials and stop the page on exit.
 run="$(dirname "$0")/run"
 if [ "${1:-}" = open ]; then
+    cleanup=cleanup
     python3 -I "$run" open
 else
+    cleanup=cleanup-start
     timeout -k 5 1200 python3 -I "$run" at-start
 fi
-python3 -I "$run" cleanup ||
+python3 -I "$run" "$cleanup" ||
     systemctl --user stop device-updates-page.service || :

@@ -36,7 +36,8 @@ print(json.dumps(GLib.shell_parse_argv(entry.get_string('Desktop Entry', 'Exec')
     )
 
 
-def test_install_remove(tmp_path, monkeypatch):
+@pytest.mark.parametrize("busy", [True, False])
+def test_install_remove(tmp_path, monkeypatch, busy):
     home = tmp_path / "user folder"
     desktop = home / ".config/autostart/sigint101.desktop"
     desktop.parent.mkdir(parents=True)
@@ -94,6 +95,27 @@ def test_install_remove(tmp_path, monkeypatch):
     log = home / "log"
     log.write_text("")
     run = app / "run"
+    if busy:
+        original = run.read_text()
+        run.write_text(
+            original.replace(
+                "main()",
+                "from device_updates.store import Store\n"
+                "from contextlib import nullcontext\n"
+                "Store.lock = lambda self, timeout=10: print(timeout) or nullcontext(False)\n"
+                "main()",
+            )
+        )
+        assert subprocess.check_output([app / "at-start"], text=True).split() == ["1", "1"]
+        assert not log.read_text()
+        (home / "sigint-101/data").mkdir(parents=True)
+        for extra, seconds in [([], "1"), (["open"], "10")]:
+            assert subprocess.check_output([app / "at-start", *extra], text=True).split() == [
+                seconds,
+                seconds,
+            ]
+            assert not log.read_text()
+        return
     run.write_text(
         run.read_text().replace(
             "main()",
@@ -127,8 +149,14 @@ def test_install_remove(tmp_path, monkeypatch):
         "Environment=PYTHONPYCACHEPREFIX=%h/.cache/device-updates/pycache\n"
     )
     switch.write_text(body)
-    for _ in range(2):
-        assert version in subprocess.check_output([REMOVE], text=True)
+    remove = app / "remove.sh"
+    assert os.access(remove, os.X_OK)
+    ctl.write_text('#!/bin/sh\n[ "$2" != daemon-reload ]\n')
+    assert subprocess.run([remove], cwd=home).returncode
+    assert remove.exists() and not timer.exists()
+    ctl.write_text("#!/bin/sh\nexit 0\n")
+    for script in (remove, REMOVE.resolve()):
+        assert version in subprocess.check_output([script], cwd=home, text=True)
         assert desktop.read_bytes() == SHIPPED and switch.read_text() == body
         assert not any(p.exists() for p in (service, timer, app, menu))
         assert (state / "config.json").exists()
