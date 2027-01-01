@@ -91,13 +91,13 @@ release-key: ssh-ed25519 AAAA...
 course: 12
 ```
 
-It replaces `keys/release` and sets the course's last taken number to the one given. It has a counter of its own. The recovery key can't release a version, the release key can't replace a key. Versions that were waiting are thrown away and loaded again.
+It replaces `keys/release` and sets the course's last taken number to the one given. It has a counter of its own, which stands behind the key in `keys/release` itself (`release namespaces="git" ssh-ed25519 KEY order-1`; 0 when the program is installed), so that it can't be lost without the key. Of several such tags the highest that passes is the one that counts. The recovery key can't release a version, the release key can't replace a key. Versions that were waiting are thrown away and loaded again. The version that runs and the one before were signed with the old key: for going back to them the comparison of their files is enough. A cut between the two writes of a replacement is finished before anything else is checked.
 
 ## 4. Looking
 
 A user timer runs `look` three minutes after the start and then every hour; it does nothing if the last look that reached the repository is less than 20 hours ago. A last look in the future counts as none. No network is no error. It sends nothing but Git's ordinary request.
 
-1. Throw away what is left over with `.part`. List the tags `updates/keys/*` and `updates/course/*` with their object names. Keys first, rising; then the versions above the last taken number, highest first, at most ten. A version that lies here already, whole and with the same tag, is kept and not loaded again.
+1. Throw away what is left over with `.part`. List the tags `updates/keys/*` and `updates/course/*` with their object names. Keys first, also when there is no room for a version: highest first, at most ten, up to the first that passes. Then the versions above the last taken number, highest first, at most ten. A version that lies here already, whole and with the same tag, is kept and not loaded again.
 2. Is there room for 1 GB and twice the progress? If not: note "no room", load nothing.
 3. Make a fresh folder `versions/N-TAG.part` (`TAG`: the first 12 digits of the tag's object name) with a Git repository of its own. Load the one tag into it, without history. Check it (section 3), and `thing` and `from` too, before any file of the commit is written. If it fails, throw the folder away and look at the next number. The first one that passes is the one that is taken; no further one is loaded, and a lower one that was waiting is thrown away.
 4. Write the files of the commit, detached. Take away the folder `data` that the commit brings and put a link to the first folder's `data` in its place. Compare every other file with the commit by its content, not by Git's stored times; a file that the commit doesn't have, `.git` and `data` apart, is a failure, too.
@@ -105,7 +105,9 @@ A user timer runs `look` three minutes after the start and then every hour; it d
 
 So each version is whole in itself: files, commit, signed tag. Nothing is shared between versions, and a name without `.part` is a version that was loaded and checked to its end.
 
-"Last taken" is the highest number that the user ever said yes to. It never falls, except by a tag of the second key.
+"Last taken" is the highest number that the user ever said yes to. It never falls, except by a tag of the second key. If `state.json` is lost, it is the number that the switch file names, or 0; a version that waits is then offered again. The folder that the switch file names is never thrown away, whatever the note says.
+
+The look runs with a limit of 1 GB of memory (`MemoryMax` in its unit), and a connection that brings nothing for a minute is given up. What a commit's `.gitattributes` says about line ends, encodings and keywords isn't followed: the files are written as they are in the commit.
 
 ## 5. Switching
 
