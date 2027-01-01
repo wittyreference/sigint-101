@@ -8,7 +8,6 @@ import sys
 import tempfile
 import unicodedata
 from pathlib import Path
-from urllib.parse import urlsplit
 
 if __package__:
     from . import signed
@@ -20,7 +19,7 @@ git = signed.git
 NOTES = "device_updates/releases/course"
 KEYGEN = "/usr/bin/ssh-keygen"
 SYSTEM = """
-sigint101/static/fonts requirements.txt bootstrap.sh githooks
+sigint101/static/fonts requirements.txt
 deploy/install.sh deploy/provision.sh deploy/watchdog_helper.py
 deploy/patches/rtl-ais-companion.patch tests/test_rtl_ais_native.py
 deploy/kiosk/sigint101-autostart.desktop deploy/kiosk/sigint101-link.desktop
@@ -65,6 +64,27 @@ def header(repo, commit, name):
     return f"object {commit}\ntype commit\ntag {name}\ntagger Publisher <> {stamp} +0000\n\n"
 
 
+# Compare bytes so even whitespace on a command remains significant.
+DISPLAY_LINE = re.compile(
+    rb"""[ \t]*(?:#.*|(?:step|say|echo)[ \t]+(?:"[^"$`\\]*"|'[^']*')[ \t]*)\n?"""
+)
+
+
+def system_changed(repo, base, commit, path):
+    if path not in ("deploy/install.sh", "deploy/provision.sh"):
+        return True
+
+    def contents(revision):
+        mode = git(repo, "ls-tree", revision, "--", path).split()[:1]
+        if mode not in ([b"100644"], [b"100755"]):
+            return None
+        script = git(repo, "cat-file", "blob", f"{revision}:{path}")
+        return mode, [line for line in script.splitlines(True) if not DISPLAY_LINE.fullmatch(line)]
+
+    old = contents(base)
+    return old is None or old != contents(commit)
+
+
 def course(repo, number, commit):
     name = f"updates/course/{number}"
     path = f"{NOTES}/{number}"
@@ -76,7 +96,12 @@ def course(repo, number, commit):
     for base in info["from"]:
         signed.require(git(repo, "cat-file", "-t", base) == b"commit\n")
         changed = git(repo, "diff", "--name-only", "--no-renames", base, commit, "--", *SYSTEM)
-        require(not changed, "System files changed: " + ", ".join(changed.decode().splitlines()))
+        files = [
+            path
+            for path in changed.decode().splitlines()
+            if system_changed(repo, base, commit, path)
+        ]
+        require(not files, "System files changed: " + ", ".join(files))
     return name, data, info
 
 
@@ -205,13 +230,27 @@ def sign(repo, key):
     return name, data + signature
 
 
-def publish(args, repository, protocol, key):
+def check_login(gh):
+    require(os.access(gh, os.X_OK), "GitHub CLI is missing. Install gh and run gh auth login.")
+    status = subprocess.run(
+        [gh, "auth", "status"],
+        env=signed.publisher_env(),
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        timeout=30,
+    )
+    require(status.returncode == 0, "GitHub CLI is not signed in. Run gh auth login.")
+
+
+def publish(args, repository, protocol, key, gh):
     print(
         "Reading main to prepare a key change."
         if args.replace_key
         else "Checking main to sign and publish a release.",
         flush=True,
     )
+    if not args.replace_key or args.signature:
+        check_login(gh)
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp)
         git(
@@ -233,17 +272,13 @@ def publish(args, repository, protocol, key):
         oid = git(repo, "mktag", data=raw).decode().strip()
         signed.verify(raw, name, repo, "course")
         ref = "refs/tags/" + name
-        target = urlsplit(repository)
-        push = f"ssh://git@{target.hostname}{target.path}" if protocol == "https" else repository
-        git(
-            repo, "push", push, oid + ":" + ref, protocol="ssh" if protocol == "https" else protocol
-        )
+        git(repo, "push", repository, oid + ":" + ref, protocol=protocol, gh=gh)
         remote = git(repo, "ls-remote", "--refs", repository, ref, protocol=protocol)
         require(remote == f"{oid}\t{ref}\n".encode(), "Could not confirm the public tag.")
         print(f"Published and checked {name}.")
 
 
-def main(argv, repository=signed.REPOSITORY, protocol="https"):
+def main(argv, repository=signed.REPOSITORY, protocol="https", gh=signed.GH):
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check").add_argument("number")
@@ -276,7 +311,7 @@ def main(argv, repository=signed.REPOSITORY, protocol="https"):
         if args.command == "make-update-key":
             return make_key(key)
         require(not args.signature or args.replace_key, "Supply --replace-key.")
-        publish(args, repository, protocol, key)
+        publish(args, repository, protocol, key, gh)
     except subprocess.CalledProcessError as error:
         if error.cmd[0] == KEYGEN:
             sys.exit("Stopped: ssh-keygen could not use the key.")

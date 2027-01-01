@@ -593,3 +593,22 @@ def test_only_previous_can_skip_signature(ready):
     s = ready
     with pytest.raises(ValueError):
         switch.go_back(s, s.state(), s.version, False)
+
+
+def test_slow_battery(ready, monkeypatch):
+    from types import SimpleNamespace
+
+    from device_updates import switch
+
+    write(ready.root / "config.json", json.dumps(dict(ready.config(), answer_seconds=0.06)))
+    clock = SimpleNamespace(time=time.time, monotonic=lambda: 0)
+    monkeypatch.setattr(switch, "time", clock)
+
+    def delayed(cfg, path, end):
+        assert path == "/api/battery"
+        assert end == 0.06
+        clock.monotonic = lambda: 0.04
+        return {"present": False}
+
+    monkeypatch.setattr(switch, "request", delayed)
+    assert switch.at_start(ready)["status"] == "ready"

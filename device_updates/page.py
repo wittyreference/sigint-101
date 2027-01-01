@@ -14,7 +14,7 @@ from pathlib import Path
 from . import switch
 from .fetch import FAILURES, git, recheck
 
-TIMEOUT = 60
+BROWSER_GRACE = 60
 UNIT = "device-updates-page"
 RESULTS = {
     "updated": "Updated.",
@@ -223,7 +223,8 @@ class Session:
         self.start_course = False
         self.lock = threading.Lock()
         self.done = threading.Event()
-        self.deadline = time.monotonic() + TIMEOUT
+        self.answer_seconds = s.config()["answer_seconds"]
+        self.sequence = 0
         match state["status"]:
             case "error":
                 self.screen = state["screen"]
@@ -240,9 +241,27 @@ class Session:
             case _:
                 raise ValueError("unknown startup state")
 
+    @property
+    def screen(self):
+        return self._screen
+
+    @screen.setter
+    def screen(self, screen):
+        self._screen = screen
+        self.sequence += 1
+        self.drawn = False
+        self.deadline = time.monotonic() + self.answer_seconds + BROWSER_GRACE
+
     def tap(self, action):
         s = self.store
-        if self.done.is_set() or action not in actions(self.screen):
+        if self.done.is_set():
+            return False
+        if action == f"drawn/{self.sequence}":
+            if not self.drawn:
+                self.drawn = True
+                self.deadline = time.monotonic() + self.answer_seconds
+            return True
+        if action not in actions(self.screen):
             return False
         if action == "close":
             if START in self.screen.buttons:
@@ -268,7 +287,6 @@ class Session:
                 else Screen("Going back", ("Your progress is being kept.",), (), working=True)
             )
             threading.Thread(target=self.change, args=(action,)).start()
-        self.deadline = time.monotonic() + TIMEOUT
         return True
 
     def report(self, step):
@@ -295,13 +313,12 @@ class Session:
             if self.menu and (BACK in screen.buttons or "today" in actions(screen)):
                 screen = replace(screen, return_to_menu=True)
             self.screen = screen
-            self.deadline = time.monotonic() + TIMEOUT
 
     def wait(self):
         while not self.done.wait(0.05):
             with self.lock:
                 if (
-                    not self.screen.stay
+                    (not self.drawn or not self.screen.stay)
                     and not self.screen.working
                     and time.monotonic() >= self.deadline
                 ):
@@ -361,7 +378,19 @@ function fit() {
     if (note.offsetHeight > 63) note.classList.add('wide');
   }
 }
-document.fonts.ready.then(fit);
+async function drawn() {
+  const body = document.body;
+  await document.fonts.ready;
+  if (body !== document.body) return;
+  fit();
+  // Allow a paint between fitting the text and starting the answer clock.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (body === document.body && !body.hasAttribute('data-working')) {
+      fetch('drawn/' + body.dataset.sequence, {method:'POST'}).catch(() => {});
+    }
+  }));
+}
+drawn();
 let busy = false;
 async function refresh(action) {
   if (busy) return;
@@ -371,7 +400,7 @@ async function refresh(action) {
     if (!response.ok) return location.reload();
     const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
     document.body.replaceWith(doc.body);
-    fit();
+    drawn();
   } catch {
     setTimeout(() => location.reload(), 1000);
   } finally { busy = false; }
@@ -386,7 +415,7 @@ setInterval(() => { if (document.querySelector('[data-working]')) refresh(); }, 
 """
 
 
-def render(screen):
+def render(screen, sequence=1):
     def button(action, label):
         style = ' class="start"' if label == "Start" else ""
         return f'<button value="{escape(action)}"{style}>{escape(label)}</button>'
@@ -416,7 +445,7 @@ def render(screen):
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Updates</title><link rel="stylesheet" href="style"><script defer src="script"></script>
-</head><body{flag}><header>{back}<h1>{escape(title)}</h1>
+</head><body{flag} data-sequence="{sequence}"><header>{back}<h1>{escape(title)}</h1>
 <span>{escape(screen.detail)}</span></header>
 <main>{notes}{content}</main><footer>{buttons}</footer></body></html>"""
 
@@ -443,10 +472,10 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send_error(404)
                 except Exception:
                     session.screen = Screen("That didn't work. Try again.", stay=True)
-                data = render(session.screen).encode()
+                data = render(session.screen, session.sequence).encode()
         elif not route:
             with session.lock:
-                data = render(session.screen).encode()
+                data = render(session.screen, session.sequence).encode()
         elif route == "style":
             mime, data = "text/css", STYLE.encode()
         elif route == "script":
