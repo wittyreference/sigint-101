@@ -27,6 +27,15 @@ def desktop(s, patch, menu=False):
     patch.setattr(page, "launch", lambda store, url: urls.put(url))
     patch.setattr(page, "stop_browser", lambda: None)
     patch.setattr(page, "open_course", lambda: opened.append(True))
+    run = subprocess.run
+
+    def running(cmd, **kwargs):
+        # No browser is started here, so its unit is played as running.
+        if cmd[:3] == ["systemctl", "--user", "show"] and page.UNIT + ".service" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, b"active")
+        return run(cmd, **kwargs)
+
+    patch.setattr(subprocess, "run", running)
     thread = threading.Thread(target=page.show, args=(s, menu), daemon=True)
     thread.start()
     url = urlsplit(urls.get(timeout=5))
