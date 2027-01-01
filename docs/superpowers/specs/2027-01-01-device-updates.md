@@ -158,7 +158,7 @@ If the user's **Go back** fails, stop the service, discard any partial copy and 
 
 Before each start, make sure the service has stopped, finish any unit file changes and run `daemon-reload` and `reset-failed`. Start the service and wait for the answer.
 
-Every file is written beside its place, synced, renamed, and the folder synced. One lock covers `look`, `at-start` and `open`. At desktop startup the check and its cleanup each wait at most one second for the lock. The menu, its cleanup, `look` and every change wait up to ten seconds. Whoever misses the lock leaves the switch, the versions and the progress alone.
+Every file is written beside its place, synced, renamed, and the folder synced. One lock covers `look`, `at-start` and `open`. At desktop startup the check and its cleanup each wait at most one second for the lock; if the check was killed or failed, its cleanup waits up to ten, because a look may be repairing. The menu, its cleanup, `look` and every change wait up to ten seconds. Whoever misses the lock leaves the switch, the versions and the progress alone.
 
 ## 6. What the user sees
 

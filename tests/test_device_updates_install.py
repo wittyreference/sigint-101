@@ -106,17 +106,28 @@ def test_install_remove(tmp_path, monkeypatch, busy):
                 "main()",
             )
         )
-        stopped = "--user stop device-updates-page.service"
-        assert subprocess.check_output([app / "at-start"], text=True).split() == ["1", "1"]
-        assert stopped in log.read_text()
-        (home / "sigint-101/data").mkdir(parents=True)
-        for extra, seconds in [([], "1"), (["open"], "10")]:
+        unfinished = [
+            state / "versions/2-0123456789ab.part/file",
+            home / "runtime/systemd/user/sigint101.service.d/60-device-updates-trial.conf",
+        ]
+        for path in unfinished:
+            path.parent.mkdir(parents=True)
+            path.write_text("")
+
+        def waits(*words):
             log.write_text("")
-            assert subprocess.check_output([app / "at-start", *extra], text=True).split() == [
-                seconds,
-                seconds,
-            ]
-            assert stopped in log.read_text()
+            seconds = subprocess.check_output([app / "at-start", *words], text=True).split()
+            assert log.read_text() == "--user stop device-updates-page.service\n"
+            assert all(path.exists() for path in unfinished)
+            return seconds
+
+        assert waits() == ["1", "1"]
+        (home / "sigint-101/data").mkdir(parents=True)
+        assert waits() == ["1", "1"]
+        assert waits("open") == ["10", "10"]
+        # After a start that was killed, a look may be repairing: cleanup waits for it.
+        run.write_text(run.read_text() + "sys.exit('at-start' in sys.argv)\n")
+        assert waits() == ["1", "10"]
         return
     run.write_text(
         run.read_text().replace(
