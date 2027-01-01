@@ -96,11 +96,24 @@ def test_fields(signer, rotation):
         return verify(tag(path, fields, name, role=role), name, path, "course")
 
     assert read(lines)["number"] == (1 if rotation else 2)
+    changes = (
+        ["device-key 2", "number: 2", "release-key: ssh-ed25519 AAAA", "course: 01"]
+        if rotation
+        else [
+            "device-update 2",
+            "thing: other",
+            "number: 3",
+            "from: " + OID[:-1],
+            "back: unknown",
+            "missing: " + "x" * 161,
+            "says: ",
+        ]
+    )
     for i, field in enumerate(lines):
         before, after = lines[:i], lines[i + 1 :]
         for inserted in (
             [],
-            [field.split(":")[0] + ": \x01"],
+            [changes[i]],
             [field] * (5 if field.startswith(("missing", "says")) else 2),
         ):
             with pytest.raises(ValueError):
@@ -120,7 +133,7 @@ def test_fields(signer, rotation):
     else:
         assert read(lines[:-1] + ["says: " + "é" * 160] * 4)
         for i, field in [
-            (1, "thing: else"),
+            (6, "says: x\x01"),
             (2, "number: 02"),
             (2, "number: 3"),
             (3, "from: " + OID + "  " + OID),
@@ -131,3 +144,22 @@ def test_fields(signer, rotation):
         ]:
             with pytest.raises(ValueError):
                 read(lines[:i] + [field] + lines[i + 1 :])
+
+
+def test_signed_other_device_and_number_bounds(signer):
+    path, _ = signer
+    for thing in ("course", "other"):
+        name = f"updates/{thing}/2"
+        raw = tag(path, [BODY[0], "thing: " + thing, *BODY[2:]], name)
+        assert verify(raw, name, path, thing)["thing"] == thing
+        if thing != "course":
+            with pytest.raises(ValueError):
+                verify(raw, name, path, "course")
+    for number in ("1", "999999999", "0", "01", "1000000000"):
+        name = "updates/course/" + number
+        raw = tag(path, [*BODY[:2], "number: " + number, *BODY[3:]], name)
+        if number in ("1", "999999999"):
+            assert verify(raw, name, path, "course")["number"] == int(number)
+        else:
+            with pytest.raises(ValueError):
+                verify(raw, name, path, "course")

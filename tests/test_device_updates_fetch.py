@@ -121,6 +121,8 @@ def test_offline_cut_space(device):
     good = publish(s, 1)
     part = s.versions / (good + ".part")
     part.mkdir()
+    git(part, "init", "-q")
+    (part / "lesson").write_bytes(b"n")
     away = s.remote.rename(s.remote.with_suffix(".away"))
     look(s, now=10)
     assert not part.exists() and not s.state().get("looked")
@@ -185,6 +187,12 @@ def test_look_command_and_recheck(device):
         recheck(s, good)
     lesson.write_text("new")
     assert recheck(s, good)
+    extra = path / "unexpected"
+    extra.write_bytes(b"extra")
+    with pytest.raises(ValueError):
+        recheck(s, good)
+    extra.unlink()
+    assert recheck(s, good)
     git(path, "update-ref", "refs/tags/updates/course/1", s.commit)
     with pytest.raises(ValueError):
         recheck(s, good)
@@ -217,3 +225,16 @@ def test_protocol_and_loaded_key(device):
     write(s.keys / "release", f'release namespaces="git" {s.public}\n')
     with pytest.raises(ValueError):
         recheck(s, good)
+
+
+@pytest.mark.parametrize("taken", [1, 2])
+def test_same_and_lower_number(device, taken):
+    s = device
+    good = publish(s, 1)
+    s.save({"taken": taken})
+    look(s, now=1)
+    assert not list(s.versions.iterdir())
+    assert s.state()["taken"] == taken
+    s.save({"taken": 0})
+    look(s, now=2)
+    assert s.state()["waiting"] == good
