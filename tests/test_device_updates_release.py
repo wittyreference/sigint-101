@@ -119,7 +119,7 @@ def terminal(s, *args, replies=(), extra=None, ok=True):
                 break
             output += part
             pending += part
-            if pending.rstrip().endswith((b":", b"?")):
+            if re.search(rb"(?:passphrase[^\r\n]*:|Publish this key\?) $", pending):
                 os.write(fd, next(answers, "no").encode() + b"\n")
                 pending = b""
     finally:
@@ -176,7 +176,7 @@ def test_recovery(public):
     file = s.first / "device-key-1"
     assert key.read_text().strip() in file.read_text()
     sock = str(home / "socket")
-    env = dict(SSH_AUTH_SOCK=sock)
+    env = dict(HOME=str(home), SSH_AUTH_SOCK=sock)
     with subprocess.Popen(["ssh-agent", "-D", "-a", sock], stdout=subprocess.PIPE) as agent:
         try:
             agent.stdout.readline()
