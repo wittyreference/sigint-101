@@ -139,15 +139,14 @@ def initial(s, menu):
         note = switch.recover(s)
         if switch.course_open(s):
             return dict(status="open", note=note)
-        if note.get("interrupted"):
-            return dict(status="interrupted", note=note)
+        status = "interrupted" if note.get("interrupted") else "menu"
         info = None
         if note.get("waiting"):
             try:
                 info = recheck(s, note["waiting"])
             except FAILURES:
                 pass
-        return dict(status="menu", note=note, info=info)
+        return dict(status=status, note=note, info=info)
 
 
 def identity(s):
@@ -278,8 +277,8 @@ class Session:
             self.screen = offer(self.info, menu=True)
         elif action == "menu":
             self.screen = menu_screen(s, self.note, self.info)
-        elif action == "back" and self.note.get("missing"):
-            self.screen = choices(s, self.note, menu=self.menu)
+        elif action == "back" and (self.note.get("interrupted") or self.note.get("missing")):
+            self.screen = choices(s, self.note, bool(self.note.get("interrupted")), self.menu)
         else:
             self.screen = (
                 working(1)
@@ -308,8 +307,7 @@ class Session:
         except Exception:
             screen, self.start_course = recovered(s, before)
         with self.lock:
-            if BACK in screen.buttons:
-                self.note = s.state()
+            self.note = s.state()
             if self.menu and (BACK in screen.buttons or "today" in actions(screen)):
                 screen = replace(screen, return_to_menu=True)
             self.screen = screen

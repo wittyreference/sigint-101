@@ -751,6 +751,7 @@ def test_full_recovery(ready, monkeypatch, pending):
     note = dict(s.state(), current=s.version)
     if pending:
         note.update(pending=dict(kind="update", to=s.version))
+        (s.copies / "before-1-123").mkdir()
     s.save(note)
     for name in ("before.part", "trial-before"):
         (s.copies / name).mkdir()
@@ -767,3 +768,35 @@ def test_full_recovery(ready, monkeypatch, pending):
     monkeypatch.setattr(switch, "point", guard(switch.point))
     switch.recover(s)
     assert s.state()["current"] is None
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_restart_after_cleanup(ready, monkeypatch, full):
+    from device_updates import switch
+
+    s = ready
+    start = switch.start
+    restarts = []
+
+    def checked(store, version, commit=None):
+        if version:
+            return False
+        restarts.append(list(store.copies.iterdir()))
+        return start(store, version, commit)
+
+    point = switch.point
+
+    def fail_restore(store, version, data):
+        if data == switch.progress(store):
+            raise OSError("full")
+        point(store, version, data)
+
+    monkeypatch.setattr(switch, "start", checked)
+    if full:
+        monkeypatch.setattr(switch, "point", fail_restore)
+        with pytest.raises(OSError, match="full"):
+            switch.update(s)
+    else:
+        assert switch.update(s) == "failed"
+    assert restarts == [[]]
+    assert switch.answers(s, None)

@@ -416,3 +416,54 @@ def test_menu_broken_has_back(ready, monkeypatch):  # noqa: F811
         send("back")
         assert ">Back<" in finish(send)
         assert "Last checked" in send("menu")
+
+
+@pytest.mark.parametrize("action", ["today", "older"])
+def test_interrupted_update_return(ready, monkeypatch, action):  # noqa: F811
+    s = ready
+    assert switch.update(s) == "updated"
+    assert s.state()["previous"] is None
+    publish(s, 2)
+    look(s, 80000)
+    mode = s.first.parent / "mode"
+    mode.write_text("fail-real")
+    copy = switch.copy
+
+    def interrupt(source, dest, marker=None):
+        if marker:
+            monkeypatch.setattr(switch, "copy", copy)
+            mode.write_text("")
+            raise OSError("full")
+        copy(source, dest, marker)
+
+    monkeypatch.setattr(switch, "copy", interrupt)
+    with desktop(s, monkeypatch, True) as (send, _):
+        send("review")
+        send("yes")
+        assert "Going back was interrupted" in finish(send)
+        send(action)
+        assert "Start" in finish(send)
+        assert s.current() == s.version
+        assert (s.versions / s.version).is_dir()
+        expected = "mine" if action == "older" else "changed by migration"
+        assert (s.first / "data/save").read_text() == expected
+
+
+@pytest.mark.parametrize("waiting", [False, True])
+def test_interrupted_menu(ready, monkeypatch, waiting):  # noqa: F811
+    s = ready
+    assert switch.update(s) == "updated"
+    if waiting:
+        publish(s, 2)
+        look(s, 80000)
+    s.save(dict(s.state(), interrupted={"kind": "back", "to": None}, missing=[]))
+    with desktop(s, monkeypatch, True) as (send, _):
+        assert "Going back was interrupted" in send()
+        menu = send("menu")
+        if waiting:
+            assert "Version 2 is ready." in menu
+        send("back")
+        body = finish(send)
+        assert "Going back was interrupted" in body
+        assert "With today" in body and "With the progress of" in body
+        assert s.current() == s.version

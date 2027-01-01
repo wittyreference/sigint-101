@@ -105,7 +105,7 @@ A user timer runs `look` three minutes after the start and then every hour; it d
 
 So each version is whole in itself: files, commit, signed tag. Nothing is shared between versions, and a name without `.part` is a version that was loaded and checked to its end.
 
-"Last taken" is the highest number that the user ever said yes to. It never falls, except by a tag of the second key. If `state.json` is lost, it is the number that the switch file names, or 0; a version that waits is then offered again. The folder that the switch file names is never thrown away, whatever the note says.
+"Last taken" is the highest number that the user ever said yes to. It never falls, except by a tag of the second key. If `state.json` is lost, it is the number that the switch file names, or 0; a version that waits is then offered again. The folder that the switch file names is never thrown away, whatever the note says. Loading or replacing a waiting version also leaves alone the folders named by `previous` in the note and in the history of an interrupted return.
 
 The look runs with a limit of 1 GB of memory (`MemoryMax` in its unit), and a connection that brings nothing for a minute is given up. What a commit's `.gitattributes` says about line ends, encodings and keywords isn't followed: the files are written as they are in the commit.
 
@@ -126,7 +126,7 @@ Precondition: the version checks out once more, there is still room, the battery
 
 **The answer** comes within 60 seconds. `/api/version` names N's commit and `/` answers 200, three times in a row, one second apart. The commit comes from `updates/THING/N`, where `THING` is `thing` in `config.json`. The first folder uses `HEAD`.
 
-**No answer in step 5, or any error in steps 1 to 6** (a full disk, a copy that fails): take the trial file away, start X, say "The update didn't start. You have the version from before." The real progress was never touched. N isn't offered again by itself.
+**No answer in step 5, or any error in steps 1 to 6** (a full disk, a copy that fails): take the trial file away, discard the copies made for this try and bring the note into line with the switch file. Start X even if cleanup fails, then report that failure. If cleanup succeeds and X answers, say "The update didn't start. You have the version from before." The real progress was never touched. N isn't offered again by itself.
 
 **No answer in step 7,** though the trial went well on the same progress: go back to X at once, with the copy from step 3, since nobody has worked in between; the copy comes into its place in the way described under going back, marker and exchange included. Until the note records the way back, a cut leaves N running. Once recorded, the same interruption rules apply as for a user choosing older progress. Keep X's own previous version, progress copy and `missing` lines throughout. When X is restored, those choices are still available. The last taken number remains N and N is no longer waiting.
 
@@ -134,7 +134,7 @@ If X fails to answer after either kind of failure, the result is `broken` and th
 
 **At every start of the desktop,** if a switch file is there, `at-start` waits for the answer of the version it names. If none comes, the page says "The course doesn't start" and offers **Go back**. So a version that fails days later isn't a dead end either.
 
-**After a cut**, recovery stops any live trial and discards partial files, partial folders and trial copies before writing a link or the note. It keeps complete progress copies needed to finish an interrupted exchange. It restores N's `data` link to the real progress and brings the note into line with the switch file.
+**After a cut**, recovery stops any live trial. Before writing a link or the note it discards partial files, partial folders and trial copies. If the update never switched to N, it also discards that try's complete `before-N-TIME` copy before writing. It keeps complete progress copies needed to finish an interrupted exchange. It restores N's `data` link to the real progress and brings the note into line with the switch file.
 
 **When the program is ended and the device runs on** (a crash, the time limit, a kill), the trial file would outlive it, and the user would work on the trial's copy. So whoever comes next looks for a trial file first, before anything else: the shell file `at-start` after the program has ended for whatever reason, and the program at each of its commands. If there is one: stop the service, take the file away, `daemon-reload`; the course's own start then brings up what the switch file names. Nothing is tried again by itself: the version stands in "Updates".
 
@@ -144,7 +144,7 @@ With `back: loses` the page shows the `missing` lines and offers two ways:
 - **"With today's progress"**: what the `missing` lines name isn't shown.
 - **"With the progress of (date)"**: the copy from before the update. What was learned since isn't shown; it is kept.
 
-For the second: a copy of `copies/before-N-TIME` is prepared as `copies/back-TIME` with a small marker file in it, whose random name stands in the note; the service is stopped; the switch file goes to X; then `copies/back-TIME` and the real `data` change places in one call (`renameat2`, `RENAME_EXCHANGE`); then the service starts. Afterwards `copies/back-TIME` holds today's progress and is kept until the next successful update or progress exchange. If a cut comes before the exchange, the selected version may have started with today's progress, and somebody may have worked with it. So nothing is exchanged by itself: at the next start the page says "Going back was interrupted" and offers the two ways again. The marker tells whether the exchange was done: if it lies in `data`, it was, and the note is closed. The marker goes last. If `data` and `copies` don't lie on one file system, this way isn't offered.
+For the second: a copy of `copies/before-N-TIME` is prepared as `copies/back-TIME` with a small marker file in it, whose random name stands in the note; the service is stopped; the switch file goes to X; then `copies/back-TIME` and the real `data` change places in one call (`renameat2`, `RENAME_EXCHANGE`); then the service starts. Afterwards `copies/back-TIME` holds today's progress and is kept until the next successful update or progress exchange. If a cut comes before the exchange, the selected version may have started with today's progress, and somebody may have worked with it. So nothing is exchanged by itself: at the next start and whenever the user taps **Go back** in "Updates" while the return is interrupted, the page says "Going back was interrupted" and offers the two ways again, even with no `missing` lines. The marker tells whether the exchange was done: if it lies in `data`, it was, and the note is closed. The marker goes last. If `data` and `copies` don't lie on one file system, this way isn't offered.
 
 **After a completed change** the device keeps at most three versions (the one that runs, the one before, one that waits), the first folder apart, and at most two copies of the progress (the one from before the running version, and the one from the last going back).
 
