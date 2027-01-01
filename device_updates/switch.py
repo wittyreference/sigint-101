@@ -386,6 +386,8 @@ def change(s, backwards, older=False, first=False, report=None):
         if not held:
             return
         note = recover(s)
+        if not backwards and note.get("interrupted"):
+            return "interrupted"
         with course_lock(s):
             if course_open(s):
                 return "open"

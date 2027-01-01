@@ -21,6 +21,7 @@ RESULTS = {
     "back": "You have the version from before.",
     "failed": "The update didn't start. You have the version from before.",
     "broken": "The course doesn't start",
+    "interrupted": "Finish going back first.",
     "low": "Plug it in first.",
     "no room": "There is an update, but not enough room for it.",
     "open": "Exit SIGINT 101 first.",
@@ -103,6 +104,9 @@ def menu_screen(s, note, info):
     if "looked" in note:
         looked = datetime.fromtimestamp(note["looked"]).strftime("%d %b %Y at %H:%M")
     lines = [version, "Last checked  ·  " + looked]
+    if note.get("interrupted"):
+        lines.append(RESULTS["interrupted"])
+        return Screen("Updates", tuple(lines), (BACK,))
     buttons = []
     if note.get("problem") == "no room" or (info and not s.room(switch.progress(s))):
         lines.append(RESULTS["no room"])
@@ -141,7 +145,7 @@ def initial(s, menu):
             return dict(status="open", note=note)
         status = "interrupted" if note.get("interrupted") else "menu"
         info = None
-        if note.get("waiting"):
+        if status == "menu" and note.get("waiting"):
             try:
                 info = recheck(s, note["waiting"])
             except FAILURES:
@@ -307,7 +311,10 @@ class Session:
         except Exception:
             screen, self.start_course = recovered(s, before)
         with self.lock:
-            self.note = s.state()
+            try:
+                self.note = s.state()
+            except Exception:
+                pass  # Keep the last note and show the result.
             if self.menu and (BACK in screen.buttons or "today" in actions(screen)):
                 screen = replace(screen, return_to_menu=True)
             self.screen = screen
