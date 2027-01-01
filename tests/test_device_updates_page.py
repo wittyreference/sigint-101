@@ -21,11 +21,29 @@ from tests.test_device_updates_switch import ctl, ready  # noqa: F401
 
 
 @contextmanager
-def desktop(s, patch, menu=False):
+def desktop(s, patch, menu=False, clock=None):
     urls = queue.Queue()
     opened = []
-    patch.setattr(page, "launch", lambda store, url: urls.put(url))
-    patch.setattr(page, "stop_browser", lambda: None)
+
+    def launch(store, url):
+        if clock:
+            clock.calls.append(("start", clock.now))
+            if clock.fail == "start" and len(clock.calls) > 1:
+                raise OSError
+            clock.now += clock.launch_time
+        urls.put(url)
+        if clock and len(clock.calls) > 1:
+            clock.restarted.set()
+
+    def stop():
+        if clock:
+            clock.calls.append(("stop", clock.now))
+            if clock.fail == "stop" and len(clock.calls) == 2:
+                raise subprocess.TimeoutExpired("stop", 10)
+            clock.stopped.set()
+
+    patch.setattr(page, "launch", launch)
+    patch.setattr(page, "stop_browser", stop)
     patch.setattr(page, "open_course", lambda: opened.append(True))
     run = subprocess.run
 
@@ -120,6 +138,11 @@ def test_post_only_and_defer(ready, monkeypatch):  # noqa: F811
 @pytest.fixture
 def clock(monkeypatch):
     clock = SimpleNamespace(now=0, time=time.time)
+    clock.calls = []
+    clock.launch_time = 0
+    clock.fail = None
+    clock.restarted = threading.Event()
+    clock.stopped = threading.Event()
     clock.monotonic = lambda: clock.now
     monkeypatch.setattr(page, "time", clock)
     wait = page.Session.wait
@@ -133,23 +156,59 @@ def clock(monkeypatch):
 
 
 def test_late_browser(ready, monkeypatch, clock):  # noqa: F811
-    with desktop(ready, monkeypatch) as (send, _):
+    with desktop(ready, monkeypatch, clock=clock) as (send, _):
         assert "Not now" in send()
-        clock.now = 60.5
+        clock.now = 1
+        assert clock.restarted.wait(1)
+        send()
+        clock.now = 61.5
         assert not clock.session.done.wait(0.1)
         send("drawn/1")
-        assert clock.session.deadline == 61.5
-        clock.now = 61.5
+        assert clock.session.deadline == 62.5
+        clock.now = 62.5
         assert clock.session.done.wait(1)
     assert switch.at_start(ready)["status"] == "ready"
 
 
 def test_missing_browser(ready, monkeypatch, clock):  # noqa: F811
-    with desktop(ready, monkeypatch) as (send, _):
+    with desktop(ready, monkeypatch, clock=clock) as (send, _):
         send()
         assert clock.session.deadline == 61
-        clock.now = 61
+        clock.now = 1
+        assert clock.restarted.wait(1)
+        send()
+        clock.now = 61.9
+        assert not clock.session.done.wait(0.15)
+        clock.now = 62
         assert clock.session.done.wait(1)
+    assert clock.calls == [("start", 0), ("stop", 1), ("start", 1), ("stop", 62)]
+
+
+def test_first_drawing_prevents_restart(ready, monkeypatch, clock):  # noqa: F811
+    clock.launch_time = 3
+    with desktop(ready, monkeypatch, True, clock) as (send, _):
+        send()
+        assert clock.session.deadline == 64
+        send("drawn/1")
+        send("review")
+        clock.now = 4
+        assert not clock.session.done.wait(0.15)
+        clock.now = 64
+        assert clock.session.done.wait(1)
+    assert clock.calls == [("start", 0), ("stop", 64)]
+
+
+@pytest.mark.parametrize("failure", ["stop", "start"])
+def test_restart_failure(ready, monkeypatch, clock, failure):  # noqa: F811
+    clock.fail = failure
+    with desktop(ready, monkeypatch, clock=clock) as (send, _):
+        send()
+        clock.now = 1
+        assert clock.stopped.wait(1)
+    expected = [("start", 0), ("stop", 1)]
+    if failure == "start":
+        expected.append(("start", 1))
+    assert clock.calls == [*expected, ("stop", 1)]
 
 
 def test_drawn_once_per_screen(ready, monkeypatch, clock):  # noqa: F811

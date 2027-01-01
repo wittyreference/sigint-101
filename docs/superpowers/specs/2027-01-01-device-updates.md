@@ -168,7 +168,7 @@ Both paths run `cleanup` when Python exits for any reason. Only if it gets the p
 
 The page comes from a small server on `127.0.0.1`, on a free port, under a random path, in Chromium with the flags that `start-kiosk.sh` uses (Wayland, `--password-store=basic`, position and size) and a profile under `~/.local/state/device-updates/`, whose path doesn't match what `start-kiosk.sh` looks for, for 800x480 and touch: text from 20 px, buttons from 72 px, in the course's dark theme. It answers only requests with the random path and its own `Host`; every change is a POST. The signed text is shown as text, never as HTML. The browser runs as a user unit of its own, and only that unit is stopped. The session checks the unit about every two seconds. If the browser closes or fails, the session ends as soon as any change in progress finishes. A failed or timed-out check gives no information.
 
-Each screen awaiting input reports when it has been drawn, including after a tap replaces the page. An error preparing the startup page uses the ordinary answer timeout unless the course fails to answer or going back was interrupted.
+Each screen awaiting input reports when it has been drawn, including after a tap replaces the page. If no screen in the session has reported a drawing within `answer_seconds` of browser startup, the server stops the browser unit and starts it once more, allowing the full time for the first drawing again. An error preparing the startup page uses the ordinary answer timeout unless the course fails to answer or going back was interrupted.
 
 | When | Page |
 |---|---|
