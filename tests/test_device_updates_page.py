@@ -7,6 +7,7 @@ import queue
 import threading
 import time
 from contextlib import contextmanager
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
@@ -105,15 +106,62 @@ def test_post_only_and_defer(ready, monkeypatch):  # noqa: F811
     assert switch.at_start(s)["status"] == "ready"
 
 
-def test_timeout(ready, monkeypatch):  # noqa: F811
-    assert page.TIMEOUT == 60
-    monkeypatch.setattr(page, "TIMEOUT", 0.15)
+@pytest.fixture
+def clock(monkeypatch):
+    clock = SimpleNamespace(now=0, time=time.time)
+    clock.monotonic = lambda: clock.now
+    monkeypatch.setattr(page, "time", clock)
+    wait = page.Session.wait
+
+    def watch(session):
+        clock.session = session
+        wait(session)
+
+    monkeypatch.setattr(page.Session, "wait", watch)
+    return clock
+
+
+def test_late_browser(ready, monkeypatch, clock):  # noqa: F811
     with desktop(ready, monkeypatch) as (send, _):
         assert "Not now" in send()
-        threading.Event().wait(0.4)
-        with pytest.raises(OSError):
-            send()
+        clock.now = 60.5
+        assert not clock.session.done.wait(0.1)
+        send("drawn/1")
+        assert clock.session.deadline == 61.5
+        clock.now = 61.5
+        assert clock.session.done.wait(1)
     assert switch.at_start(ready)["status"] == "ready"
+
+
+def test_missing_browser(ready, monkeypatch, clock):  # noqa: F811
+    with desktop(ready, monkeypatch) as (send, _):
+        send()
+        assert clock.session.deadline == 61
+        clock.now = 61
+        assert clock.session.done.wait(1)
+
+
+def test_drawn_once_per_screen(ready, monkeypatch, clock):  # noqa: F811
+    with desktop(ready, monkeypatch, True) as (send, _):
+        send("drawn/1")
+        clock.now = 0.5
+        send("drawn/1")
+        assert clock.session.deadline == 1
+        assert "Not now" in send("review")
+        send("drawn/1", status=404)
+        assert clock.session.deadline == 61.5
+        send("drawn/2")
+        assert clock.session.deadline == 1.5
+        assert "Not now" in send()
+
+
+def test_drawn_requires_local_post(ready, monkeypatch, clock):  # noqa: F811
+    with desktop(ready, monkeypatch) as (send, _):
+        send("drawn/1", host="elsewhere.invalid", status=404)
+        send("drawn/1", method="GET", status=404)
+        assert clock.session.deadline == 61
+        send("drawn/1")
+        assert clock.session.deadline == 1
 
 
 def test_battery(ready, monkeypatch):  # noqa: F811

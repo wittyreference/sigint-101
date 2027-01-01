@@ -69,6 +69,9 @@ def public(device):  # noqa: F811
     folder = s.first.parent / "public"
     git(s.first.parent, "clone", "-q", s.remote, folder)
     git(folder, "branch", "-M", "main")
+    gh = s.first.parent / "gh"
+    gh.write_text('#!/bin/sh\n[ "$*" = "auth status" ] && [ "$PATH" = /usr/bin ]\n')
+    gh.chmod(0o755)
     note(folder, s.base)
     s.target = commit(folder)
     git(folder, "push", "-q", "origin", "main")
@@ -84,7 +87,7 @@ def terminal(s, *args, replies=(), extra=None, ok=True):
             "import fcntl,termios; fcntl.ioctl(0,termios.TIOCSCTTY,0); "
             f"import sys; sys.path.insert(0,{str(ROOT)!r}); "
             "from device_updates.release import main; "
-            f"main(sys.argv[1:], {s.remote.as_uri()!r}, 'file')"
+            f"main(sys.argv[1:], {s.remote.as_uri()!r}, 'file', {str(home / 'gh')!r})"
         )
         child = subprocess.Popen(
             [sys.executable, "-I", "-c", program, *map(str, args)],
@@ -302,3 +305,79 @@ def test_link_must_work_for_saved_recordings(tmp_path):
         timeout=120,
     )
     assert result.returncode and "recording" in result.stderr
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_login_before_passphrase(public, missing):
+    generate(public)
+    gh = public.first.parent / "gh"
+    if missing:
+        gh.unlink()
+    else:
+        gh.write_text("#!/bin/sh\nexit 1\n")
+    output = terminal(public, "release-update", ok=False)
+    assert "gh" in output and "passphrase" not in output
+    assert ("missing" if missing else "gh auth login") in output
+
+
+def test_publish_environment(tmp_path, monkeypatch):
+    from device_updates import signed
+
+    calls = []
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GH_TOKEN", "unused")
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: calls.append((cmd, kw)) or subprocess.CompletedProcess(cmd, 0, b""),
+    )
+    signed.git(tmp_path, "clone", signed.REPOSITORY)
+    signed.git(tmp_path, "push", signed.REPOSITORY)
+    signed.git(tmp_path, "ls-remote", signed.REPOSITORY)
+    for index, (cmd, kwargs) in enumerate(calls):
+        env = kwargs["env"]
+        assert env["GIT_ALLOW_PROTOCOL"] == "https"
+        assert "GH_TOKEN" not in env and env["PATH"] == "/usr/bin"
+        assert env["HOME"] == (str(tmp_path) if index == 1 else "/dev/null")
+        assert ("credential.helper=!/usr/bin/gh auth git-credential" in cmd) == (index == 1)
+    assert calls[0][1]["timeout"] == 1800
+
+
+def test_system_scripts(tmp_path):
+    from device_updates import release
+
+    git(tmp_path, "init", "-q")
+    (tmp_path / "deploy").mkdir()
+    scripts = [tmp_path / "deploy" / name for name in ("install.sh", "provision.sh")]
+    for script in scripts:
+        script.write_text('  # first\nstep "old"\nrun # original\n')
+    base = commit(tmp_path)
+    note(tmp_path, base)
+    (tmp_path / "bootstrap.sh").touch()
+    (tmp_path / "githooks").mkdir()
+    (tmp_path / "githooks/pre-commit").touch()
+    harmless = """# second
+  say 'fixed'
+echo "also fixed"
+run # original
+"""
+    for script in scripts:
+        script.write_text(harmless)
+    release.course(tmp_path, 1, commit(tmp_path))
+    for script in scripts:
+        for change in (
+            'step "$var"',
+            'say "`cmd`"',
+            'echo "text" >file',
+            "apt install extra",
+            'step "text" # note',
+            'echo "a"; run; echo "b"',
+            "",
+        ):
+            script.write_text(harmless + change + "\n")
+            with pytest.raises(ValueError, match=script.name):
+                release.course(tmp_path, 1, commit(tmp_path))
+        script.write_text(harmless.replace("original", "changed"))
+        with pytest.raises(ValueError, match=script.name):
+            release.course(tmp_path, 1, commit(tmp_path))
+        script.write_text(harmless)

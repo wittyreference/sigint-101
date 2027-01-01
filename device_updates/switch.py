@@ -419,7 +419,7 @@ def at_start(s):
             return
         try:
             info = recheck(s, waiting)
-            if s.room(progress(s)) and battery(s, 30):
+            if s.room(progress(s)) and battery(s, s.config()["answer_seconds"]):
                 return dict(status="ready", info=info, note=note)
         except FAILURES:
             return

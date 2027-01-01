@@ -50,8 +50,10 @@ To keep the original course, go back to it **before** removing Updates.
 1. Have an administrator review the publisher files and run
    `sudo device_updates/install-publisher.sh` from that trusted checkout. Compare the
    printed SHA-256 hashes with the reviewed files and command wrappers. The commands
-   use isolated system Python 3.11 or later, Git and OpenSSH. Set up ordinary GitHub SSH
-   push access separately. Public reads use HTTPS.
+   use isolated system Python 3.11 or later, Git and OpenSSH. Install the GitHub CLI at
+   `/usr/bin/gh`. Run `gh auth login` with an account that can push to the repository
+   and check it with `gh auth status`. Publishing uses that login for the HTTPS push
+   only. Public reads use HTTPS without a login.
 2. In your own terminal outside tmux and coding agent sessions, run `make-update-key`.
    Enter a nonempty passphrase twice. Write down the SHA-256 fingerprint separately.
    Keep `~/.ssh/device-update` private. Only its `.pub` file goes to devices.

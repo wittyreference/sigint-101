@@ -4,6 +4,7 @@ import base64
 import os
 import re
 import resource
+import shlex
 import subprocess
 import tempfile
 import unicodedata
@@ -113,7 +114,14 @@ def limit():
     resource.setrlimit(resource.RLIMIT_FSIZE, (200 * 1024**2,) * 2)
 
 
-def git(path, *args, protocol="https", data=None):
+GH = "/usr/bin/gh"
+
+
+def publisher_env():
+    return dict(HOME=os.environ["HOME"], PATH="/usr/bin")
+
+
+def git(path, *args, protocol="https", data=None, gh=GH):
     env = dict(
         PATH="/usr/bin",
         HOME="/dev/null",
@@ -124,10 +132,10 @@ def git(path, *args, protocol="https", data=None):
         GIT_NO_REPLACE_OBJECTS="1",
         GIT_CEILING_DIRECTORIES=str(path.parent),
     )
-    if args[0] == "push" and protocol == "ssh":
-        env["GIT_SSH_COMMAND"] = "/usr/bin/ssh -o BatchMode=yes"
-        if "SSH_AUTH_SOCK" in os.environ:
-            env["SSH_AUTH_SOCK"] = os.environ["SSH_AUTH_SOCK"]
+    helper = []
+    if args[0] == "push":
+        env.update(publisher_env())
+        helper = ["-c", f"credential.helper=!{shlex.quote(str(gh))} auth git-credential"]
     return subprocess.run(
         [
             "/usr/bin/git",
@@ -145,11 +153,12 @@ def git(path, *args, protocol="https", data=None):
             "http.lowSpeedLimit=1000",
             "-c",
             "http.lowSpeedTime=60",
+            *helper,
             *args,
         ],
         cwd=path,
         env=env,
-        timeout=1800 if args[0] == "fetch" else 120,
+        timeout=1800 if args[0] in ("fetch", "clone") else 120,
         preexec_fn=limit,
         check=True,
         stdout=subprocess.PIPE,
