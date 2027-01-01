@@ -42,11 +42,11 @@ On the device:
 
 The names `sigint101-updater` and `sigint101/updater*` belong to another program and are not used.
 
-**Exact forms.** The switch file and the trial file hold these lines, with the version's absolute folder:
+**Exact forms.** The switch file and the trial file hold these lines:
 
 ```
 [Service]
-WorkingDirectory=/home/USER/.local/state/device-updates/versions/2-0123456789ab
+WorkingDirectory=%h/.local/state/device-updates/versions/2-0123456789ab
 ```
 
 `ExecStart` stays the one of the first folder: its packages serve every version, and the program `uvicorn` takes the course from the working folder. `config.json`, written by `install.sh` and never by a version: `thing` (`course`), `repository` (the public https address), `first_folder`, `service` (`sigint101.service`), `address` (`http://127.0.0.1:8008`), `answer_seconds` (60). `keys/release` and `keys/recovery` hold one line each, `release namespaces="git" ssh-ed25519 KEY` and `recovery namespaces="git" ssh-ed25519 KEY`; a key is taken only as the word `ssh-ed25519` and base64 that decodes to an ed25519 key of 51 bytes, and nothing else on the line is copied from outside.
