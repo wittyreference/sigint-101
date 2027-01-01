@@ -222,7 +222,7 @@ def result_screen(s, result, menu=False):
     if result == "updated":
         return Screen(
             RESULTS[result],
-            ("If something is wrong: Exit SIGINT 101, then Menu, Updates, Go back.",),
+            ("If something is wrong: Exit SIGINT 101, then Menu, Education, Updates, Go back.",),
             (START,),
         )
     return Screen(

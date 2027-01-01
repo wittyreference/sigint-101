@@ -1,0 +1,8 @@
+{
+  "command": ".venv/bin/pytest -q -n auto $(git diff --name-only --diff-filter=d $(git merge-base origin/main HEAD) -- 'tests/test_*.py'; git ls-files --others --exclude-standard -- 'tests/test_*.py')",
+  "exitCode": 1,
+  "time": "2027-01-01T17:49:52Z",
+  "sources": {},
+  "sequence": 2,
+  "by": "claude:lead"
+}

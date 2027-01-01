@@ -8,11 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from device_updates import switch
+from device_updates import page, switch
 from device_updates.store import Store
 from tests.test_device_updates_signed import keys
 
 SHIPPED = Path("deploy/kiosk/sigint101-autostart.desktop").read_bytes()
+COURSE_ENTRY = Path("deploy/kiosk/sigint101.desktop").read_text()
 INSTALL = Path("device_updates/install.sh")
 REMOVE = Path("device_updates/remove.sh")
 
@@ -34,6 +35,19 @@ print(json.dumps(GLib.shell_parse_argv(entry.get_string('Desktop Entry', 'Exec')
             ]
         )
     )
+
+
+def entry_lines(text, *names):
+    return [line for line in text.splitlines() if line.startswith(names)]
+
+
+def test_menu_way():
+    # The desktop menu shows the group first, and only then its entries.
+    assert "Categories=Education;" in COURSE_ENTRY.splitlines()
+    (words,) = page.result_screen(None, "updated").lines
+    assert "then Menu, Education, Updates, Go back." in words
+    guide = Path("docs/device-updates.md").read_text()
+    assert guide.count("Menu →") == guide.count("Menu → Education → Updates →") == 2
 
 
 @pytest.mark.parametrize("busy", [True, False])
@@ -84,6 +98,8 @@ def test_install_remove(tmp_path, monkeypatch, busy):
         assert " -I %h/.local/lib/device-updates/run look" in service.read_text()
         assert "--user enable --now device-updates.timer" in (home / "log").read_text()
         assert "Name=Updates" in menu.read_text() and "at-start open" in desktop_args(menu)[-1]
+        beside = entry_lines(COURSE_ENTRY, "Categories=", "Icon=")
+        assert len(beside) == 2 and entry_lines(menu.read_text(), "Categories=", "Icon=") == beside
         assert desktop_args(desktop) == [
             "/bin/sh",
             "-c",
