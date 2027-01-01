@@ -38,8 +38,10 @@ MEASURE = """
 
 
 def screens(s):
+    (s.copies / "before-1-1").mkdir()
     for line in (
         "W" * 160,
+        "界" * 160,
         ("A clearer first lesson. " * 7)[:160],
         ("a" * 32 + " ") * 4 + "a" * 28,
     ):
@@ -49,8 +51,8 @@ def screens(s):
     yield page.menu_screen(s, {"looked": 1}, {"number": 999999999})
     for step in range(1, 5):
         yield page.working(step)
-    for title in page.RESULTS.values():
-        yield page.Screen(title)
+    for title in page.RESULTS:
+        yield page.result_screen(s, title)
 
 
 def check(client, server):
@@ -87,11 +89,13 @@ def main():
             thread.start()
             try:
                 client = connect()
-                check(client, server)
+                try:
+                    check(client, server)
+                finally:
+                    leave_page(client)
             finally:
                 server.shutdown()
                 thread.join()
-                leave_page(client)
 
 
 if __name__ == "__main__":

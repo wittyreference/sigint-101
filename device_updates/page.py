@@ -46,37 +46,44 @@ class Screen:
     buttons: tuple = (CLOSE,)
     notes: tuple = ()
     working: bool = False
+    detail: str = ""
+    return_to_menu: bool = False
 
 
 def date(stamp):
     return datetime.fromtimestamp(float(stamp)).strftime("%d %b %Y")
 
 
-def offer(info):
+def offer(info, menu=False):
     return Screen(
         "An update is ready.",
-        (f"Version {info['number']}  ·  Your progress stays. You can go back.",),
+        ("Your progress stays. You can go back.",),
         (("later", "Not now"), ("yes", "Yes, update")),
         info["says"],
+        detail=f"Version {info['number']}",
+        return_to_menu=menu,
     )
 
 
-def choices(s, note, interrupted=False):
+def choices(s, note, interrupted=False, menu=False):
     buttons = [("today", "With today's progress")]
-    if note.get("before") and switch.can_restore(s):
+    if note.get("before") and switch.can_restore(s) and (s.copies / note["before"]).is_dir():
         stamp = int(note["before"].rsplit("-", 1)[1]) / 1e9
         buttons.append(("older", "With the progress of " + date(stamp)))
     title = "Going back was interrupted" if interrupted else "Go back"
     return Screen(
         title,
         (
-            "Today's progress won't show these answers.",
+            "Today's progress won't show these answers."
+            if note.get("missing")
+            else "Choose which progress to use.",
             "The older copy leaves out later work. That work is kept."
             if len(buttons) > 1
             else "Your progress is kept.",
         ),
         tuple(buttons),
         note.get("missing", ()),
+        return_to_menu=menu,
     )
 
 
@@ -88,10 +95,12 @@ def menu_screen(s, note, info):
         version += "  ·  " + date(git(folder, "log", "-1", "--format=%ct").strip())
     except FAILURES:
         pass
-    looked = date(note["looked"]) if "looked" in note else "Never"
+    looked = "Never"
+    if "looked" in note:
+        looked = datetime.fromtimestamp(note["looked"]).strftime("%d %b %Y at %H:%M")
     lines = [version, "Last checked  ·  " + looked]
     buttons = []
-    if note.get("problem") == "no room":
+    if note.get("problem") == "no room" or (info and not s.room(switch.progress(s))):
         lines.append(RESULTS["no room"])
     elif info:
         lines.append(f"Version {info['number']} is ready.")
@@ -137,28 +146,49 @@ def initial(s, menu):
         return dict(status="menu", note=note, info=info)
 
 
-def recovered(s, before, identity):
+def identity(s):
+    return s.current(), switch.progress(s).stat().st_ino
+
+
+def recovered(s, before):
     # An exception can come after either the switch or the progress exchange.
-    with s.lock() as held:
-        if held:
-            note = switch.recover(s)
-            current = s.current()
-            if not switch.answers(s, current):
-                return broken(s)
-            if (
-                current == before
-                and switch.progress(s).stat().st_ino == identity
-                and not note.get("interrupted")
-            ):
-                return Screen(
-                    "That didn't work. Your version and your progress are as before.",
-                    buttons=(START,),
-                )
-    return Screen("That didn't work. Check your progress in the course.")
+    fallback = Screen("That didn't work. Try again.")
+    try:
+        with s.lock() as held:
+            if held:
+                note = switch.recover(s)
+                current = s.current()
+                answers = switch.answers(s, current)
+                if note.get("interrupted"):
+                    return choices(s, note, True), False
+                if not answers:
+                    return broken(s), False
+                if before is not None and identity(s) == before:
+                    return Screen(
+                        "That didn't work. Your version and your progress are as before.",
+                        buttons=(START,),
+                    ), False
+                return Screen("Check your progress in the course.", buttons=(START,)), True
+    except Exception:
+        # Even recovery can fail, for example when the disk is full.
+        pass
+    return fallback, False
 
 
 def broken(s):
     return Screen(RESULTS["broken"], buttons=(BACK,) if s.current() else (CLOSE,))
+
+
+def result_screen(s, result):
+    if result == "broken":
+        return broken(s)
+    if result == "updated":
+        return Screen(
+            RESULTS[result],
+            ("If something is wrong: Exit SIGINT 101, then Menu, Updates, Go back.",),
+            (START,),
+        )
+    return Screen(RESULTS[result], buttons=(START if result == "back" else CLOSE,))
 
 
 class Session:
@@ -167,11 +197,13 @@ class Session:
         self.menu = menu
         self.note = state["note"]
         self.info = state.get("info")
-        self.changed = False
+        self.start_course = False
         self.lock = threading.Lock()
         self.done = threading.Event()
         self.deadline = time.monotonic() + TIMEOUT
         match state["status"]:
+            case "error":
+                self.screen = state["screen"]
             case "menu":
                 self.screen = menu_screen(s, self.note, self.info)
             case "ready":
@@ -190,6 +222,8 @@ class Session:
         if self.done.is_set() or action not in actions(self.screen):
             return False
         if action == "close":
+            if START in self.screen.buttons:
+                self.start_course = True
             self.done.set()
         elif action == "later":
             with s.lock() as held:
@@ -199,9 +233,11 @@ class Session:
                     s.save(note)
             self.done.set()
         elif action == "review":
-            self.screen = offer(self.info)
+            self.screen = offer(self.info, menu=True)
+        elif action == "menu":
+            self.screen = menu_screen(s, self.note, self.info)
         elif action == "back" and self.note.get("missing"):
-            self.screen = choices(s, self.note)
+            self.screen = choices(s, self.note, menu=self.menu)
         else:
             self.screen = (
                 working(1)
@@ -218,38 +254,21 @@ class Session:
 
     def change(self, action):
         s = self.store
-        screen = Screen("That didn't work. Try again.")
+        before = None
         try:
-            before = s.current()
-            identity = switch.progress(s).stat().st_ino
-            try:
-                if action == "yes":
-                    result = switch.update(s, report=self.report)
-                else:
-                    result = switch.back(
-                        s,
-                        action == "older",
-                        not self.note.get("previous") and not self.note.get("interrupted"),
-                    )
-            except Exception:
-                screen = recovered(s, before, identity)
+            before = identity(s)
+            if action == "yes":
+                result = switch.update(s, report=self.report)
             else:
-                self.changed = result in ("updated", "back")
-                self.note = s.state()
-                if result == "broken":
-                    screen = broken(s)
-                elif result == "updated":
-                    screen = Screen(
-                        RESULTS[result],
-                        ("If something is wrong: Exit SIGINT 101, then Menu, Updates, Go back.",),
-                        (START,),
-                    )
-                else:
-                    screen = Screen(RESULTS[result], buttons=(START if self.changed else CLOSE,))
+                first = not self.note.get("previous") and not self.note.get("interrupted")
+                result = switch.back(s, action == "older", first)
+            self.start_course = result in ("updated", "back")
+            screen = result_screen(s, result)
         except Exception:
-            # Even recovery can fail, for example when the disk is full.
-            pass
+            screen, self.start_course = recovered(s, before)
         with self.lock:
+            if BACK in screen.buttons:
+                self.note = s.state()
             self.screen = screen
             self.deadline = time.monotonic() + TIMEOUT
 
@@ -261,7 +280,12 @@ class Session:
 
 
 def actions(screen):
-    return {name for name, _ in screen.buttons} | (set() if screen.working else {"close"})
+    if screen.working:
+        return set()
+    allowed = {"close", *(name for name, _ in screen.buttons)}
+    if screen.return_to_menu:
+        allowed.add("menu")
+    return allowed
 
 
 STYLE = """
@@ -272,6 +296,7 @@ body{margin:0;background:#040806;color:#2ee66a;font:20px/1.2 PT,monospace;
  text-shadow:0 0 4px #2ee66a59;display:grid;height:480px;grid-template-rows:78px 1fr 96px}
 header,footer{display:flex;align-items:center;gap:24px;padding:0 16px}
 header{background:#07110b;border-bottom:4px double #1a7e3f;letter-spacing:2px}
+header span{margin-left:auto;letter-spacing:0}
 h1{font:30px Russo,sans-serif;margin:0;letter-spacing:0}
 main{align-self:center;text-align:center;padding:0 16px;min-width:0}
 p{margin:12px 0;overflow-wrap:anywhere}
@@ -282,9 +307,12 @@ section+p{margin-top:8px}
 article.compact{word-break:break-all;white-space:break-spaces}
 article.wide{width:200%;transform-origin:left;transform:scaleX(.5)}
 section{overflow:clip}
+section.relaxed article{text-wrap:balance;font-size:24px;line-height:1.3;padding:6px 16px}
+section.relaxed+p{margin-top:30px}
 button{font:22px PT,monospace;color:inherit;background:#07110b;border:4px double;
  height:76px;flex:1;min-width:0;touch-action:manipulation}
 header button{flex:0 0 124px;height:72px;font-size:20px}
+button:disabled{color:#1a7e3f}
 button:focus-visible{outline:3px solid #9affc3;outline-offset:2px}
 button[value=yes],button:last-child:not([value=close]):only-child,button.start{
  background:#2ee66a;color:#03140a}
@@ -294,6 +322,11 @@ main:not(:has(article)){font-size:24px;line-height:1.45}
 SCRIPT = """
 // Keep word boundaries unless they cost a fourth row in a release note.
 function fit() {
+  const section = document.querySelector('section');
+  if (!section) return;
+  section.classList.add('relaxed');
+  if (section.parentElement.offsetHeight <= 306) return;
+  section.classList.remove('relaxed');
   for (const note of document.querySelectorAll('article')) {
     if (note.offsetHeight > 63) note.classList.add('compact');
     if (note.offsetHeight > 63) note.classList.add('wide');
@@ -330,7 +363,7 @@ def render(screen):
         return f'<button value="{escape(action)}"{style}>{escape(label)}</button>'
 
     back = (
-        button("close", "Back")
+        button("menu" if screen.return_to_menu else "close", "Back")
         if (
             "close" in actions(screen)
             and CLOSE not in screen.buttons
@@ -338,6 +371,8 @@ def render(screen):
         )
         else ""
     )
+    if screen.working:
+        back = "<button disabled>Back</button>"
     title = screen.title if len(screen.title) <= 32 else "Updates"
     lines = screen.lines if title == screen.title else (screen.title, *screen.lines)
     notes = "".join(f"<article>{escape(line)}</article>" for line in screen.notes)
@@ -349,7 +384,8 @@ def render(screen):
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Updates</title><link rel="stylesheet" href="style"><script defer src="script"></script>
-</head><body{flag}><header>{back}<h1>{escape(title)}</h1></header>
+</head><body{flag}><header>{back}<h1>{escape(title)}</h1>
+<span>{escape(screen.detail)}</span></header>
 <main>{notes}{content}</main><footer>{buttons}</footer></body></html>"""
 
 
@@ -458,10 +494,17 @@ def show(s, menu=False):
     with s.page_lock() as free:
         if not free:
             return
-        state = initial(s, menu)
-        if not state:
-            return
-        session = Session(s, menu, state)
+        before = None
+        try:
+            before = identity(s)
+            state = initial(s, menu)
+            if not state:
+                return
+            session = Session(s, menu, state)
+        except Exception:
+            screen, changed = recovered(s, before)
+            session = Session(s, menu, dict(status="error", screen=screen, note=s.state()))
+            session.start_course = changed
         with Server(session) as server:
             thread = threading.Thread(target=server.serve_forever, args=(0.05,))
             thread.start()

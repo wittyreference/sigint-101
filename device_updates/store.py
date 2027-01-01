@@ -98,8 +98,14 @@ class Store:
     def save(self, note):
         write(self.root / "state.json", json.dumps(note))
 
+    def lock(self, timeout=10):
+        return self._lock("lock", timeout)
+
+    def page_lock(self):
+        return self._lock("page.lock", 0)
+
     @contextmanager
-    def lock(self, timeout=10, name="lock"):
+    def _lock(self, name, timeout):
         deadline = time.monotonic() + timeout
         with (self.root / name).open("a") as file:
             while True:
@@ -112,9 +118,6 @@ class Store:
                         return
                     time.sleep(0.1)
             yield True
-
-    def page_lock(self):
-        return Store.lock(self, timeout=0, name="page.lock")
 
     def cleanup(self):
         for parent in (self.root, self.keys, self.versions, self.copies):

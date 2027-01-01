@@ -240,7 +240,7 @@ def test_menu_states(ready, monkeypatch):  # noqa: F811
 def test_interrupted(ready, monkeypatch):  # noqa: F811
     s = ready
     assert switch.update(s) == "updated"
-    s.save(dict(s.state(), interrupted={"kind":"back","to":None}, missing=["Lesson one"]))
+    s.save(dict(s.state(), interrupted={"kind": "back", "to": None}, missing=["Lesson one"]))
     with desktop(s, monkeypatch) as (send, _):
         body = send()
         assert "Going back was interrupted" in body and "Lesson one" in body
