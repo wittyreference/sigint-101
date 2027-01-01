@@ -1,5 +1,9 @@
 # ABOUTME: Check private storage, lock contention and interrupted writes.
-# ABOUTME: Recover the highest visible number only when the note is lost.
+# ABOUTME: Recover the accepted number from the switch when the note is lost.
+
+import shutil
+
+import pytest
 
 from device_updates.store import Store, write
 
@@ -16,7 +20,7 @@ def test_store(tmp_path):
     (s.versions / "5-aaaaaaaaaaaa").mkdir()
     (s.versions / "8-bbbbbbbbbbbb.part").mkdir()
     (s.copies / "copy.part").mkdir()
-    assert s.state()["taken"] == 5
+    assert s.state()["taken"] == 0
     s.switch.parent.mkdir(parents=True)
     write(
         s.switch,
@@ -40,3 +44,32 @@ def test_room(tmp_path):
     with (data / "progress").open("wb") as file:
         file.truncate(10**12)
     assert not s.room(data)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("looked", True),
+        ("looked", -1),
+        ("looked", "1"),
+        ("looked", float("inf")),
+        ("waiting", []),
+        ("waiting", "01-aaaaaaaaaaaa"),
+        ("waiting", "2-../bad"),
+    ],
+)
+def test_bad_fields(tmp_path, field, value):
+    s = Store(tmp_path)
+    s.save({"taken": 7, field: value})
+    assert s.state() == {"taken": 7}
+
+
+def test_reserve(tmp_path, monkeypatch):
+    s = Store(tmp_path)
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "save").write_bytes(bytes(100))
+    usage = shutil.disk_usage(tmp_path)
+    for free in (1024**3 + 199, 1024**3 + 200):
+        monkeypatch.setattr(shutil, "disk_usage", lambda path: usage._replace(free=free))
+        assert s.room(data) == (free == 1024**3 + 200)

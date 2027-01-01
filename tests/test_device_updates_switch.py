@@ -552,3 +552,44 @@ def test_cut_before_drop_in_rename(ready, runtime, monkeypatch):
             switch.update(s)
     switch.recover(s)
     assert list(path.parent.iterdir()) == [unrelated]
+
+
+def test_back_after_rotation(ready):
+    from device_updates import switch
+
+    s = ready
+    assert switch.update(s) == "updated"
+    second = publish(s, 2)
+    look(s, 72001)
+    assert switch.update(s) == "updated"
+    publish(s, 1, "recovery", rotation=True)
+    look(s, 144001)
+    lesson = s.versions / s.version / "lesson"
+    lesson.write_text("damaged")
+    assert switch.back(s) == "broken"
+    assert s.current() == second
+    lesson.write_text("new")
+    assert switch.back(s) == "back"
+    assert s.current() == s.version
+
+
+def test_prune_obeys_switch(device):  # noqa: F811
+    from device_updates import switch
+
+    s = device
+    current = publish(s, 13)
+    look(s, 1)
+    switch.select(s.switch, current)
+    (s.root / "state.json").unlink()
+    publish(s, 14)
+    look(s, 2)
+    switch.prune(s, s.state())
+    assert (s.versions / current / "lesson").read_text() == "new"
+
+
+def test_only_previous_can_skip_signature(ready):
+    from device_updates import switch
+
+    s = ready
+    with pytest.raises(ValueError):
+        switch.go_back(s, s.state(), s.version, False)

@@ -28,6 +28,8 @@ def keys(path):
             check=True,
         )
         public = key.with_suffix(".key.pub").read_text().strip()
+        if role == "release":
+            public += " order-0"
         (path / role).write_text(f'{role} namespaces="git" {public}\n')
     return public
 
@@ -163,3 +165,31 @@ def test_signed_other_device_and_number_bounds(signer):
         else:
             with pytest.raises(ValueError):
                 verify(raw, name, path, "course")
+
+
+def test_multiple_bases(signer):
+    path, _ = signer
+    bases = [OID, "b" * 40, "c" * 40]
+    lines = [*BODY[:3], "from: " + " ".join(bases), *BODY[4:]]
+    assert verify(tag(path, lines), NAME, path, "course")["from"] == bases
+
+
+@pytest.mark.parametrize("message", ["   ", "one\u2028two", "one\u2029two"])
+def test_bad_says(signer, message):
+    path, _ = signer
+    with pytest.raises(ValueError):
+        verify(tag(path, [*BODY[:-1], "says: " + message]), NAME, path, "course")
+
+
+@pytest.mark.parametrize("fault", ["large", "tree"])
+def test_signed_header(signer, fault):
+    path, _ = signer
+
+    def change(head):
+        if fault == "large":
+            head[3] = head[3].replace("Test", "x" * 8192)
+        else:
+            head[1] = "type tree"
+
+    with pytest.raises(ValueError):
+        verify(tag(path, change=change), NAME, path, "course")

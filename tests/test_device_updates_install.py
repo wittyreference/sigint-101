@@ -91,6 +91,10 @@ def test_install_remove(tmp_path, monkeypatch):
         ]
         subprocess.run([app / "at-start"], cwd=home, check=True)
         assert "--user stop device-updates-page.service" in (home / "log").read_text()
+    rotated = (tmp_path / "other").read_text().replace("other ", "release ").strip() + " order-2\n"
+    (state / "keys/release").write_text(rotated)
+    subprocess.run(args, check=True)
+    assert (state / "keys/release").read_text() == rotated
     switch = units / "sigint101.service.d/50-device-updates.conf"
     switch.parent.mkdir(exist_ok=True)
     version = "2-0123456789ab"
@@ -135,3 +139,7 @@ def test_real_user_manager(tmp_path):
         trial.parent.rmdir()
         unit.unlink(missing_ok=True)
         switch.control(s, "daemon-reload")
+
+
+def test_memory_limit():
+    assert "MemoryMax=1G" in Path("device_updates/device-updates.service").read_text().splitlines()

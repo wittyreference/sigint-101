@@ -7,6 +7,7 @@ import sys
 
 import pytest
 
+from device_updates import fetch
 from device_updates.fetch import look, recheck
 from device_updates.store import Store, write
 from tests.test_device_updates_signed import keys, replacement, tag
@@ -33,6 +34,7 @@ def device(tmp_path):
     git(s.first, "init", "-q")
     (s.first / "data/save").write_text("mine")
     (s.first / "lesson").write_text("old")
+    (s.first / "link").symlink_to("lesson")
     git(s.first, "add", ".")
     for message in ("one", "two"):
         git(s.first, "-c", "user.name=Test", "-c", "user.email=<>", "commit", "-qm", message, "-a")
@@ -146,7 +148,7 @@ def test_recovery(device):
     publish(s, 1, "recovery", rotation=True)
     fresh = publish(s, 13, "other")
     look(s, now=80000)
-    assert s.state()["taken"] == 12 and s.state()["key_number"] == 2
+    assert s.state()["taken"] == 12 and (s.keys / "release").read_text().endswith(" order-2\n")
     assert list(s.versions.iterdir()) == [s.versions / fresh]
     assert recheck(s, fresh)["number"] == 13
     s.save(dict(s.state(), taken=14, waiting=None))
@@ -252,7 +254,8 @@ def test_damaged_folder(device, owner):
         s.switch.parent.mkdir(parents=True)
         write(
             s.switch,
-            "[Service]\nWorkingDirectory=%h/.local/state/device-updates/versions/" + version
+            "[Service]\nWorkingDirectory=%h/.local/state/device-updates/versions/"
+            + version
             + "\nEnvironment=PYTHONPYCACHEPREFIX=%h/.cache/device-updates/pycache\n",
         )
         (s.root / "state.json").unlink()
@@ -303,9 +306,221 @@ def test_fetch_budget(device, monkeypatch):
 
     def record(args, **kwargs):
         if args[0] == "/usr/bin/git":
+            assert "http.lowSpeedLimit=1000" in args and "http.lowSpeedTime=60" in args
             budgets.append(("fetch" in args, kwargs["timeout"]))
         return original(args, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", record)
     look(s, now=1)
     assert set(budgets) == {(True, 1800), (False, 120)}
+
+
+def test_replay_after_state_loss(device):
+    s = device
+    publish(s, 1, "recovery", rotation=True)
+    s.public = (s.keys / "release.key.pub").read_text().strip()
+    publish(s, 2, "recovery", rotation=True)
+    look(s, 1)
+    key = (s.keys / "release").read_text()
+    git(s.remote, "tag", "-d", "updates/keys/2")
+    (s.root / "state.json").unlink()
+    look(s, 2)
+    assert (s.keys / "release").read_text() == key
+
+
+def test_reoffer_after_state_loss(device):
+    s = device
+    waiting = publish(s, 14)
+    look(s, 1)
+    (s.root / "state.json").unlink()
+    look(s, 2)
+    assert s.state()["waiting"] == waiting
+
+
+def test_cut_during_rotation(device, monkeypatch):
+    s = device
+    old = publish(s, 13)
+    look(s, 1)
+    publish(s, 1, "recovery", rotation=True)
+    with monkeypatch.context() as patch:
+
+        def cut(*args):
+            raise OSError("cut")
+
+        patch.setattr(fetch, "finish_rotation", cut)
+        with pytest.raises(OSError, match="cut"):
+            look(s, 72001)
+    assert "rotation" in s.state()
+    with pytest.raises(ValueError):
+        recheck(s, old)
+    look(s, 72002)
+    assert "rotation" not in s.state() and not (s.versions / old).exists()
+
+
+@pytest.mark.parametrize(
+    "invalid,expected,room",
+    [(1, [12, 11], True), (1, [12, 11], False), (10, list(range(12, 2, -1)), True)],
+)
+def test_key_order(device, monkeypatch, invalid, expected, room):
+    s = device
+    if room and invalid == 1:
+        s.save({"taken": 0, "key_number": 99})
+    for n in range(1, 13):
+        publish(s, n, None if n > 12 - invalid else "recovery", rotation=True)
+    seen = []
+    load = fetch.load
+
+    def record(*args):
+        seen.append(int(args[3].split("/")[-1]))
+        return load(*args)
+
+    monkeypatch.setattr(fetch, "load", record)
+    monkeypatch.setattr(s, "room", lambda data: room)
+    look(s, 1)
+    assert seen == expected
+    assert s.state()["taken"] == (0 if invalid == 10 else 12)
+
+
+def test_attributes(device):
+    s = device
+    (s.first / "lesson").write_bytes(b"$Id$\n")
+    git(s.first, "add", "lesson")
+    (s.first / ".gitattributes").write_text("lesson text eol=crlf ident\n")
+    git(s.first, "add", ".gitattributes")
+    git(s.first, "-c", "user.name=Test", "-c", "user.email=<>", "commit", "-qm", "attrs")
+    s.commit = git(s.first, "rev-parse", "HEAD")
+    git(s.first, "push", s.remote, "HEAD:refs/heads/attrs")
+    git(s.first, "checkout", "-q", s.base)
+    version = publish(s, 1)
+    look(s, 1)
+    assert (s.versions / version / "lesson").read_bytes() == b"$Id$\n"
+    assert recheck(s, version)
+
+
+@pytest.mark.parametrize("fault", ["missing", "mode", "link", "data", "head"])
+def test_compare(device, fault):
+    s = device
+    path = s.versions / publish(s, 1)
+    look(s, 1)
+    data = s.first / "data"
+    fetch.compare(path, s.commit, data)
+    if fault == "missing":
+        (path / "lesson").unlink()
+    elif fault == "mode":
+        (path / "lesson").chmod(0o755)
+    elif fault == "head":
+        git(path, "fetch", s.remote, s.base)
+        git(path, "update-ref", "HEAD", s.base)
+    else:
+        (path / fault).unlink()
+        (path / fault).symlink_to("absent")
+    with pytest.raises(ValueError):
+        fetch.compare(path, s.commit, data)
+
+
+@pytest.mark.parametrize("fault", ["signature", "files"])
+def test_existing_load(device, fault):
+    s = device
+    version = publish(s, 1)
+    look(s, 1)
+    if fault == "signature":
+        write(s.keys / "release", f'release namespaces="git" {s.public} order-1\n')
+    else:
+        (s.versions / version / "lesson").write_text("bad")
+    s.save({"taken": 0})
+    look(s, 2)
+    if fault == "signature":
+        assert not (s.versions / version).exists()
+    else:
+        assert (s.versions / version / "lesson").read_text() == "new"
+
+
+def test_moved_tag(device):
+    s = device
+    publish(s, 1, base=s.commit)
+    name = "updates/course/1"
+    listed = git(s.remote, "rev-parse", name)
+    publish(s, 1)
+    with pytest.raises(ValueError):
+        fetch.load(s, s.config(), "1-" + listed[:12], name, listed, False)
+
+
+def test_replace_objects(device):
+    s = device
+    version = publish(s, 1)
+    look(s, 1)
+    path = s.versions / version
+    git(path, "fetch", s.remote, s.base)
+    git(path, "replace", s.commit, s.base)
+    assert recheck(s, version)["object"] == s.commit
+
+
+def test_concurrent_look(device, monkeypatch):
+    s = device
+    publish(s, 1)
+    lock = s.lock
+    monkeypatch.setattr(s, "lock", lambda: lock(timeout=0))
+
+    def competing(store):
+        look(store, 2)
+        assert not list(store.versions.iterdir()) and "looked" not in store.state()
+
+    look(s, 1, prepare=competing)
+    assert s.state()["looked"] == 1
+
+
+def test_file_limit(device):
+    s = device
+    with (s.first / "big").open("wb") as stream:
+        stream.truncate(200 * 1024**2 + 1)
+    git(s.first, "add", "big")
+    (s.first / "big").unlink()
+    with pytest.raises(subprocess.CalledProcessError):
+        fetch.git(s.first, "checkout-index", "big")
+
+
+def test_git_refuses_higher(device):
+    s = device
+    good = publish(s, 1)
+    name = "updates/course/2"
+    lines = [
+        "device-update 1",
+        "thing: course",
+        "number: 2",
+        "from: " + s.base,
+        "back: keeps",
+        "says: Read",
+    ]
+
+    def bad_date(head):
+        head[3] = "tagger Test <> 01700000000 +0000"
+
+    raw = tag(s.keys, lines, name, s.commit, change=bad_date)
+    oid = git(s.remote, "hash-object", "-w", "--literally", "-t", "tag", "--stdin", data=raw)
+    git(s.remote, "update-ref", "refs/tags/" + name, oid)
+    with pytest.raises(subprocess.CalledProcessError):
+        git(s.remote, "fsck", "--strict")
+    look(s, 1)
+    assert s.state()["waiting"] == good
+
+
+@pytest.mark.parametrize("kind", ["commit", "tree"])
+def test_tag_object_types(device, kind):
+    s = device
+    name = "updates/course/2"
+    oid = s.commit
+    if kind == "tree":
+        tree = git(s.remote, "rev-parse", "HEAD^{tree}")
+        lines = [
+            "device-update 1",
+            "thing: course",
+            "number: 2",
+            "from: " + s.base,
+            "back: keeps",
+            "says: Read",
+        ]
+        raw = tag(s.keys, lines, oid=tree, change=lambda head: head.__setitem__(1, "type tree"))
+        oid = git(s.remote, "hash-object", "-w", "-t", "tag", "--stdin", data=raw)
+    git(s.remote, "update-ref", "refs/tags/" + name, oid)
+    with pytest.raises(ValueError):
+        fetch.inspect_tag(s, s.config(), s.remote, name, oid)
