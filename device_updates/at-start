@@ -1,0 +1,5 @@
+#!/bin/sh
+run="$(dirname "$0")/run"
+timeout -k 5 1200 python3 -I "$run" at-start
+python3 -I "$run" cleanup
+systemctl --user stop device-updates-page.service || :

@@ -27,7 +27,9 @@ def publish(part, path):
 
 
 def write(path, text):
-    with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".part", delete=False) as f:
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent, prefix=path.name + ".", suffix=".part", delete=False
+    ) as f:
         f.write(text.encode())
         f.flush()
         os.fsync(f.fileno())
@@ -49,7 +51,7 @@ def sync_tree(path):
 
 class Store:
     def __init__(self, home=None):
-        home = home or Path.home()
+        self.home = home = home or Path.home()
         self.root = home / ".local/state/device-updates"
         self.switch = home / ".config/systemd/user/sigint101.service.d/50-device-updates.conf"
         self.keys = self.root / "keys"
@@ -74,17 +76,24 @@ class Store:
             for p in self.versions.iterdir()
             if (m := re.fullmatch(VERSION, p.name)) and p.is_dir()
         ]
-        try:
-            match = re.search(
-                r"^WorkingDirectory=%h/\.local/state/device-updates/versions/" + VERSION + "$",
-                self.switch.read_text(),
-                re.M,
-            )
-            if match:
-                numbers.append(int(match[1]))
-        except FileNotFoundError:
-            pass
+        current = self.current()
+        if current:
+            numbers.append(int(current.split("-")[0]))
         return {"taken": max(numbers, default=0)}
+
+    def current(self):
+        try:
+            text = self.switch.read_text()
+        except FileNotFoundError:
+            return None
+        match = re.search(
+            r"^WorkingDirectory=%h/\.local/state/device-updates/versions/(" + VERSION + ")$",
+            text,
+            re.M,
+        )
+        if not match:
+            raise ValueError("unrecognized course switch file")
+        return match[1]
 
     def save(self, note):
         write(self.root / "state.json", json.dumps(note))

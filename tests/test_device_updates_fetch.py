@@ -238,3 +238,74 @@ def test_same_and_lower_number(device, taken):
     s.save({"taken": 0})
     look(s, now=2)
     assert s.state()["waiting"] == good
+
+
+@pytest.mark.parametrize("owner", [None, "waiting", "previous", "current"])
+def test_damaged_folder(device, owner):
+    s = device
+    version = publish(s, 2)
+    look(s, now=1)
+    lesson = s.versions / version / "lesson"
+    lesson.write_text("damaged")
+    state = {"taken": 0}
+    if owner == "current":
+        s.switch.parent.mkdir(parents=True)
+        write(
+            s.switch,
+            "[Service]\nWorkingDirectory=%h/.local/state/device-updates/versions/" + version
+            + "\nEnvironment=PYTHONPYCACHEPREFIX=%h/.cache/device-updates/pycache\n",
+        )
+        (s.root / "state.json").unlink()
+        assert s.state()["taken"] == 2
+        assert s.current() == version
+    elif owner:
+        state[owner] = version
+    s.save(state)
+    look(s, now=2)
+    if owner in ("previous", "current"):
+        assert lesson.read_text() == "damaged"
+        assert "waiting" not in s.state()
+    else:
+        assert s.state()["waiting"] == version
+        assert recheck(s, version)["object"] == s.commit
+
+
+def test_transport_break_after_listing(device, monkeypatch):
+    s = device
+    publish(s, 1)
+    good = publish(s, 2)
+    original = subprocess.run
+    away = s.remote.with_suffix(".away")
+
+    def disconnect(args, **kwargs):
+        if "fetch" in args and "updates/course/2:" in args[-1]:
+            s.remote.rename(away)
+            try:
+                return original(args, **kwargs)
+            finally:
+                away.rename(s.remote)
+        return original(args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(subprocess, "run", disconnect)
+        look(s, now=1)
+    assert "looked" not in s.state()
+    assert not list(s.versions.iterdir())
+    look(s, now=3601)
+    assert s.state()["waiting"] == good
+
+
+def test_fetch_budget(device, monkeypatch):
+    s = device
+    publish(s, 1)
+    original = subprocess.run
+    budgets = []
+
+    def record(args, **kwargs):
+        if args[0] == "/usr/bin/git":
+            budgets.append(("fetch" in args, kwargs["timeout"]))
+        return original(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", record)
+    look(s, now=1)
+    assert set(budgets) == {(True, 1800), (False, 120)}

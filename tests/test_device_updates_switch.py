@@ -1,0 +1,554 @@
+# ABOUTME: Exercise switching with a real course process and cached user unit definitions.
+# ABOUTME: Kill a child on both sides of each mutation and replay boot and desktop recovery.
+import builtins
+import contextlib
+import ctypes
+import io
+import json
+import multiprocessing
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import pytest
+
+from device_updates.fetch import look
+from device_updates.store import Store, write
+from tests.test_device_updates_fetch import device, publish  # noqa: F401
+
+PACKAGE = Path("device_updates").resolve()
+UNIT = Path("deploy/kiosk/sigint101.service").resolve()
+CTL = """#!/bin/bash
+set -eu
+cd "$HOME"
+[[ $1 == --user ]]
+case $2 in
+daemon-reload)
+  shopt -s nullglob
+  unit=.config/systemd/user/sigint101.service
+  files=("$unit" "$unit".d/*.conf "$XDG_RUNTIME_DIR"/systemd/user/sigint101.service.d/*.conf)
+  for f in "${files[@]}"; do
+    while read -r line; do
+      if [[ $line == WorkingDirectory=* ]]; then dir=${line#WorkingDirectory=}; fi
+    done < "$f"
+  done
+  echo "${dir/#%h/$HOME}" > cached ;;
+stop)
+  if [[ $3 == device-updates-page.service ]]; then exit 0; fi
+  if [[ -s pid ]]; then
+    pid=$(<pid)
+    kill "$pid" || :
+    while read -r _ _ status _ < "/proc/$pid/stat" && [[ $status != Z ]]; do :; done
+    : > pid
+  fi ;;
+show) if [[ -s pid ]]; then echo active; else echo inactive; fi ;;
+reset-failed) ;;
+start)
+  if [[ -s pid ]]; then exit 0; fi
+  : > ready
+  cd "$(<cached)"
+  python3 -S "$HOME/server" </dev/null >/dev/null &
+  echo $! > "$HOME/pid"
+  for ((i=0;i<500;i++)); do
+    if [[ -s $HOME/ready ]]; then exit 0; fi
+    sleep .002
+  done
+  exit 1 ;;
+*) exit 2 ;;
+esac
+"""
+SERVER = """
+import os, socket, json
+home = os.environ['HOME'] + '/'
+commit = open('.git/HEAD').read().strip()
+if commit.startswith('ref: '):
+    commit = open('.git/' + commit[5:]).read().strip()
+mode = open(home+'mode').read()
+trial = os.path.basename(os.path.realpath('data')).startswith('trial-')
+if mode == 'fail-real' and not trial and open('lesson').read() == 'new':
+    open('data/save','w').write('changed by migration')
+    mode = 'wrong'
+if mode == 'dead' and trial:
+    open(home+'ready','w').write('dead')
+    os._exit(0)
+if trial:
+    open('data/save','w').write('trial only')
+if os.path.exists(home+'boot'):
+    with open('data/save','a') as f:
+        f.write('+boot')
+sock = socket.socket()
+sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+sock.bind(('127.0.0.1', int(os.environ['PORT'])))
+sock.listen()
+open(home+'ready','w').write(os.getcwd())
+hits = 0
+while True:
+    conn, _ = sock.accept()
+    with conn:
+        path = conn.recv(4096).split()[1]
+        if path == b'/api/battery':
+            content = open(home+'battery','rb').read()
+        else:
+            if path == b'/api/version':
+                hits += 1
+            if mode == 'twice' and trial and hits > 2:
+                os._exit(0)
+            bad = mode == "wrong" and open("lesson").read() == "new"
+            content = json.dumps(dict(commit='bad' if bad else commit)).encode()
+        conn.sendall(b'HTTP/1.0 200 OK\\r\\n\\r\\n'+content)
+"""
+
+
+def ctl(*args):
+    for op in args:
+        subprocess.run(["systemctl", "--user", op, "sigint101.service"], check=True)
+
+
+@contextlib.contextmanager
+def running(s, patch):
+    # Adopt and reap the processes started by the short-lived systemctl script.
+    libc = ctypes.CDLL(None)
+    old = ctypes.c_int()
+    libc.prctl(37, ctypes.byref(old), 0, 0, 0)
+    libc.prctl(36, 1, 0, 0, 0)
+    home = s.first.parent
+    # Reserve the port across service stops, including the wait before first bind.
+    sock = socket.socket()
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 0))
+    port = str(sock.getsockname()[1])
+    patch.setenv("HOME", str(home))
+    patch.setenv("PORT", port)
+    patch.setenv("PATH", f"{home}:/usr/bin:/bin")
+    patch.setenv("XDG_RUNTIME_DIR", str(home / "runtime"))
+    (home / "sigint-101").symlink_to(s.first)
+    s.switch.parent.mkdir(parents=True)
+    shutil.copy(UNIT, s.switch.parent.parent)
+    (home / "server").write_text(SERVER)
+    for name, body in (("systemctl", CTL), ("timeout", "#!/bin/sh\nexit 137\n")):
+        (home / name).write_text(body)
+        (home / name).chmod(0o755)
+    (home / "battery").write_text('{"present":false}')
+    (home / "mode").write_text("")
+    cfg = dict(
+        s.config(),
+        systemctl=str(home / "systemctl"),
+        service="sigint101.service",
+        address="http://127.0.0.1:" + port,
+        answer_seconds=1,
+    )
+    write(s.root / "config.json", json.dumps(cfg))
+    sleep = time.sleep
+    patch.setattr(time, "sleep", lambda seconds: sleep(min(seconds, 0.001)))
+    try:
+        ctl("daemon-reload", "start")
+        yield s
+    finally:
+        ctl("stop")
+        sock.close()
+        with contextlib.suppress(ChildProcessError):
+            while os.waitpid(-1, os.WNOHANG)[0]:
+                pass
+        libc.prctl(36, old.value, 0, 0, 0)
+
+
+@pytest.fixture
+def ready(device, monkeypatch):  # noqa: F811
+    from device_updates import switch  # noqa: F401
+
+    device.version = publish(device, 1)
+    look(device, 1)
+    with running(device, monkeypatch):
+        yield device
+
+
+def test_round_trip(ready):
+    from device_updates import switch
+
+    s = ready
+    data = s.first / "data"
+    data.chmod(0o700)
+    recording = data / "save"
+    recording.chmod(0o600)
+    os.utime(recording, (100, 200))
+    assert switch.at_start(s)["status"] == "ready"
+    assert switch.update(s) == "updated"
+    assert (s.versions / s.version / "data/save").read_bytes() == b"mine"
+    assert s.switch.read_text() == (
+        f"[Service]\nWorkingDirectory=%h/.local/state/device-updates/versions/{s.version}\n"
+        "Environment=PYTHONPYCACHEPREFIX=%h/.cache/device-updates/pycache\n"
+    )
+    recording.write_text("today")
+    for n in (2, 3):
+        version = publish(s, n)
+        look(s, n * 72000)
+        assert switch.update(s) == "updated"
+        assert s.current() == version
+    assert len(list(s.versions.iterdir())) == 2
+    recording.write_text("later")
+    assert switch.back(s, older=True) == "back"
+    assert s.current().startswith("2-")
+    assert recording.read_text() == "today"
+    assert recording.stat().st_mode & 0o777 == 0o600
+    assert data.stat().st_mode & 0o777 == 0o700
+    assert switch.back(s) == "back"
+    assert s.current() is None and s.state()["taken"] == 3
+    assert recording.read_text() == "today"
+    assert [p.read_text() for p in s.copies.glob("*/save")] == ["later"]
+
+
+@pytest.mark.parametrize("mode", ["wrong", "twice", "fail-real", "dead"])
+def test_failure(ready, mode):
+    from device_updates import switch
+
+    s = ready
+    (s.first.parent / "mode").write_text(mode)
+    s_file = s.root / "config.json"
+    write(s_file, json.dumps(dict(s.config(), answer_seconds=0.15)))
+    assert switch.update(s) == "failed"
+    assert s.current() is None and s.state()["taken"] == 1
+    assert (s.first / "data/save").read_text() == "mine"
+    assert switch.at_start(s) is None
+
+
+def test_preconditions_and_later_failure(ready):
+    from device_updates import switch
+
+    s = ready
+    battery = s.first.parent / "battery"
+    assert switch.at_start(s)["status"] == "ready"
+    battery.write_text('{"present":true,"charging":false,"percent":29}')
+    assert switch.update(s) == "low"
+    assert switch.at_start(s) is None
+    battery.write_text('{"present":true,"charging":true,"percent":29}')
+    assert switch.update(s) == "updated"
+    ctl("stop")
+    write(s.root / "config.json", json.dumps(dict(s.config(), answer_seconds=0.05)))
+    assert switch.at_start(s)["status"] == "broken"
+
+
+def test_lock(ready):
+    from device_updates import switch
+
+    s = ready
+    folder = s.first.parent / ".cache/sigint101"
+    folder.mkdir(parents=True)
+    lock = folder / "install.lock"
+    lock.symlink_to(s.first / "lesson")
+    with pytest.raises(OSError):
+        with switch.course_lock(s):
+            pytest.fail("followed lock")
+    lock.unlink()
+    with switch.course_lock(s):
+        assert subprocess.call(["flock", "-n", lock, "true"]) == 1
+        assert folder.stat().st_mode & 0o777 == 0o700
+
+
+def instrument(stop):
+    from device_updates import switch
+
+    tempfile.gettempdir()  # Warm up the per-process writable-directory probe.
+    count = 0
+
+    def point():
+        nonlocal count
+        count += 1
+        if count == stop:
+            os.kill(os.getpid(), signal.SIGKILL)
+
+    def watch(module, name, changes=lambda *a, **kw: True):
+        original = getattr(module, name)
+
+        def call(*args, **kw):
+            if not changes(*args, **kw):
+                return original(*args, **kw)
+            point()
+            try:
+                return original(*args, **kw)
+            finally:
+                point()
+
+        setattr(module, name, call)
+
+    for name in (
+        "replace rename unlink remove mkdir rmdir chmod fchmod chown utime symlink link "
+        "write fsync sendfile copy_file_range setxattr truncate ftruncate"
+    ).split():
+        watch(os, name)
+    watch(os, "open", lambda path, flags, *a, **kw: flags & (os.O_CREAT | os.O_TRUNC))
+    for module in (io, builtins):
+        watch(module, "open", lambda path, mode="r", *a, **kw: set(mode) & set("wax"))
+
+    # Buffered file writes bypass os.write. Include the flush from store.write.
+    def buffered(frame, event, method):
+        if event in ("c_call", "c_return") and method.__name__ in ("write", "flush"):
+            if isinstance(method.__self__, io.BufferedIOBase):
+                point()
+
+    sys.setprofile(buffered)
+    watch(tempfile, "NamedTemporaryFile")
+    watch(subprocess, "run", lambda cmd, **kw: "--user" in cmd)
+    watch(switch, "exchange")
+    return lambda: count
+
+
+def invoke(s, action, stop):
+    from device_updates import switch
+
+    reader, writer = os.pipe()
+    child = os.fork()
+    if not child:
+        os.close(reader)
+        try:
+            counted = instrument(stop)
+            if action == "update":
+                assert switch.update(s) == "updated"
+            else:
+                assert switch.back(s, older=action == "older") == "back"
+            os.write(writer, str(counted()).encode())
+            os._exit(0)
+        except BaseException:
+            import traceback
+
+            traceback.print_exc()
+            os._exit(1)
+    os.close(writer)
+    _, status = os.waitpid(child, 0)
+    number = os.read(reader, 32)
+    os.close(reader)
+    assert os.waitstatus_to_exitcode(status) == (-signal.SIGKILL if stop else 0), (
+        action,
+        stop,
+        status,
+        number,
+    )
+    return int(number or 0)
+
+
+def replay(case):
+    from device_updates import switch
+    from device_updates.__main__ import main
+
+    template, action, boot, stop = case
+    with tempfile.TemporaryDirectory(dir=template.parent) as tmp, pytest.MonkeyPatch.context() as p:
+        home = Path(tmp)
+        shutil.copytree(template, home, symlinks=True, dirs_exist_ok=True)
+        s = Store(home)
+        s.first = home / "first"
+        version = s.state()["waiting"]
+        link = s.versions / version / "data"
+        link.unlink()
+        link.symlink_to(s.first / "data")
+        write(s.root / "config.json", json.dumps(dict(s.config(), first_folder=str(s.first))))
+        with running(s, p):
+            data = s.first / "data/save"
+            if action != "update":
+                assert switch.update(s) == "updated"
+                data.write_text("today")
+            count = invoke(s, action, stop)
+            if not stop:
+                return count
+            chosen = s.current()
+            before = data.read_bytes()
+            if action == "update":
+                assert before == b"mine"
+            elif action == "today" or s.current():
+                assert before == b"today"
+            else:
+                assert before in (b"mine", b"today")
+                if before == b"mine":
+                    assert b"today" in [f.read_bytes() for f in s.copies.glob("back-*/save")]
+            if boot:
+                ctl("stop")
+                shutil.rmtree(home / "runtime", ignore_errors=True)
+                (home / "boot").touch()
+                ctl("daemon-reload", "start")
+                p.setattr(sys, "argv", ["device_updates", "at-start"])
+                main()
+                assert not link.parent.exists() or link.readlink() == s.first / "data"
+                if action == "older" and not s.current() and before == b"today":
+                    assert switch.at_start(s)["status"] == "interrupted"
+            else:
+                lib = home / ".local/lib/device-updates"
+                lib.mkdir(parents=True)
+                (lib / "device_updates").symlink_to(PACKAGE)
+                for script in ("run", "at-start"):
+                    shutil.copy(PACKAGE / script, lib)
+                subprocess.run([lib / "at-start"], check=True)
+                ctl("start")
+            assert data.read_bytes() == before + (b"+boot" if boot else b"")
+            assert s.current() == chosen
+            folder = s.versions / s.current() if s.current() else s.first
+            assert (home / "ready").read_text() == str(folder)
+            assert (folder / "data").resolve() == s.first / "data"
+            assert switch.answers(s, s.current())
+
+
+@pytest.mark.slow
+def test_every_cut(device):  # noqa: F811
+    from device_updates import switch  # noqa: F401
+
+    publish(device, 1)
+    look(device, 1)
+    template = device.first.parent
+    with multiprocessing.get_context("spawn").Pool(12) as pool:
+        for action in ("update", "today", "older"):
+            count = pool.apply(replay, ((template, action, False, 0),))
+            assert count > 10
+            pool.map(
+                replay,
+                [
+                    (template, action, boot, n)
+                    for n in range(1, count + 1)
+                    for boot in (False, True)
+                ],
+                1,
+            )
+
+
+@pytest.mark.parametrize("older", [False, True])
+def test_choose_again_after_a_boot_write(ready, older, monkeypatch):
+    from device_updates import switch
+
+    s = ready
+    data = s.first / "data/save"
+    assert switch.update(s) == "updated"
+    data.write_bytes(b"today")
+    with monkeypatch.context() as patch:
+
+        def interrupt(*args):
+            raise KeyboardInterrupt
+
+        patch.setattr(switch, "exchange", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            switch.back(s, older=True)
+    ctl("daemon-reload", "start")
+    data.write_bytes(b"today + another lesson")
+    page = switch.at_start(s)
+    assert page["status"] == "interrupted" and page["older"]
+    assert switch.back(s, older=older) == "back"
+    assert switch.at_start(s) is None
+    if older:
+        assert data.read_bytes() == b"mine"
+        assert [f.read_bytes() for f in s.copies.glob("*/save")] == [b"today + another lesson"]
+    else:
+        assert data.read_bytes() == b"today + another lesson"
+
+
+def test_preflight_refusals(ready, monkeypatch):
+    from device_updates import switch
+
+    s = ready
+    with monkeypatch.context() as p:
+        p.setattr(switch, "rename", None)
+        assert switch.update(s) == "renameat2 unavailable"
+    huge = s.first / "data/huge"
+    with huge.open("wb") as file:
+        file.truncate(10**12)
+    assert switch.update(s) == "no room"
+    huge.unlink()
+    (s.versions / s.version / "lesson").write_text("tampered")
+    assert switch.at_start(s) is None
+    assert switch.update(s) == "invalid"
+    assert s.state()["taken"] == 0
+
+
+def test_copy_metadata(ready):
+    from device_updates import switch
+
+    s = ready
+    source = s.first / "data"
+    dest = s.copies / "snapshot"
+    for item in (source, source / "save"):
+        item.chmod(0o700 if item.is_dir() else 0o600)
+        os.utime(item, ns=(100, 200))
+    switch.copy(source, dest)
+    for item in (dest, dest / "save"):
+        st = item.stat()
+        assert st.st_mode & 0o777 == (0o700 if item.is_dir() else 0o600)
+        assert (st.st_atime_ns, st.st_mtime_ns) == (100, 200)
+
+
+def test_browser_and_battery_absent(ready):
+    from device_updates import switch
+
+    s = ready
+    profile = s.home / ".config/chromium-kiosk"
+    browser = subprocess.Popen([f"--user-data-dir={profile}", "30"], executable="/bin/sleep")
+    try:
+        assert switch.update(s) == "open"
+    finally:
+        browser.terminate()
+        browser.wait()
+    ctl("stop")
+    assert not switch.battery(s, 0.02)
+    assert not s.current() and s.state()["taken"] == 0
+
+
+def test_cannot_copy_keeps_the_original(ready):
+    from device_updates import switch
+
+    s = ready
+    os.mkfifo(s.first / "data/busy")
+    assert switch.update(s) == "failed"
+    assert (s.first / "data/save").read_text() == "mine"
+    assert not list(s.copies.iterdir())
+    assert switch.at_start(s) is None
+    assert switch.answers(s, None)
+
+
+def test_repair_does_not_overwrite_a_tracked_sibling(ready):
+    from device_updates import switch
+
+    s = ready
+    folder = s.versions / s.version
+    sibling = folder / "data.part"
+    sibling.write_text("lesson")
+    switch.point(s, s.version, s.first / "data")
+    assert sibling.read_text() == "lesson"
+
+
+def test_unverified_previous_never_runs(ready):
+    from device_updates import switch
+
+    s = ready
+    assert switch.update(s) == "updated"
+    current = publish(s, 2)
+    look(s, 80000)
+    assert switch.update(s) == "updated"
+    (s.versions / s.version / "lesson").write_text("damaged")
+    assert switch.back(s) == "broken"
+    assert s.current() == current
+    assert switch.answers(s, current)
+    assert switch.back(s, first=True) == "back"
+    assert switch.answers(s, None)
+
+
+@pytest.mark.parametrize("runtime", (False, True))
+def test_cut_before_drop_in_rename(ready, runtime, monkeypatch):
+    from device_updates import switch
+
+    s = ready
+    path = switch.trial(s) if runtime else s.switch
+    path.parent.mkdir(parents=True, exist_ok=True)
+    unrelated = path.parent / "other.part"
+    unrelated.write_text("keep")
+    replace = os.replace
+
+    def interrupt(src, dest, **kw):
+        if dest == path:
+            raise KeyboardInterrupt
+        replace(src, dest, **kw)
+
+    with monkeypatch.context() as p:
+        p.setattr(os, "replace", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            switch.update(s)
+    switch.recover(s)
+    assert list(path.parent.iterdir()) == [unrelated]
