@@ -136,7 +136,7 @@ If X fails to answer after either kind of failure, the result is `broken` and th
 
 **After a cut**, recovery stops any live trial. Before writing a link or the note it discards partial files, partial folders and trial copies. If the update never switched to N, it also discards that try's complete `before-N-TIME` copy before writing. It keeps complete progress copies needed to finish an interrupted exchange. It restores N's `data` link to the real progress and brings the note into line with the switch file.
 
-**When the program is ended and the device runs on** (a crash, the time limit, a kill), the trial file would outlive it, and the user would work on the trial's copy. So whoever comes next looks for a trial file first, before anything else: the shell file `at-start` after the program has ended for whatever reason, and the program at each of its commands. If there is one: stop the service, take the file away, `daemon-reload`; the course's own start then brings up what the switch file names. Nothing is tried again by itself: the version stands in "Updates".
+**When the program is ended and the device runs on** (a crash, the time limit, a kill), systemd can still have the trial in memory even if the trial file is gone. The shell file `at-start` on exit and the program at each command check for a trial file or a pending change. If the file is there, they stop the service and take the file away. In either case they run `daemon-reload`. The program clears a pending change only after systemd has read the last change to the trial or switch file. The course's own start then brings up what the switch file names. Nothing is tried again by itself. A version that failed its trial remains in "Updates".
 
 **Going back** from N to X, under the same two locks as the switch and with the course's browser closed: note it; stop the service; check X's files (not for the first folder); switch file to X, or taken away if X is the first folder; `daemon-reload`, start, wait for the answer. After that, "Updates" still offers the first folder, if it isn't what runs, with today's progress.
 
@@ -150,7 +150,9 @@ While the note says `interrupted`, the program refuses to review or install an u
 
 **After a completed change** the device keeps at most three versions (the one that runs, the one before, one that waits), the first folder apart, and at most two copies of the progress (the one from before the running version, and the one from the last going back).
 
-Each start of the service, in every path of this section, is: make sure that it has stopped, write the file, `daemon-reload`, `reset-failed`, start, wait for the answer.
+If the user's **Go back** fails, stop the service, discard any partial copy and bring the note into line with the switch file. Start the selected version even if cleanup fails, then report that failure.
+
+Before each start, make sure the service has stopped, finish any unit file changes and run `daemon-reload` and `reset-failed`. Start the service and wait for the answer.
 
 Every file is written beside its place, synced, renamed, and the folder synced. One lock covers `look`, `at-start` and `open`; the one who doesn't get it within ten seconds does nothing.
 
@@ -179,7 +181,7 @@ Each screen awaiting input reports when it has been drawn, including after a tap
 | going back was interrupted | In **Updates**, "Finish going back first." replaces all news of a waiting version and only **Go back** is offered. |
 | no room | only under "Updates": "There is an update, but not enough room for it." |
 
-**Updates** in the menu shows the running version with its date, when it last looked, a version that is ready (also one put off), and **Go back** if there is one before. With the course open it says "Exit SIGINT 101 first." After a change it opens the course through `sigint101-course open`.
+**Updates** in the menu shows the running version with its date, when it last looked, a version that is ready (also one put off), and **Go back** if there is one before. With the course open it says "Exit SIGINT 101 first." After a successful change it opens the course through `sigint101-course open`. If the user can return to **Updates** after a change, the page reads the note again and checks any waiting version before offering it.
 
 ## 7. The publisher's side
 

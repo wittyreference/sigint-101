@@ -134,6 +134,14 @@ def working(step):
     )
 
 
+def waiting_info(s, note):
+    if note.get("waiting") and not note.get("interrupted"):
+        try:
+            return recheck(s, note["waiting"])
+        except FAILURES:
+            pass
+
+
 def initial(s, menu):
     if not menu:
         return switch.at_start(s)
@@ -144,13 +152,7 @@ def initial(s, menu):
         if switch.course_open(s):
             return dict(status="open", note=note)
         status = "interrupted" if note.get("interrupted") else "menu"
-        info = None
-        if status == "menu" and note.get("waiting"):
-            try:
-                info = recheck(s, note["waiting"])
-            except FAILURES:
-                pass
-        return dict(status=status, note=note, info=info)
+        return dict(status=status, note=note, info=waiting_info(s, note))
 
 
 def identity(s):
@@ -316,6 +318,7 @@ class Session:
             except Exception:
                 pass  # Keep the last note and show the result.
             if self.menu and (BACK in screen.buttons or "today" in actions(screen)):
+                self.info = waiting_info(s, self.note)
                 screen = replace(screen, return_to_menu=True)
             self.screen = screen
 
