@@ -110,8 +110,9 @@ Exit the course and open **Terminal** from the desktop menu, or SSH in. The cour
 `~/sigint-101`.
 
 ## Updating
-If the desktop menu has **Updates**, exit SIGINT 101 and use that entry or accept the offer
-at startup. See [Device updates](device-updates.md) for going back offline and removing it.
+If the desktop menu has **Updates** under **Education**, exit SIGINT 101 and use that entry or
+accept the offer at startup. See [Device updates](device-updates.md) for going back offline
+and removing it.
 
 The instructions below cover manual provisioning, including devices without Updates.
 Running `deploy/provision.sh` or `deploy/install.sh` by hand can change the first installation
