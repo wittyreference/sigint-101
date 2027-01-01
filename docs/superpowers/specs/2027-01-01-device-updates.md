@@ -156,14 +156,14 @@ Every file is written beside its place, synced, renamed, and the folder synced. 
 
 `at-start` is a small shell file: `timeout -k 5 1200 python3 -I .../run at-start`, and then it stops the page's unit. `run` puts its own folder on Python's path and calls the package `device_updates` beside it.
 
-`at-start`: finish what a power cut left; if a version is ready and not put off, wait at most 30 seconds for the course's service to tell the battery (no answer: not today); if it isn't low, show the page; then end. It never uses the network: that is the timer's work alone. With nothing to show it adds at most two seconds to the start of the course; waiting for the answer of a version counts for nothing, since the course's own start waits for the same.
+`at-start`: finish what a power cut left; if a version is ready and not put off, wait at most `answer_seconds` for the course's service to tell the battery (no answer: not today); if it isn't low, show the page; then end. It never uses the network: that is the timer's work alone. With nothing to show it adds at most two seconds to the start of the course; waiting for the answer of a version counts for nothing, since the course's own start waits for the same.
 
 The page comes from a small server on `127.0.0.1`, on a free port, under a random path, in Chromium with the flags that `start-kiosk.sh` uses (Wayland, `--password-store=basic`, position and size) and a profile under `~/.local/state/device-updates/`, whose path doesn't match what `start-kiosk.sh` looks for, for 800x480 and touch: text from 20 px, buttons from 72 px, in the course's dark theme. It answers only requests with the random path and its own `Host`; every change is a POST. The signed text is shown as text, never as HTML. The browser runs as a user unit of its own, and only that unit is stopped.
 
 | When | Page |
 |---|---|
 | at the start | **An update is ready.** the `says` lines. "Your progress stays. You can go back." Buttons **Not now**, **Yes, update** |
-| no answer for 60 s | closes, the course opens, the page comes **again at the next start** |
+| no answer for 60 s, counted from when the page is drawn on the screen | closes, the course opens, the page comes **again at the next start** |
 | Not now | the course opens, and it is **quiet for seven days**; if the clock has jumped back, until seven days from the new time |
 | working | "Updating. This takes a few minutes. If the power goes, nothing is lost." |
 | done, once | **Updated.** "If something is wrong: Exit SIGINT 101, then Menu, Updates, Go back." Button **Start** |
