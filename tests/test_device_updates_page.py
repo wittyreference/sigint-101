@@ -310,11 +310,11 @@ def test_date_and_failures():
         assert page.result_screen(None, result).stay
 
 
-def test_environment(ready, monkeypatch):  # noqa: F811
+def test_environment(device, monkeypatch):  # noqa: F811
     args = []
     monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-1")
     monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/example")
     monkeypatch.setattr(page.subprocess, "run", lambda cmd, **kw: args.extend(cmd))
-    page.launch(ready, "url")
+    page.launch(device, "url")
     assert "--setenv=WAYLAND_DISPLAY=wayland-1" in args
     assert "--setenv=XDG_RUNTIME_DIR=/run/example" in args
