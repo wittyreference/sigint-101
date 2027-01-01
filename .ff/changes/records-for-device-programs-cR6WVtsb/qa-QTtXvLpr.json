@@ -1,0 +1,8 @@
+{
+  "command": ".venv/bin/pytest -q -n auto",
+  "tried": "In throwaway clones, the same records check as at the gate, on a change that carries a plan for a fix but no red run. With the old list device_updates/page.py was asked for the quality run only, deploy/install.sh for a red run because of its name, sigint101/power.py for a red run. With the new list all three are stopped for the missing red run. The configuration is valid JSON.",
+  "code": "17514782ef018fe07a8114ef3c6f745db393a9fef342c5a8bb31e87bd98e5de6",
+  "exitCode": 0,
+  "sequence": 2,
+  "by": "claude:lead"
+}
