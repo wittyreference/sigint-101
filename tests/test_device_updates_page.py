@@ -32,8 +32,11 @@ def desktop(s, patch, menu=False):
     def send(action="", method=None, host=None, status=200):
         conn = http.client.HTTPConnection(url.netloc, timeout=3)
         try:
-            conn.request(method or ("POST" if action else "GET"), url.path + action,
-                         headers={"Host": host or url.netloc})
+            conn.request(
+                method or ("POST" if action else "GET"),
+                url.path + action,
+                headers={"Host": host or url.netloc},
+            )
             response = conn.getresponse()
             assert response.status == status
             if status == 200:
@@ -59,7 +62,7 @@ def finish(send):
         body = send()
         if "data-working" not in body:
             return body
-        threading.Event().wait(.02)
+        threading.Event().wait(0.02)
     pytest.fail("still working")
 
 
@@ -104,10 +107,10 @@ def test_post_only_and_defer(ready, monkeypatch):  # noqa: F811
 
 def test_timeout(ready, monkeypatch):  # noqa: F811
     assert page.TIMEOUT == 60
-    monkeypatch.setattr(page, "TIMEOUT", .15)
+    monkeypatch.setattr(page, "TIMEOUT", 0.15)
     with desktop(ready, monkeypatch) as (send, _):
         assert "Not now" in send()
-        threading.Event().wait(.4)
+        threading.Event().wait(0.4)
         with pytest.raises(OSError):
             send()
     assert switch.at_start(ready)["status"] == "ready"
@@ -125,7 +128,7 @@ def test_battery(ready, monkeypatch):  # noqa: F811
         assert "Plug it in first." in finish(send)
         assert not ready.current()
     ctl("stop")
-    assert not switch.battery(ready, .03)
+    assert not switch.battery(ready, 0.03)
 
 
 def test_escaped(ready, monkeypatch):  # noqa: F811
@@ -146,7 +149,11 @@ def test_result_coverage():
                 if node.value is None:
                     words.add(None)
                 else:
-                    words.update(v.value for v in ast.walk(node.value) if isinstance(v, ast.Constant))
+                    words.update(
+                        v.value
+                        for v in ast.walk(node.value)
+                        if isinstance(v, ast.Constant) and type(v.value) is not bool
+                    )
     assert words == set(page.RESULTS)
 
 
@@ -178,3 +185,35 @@ def test_missing(ready, monkeypatch, older):  # noqa: F811
         send("older" if older else "today")
         assert "Start" in finish(send)
         assert data.read_text() == ("mine" if older else "today")
+
+
+def test_every_result_over_http(ready, monkeypatch):  # noqa: F811
+    from html import unescape
+
+    for word, message in page.RESULTS.items():
+        with desktop(ready, monkeypatch) as (send, _):
+            monkeypatch.setattr(switch, "update", lambda s, report: word)
+            send("yes")
+            assert message in unescape(finish(send))
+
+
+def test_steps(ready, monkeypatch):  # noqa: F811
+    seen = queue.Queue()
+    advance = threading.Event()
+    report = page.Session.report
+
+    def pause(session, step):
+        report(session, step)
+        advance.clear()
+        seen.put(step)
+        assert advance.wait(3)
+
+    monkeypatch.setattr(page.Session, "report", pause)
+    with desktop(ready, monkeypatch) as (send, _):
+        send("yes")
+        for step, label in enumerate(page.STEPS, 1):
+            assert seen.get(timeout=3) == step
+            assert label in send()
+            send("yes", status=404)
+            advance.set()
+        assert "Updated." in finish(send)

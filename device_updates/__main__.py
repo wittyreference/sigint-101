@@ -2,18 +2,14 @@
 # ABOUTME: Keep local startup independent of the repository and network.
 import argparse
 
-from . import switch
+from . import page, switch
 from .fetch import look
 from .store import Store
 
 
-def show_page(store, page):
-    """Desktop presentation belongs here."""
-
-
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["look", "at-start", "cleanup"])
+    parser.add_argument("command", choices=["look", "at-start", "open", "cleanup"])
     command = parser.parse_args().command
     store = Store()
     if command == "look":
@@ -23,9 +19,7 @@ def main():
             if held:
                 switch.recover(store)
     else:
-        page = switch.at_start(store)
-        if page:
-            show_page(store, page)
+        page.show(store, menu=command == "open")
 
 
 if __name__ == "__main__":

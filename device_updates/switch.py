@@ -300,7 +300,7 @@ def go_back(s, note, target, older):
     return "back" if ok else "broken"
 
 
-def install(s, note):
+def install(s, note, report=None):
     version = note["waiting"]
     try:
         info = recheck(s, version)
@@ -318,9 +318,15 @@ def install(s, note):
     scratch = s.copies / ("trial-" + name)
     try:
         s.save(note)
+        if report:
+            report(1)
         stop(s)
+        if report:
+            report(2)
         copy(data, s.copies / name)
         copy(data, scratch)
+        if report:
+            report(3)
         point(s, version, scratch)
         select(trial(s), version)
         require(start(s, version, info["object"]))
@@ -328,6 +334,8 @@ def install(s, note):
         select(trial(s), None)
         control(s, "daemon-reload")
         point(s, version, data)
+        if report:
+            report(4)
         select(s.switch, version)
         require(start(s, version, info["object"]))
     except FAILURES:
@@ -346,25 +354,29 @@ def install(s, note):
     return "updated"
 
 
-def change(s, backwards, older=False, first=False):
+def course_open(s):
+    profile = s.home / ".config/chromium-kiosk"
+    return (
+        subprocess.call(
+            ["pgrep", "-f", f"[u]ser-data-dir={re.escape(str(profile))}"],
+            stdout=subprocess.DEVNULL,
+        )
+        != 1
+    )
+
+
+def change(s, backwards, older=False, first=False, report=None):
     with s.lock() as held:
         if not held:
             return
         note = recover(s)
         with course_lock(s):
-            profile = s.home / ".config/chromium-kiosk"
-            if (
-                subprocess.call(
-                    ["pgrep", "-f", f"[u]ser-data-dir={re.escape(str(profile))}"],
-                    stdout=subprocess.DEVNULL,
-                )
-                != 1
-            ):
+            if course_open(s):
                 return "open"
             if (older or not backwards) and not can_restore(s):
                 return "renameat2 unavailable" if not rename else "different filesystems"
             if not backwards:
-                return install(s, note)
+                return install(s, note, report)
             target = note.get("interrupted", {}).get("to", note.get("previous"))
             try:
                 return go_back(s, note, None if first else target, older)
@@ -376,8 +388,8 @@ def change(s, backwards, older=False, first=False):
                 return "broken"
 
 
-def update(s):
-    return change(s, False)
+def update(s, report=None):
+    return change(s, False, report=report)
 
 
 def back(s, older=False, first=False):

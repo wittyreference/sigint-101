@@ -99,9 +99,9 @@ class Store:
         write(self.root / "state.json", json.dumps(note))
 
     @contextmanager
-    def lock(self, timeout=10):
+    def lock(self, timeout=10, name="lock"):
         deadline = time.monotonic() + timeout
-        with (self.root / "lock").open("a") as file:
+        with (self.root / name).open("a") as file:
             while True:
                 try:
                     fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -112,6 +112,9 @@ class Store:
                         return
                     time.sleep(0.1)
             yield True
+
+    def page_lock(self):
+        return Store.lock(self, timeout=0, name="page.lock")
 
     def cleanup(self):
         for parent in (self.root, self.keys, self.versions, self.copies):

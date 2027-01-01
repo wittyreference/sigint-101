@@ -227,6 +227,11 @@ def look(s, now=None, prepare=None):
     with s.lock() as held:
         if not held:
             return
+        # A page claims its offer before reading state under the main lock.
+        # A look already past this point finishes before that read.
+        with s.page_lock() as free:
+            if not free:
+                return
         if prepare:
             prepare(s)
         s.cleanup()
