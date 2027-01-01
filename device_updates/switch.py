@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .fetch import FAILURES, git, previous_commit, recheck
+from .fetch import FAILURES, git, previous_commit, protected_versions, recheck
 from .signed import require
 from .store import publish, sync, write
 
@@ -208,14 +208,10 @@ def can_restore(s):
 
 
 def prune(s, note):
-    for folder, keys in (
-        (s.versions, ("current", "previous", "waiting")),
-        (s.copies, ("before", "saved")),
-    ):
-        history = note.get("interrupted", {}).get("history", {})
-        keep = {source.get(k) for source in (note, history) for k in keys}
-        if folder == s.versions:
-            keep.add(s.current())
+    history = note.get("interrupted", {}).get("history", {})
+    copies = {source.get(k) for source in (note, history) for k in ("before", "saved")}
+    versions = protected_versions(s, note) | {note.get("waiting")}
+    for folder, keep in ((s.versions, versions), (s.copies, copies)):
         for path in folder.iterdir():
             if path.name not in keep and path.is_dir():
                 shutil.rmtree(path)
@@ -245,7 +241,6 @@ def settle(s, note):
             note.pop("manual", None)
             note.pop("saved", None)
         else:
-            point(s, job["to"], progress(s))
             note["manual"] = job["to"]
     elif marker and not (progress(s) / marker).exists():
         note["interrupted"] = job
@@ -258,6 +253,8 @@ def settle(s, note):
         if marker:
             note.update(saved=job["copy"], clear=marker)
     prune(s, note)
+    if job["kind"] == "update" and current != job["to"]:
+        point(s, job["to"], progress(s))
     s.save(note)
     clear_marker(s, note)
 
@@ -364,8 +361,10 @@ def install(s, note, report=None):
             shutil.rmtree(scratch)
             result = go_back(s, note, old, True)
             return "failed" if result == "back" else result
-        ok = start(s, old)
-        settle(s, note)
+        try:
+            settle(s, note)
+        finally:
+            ok = start(s, old)
         return "failed" if ok else "broken"
     settle(s, note)
     return "updated"

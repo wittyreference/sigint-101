@@ -250,7 +250,7 @@ def test_same_and_lower_number(device, taken):
     assert s.state()["waiting"] == good
 
 
-@pytest.mark.parametrize("owner", [None, "waiting", "previous", "current"])
+@pytest.mark.parametrize("owner", [None, "waiting", "previous", "current", "history"])
 def test_damaged_folder(device, owner):
     s = device
     version = publish(s, 2)
@@ -269,11 +269,13 @@ def test_damaged_folder(device, owner):
         (s.root / "state.json").unlink()
         assert s.state()["taken"] == 2
         assert s.current() == version
+    elif owner == "history":
+        state["interrupted"] = {"history": {"previous": version}}
     elif owner:
         state[owner] = version
     s.save(state)
     look(s, now=2)
-    if owner in ("previous", "current"):
+    if owner in ("previous", "current", "history"):
         assert lesson.read_text() == "damaged"
         assert "waiting" not in s.state()
     else:
@@ -532,3 +534,13 @@ def test_tag_object_types(device, kind):
     git(s.remote, "update-ref", "refs/tags/" + name, oid)
     with pytest.raises(ValueError):
         fetch.inspect_tag(s, s.config(), s.remote, name, oid)
+
+
+def test_replace_waiting_keeps_history(device):
+    s = device
+    version = publish(s, 1)
+    look(s, 1)
+    state = dict(s.state(), interrupted={"history": {"previous": version}})
+    fetch.replace_waiting(s, state, None)
+    assert "waiting" not in s.state()
+    assert (s.versions / version).is_dir()

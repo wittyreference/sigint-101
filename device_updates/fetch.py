@@ -103,6 +103,11 @@ def finish_rotation(s, state):
     replace_waiting(s, state, None)
 
 
+def protected_versions(s, state):
+    history = state.get("interrupted", {}).get("history", {})
+    return {s.current(), state.get("previous"), history.get("previous")}
+
+
 def replace_waiting(s, state, version):
     old = state.pop("waiting", None)
     if version:
@@ -110,7 +115,8 @@ def replace_waiting(s, state, version):
     s.save(state)
     if (
         old
-        and old not in (version, s.current(), state.get("previous"))
+        and old != version
+        and old not in protected_versions(s, state)
         and re.fullmatch(VERSION, old)
         and (s.versions / old).exists()
     ):
@@ -122,7 +128,7 @@ def load(s, cfg, version, name, oid, rotation):
     final = s.versions / version
     # A rename can survive a cut before the state note was written.
     if not rotation:
-        require(version not in (s.current(), s.state().get("previous")))
+        require(version not in protected_versions(s, s.state()))
         if final.is_symlink() or final.is_file():
             final.unlink()
         elif final.exists():
