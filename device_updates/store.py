@@ -27,7 +27,9 @@ def publish(part, path):
 
 
 def write(path, text):
-    with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".part", delete=False) as f:
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent, prefix=path.name + ".", suffix=".part", delete=False
+    ) as f:
         f.write(text.encode())
         f.flush()
         os.fsync(f.fileno())

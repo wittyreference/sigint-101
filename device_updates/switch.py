@@ -157,10 +157,11 @@ def select(path, version):
 
 def point(s, version, data):
     link = s.versions / version / "data"
-    part = link.with_suffix(".part")
+    part = s.versions / (version + ".link.part")
     part.unlink(missing_ok=True)
     part.symlink_to(data)
     publish(part, link)
+    sync(s.versions)
 
 
 def copy_item(source, dest, marker=None):
@@ -242,6 +243,9 @@ def settle(s, note):
         note["previous"] = None
         if marker:
             note.update(saved=job["copy"], clear=marker)
+    for unit in (trial(s), s.switch):
+        for part in unit.parent.glob(unit.name + ".*.part"):
+            part.unlink()
     prune(s, note)
     s.save(note)
     clear_marker(s, note)
@@ -300,8 +304,6 @@ def install(s, note):
         info = recheck(s, version)
     except FAILURES:
         return "invalid"
-    if not can_restore(s):
-        return "restore unavailable"
     data = progress(s)
     if not s.room(data):
         return "no room"
@@ -342,7 +344,7 @@ def install(s, note):
     return "updated"
 
 
-def change(s, backwards, older=False):
+def change(s, backwards, older=False, first=False):
     with s.lock() as held:
         if not held:
             return
@@ -357,13 +359,13 @@ def change(s, backwards, older=False):
                 != 1
             ):
                 return "open"
-            if older and not can_restore(s):
-                return "restore unavailable"
+            if (older or not backwards) and not can_restore(s):
+                return "renameat2 unavailable" if not rename else "different filesystems"
             if not backwards:
                 return install(s, note)
             target = note.get("interrupted", {}).get("to", note.get("previous"))
             try:
-                return go_back(s, note, target, older)
+                return go_back(s, note, None if first else target, older)
             except FAILURES:
                 stop(s)
                 start(s, s.current())
@@ -376,8 +378,8 @@ def update(s):
     return change(s, False)
 
 
-def back(s, older=False):
-    return change(s, True, older)
+def back(s, older=False, first=False):
+    return change(s, True, older, first)
 
 
 def at_start(s):

@@ -1,5 +1,6 @@
 # ABOUTME: Exercise switching with a real course process and cached user unit definitions.
 # ABOUTME: Kill a child on both sides of each mutation and replay boot and desktop recovery.
+import builtins
 import contextlib
 import ctypes
 import io
@@ -52,7 +53,7 @@ start)
   if [[ -s pid ]]; then exit 0; fi
   : > ready
   cd "$(<cached)"
-  python3 -S "$HOME/server" </dev/null >/dev/null 2>&1 &
+  python3 -S "$HOME/server" </dev/null >/dev/null &
   echo $! > "$HOME/pid"
   for ((i=0;i<500;i++)); do
     if [[ -s $HOME/ready ]]; then exit 0; fi
@@ -69,7 +70,7 @@ commit = open('.git/HEAD').read().strip()
 if commit.startswith('ref: '):
     commit = open('.git/' + commit[5:]).read().strip()
 mode = open(home+'mode').read()
-trial = 'trial' in os.path.realpath('data')
+trial = os.path.basename(os.path.realpath('data')).startswith('trial-')
 if mode == 'fail-real' and not trial and open('lesson').read() == 'new':
     open('data/save','w').write('changed by migration')
     mode = 'wrong'
@@ -96,8 +97,9 @@ while True:
         else:
             if path == b'/api/version':
                 hits += 1
-            bad = mode == "wrong" or (mode == "twice" and hits > 2)
-            bad = bad and open("lesson").read() == "new"
+            if mode == 'twice' and trial and hits > 2:
+                os._exit(0)
+            bad = mode == "wrong" and open("lesson").read() == "new"
             content = json.dumps(dict(commit='bad' if bad else commit)).encode()
         conn.sendall(b'HTTP/1.0 200 OK\\r\\n\\r\\n'+content)
 """
@@ -116,9 +118,11 @@ def running(s, patch):
     libc.prctl(37, ctypes.byref(old), 0, 0, 0)
     libc.prctl(36, 1, 0, 0, 0)
     home = s.first.parent
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = str(sock.getsockname()[1])
+    # Reserve the port across service stops, including the wait before first bind.
+    sock = socket.socket()
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 0))
+    port = str(sock.getsockname()[1])
     patch.setenv("HOME", str(home))
     patch.setenv("PORT", port)
     patch.setenv("PATH", f"{home}:/usr/bin:/bin")
@@ -147,6 +151,7 @@ def running(s, patch):
         yield s
     finally:
         ctl("stop")
+        sock.close()
         with contextlib.suppress(ChildProcessError):
             while os.waitpid(-1, os.WNOHANG)[0]:
                 pass
@@ -277,7 +282,16 @@ def instrument(stop):
     ).split():
         watch(os, name)
     watch(os, "open", lambda path, flags, *a, **kw: flags & (os.O_CREAT | os.O_TRUNC))
-    watch(io, "open", lambda path, mode="r", *a, **kw: set(mode) & set("wax"))
+    for module in (io, builtins):
+        watch(module, "open", lambda path, mode="r", *a, **kw: set(mode) & set("wax"))
+
+    # Buffered file writes bypass os.write. Include the flush from store.write.
+    def buffered(frame, event, method):
+        if event in ("c_call", "c_return") and method.__name__ in ("write", "flush"):
+            if isinstance(method.__self__, io.BufferedIOBase):
+                point()
+
+    sys.setprofile(buffered)
     watch(tempfile, "NamedTemporaryFile")
     watch(subprocess, "run", lambda cmd, **kw: "--user" in cmd)
     watch(switch, "exchange")
@@ -340,6 +354,7 @@ def replay(case):
             count = invoke(s, action, stop)
             if not stop:
                 return count
+            chosen = s.current()
             before = data.read_bytes()
             if action == "update":
                 assert before == b"mine"
@@ -365,9 +380,10 @@ def replay(case):
                 (lib / "device_updates").symlink_to(PACKAGE)
                 for script in ("run", "at-start"):
                     shutil.copy(PACKAGE / script, lib)
-                subprocess.run([lib / "at-start"], check=False)
+                subprocess.run([lib / "at-start"], check=True)
                 ctl("start")
             assert data.read_bytes() == before + (b"+boot" if boot else b"")
+            assert s.current() == chosen
             folder = s.versions / s.current() if s.current() else s.first
             assert (home / "ready").read_text() == str(folder)
             assert (folder / "data").resolve() == s.first / "data"
@@ -431,7 +447,7 @@ def test_preflight_refusals(ready, monkeypatch):
     s = ready
     with monkeypatch.context() as p:
         p.setattr(switch, "rename", None)
-        assert switch.update(s) == "restore unavailable"
+        assert switch.update(s) == "renameat2 unavailable"
     huge = s.first / "data/huge"
     with huge.open("wb") as file:
         file.truncate(10**12)
@@ -457,3 +473,82 @@ def test_copy_metadata(ready):
         st = item.stat()
         assert st.st_mode & 0o777 == (0o700 if item.is_dir() else 0o600)
         assert (st.st_atime_ns, st.st_mtime_ns) == (100, 200)
+
+
+def test_browser_and_battery_absent(ready):
+    from device_updates import switch
+
+    s = ready
+    profile = s.home / ".config/chromium-kiosk"
+    browser = subprocess.Popen([f"--user-data-dir={profile}", "30"], executable="/bin/sleep")
+    try:
+        assert switch.update(s) == "open"
+    finally:
+        browser.terminate()
+        browser.wait()
+    ctl("stop")
+    assert not switch.battery(s, 0.02)
+    assert not s.current() and s.state()["taken"] == 0
+
+
+def test_cannot_copy_keeps_the_original(ready):
+    from device_updates import switch
+
+    s = ready
+    os.mkfifo(s.first / "data/busy")
+    assert switch.update(s) == "failed"
+    assert (s.first / "data/save").read_text() == "mine"
+    assert not list(s.copies.iterdir())
+    assert switch.at_start(s) is None
+    assert switch.answers(s, None)
+
+
+def test_repair_does_not_overwrite_a_tracked_sibling(ready):
+    from device_updates import switch
+
+    s = ready
+    folder = s.versions / s.version
+    sibling = folder / "data.part"
+    sibling.write_text("lesson")
+    switch.point(s, s.version, s.first / "data")
+    assert sibling.read_text() == "lesson"
+
+
+def test_unverified_previous_never_runs(ready):
+    from device_updates import switch
+
+    s = ready
+    assert switch.update(s) == "updated"
+    current = publish(s, 2)
+    look(s, 80000)
+    assert switch.update(s) == "updated"
+    (s.versions / s.version / "lesson").write_text("damaged")
+    assert switch.back(s) == "broken"
+    assert s.current() == current
+    assert switch.answers(s, current)
+    assert switch.back(s, first=True) == "back"
+    assert switch.answers(s, None)
+
+
+@pytest.mark.parametrize("runtime", (False, True))
+def test_cut_before_drop_in_rename(ready, runtime, monkeypatch):
+    from device_updates import switch
+
+    s = ready
+    path = switch.trial(s) if runtime else s.switch
+    path.parent.mkdir(parents=True, exist_ok=True)
+    unrelated = path.parent / "other.part"
+    unrelated.write_text("keep")
+    replace = os.replace
+
+    def interrupt(src, dest, **kw):
+        if dest == path:
+            raise KeyboardInterrupt
+        replace(src, dest, **kw)
+
+    with monkeypatch.context() as p:
+        p.setattr(os, "replace", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            switch.update(s)
+    switch.recover(s)
+    assert list(path.parent.iterdir()) == [unrelated]
