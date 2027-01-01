@@ -1,6 +1,5 @@
 # ABOUTME: Check private storage, lock contention and interrupted writes.
 # ABOUTME: Recover the highest visible number only when the note is lost.
-import pytest
 
 from device_updates.store import Store, write
 

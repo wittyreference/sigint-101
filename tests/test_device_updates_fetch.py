@@ -188,3 +188,32 @@ def test_look_command_and_recheck(device):
     git(path, "update-ref", "refs/tags/updates/course/1", s.commit)
     with pytest.raises(ValueError):
         recheck(s, good)
+
+
+def test_cut_after_rename(device):
+    s = device
+    good = publish(s, 1)
+    s.save({"taken": 0})
+    look(s, now=1)
+    assert s.state()["waiting"] == good
+    # Disk after the rename but before the state write.
+    s.save({"taken": 0})
+    look(s, now=2)
+    assert s.state()["waiting"] == good
+    assert recheck(s, good)
+
+
+def test_protocol_and_loaded_key(device):
+    s = device
+    good = publish(s, 1)
+    config = s.config()
+    del config["protocol"]
+    write(s.root / "config.json", json.dumps(config))
+    look(s, now=1)
+    assert not s.state().get("waiting")
+    write(s.root / "config.json", json.dumps(dict(config, protocol="file")))
+    look(s, now=2)
+    assert recheck(s, good)
+    write(s.keys / "release", f'release namespaces="git" {s.public}\n')
+    with pytest.raises(ValueError):
+        recheck(s, good)
