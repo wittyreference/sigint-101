@@ -283,3 +283,47 @@ def test_start_exception(ready, monkeypatch):  # noqa: F811
     monkeypatch.setattr(switch, "at_start", crash)
     with desktop(ready, monkeypatch) as (send, _):
         assert "Your version and your progress are as before." in send()
+
+
+def test_bar_and_guidance(ready):  # noqa: F811
+    s = ready
+    info = dict(number=1, says=["Read this"])
+    assert ">Back<" not in page.render(page.offer(info))
+    assert ">Back<" in page.render(page.offer(info, True))
+    assert "Switch the device off and on again." in page.render(page.broken(s))
+    assert switch.update(s) == "updated"
+    body = page.render(page.broken(s))
+    assert ">Back<" not in body
+    assert "Go back to the version from before. Your progress stays." in body
+    note = dict(missing=["Lesson four"])
+    body = page.render(page.choices(s, note, interrupted=True))
+    assert ">Back<" not in body
+    assert body.index("The version from before doesn&#x27;t show:") < body.index("Lesson four")
+    assert ">Back<" in page.render(page.choices(s, note, menu=True))
+
+
+def test_date_and_failures():
+    now = page.datetime.now().year
+    assert page.date(page.datetime(now, 1, 1).timestamp()) == "1 January"
+    assert page.date(page.datetime(2001, 1, 1).timestamp()) == "1 January 2001"
+    for result in ("failed", "invalid", None):
+        assert page.result_screen(None, result).stay
+
+
+def test_environment(device, monkeypatch):  # noqa: F811
+    args = []
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-1")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/example")
+    monkeypatch.setattr(page.subprocess, "run", lambda cmd, **kw: args.extend(cmd))
+    page.launch(device, "url")
+    assert "--setenv=WAYLAND_DISPLAY=wayland-1" in args
+    assert "--setenv=XDG_RUNTIME_DIR=/run/example" in args
+
+
+def test_menu_broken_has_back(ready, monkeypatch):  # noqa: F811
+    assert switch.update(ready) == "updated"
+    monkeypatch.setattr(switch, "back", lambda *args: "broken")
+    with desktop(ready, monkeypatch, True) as (send, _):
+        send("back")
+        assert ">Back<" in finish(send)
+        assert "Last checked" in send("menu")

@@ -34,10 +34,23 @@ Fixes go into the `main` branch. There are no other maintained versions.
 ## What it relies on
 - The decoders that are built from source come from named commits. One that is there already, built by hand, is left as it is.
   Other tools come from Debian and Python's package index, almost all without a fixed version.
-- An update comes over HTTPS from this repository, as a rule from `main`, and is taken only if it follows on what is installed.
-  Commits are not checked for a signature.
+- Manual provisioning normally fast-forwards the checkout from `main` over HTTPS without
+  checking commit signatures. Review the installer and checkout before running them.
+- Optional [device updates](docs/device-updates.md) trust the installed program, the first
+  checkout, its packages and two separately supplied public keys. A signed release tag
+  binds a commit to its number, compatible first checkouts and messages. Devices check
+  the signature and files again before switching. A repository takeover can suppress
+  updates. Publishing arbitrary code also requires the release key.
+- Software running as the publisher can wait for the passphrase. The separate recovery
+  key can replace a stolen key while devices remain trustworthy. Once a malicious course
+  runs it has the desktop user's rights, including access to progress and updater files.
+  Repair the updater itself manually over a trusted login.
 
 ## How the repository is kept safe
+- Release notes and code go through review together. The installed publisher reads a
+  fresh public clone without running its code. The owner checks the signed text before
+  entering the passphrase. The recovery key stays off that account.
+
 These lower the risk. None of them finds everything, so look at what you are about to publish.
 - GitHub's push protection is on: it stops pushes with kinds of keys it knows.
 - Tests look through the files for certain private addresses, home folders, hardware addresses and names of private machines. The

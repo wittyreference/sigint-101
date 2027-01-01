@@ -3,62 +3,16 @@
 import hashlib
 import os
 import re
-import resource
 import shutil
 import stat
 import subprocess
 import time
 from pathlib import Path
 
-from .signed import key_order, require, verify
+from .signed import git, key_order, require, verify
 from .store import VERSION, fail, publish, sync_tree, write
 
 FAILURES = (ValueError, subprocess.SubprocessError, OSError)
-
-
-def limit():
-    resource.setrlimit(resource.RLIMIT_FSIZE, (200 * 1024**2,) * 2)
-
-
-def git(path, *args, protocol="https"):
-    env = dict(
-        PATH="/usr/bin",
-        HOME="/dev/null",
-        GIT_CONFIG_NOSYSTEM="1",
-        GIT_CONFIG_GLOBAL="/dev/null",
-        GIT_TERMINAL_PROMPT="0",
-        GIT_ALLOW_PROTOCOL=protocol,
-        GIT_NO_REPLACE_OBJECTS="1",
-        GIT_CEILING_DIRECTORIES=str(path.parent),
-    )
-    return subprocess.run(
-        [
-            "/usr/bin/git",
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "gc.auto=0",
-            "-c",
-            "maintenance.auto=false",
-            "-c",
-            "transfer.fsckObjects=true",
-            "-c",
-            "fetch.writeCommitGraph=false",
-            "-c",
-            "http.lowSpeedLimit=1000",
-            "-c",
-            "http.lowSpeedTime=60",
-            *args,
-        ],
-        cwd=path,
-        env=env,
-        timeout=1800 if args[0] == "fetch" else 120,
-        preexec_fn=limit,
-        check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE if args[0] == "fetch" else subprocess.DEVNULL,
-        stdin=subprocess.DEVNULL,
-    ).stdout
 
 
 def tag_oid(path, name, prefix):

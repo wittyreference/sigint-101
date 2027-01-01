@@ -1,10 +1,11 @@
 # ABOUTME: Serve one local update conversation independently of the course and its browser.
 # ABOUTME: Only the actions on the current screen are accepted, under a fresh random path.
+import os
 import secrets
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,10 +49,12 @@ class Screen:
     working: bool = False
     detail: str = ""
     return_to_menu: bool = False
+    stay: bool = False
 
 
 def date(stamp):
-    return datetime.fromtimestamp(float(stamp)).strftime("%d %b %Y")
+    day = datetime.fromtimestamp(float(stamp))
+    return day.strftime("%-d %B" if day.year == datetime.now().year else "%-d %B %Y")
 
 
 def offer(info, menu=False):
@@ -74,7 +77,7 @@ def choices(s, note, interrupted=False, menu=False):
     return Screen(
         title,
         (
-            "Today's progress won't show these answers."
+            "The version from before doesn't show:"
             if note.get("missing")
             else "Choose which progress to use.",
             "The older copy leaves out later work. That work is kept."
@@ -83,6 +86,7 @@ def choices(s, note, interrupted=False, menu=False):
         ),
         tuple(buttons),
         note.get("missing", ()),
+        stay=interrupted,
         return_to_menu=menu,
     )
 
@@ -152,7 +156,7 @@ def identity(s):
 
 def recovered(s, before):
     # An exception can come after either the switch or the progress exchange.
-    fallback = Screen("That didn't work. Try again.")
+    fallback = Screen("That didn't work. Try again.", stay=True)
     try:
         with s.lock() as held:
             if held:
@@ -167,8 +171,11 @@ def recovered(s, before):
                     return Screen(
                         "That didn't work. Your version and your progress are as before.",
                         buttons=(START,),
+                        stay=True,
                     ), False
-                return Screen("Check your progress in the course.", buttons=(START,)), True
+                return Screen(
+                    "Check your progress in the course.", buttons=(START,), stay=True
+                ), True
     except Exception:
         # Even recovery can fail, for example when the disk is full.
         pass
@@ -176,7 +183,21 @@ def recovered(s, before):
 
 
 def broken(s):
-    return Screen(RESULTS["broken"], buttons=(BACK,) if s.current() else (CLOSE,))
+    if s.current():
+        return Screen(
+            RESULTS["broken"],
+            ("Go back to the version from before. Your progress stays.",),
+            (BACK,),
+            stay=True,
+        )
+    return Screen(
+        RESULTS["broken"],
+        (
+            "Switch the device off and on again. "
+            "If that doesn't help, ask the person who gave it to you.",
+        ),
+        stay=True,
+    )
 
 
 def result_screen(s, result):
@@ -188,7 +209,9 @@ def result_screen(s, result):
             ("If something is wrong: Exit SIGINT 101, then Menu, Updates, Go back.",),
             (START,),
         )
-    return Screen(RESULTS[result], buttons=(START if result == "back" else CLOSE,))
+    return Screen(
+        RESULTS[result], buttons=(START if result == "back" else CLOSE,), stay=result != "back"
+    )
 
 
 class Session:
@@ -211,7 +234,7 @@ class Session:
             case "broken":
                 self.screen = broken(s)
             case "interrupted":
-                self.screen = choices(s, self.note, True)
+                self.screen = choices(s, self.note, True, menu)
             case "open":
                 self.screen = Screen(RESULTS["open"])
             case _:
@@ -269,13 +292,19 @@ class Session:
         with self.lock:
             if BACK in screen.buttons:
                 self.note = s.state()
+            if self.menu and (BACK in screen.buttons or "today" in actions(screen)):
+                screen = replace(screen, return_to_menu=True)
             self.screen = screen
             self.deadline = time.monotonic() + TIMEOUT
 
     def wait(self):
         while not self.done.wait(0.05):
             with self.lock:
-                if not self.screen.working and time.monotonic() >= self.deadline:
+                if (
+                    not self.screen.stay
+                    and not self.screen.working
+                    and time.monotonic() >= self.deadline
+                ):
                     self.done.set()
 
 
@@ -365,7 +394,7 @@ def render(screen):
     back = (
         button("menu" if screen.return_to_menu else "close", "Back")
         if (
-            "close" in actions(screen)
+            (screen.return_to_menu or screen.title == "Updates")
             and CLOSE not in screen.buttons
             and START not in screen.buttons
         )
@@ -377,6 +406,9 @@ def render(screen):
     lines = screen.lines if title == screen.title else (screen.title, *screen.lines)
     notes = "".join(f"<article>{escape(line)}</article>" for line in screen.notes)
     if notes:
+        if "today" in actions(screen):
+            notes = escape(lines[0]) + notes
+            lines = lines[1:]
         notes = f"<section>{notes}</section>"
     content = "".join(f"<p>{escape(line)}</p>" for line in lines)
     buttons = "".join(button(*pair) for pair in screen.buttons)
@@ -410,7 +442,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not session.tap(route):
                         return self.send_error(404)
                 except Exception:
-                    session.screen = Screen("That didn't work. Try again.")
+                    session.screen = Screen("That didn't work. Try again.", stay=True)
                 data = render(session.screen).encode()
         elif not route:
             with session.lock:
@@ -461,6 +493,11 @@ def launch(s, url):
             "--user",
             "--unit=" + UNIT,
             "--collect",
+            *(
+                f"--setenv={key}={os.environ[key]}"
+                for key in ("WAYLAND_DISPLAY", "XDG_RUNTIME_DIR")
+                if key in os.environ
+            ),
             "chromium",
             "--kiosk",
             "--start-fullscreen",

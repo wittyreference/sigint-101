@@ -13,7 +13,7 @@ from pathlib import Path
 src = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(src.parent))
 from device_updates.store import Store, write
-from device_updates.signed import key_order, release_key
+from device_updates.signed import REPOSITORY, key_order, release_key
 
 home = Path.home()
 desktop = home / ".config/autostart/sigint101.desktop"
@@ -42,7 +42,7 @@ with s.lock() as held:
     for role, line in keys.items():
         if not (role == "release" and (s.keys / role).exists() and key_order(s.keys)):
             put(s.keys / role, line)
-    config = dict(thing=sys.argv[4], repository="https://github.com/wittyreference/sigint-101.git",
+    config = dict(thing=sys.argv[4], repository=REPOSITORY,
                   first_folder=str(home / "sigint-101"), service="sigint101.service",
                   address="http://127.0.0.1:8008", answer_seconds=60)
     put(s.root / "config.json", json.dumps(config))
