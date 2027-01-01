@@ -78,18 +78,22 @@ def public(device):  # noqa: F811
 
 def terminal(s, *args, replies=(), extra=None, ok=True):
     home = s.first.parent
-    pid, fd = pty.fork()
-    if not pid:
-        os.chdir(s.first)
+    fd, slave = pty.openpty()
+    try:
         program = (
+            "import fcntl,termios; fcntl.ioctl(0,termios.TIOCSCTTY,0); "
             f"import sys; sys.path.insert(0,{str(ROOT)!r}); "
             "from device_updates.release import main; "
             f"main(sys.argv[1:], {s.remote.as_uri()!r}, 'file')"
         )
-        os.execve(
-            sys.executable,
+        child = subprocess.Popen(
             [sys.executable, "-I", "-c", program, *map(str, args)],
-            dict(
+            cwd=s.first,
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            start_new_session=True,
+            env=dict(
                 HOME=str(home),
                 PATH="/dev/null",
                 SSH_ASKPASS_REQUIRE="force",
@@ -97,13 +101,15 @@ def terminal(s, *args, replies=(), extra=None, ok=True):
                 **(extra or {}),
             ),
         )
+    finally:
+        os.close(slave)
     output = b""
     answers = iter(replies)
     pending = b""
     try:
         while True:
             if not select.select([fd], [], [], 15)[0]:
-                os.kill(pid, 9)
+                child.kill()
                 pytest.fail("terminal stalled " + repr(output))
             try:
                 part = os.read(fd, 8192)
@@ -118,7 +124,7 @@ def terminal(s, *args, replies=(), extra=None, ok=True):
                 pending = b""
     finally:
         os.close(fd)
-        status = os.waitpid(pid, 0)[1]
+        status = child.wait()
     assert (status == 0) == ok, output
     return output.decode().replace("\r", "")
 
@@ -227,3 +233,54 @@ def test_check(tmp_path):
     commit(tmp_path)
     result = check()
     assert result.returncode == 0, result.stderr
+
+
+def test_preview_for_multiple_bases(capsys):
+    from device_updates.release import show
+
+    bases = ["a" * 40, "b" * 40]
+    data = f"object {bases[0]}\nfrom: {' '.join(bases)}\nsays: {'界' * 160}\n"
+    show(data.encode())
+    preview = capsys.readouterr().out
+    assert preview.replace("\n", "") == data.replace("\n", "")
+    assert max(map(len, preview.splitlines())) <= 46
+
+
+def test_publisher_checks_system_before_signing(public):
+    s = public
+    folder = s.first.parent / "public"
+    git(folder, "reset", "--soft", "HEAD^")
+    (folder / "requirements.txt").write_text("extra")
+    commit(folder)
+    git(folder, "push", "-q", "-f", "origin", "main")
+    generate(s)
+    output = terminal(s, "release-update", ok=False)
+    assert "requirements.txt" in output and "passphrase" not in output
+    assert not git(s.remote, "tag")
+
+
+def test_full_logbook(tmp_path):
+    import sqlite3
+
+    from sigint101 import progress
+    from sigint101.capture_store import CaptureStore
+
+    destination = tmp_path / "books"
+    subprocess.run(
+        [sys.executable, "-I", ROOT / "tools/update_logbook.py", "--fill", destination], check=True
+    )
+    answers, stages, lessons = set(), set(), set()
+    for book in destination.iterdir():
+        assert CaptureStore(book).catalog()
+        for db in ("progress.db", "exam.db"):
+            with sqlite3.connect(book / db) as conn:
+                for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'"):
+                    assert conn.execute(f'SELECT * FROM "{table}"').fetchone()
+                if db == "progress.db":
+                    answers.update(conn.execute("SELECT lesson_id,kind,body FROM responses"))
+                    stages.update(conn.execute("SELECT lesson_id,stage FROM stages"))
+                    lessons.update(row[0] for row in conn.execute("SELECT lesson_id FROM progress"))
+    assert progress.RETIRED_ANSWER_KEYS <= answers
+    assert progress.RETIRED_LESSONS <= lessons
+    for lesson, spec in progress.STAGE_LAYOUT_MIGRATIONS.items():
+        assert {(lesson, stage) for stage in spec["from_order"]} <= stages
