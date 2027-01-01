@@ -1317,9 +1317,10 @@ def _setup_power_box(
         if os.access(src, os.X_OK):
             dst.chmod(0o755)
 
-    real_cmp = shutil.which("cmp")
+    real_cmp = shutil.which("cmp", path="/usr/bin:/bin")
     file_commands = {
-        cmd: shutil.which(cmd) for cmd in ("install", "test", "mv", "ln", "rm", "cp")
+        cmd: shutil.which(cmd, path="/usr/bin:/bin")
+        for cmd in ("install", "test", "mv", "ln", "rm", "cp")
     }
     assert real_cmp and all(file_commands.values())
     (box.bin / "cmp").unlink()
@@ -2796,9 +2797,9 @@ class BootThemeBox:
 
         files = ("chmod", "cp", "install", "ln", "mkdir", "mktemp", "mv", "rm", "sed", "stat",
                  "tee", "touch")
-        file_tools = {name: shutil.which(name) for name in files}
+        file_tools = {name: shutil.which(name, path="/usr/bin:/bin") for name in files}
         for name in ("bash", "head", "tr", "diff", "find", "realpath", "test"):
-            path = shutil.which(name)
+            path = shutil.which(name, path="/usr/bin:/bin")
             assert path, f"host lacks {name}, needed for the boot-theme test box"
             (box.bin / name).symlink_to(path)
         assert all(file_tools.values()), file_tools

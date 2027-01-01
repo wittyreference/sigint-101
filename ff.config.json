@@ -1,8 +1,9 @@
 {
   "project": { "mergeMethod": "squash", "name": "sigint101", "language": "python", "sourceDirectories": ["sigint101/"] },
-  "pipeline": {"enforce": "warn"},
+  "pipeline": {"enforce": "warn",
+    "redCommand": ".venv/bin/pytest -q -n auto $(git diff --name-only --diff-filter=d $(git merge-base origin/main HEAD) -- 'tests/test_*.py'; git ls-files --others --exclude-standard -- 'tests/test_*.py')"},
   "testing": {
-    "command": ".venv/bin/pytest -q",
+    "command": ".venv/bin/pytest -q -n auto",
     "coverageCommand": ".venv/bin/pytest --cov=sigint101 --cov-report=term-missing",
     "coverageThreshold": 80,
     "testFilePatterns": ["**/test_*.py", "**/*_test.py", "tests/**"]
