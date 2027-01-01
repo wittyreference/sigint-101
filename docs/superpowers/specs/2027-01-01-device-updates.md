@@ -11,11 +11,12 @@ Kind: BUILD, because it adds a program that changes what a device runs and copie
 ## 1. Words
 - **First folder:** `~/sigint-101`, the checkout the device was set up with. Never changed by this program. Its `.venv` and its `data` folder serve every version.
 - **Version:** a commit with a number, released by a signed tag.
-- **Switch file:** `~/.config/systemd/user/sigint101.service.d/50-device-updates.conf`. It says which version the course's service starts. Without it the service starts the first folder.
+- **Switch file:** `~/.config/systemd/user/sigint101.service.d/50-device-updates.conf`. It says which version the course's service starts. Without it the service starts the first folder. **It alone decides which version the device has;** every note elsewhere is corrected by it.
+- **Trial file:** the same under `$XDG_RUNTIME_DIR/systemd/user/`, named `60-device-updates-trial.conf`. It lies in memory: after a power cut it is gone.
 
 ## 2. Parts
 
-All in `device_updates/`, Python's standard library only, Python 3.11 and later. Nothing in it is imported by the course, and it imports nothing of the course.
+All in `device_updates/`, Python's standard library only, Python 3.11 and later. Nothing in it is imported by the course, and it imports nothing of the course. One line of the course changes: `DATA_DIR` in `sigint101/app.py` is resolved, because saved recordings are opened without following links (`capture_store.py`), and a version's `data` is a link.
 
 | File | Does |
 |---|---|
@@ -34,7 +35,7 @@ On the device:
 | Place | Holds |
 |---|---|
 | `~/.local/lib/device-updates/` | the program |
-| `~/.local/state/device-updates/` (mode 0700) | `config.json`, `state.json`, `lock`, `keys/`, `course/repo.git`, `course/versions/N/`, `course/N.ready`, `course/copies/` |
+| `~/.local/state/device-updates/` (mode 0700) | `config.json`, `state.json`, `lock`, `keys/`, `versions/`, `copies/` |
 | `~/.config/systemd/user/device-updates.service`, `.timer` | the look |
 | `~/.config/autostart/sigint101.desktop` | one changed `Exec` line (section 6) |
 | `~/.local/share/applications/device-updates.desktop` | the menu entry "Updates" |
@@ -59,14 +60,14 @@ says: The course has new pictures and a clearer first lesson.
 - `says`: one to four lines, each at most 160 characters.
 
 **Checking, in this order; the first failure ends it and the version counts as not there:**
-1. The object is a tag of at most 8 KB that holds exactly one SSH signature block, at its end. Everything before the block is the signed part.
-2. `ssh-keygen -Y verify -n git -I release -f keys/release` accepts the signed part. **Only the exit code counts.** (Its output and `git verify-tag` say "Good signature" for a foreign key, too.)
+1. The object is a tag of at most 8 KB and passes Git's own check; it holds exactly one SSH signature block, at its end. Everything before the block is the signed part.
+2. `ssh-keygen -Y verify -n git -I release -f keys/release` accepts the signed part. `keys/release` is a line of the form `release namespaces="git" ssh-ed25519 ...`. **Only the exit code counts.** (Its output and `git verify-tag` say "Good signature" for a foreign key, too.)
 3. Everything else is read from the signed part alone: `type commit`, one `object` line of 40 hex digits, and the `tag` line equals the name of the ref that was fetched.
 4. The text has exactly the fields above, each once (`says` up to four times), in this order, no others; the number is 1 to 999999999 without leading zeros and equals the one in the tag's name; no control characters and no characters that change the writing direction.
 
-The check runs before the version's files are loaded, again before the page is shown, and again right before the switch.
+The check runs before the version's files are written, again before the page is shown, and again right before the switch, each time on the tag that lies in the version's own folder, together with the comparison of its files (section 4, step 4).
 
-Every call of Git runs with a cleaned environment: no system or user configuration, no hooks, no prompts, `https` only, `transfer.fsckObjects` on, a time limit.
+Every call of Git runs with a cleaned environment: no system or user configuration, no hooks, no prompts, no packing in the background, `https` only, `transfer.fsckObjects` on, a time limit, and a limit of 200 MB for any file it writes.
 
 **The second key.** A tag `updates/keys/N`, accepted only if `keys/recovery` has signed it, with the text:
 
@@ -77,54 +78,62 @@ release-key: ssh-ed25519 AAAA...
 course: 12
 ```
 
-It replaces `keys/release` and sets the course's last taken number to the one given. It has a counter of its own. The recovery key can't release a version, the release key can't replace a key. A version that was waiting is checked again with the new key.
+It replaces `keys/release` and sets the course's last taken number to the one given. It has a counter of its own. The recovery key can't release a version, the release key can't replace a key. Versions that were waiting are thrown away and loaded again.
 
 ## 4. Looking
 
-A user timer runs `look` three minutes after the start and then every hour; it does nothing if the last look that reached the repository is less than 20 hours ago. No network is no error. It sends nothing but Git's ordinary request.
+A user timer runs `look` three minutes after the start and then every hour; it does nothing if the last look that reached the repository is less than 20 hours ago. A last look in the future counts as none. No network is no error. It sends nothing but Git's ordinary request.
 
-1. List the tags `updates/keys/*` and `updates/course/*`.
-2. Keys first, rising. Then the versions above the last taken number, highest first, at most ten.
-3. Load the tag and its commit alone, without files. Check (section 3). Only then load the files of that one commit.
-4. Is there room for the files, three times over, plus the progress twice, plus 1 GB? If not: note "no room", load nothing.
-5. Write the files to `versions/N/` as a detached Git worktree; lay a link `data` to the first folder's `data` in it. Compare every file with the commit by its content, not by Git's stored times. Sync. Then write `N.ready`.
+1. List the tags `updates/keys/*` and `updates/course/*` with their object names. Keys first, rising; then the versions above the last taken number, highest first, at most ten.
+2. Is there room for 1 GB and twice the progress? If not: note "no room", load nothing.
+3. Make a fresh folder `versions/N-TAG.part` (`TAG`: the first 12 digits of the tag's object name) with a Git repository of its own. Load the one tag into it, without history. Check it (section 3). If it fails, throw the folder away; the next number is looked at.
+4. Write the files of the commit, detached. Take away the folder `data` that the commit brings and put a link to the first folder's `data` in its place. Compare every other file with the commit by its content, not by Git's stored times.
+5. Sync, then rename to `versions/N-TAG`, sync the folder above.
 
-A folder without its `.ready` mark is thrown away at the next look and made again. A repository that Git finds damaged, too: it holds nothing that can't be loaded again.
+So each version is whole in itself: files, commit, signed tag. Nothing is shared between versions, and a name without `.part` is a version that was loaded and checked to its end. What is left over with `.part` is thrown away at the next look.
 
-"Last taken" is the highest number that was ever switched to. It never falls, except by a tag of the second key.
+"Last taken" is the highest number that the user ever said yes to. It never falls, except by a tag of the second key.
 
 ## 5. Switching
 
-Precondition: the version is ready and checks out, the battery isn't low (below 30 percent and not charging, from the course's `/api/battery`; no reading counts as not low), the course's browser isn't open.
+Precondition: the version checks out once more, there is still room, the battery isn't low (below 30 percent and not charging, read anew from the course's `/api/battery`; no reading counts as not low), the course's browser isn't open. From step 1 to step 8 the program holds its own lock and the course's `~/.cache/sigint101/install.lock`, the way `start-kiosk.sh` takes it, so that neither the icon nor an installer starts the course in between.
 
-| Step | Writes | After a power cut here |
+| Step | What | After a power cut here |
 |---|---|---|
-| 1 | `state.json`: under way, from X to N | nothing has changed; the note is removed |
-| 2 | stops the service; makes sure that it has stopped | the service starts X |
-| 3 | copies `data` to `copies/before-N.part`, syncs, renames to `copies/before-N` | X; the part is thrown away |
-| 4 | `state.json`: last taken is N, on trial | X; the trial is ended, N is not offered again by itself, but stands in "Updates" |
-| 5 | the switch file, by rename | N starts; at the next desktop start the trial goes on at step 6 |
-| 6 | `daemon-reload`, start, wait for the answer | as 5 |
-| 7 | `state.json`: N runs, X is the one before | N |
-| 8 | throws away versions and copies older than X | the rest goes at the next look |
+| 1 | note in `state.json`: under way, from X to N, last taken is N | X, its progress untouched |
+| 2 | stop the service; make sure that it has stopped | X, untouched |
+| 3 | copy `data` to `copies/before-N-TIME.part`, sync, rename without `.part` | X, untouched |
+| 4 | a second copy for the trial; N's link `data` points to it | X, untouched |
+| 5 | **trial file**, `daemon-reload`, start, wait for the answer | X, untouched: the trial file is gone |
+| 6 | stop; N's link `data` points to the real progress | X, untouched |
+| 7 | **switch file** names N; take the trial file away; `daemon-reload`, start, wait for the answer | before the rename of the switch file X, after it N |
+| 8 | note: N runs, X is the one before; throw away the trial's copy and every version and copy that belongs to neither of the two | N |
 
-**The answer:** within 60 seconds `/api/version` names N's commit and `/` answers 200, three times in a row, one second apart. If not: the switch file goes back to X, the service starts, the page says "The update didn't start. You have the version from before." N isn't offered again. The progress stays as it is, unless N had changed it (`back: loses`): then the copy is put back, since nobody has worked in between.
+**The answer:** within 60 seconds `/api/version` names N's commit and `/` answers 200, three times in a row, one second apart.
+
+**No answer in step 5, or any error in steps 1 to 6** (a full disk, a copy that fails): take the trial file away, start X, say "The update didn't start. You have the version from before." The real progress was never touched. N isn't offered again by itself.
+
+**No answer in step 7,** though the trial went well on the same progress: go back to X at once, with the copy from step 3, since nobody has worked in between. This happens in the same run only. If that run was ended, the next start treats N as the version that runs, and the rule below applies.
+
+**At every start of the desktop,** if a switch file is there, `at-start` waits for the answer of the version it names. If none comes, the page says "The course doesn't start" and offers **Go back**. So a version that fails days later isn't a dead end either.
+
+**After a cut,** `at-start` reads the switch file and brings the note into line with it; what belongs to a broken-off trial is thrown away. Nothing is tried again by itself: the version stands in "Updates".
+
+**Going back** from N to X: note it; stop the service; check X's files (not for the first folder); switch file to X, or taken away if X is the first folder; `daemon-reload`, start, wait for the answer. With `back: loses` the page offers two ways:
+- **"With today's progress"**: some answers from before the update may not show.
+- **"With the progress of (date)"**: the copy from before the update. What was learned since isn't shown; it is kept.
+
+For the second: a copy of `copies/before-N-TIME` is prepared as `copies/back-TIME` with a small marker file in it; the service is stopped; the switch file goes to X; then `copies/back-TIME` and the real `data` change places in one call (`renameat2`, `RENAME_EXCHANGE`); then the service starts. Afterwards `copies/back-TIME` holds today's progress and is kept until the next update has run through. After a cut `at-start` stops the service first and looks on which side the marker lies: in `copies/back-TIME`, the exchange is still to do; in `data`, it is done. It never exchanges without that look. The marker goes when the note is closed. If `data` and `copies` don't lie on one file system, this way isn't offered.
 
 Every file is written beside its place, synced, renamed, and the folder synced. One lock covers `look`, `at-start` and `open`; the one who doesn't get it within ten seconds does nothing.
-
-**Going back** from N to X: note it; stop; switch file to X (or none, if X is the first folder); start; wait for the answer. With `back: loses` the page offers two ways:
-- **"With today's progress"**: some answers from before the update may not show.
-- **"With the progress of (date)"**: the copy from before the update. What was learned since isn't shown; it is kept in `copies/after-N`.
-
-Putting a copy back: today's `data` is copied to `copies/after-N` first. The chosen copy is made ready beside `data` and the two folders change places in one call (`renameat2` with `RENAME_EXCHANGE`), after the switch file points to X. So a cut leaves one whole folder or the other, and never the old answers under the new version.
 
 ## 6. What the user sees
 
 `Exec` in the autostart entry becomes:
-`sh -c 'timeout -k 5 1200 python3 -I "$HOME/.local/lib/device-updates" at-start; exec /usr/local/bin/sigint101-course watch'`
+`sh -c 'timeout -k 5 1200 python3 -I "$HOME/.local/lib/device-updates" at-start; systemctl --user stop device-updates-page.service; exec /usr/local/bin/sigint101-course watch'`
 So the course starts whatever becomes of this program.
 
-`at-start`: finish what a power cut left; if a version is ready, not put off and the battery isn't low, show the page; then end. With nothing to show it ends within two seconds.
+`at-start`: finish what a power cut left; if a version is ready, not put off and the battery isn't low, show the page; then end. With nothing to show and no switch file it ends within two seconds.
 
 The page comes from a small server on `127.0.0.1`, on a free port, under a random path, in Chromium with a profile of its own, for 800x480 and touch: text from 20 px, buttons from 72 px, in the course's dark theme. It answers only requests with the random path and its own `Host`; every change is a POST. The signed text is shown as text, never as HTML. The browser runs as a user unit of its own, and only that unit is stopped.
 
@@ -146,21 +155,21 @@ The text of a release is a file in this repository, `device_updates/releases/cou
 
 `release.py` is one file that needs nothing beside it. It has two parts:
 
-**For preparing, run from a checkout:** `check N`. It refuses if anything differs between a `from` commit and the version in what the installer copies into the system or runs from there, in `requirements.txt`, the service file or the autostart entry. Then it starts the old course, the new one and the old one again on a filled logbook and compares answer by answer: `back` has to say what it finds.
+**For preparing, run from a checkout:** `check N`. It refuses if anything differs between a `from` commit and the version in what the installer copies into the system or runs from there, in `requirements.txt`, the service file or the autostart entry. Then it starts the old course, the new one and the old one again on a filled logbook and compares answer by answer: `back` has to say what it finds. It does so for every `from` commit and, over each of them, for every earlier release. Saved recordings have to open in the new course through the link.
 
 **For the owner, at a terminal:** the same file, installed by an administrator as `/usr/local/bin/make-update-key` and `/usr/local/bin/release-update`, owned by root, started with `python3 -I`, with fixed paths for every program it calls.
-- `make-update-key` makes the release key with a passphrase. It refuses an empty passphrase, a key file that exists, and a terminal inside `tmux` or an agent's session. It prints the public half and its fingerprint.
-- `release-update` clones the repository afresh from its public address into a folder of its own, never from a local checkout. It finds the release file that has no tag yet, repeats the comparison of files, and shows the number, the whole commit, the `from` commits and, word for word, what the user will see. Then `ssh-keygen` asks for the passphrase. It signs the bytes it showed, checks the result with the same rules as a device, pushes this one tag, and reads it back from the public address.
-- `release-update --replace-key PUBLIC-KEY-FILE` prepares a tag of the second key: it writes the bytes to be signed into a file and ends. They are signed on **another computer**, where the owner's phone lends its key for one login (agent forwarding): `ssh-keygen -Y sign -f recovery.pub -n git FILE`. `release-update --replace-key PUBLIC-KEY-FILE --signature FILE.sig` checks the result as a device would, shows it, and pushes after a typed "yes". So the second key is never within reach of the account that holds the first.
+- `make-update-key` makes the release key with a passphrase. It refuses an empty passphrase, a key file that exists, and a terminal inside `tmux` or an agent's session. It prints the public half and its fingerprint; the owner writes the fingerprint down. After a replacement the old key file is renamed by hand before a new one is made.
+- `release-update` clones the repository afresh from its public address into a folder of its own, never from a local checkout. It finds the release file that has no tag yet, repeats the comparison of files, checks the text by the rules of section 3, and only then shows the number, the whole commit, the `from` commits and, word for word, what the user will see. Then `ssh-keygen` asks for the passphrase. `ssh-keygen` runs without an agent and without any other way to get a passphrase. It signs the bytes it showed, checks the result with the same rules as a device, pushes this one tag with the account's ordinary login for GitHub, and reads it back from the public address. Cloning and reading back run in the cleaned environment of section 3, so that no setting can lead them elsewhere.
+- `release-update --replace-key PUBLIC-KEY-FILE` prepares a tag of the second key: it writes the bytes to be signed into a file and ends. They are signed on **another computer**, where the owner's phone lends its key for one login (agent forwarding). There the owner looks at FILE and compares the fingerprint of the key in it with the one written down, then signs: `ssh-keygen -Y sign -f recovery.pub -n git FILE`. Then `release-update --replace-key PUBLIC-KEY-FILE --signature FILE.sig` checks the result as a device would, shows it, and pushes after a typed "yes". So the second key is never within reach of the account that holds the first.
 
 ## 8. Tests
 
 Written first, seen red. With real Git, real `ssh-keygen`, real files, throwaway keys made in the test, and a repository on the disk in place of the one on the network.
 
 - **Signature:** right key; foreign key; key 2 on a version; key 1 on a key tag; each field changed, missing, doubled, in another order; text after the signature; two signatures; a tag under another number's name; a commit in the ref that isn't the signed one; a signature for another purpose (`-n file`); hostile user configuration for Git and SSH.
-- **Looking:** nothing new; a lower number; an unsigned higher number above a good one; another `from`; no network; no room; a cut in the middle; a damaged repository.
-- **Switching:** the program is ended hard (`SIGKILL`) before and after **every** call that changes a file or the service, each in its own run; after each one `at-start` has to end with a whole course that answers, with every answer in its logbook.
-- **A version that doesn't start, one that answers with another commit, one that ends after two answers.**
+- **Looking:** nothing new; a lower number; an unsigned higher number above a good one; another `from`; no network; no room; a cut in the middle; a tag that was refused once and is right the next time; a clock that jumps.
+- **Switching:** the program is ended hard (`SIGKILL`) before and after **every** call that changes a file or the service, each in its own run; and after each the service is started as at boot, before `at-start` runs. It has to end with a whole course that answers, with every answer in its logbook; before the switch file names N, the real `data` is the same byte for byte.
+- **A version that doesn't start, one that answers with another commit, one that ends after two answers, one that starts today and not tomorrow.** Saved recordings open after an update.
 - **Going back:** both ways; twice in a row; to the first folder; without a network.
 - **The publisher's side:** a release file that says `keeps` where an answer is lost; a changed system part; a local checkout that differs from the public one; an empty passphrase; a wrong passphrase; the second key through an agent; the signed tag read by the device's own check.
 - **Page:** yes, not now, no answer, foreign `Host`, wrong path, GET in place of POST, text with HTML in it; once in a real Chromium at 800x480.
@@ -177,7 +186,8 @@ On an emulated Raspberry Pi with the system, the course and the start files of a
 | a lower or equal number | nothing is shown |
 | full disk | nothing is shown at the start; "Updates" says why |
 | a version that doesn't start | the old one runs, the page says so |
-| ten power cuts: while loading, while writing the files, in each of steps 1 to 7, while going back | old or new, whole |
+| a version that starts once and not at the next start | the page offers the way back, and it works |
+| ten power cuts: while loading, while writing the files, in steps 2 to 7, while going back with the older progress, twice | old or new, whole; no progress lost |
 | go back, no network | the old one runs |
 
 The emulator is slower than the device, so the 60 seconds stand in `config.json` and are longer there. A finger on real glass, the start time and the battery are left to the trial on a real device.
@@ -185,5 +195,6 @@ The emulator is slower than the device, so the 60 seconds stand in `config.json`
 ## 10. Known limits
 - The publisher's account on the computer that holds the key can lie in wait for the passphrase. A key in a device of its own would end that.
 - Whoever gets into the repository can hold updates back or offer none. They can't offer their own.
+- The second key helps against a stolen first key only as long as no version of the thief has run: a version runs with the user's rights and can change everything here.
 - A flaw in this program itself is mended by hand, over the present login.
 - Somebody who runs `deploy/provision.sh` by hand changes the first folder, while the switch file still names a version; the page is gone from the start until `install.sh` of this program runs again. The quickstart says so.
