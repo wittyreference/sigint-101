@@ -71,9 +71,18 @@ To keep the original course, go back to it **before** removing Updates.
 2. In your own terminal outside tmux and coding agent sessions, run `make-update-key`.
    Enter a nonempty passphrase twice. Write down the SHA-256 fingerprint separately.
    Keep `~/.ssh/device-update` private. Only its `.pub` file goes to devices.
-3. Keep a separate Ed25519 recovery key on the phone. Put its public half in
-   `~/.ssh/recovery.pub` on the publishing computer and keep a verified copy for recovery.
-   Never forward the recovery agent to the publishing computer.
+3. Make a separate recovery key on another trusted computer, in an account that no coding
+   agent uses. Let a password manager generate a password of 32 letters and digits for it.
+   Don't reuse the release passphrase. Run
+   `ssh-keygen -t ed25519 -a 100 -C recovery -f ~/recovery-key` and paste the password
+   twice. It stays hidden. Check that `ssh-keygen -y -P '' -f ~/recovery-key` reports an
+   incorrect passphrase. Log in again, copy the password afresh from the password manager
+   and sign a test file with `ssh-keygen -Y sign -n git -f ~/recovery-key FILE`. This
+   proves that the saved password works.
+   Put the public half in `~/.ssh/recovery.pub` on the publishing computer. Keep a second
+   copy of the locked key file off the computer where you made it. Close each login as soon
+   as you're done. Never type the recovery password on the publishing computer, show the
+   key unlocked on a screen or add it to an agent.
 4. After regular course setup, give the device the two verified public files. As its
    desktop user run `~/sigint-101/device_updates/install.sh device-update.pub recovery.pub course`
    from the folder containing them. Record the first checkout's full commit with
@@ -125,10 +134,11 @@ To keep the original course, go back to it **before** removing Updates.
    file, including the key order, commit and last good course number. Compare the
    `release-key` value with the public file and check `ssh-keygen -lf device-update.pub`
    against your written fingerprint. Stop on any difference.
-4. For one login there, forward the phone's recovery agent. Another process under that
-   account could use it while connected. With the verified recovery public key in
-   `recovery.pub`, run `ssh-keygen -Y sign -f recovery.pub -n git FILE` using the actual
-   filename. End that login promptly. Bring only the signature back.
+4. On that computer, use the locked recovery key or its second copy. Copy the file you
+   just read into your own folder, read it once more there and run
+   `ssh-keygen -Y sign -n git -f ~/recovery-key FILE` using the actual filename. Paste the
+   recovery password at the hidden prompt. Close that login promptly. Bring only the
+   signature back.
 5. Run `release-update --replace-key ~/.ssh/device-update.pub --signature FILE.sig`.
    Check the verified text again and type `yes` to publish. Devices check recovery tags
    first, discard waiting releases and use the replacement for future downloads.
