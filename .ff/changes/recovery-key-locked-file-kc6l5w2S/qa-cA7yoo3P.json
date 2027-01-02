@@ -1,0 +1,8 @@
+{
+  "command": "not run: no code changed",
+  "tried": "Each command of both steps, run as it stands in an empty home folder with a throwaway key: made, refused without the password, test signature written, the key file's rights set, the text for a new release key signed. On two emulated devices the same way, with signed.verify accepting the signature made from the second copy and refusing the text with one changed figure.",
+  "code": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "exitCode": null,
+  "sequence": 2,
+  "by": "claude:harness"
+}

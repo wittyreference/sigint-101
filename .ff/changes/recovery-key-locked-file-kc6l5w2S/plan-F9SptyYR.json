@@ -1,0 +1,7 @@
+{
+  "format": 2,
+  "kind": "chore",
+  "text": "Kind: SMALL, because only the guide for publishing updates changes.\n\nTwo steps of docs/device-updates.md told the owner to lend the recovery key from a phone. A terminal app can record what stands on its screen, and a lent key can be used by any other program of that account. Instead the key is made with ssh-keygen on another trusted computer, locked with a password out of a password manager, and used there with that password at the hidden prompt.\n\n- Set up once, step 3: make the key, see that it is locked, prove the saved password with a test signature, keep a second copy.\n- Lost or exposed release key, step 4: sign with the locked key or its second copy.\n\nNo program changes. Check: each command run as it stands in an empty home folder with a throwaway key; a reading by another vendor that tries them, too, with `signed.verify`; the whole suite.\n",
+  "sequence": 1,
+  "by": "claude:harness"
+}
